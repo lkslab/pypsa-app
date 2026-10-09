@@ -38,7 +38,6 @@ from pypsa_app.backend.models import (
     RunJob,
     RunJobStatus,
     RunStatus,
-    User,
 )
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
@@ -56,6 +55,7 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandlerSettings,
 )
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.flows import new_flow_run
 from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.users import add_project, add_user
@@ -74,37 +74,6 @@ def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory()
-
-
-def add_session(db: Session, user: User, project: Project) -> AgentSession:
-    session = AgentSession(user_id=user.id, project_id=project.id)
-    db.add(session)
-    db.commit()
-    return session
-
-
-def add_run(
-    db: Session,
-    *,
-    project: Project,
-    run_id: uuid.UUID | None = None,
-    status: RunStatus = RunStatus.COMPLETED,
-    exit_code: int | None = 0,
-    kind: str = "study",
-    configfile: str | None = None,
-) -> Run:
-    run = Run(
-        id=run_id or uuid.uuid4(),
-        project_id=project.id,
-        workflow="pypsa-eur",
-        status=status,
-        exit_code=exit_code,
-        kind=kind,
-        configfile=configfile,
-    )
-    db.add(run)
-    db.commit()
-    return run
 
 
 def add_message(
@@ -789,143 +758,6 @@ async def test_claim_deliveries_does_not_claim_cleared_monitors(
     assert monitor.state == MonitorState.CLEARED
 
     assert monitors_module.claim_deliveries() == []
-
-
-# --- armed_subject_ids / clear_subject_monitors ---------------------------
-
-
-def test_armed_subject_ids_returns_only_the_users_own_armed_subjects(
-    app: FastAPI, db: Session
-) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    session = add_session(db, user, project)
-    other_user = add_user(db)
-    other_project = add_project(db, other_user)
-    other_session = add_session(db, other_user, other_project)
-
-    armed_run = add_run(db, project=project, status=RunStatus.RUNNING)
-    monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.RUN,
-        subject_id=armed_run.id,
-        name="a.yaml",
-        message="watching",
-    )
-    fired_run = add_run(db, project=project, status=RunStatus.COMPLETED)
-    fired = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.RUN,
-        subject_id=fired_run.id,
-        name="b.yaml",
-        message="watching",
-    )
-    other_run = add_run(db, project=other_project, status=RunStatus.RUNNING)
-    monitors_module.arm_monitor(
-        db,
-        session=other_session,
-        kind=MonitorKind.RUN,
-        subject_id=other_run.id,
-        name="c.yaml",
-        message="watching",
-    )
-
-    fired.state = MonitorState.FIRED
-    fired.outcome = {"status": "COMPLETED", "exit_code": 0, "status_reason": None}
-    fired.settled_at = monitors_module.utcnow()
-    db.commit()
-
-    result = monitors_module.armed_subject_ids(
-        db,
-        user=user,
-        subject_ids=[armed_run.id, fired_run.id, other_run.id],
-    )
-
-    assert result == {armed_run.id}
-
-
-def test_armed_subject_ids_empty_input_returns_empty_set_without_querying(
-    app: FastAPI, db: Session
-) -> None:
-    user = add_user(db)
-
-    assert monitors_module.armed_subject_ids(db, user=user, subject_ids=[]) == set()
-
-
-def test_clear_subject_monitors_settles_armed_rows_across_sessions(
-    app: FastAPI, db: Session
-) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    session_a = add_session(db, user, project)
-    session_b = add_session(db, user, project)
-    session_c = add_session(db, user, project)
-    subject_id = uuid.uuid4()
-
-    armed_a = monitors_module.arm_monitor(
-        db,
-        session=session_a,
-        kind=MonitorKind.TASK,
-        subject_id=subject_id,
-        name="task",
-        message="watching a",
-    )
-    armed_b = monitors_module.arm_monitor(
-        db,
-        session=session_b,
-        kind=MonitorKind.TASK,
-        subject_id=subject_id,
-        name="task",
-        message="watching b",
-    )
-    other_run = add_run(db, project=project, status=RunStatus.RUNNING)
-    unrelated = monitors_module.arm_monitor(
-        db,
-        session=session_a,
-        kind=MonitorKind.RUN,
-        subject_id=other_run.id,
-        name="a.yaml",
-        message="watching unrelated",
-    )
-    already_settled = AgentMonitor(
-        session_id=session_c.id,
-        subject_id=subject_id,
-        kind=MonitorKind.TASK,
-        name="task",
-        message="watching",
-        state=MonitorState.CLEARED,
-        outcome={"state": "REVOKED"},
-        settled_at=monitors_module.utcnow(),
-    )
-    db.add(already_settled)
-    db.commit()
-    original_settled_at = already_settled.settled_at
-
-    count = monitors_module.clear_subject_monitors(db, subject_id)
-    db.commit()
-
-    assert count == 2
-    for monitor in (armed_a, armed_b):
-        db.refresh(monitor)
-        assert monitor.state == MonitorState.CLEARED
-        assert monitor.outcome == {"state": "REVOKED"}
-        assert monitor.settled_at is not None
-
-    db.refresh(unrelated)
-    assert unrelated.state == MonitorState.ARMED
-
-    db.refresh(already_settled)
-    assert already_settled.settled_at == original_settled_at
-
-
-def test_clear_subject_monitors_no_armed_rows_returns_zero(
-    app: FastAPI, db: Session
-) -> None:
-    count = monitors_module.clear_subject_monitors(db, uuid.uuid4())
-
-    assert count == 0
 
 
 # --- _ref_part ---------------------------------------------------------

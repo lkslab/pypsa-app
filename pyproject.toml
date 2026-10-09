@@ -221,11 +221,6 @@ layers = [
     "pypsa_app.backend.kernel",
     "pypsa_app.backend.process : pypsa_app.backend.utils",
 ]
-ignore_imports = [
-    # genuinely wrong, removed by the phase-3 re-cut
-    # genuinely wrong, removed by the phase-3 re-cut
-    # genuinely wrong, removed by the phase-3 re-cut
-]
 
 [[tool.importlinter.contracts]]
 name = "lower-layers-never-see-fastapi"
@@ -311,15 +306,6 @@ name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
 layers = ["projects | map", "runs | networks | statistics"]
-ignore_imports = [
-    # genuinely wrong, removed by the phase-3 re-cut
-    # genuinely wrong, removed by the phase-3 re-cut
-    # genuinely wrong, removed by the phase-3 re-cut
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.services.agent.monitors",
-]
 
 [tool.ruff]
 # submodules: the fork, the knowledge base and pypsa-app-dev lint themselves

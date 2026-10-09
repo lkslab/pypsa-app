@@ -39,7 +39,7 @@ from pypsa_app.backend.schemas.run import (
     RunListResponse,
     RunResponse,
 )
-from pypsa_app.backend.services.agent.monitors import armed_subject_ids
+from pypsa_app.backend.services.agent.monitor_subjects import armed_subject_ids
 from pypsa_app.backend.services.projects.config_deviations import (
     run_config_deviations,
     run_config_snapshot,
