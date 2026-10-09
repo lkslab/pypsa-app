@@ -13,7 +13,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   3. `pypsa_app.backend.kernel`
   4. `pypsa_app.backend.process : pypsa_app.backend.utils`
 - Ignored imports:
-  - `pypsa_app.backend.models -> pypsa_app.backend.services.runs.record`
   - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer`
   - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads`
   - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat`
@@ -86,7 +85,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   1. `projects | map`
   2. `runs | networks | statistics`
 - Ignored imports:
-  - `pypsa_app.backend.models -> pypsa_app.backend.services.runs.record`
   - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer`
   - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads`
   - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat`

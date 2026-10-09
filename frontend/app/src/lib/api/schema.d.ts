@@ -5021,7 +5021,7 @@ export interface components {
          * @description Summary of a run's earliest failed job, surfaced on ``RunResponse``.
          *
          *     ``from_attributes`` so it validates straight off a ``RunJob`` ORM row
-         *     (``Run.failed_job``'s return type), field-for-field the same names as
+         *     (``record.failed_job_of``'s return type), field-for-field the same names as
          *     ``RunJobResponse``.
          */
         RunJobFailure: {
