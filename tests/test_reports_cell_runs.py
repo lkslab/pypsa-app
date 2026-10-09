@@ -1,6 +1,6 @@
 """Report cell runs: `extract_cells`'s fence grammar, the sidecar carry-over
 rule, the run lifecycle (start/supersede/stop/timeout) end to end through the
-real `LocalExecutor` and IPython driver, boot healing, and authorization.
+real agent app (over ASGI) and IPython driver, boot healing, and authorization.
 """
 
 import asyncio
@@ -191,7 +191,7 @@ def app(app_factory) -> FastAPI:
 
 
 @pytest.fixture
-def client(app: FastAPI):
+def client(app: FastAPI, agent_asgi_sync: None):
     # Context-managed so the registry's background tasks share the same
     # event loop across requests, rather than a fresh one per call.
     with TestClient(app) as c:
@@ -584,6 +584,7 @@ async def _wait_cell0_reported(
     )
 
 
+@pytest.mark.usefixtures("agent_asgi")
 async def test_concurrent_starts_leave_exactly_one_stoppable_run(
     db: Session, project: Project
 ) -> None:

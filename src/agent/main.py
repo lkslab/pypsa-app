@@ -133,8 +133,7 @@ async def post_figure_run(
     body: FigureRunRequest, request: Request
 ) -> FigureRunResult | JSONResponse:
     """Run one figure script, shared by the create/regenerate figure tools
-    and the human pill's regenerate flow (in-process in local mode, over this
-    route in server mode)."""
+    and the human pill's regenerate flow."""
     runtime: ExecRuntime = request.app.state.runtime
     if not runtime.exec_allowed:
         return JSONResponse(
@@ -244,9 +243,8 @@ async def _prime(lines: AsyncGenerator[str], request: Request) -> str | None:
 async def post_cells_run(
     body: CellRunRequest, request: Request
 ) -> StreamingResponse | JSONResponse:
-    """Run one report's cells, shared by the report run route (in-process in
-    local mode, over this route in server mode). Streams one NDJSON line per
-    `run_cells` event."""
+    """Run one report's cells, shared by the report run route. Streams one
+    NDJSON line per `run_cells` event."""
     runtime: ExecRuntime = request.app.state.runtime
     if not runtime.exec_allowed:
         return JSONResponse(

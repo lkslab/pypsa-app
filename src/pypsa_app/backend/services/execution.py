@@ -1,12 +1,11 @@
 """The backend's client of runner's per-call execution shape.
 
-Figure-script and report-cell runs execute through `runner.percall`: in-process
-with a `LocalExecutor` in local mode, else over HTTP against the execution
-host, which is the agent service container (it holds `/dev/kvm`) at
-`settings.agent_service_url`. Failures raise `ExecutionHostError`.
+Figure-script and report-cell runs execute through `runner.percall`, over HTTP
+against the execution host: the agent (a spawned subprocess in local mode, the
+agent service container, which holds `/dev/kvm`, in server mode), reached
+through `endpoint.agent_client`. Failures raise `ExecutionHostError`.
 """
 
-import contextlib
 import json
 from collections.abc import AsyncIterator
 from http import HTTPStatus
@@ -15,16 +14,10 @@ from typing import Any
 import httpx
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.settings import settings
-from runner.percall.cell_run import CellRunRequest, run_cells
-from runner.percall.executor import ExecutorError, LocalExecutor
-from runner.percall.figure_run import (
-    FigureRunRequest,
-    FigureRunResult,
-)
-from runner.percall.figure_run import (
-    run_figure_script as run_figure_script_local,
-)
+from pypsa_app.backend.services.agent import endpoint
+from pypsa_app.backend.services.agent.errors import AgentServiceError
+from runner.percall.cell_run import CellRunRequest
+from runner.percall.figure_run import FigureRunRequest, FigureRunResult
 
 _TIMEOUT = httpx.Timeout(10.0, read=None)
 
@@ -36,30 +29,37 @@ class ExecutionHostError(DomainError):
         super().__init__(detail, status_code=status_code)
 
 
-def _url(path: str) -> str:
-    return f"{(settings.agent_service_url or '').rstrip('/')}{path}"
+def _client() -> httpx.AsyncClient:
+    try:
+        return endpoint.agent_client(_TIMEOUT)
+    except AgentServiceError as e:
+        raise ExecutionHostError(e.status_code, "Execution host is unreachable") from e
+
+
+def _raise_for_status(response: httpx.Response) -> None:
+    """A 503 is the host's retryable condition (admission exhaustion, a VM that
+    failed to start, execution disabled) and keeps its own detail; any other
+    error status is a 502."""
+    if response.status_code < HTTPStatus.BAD_REQUEST:
+        return
+    if response.status_code == HTTPStatus.SERVICE_UNAVAILABLE:
+        try:
+            detail = str(response.json()["detail"])
+        except (ValueError, KeyError, TypeError):
+            detail = response.text
+        raise ExecutionHostError(503, detail[:500])
+    raise ExecutionHostError(502, f"Execution host error: {response.text[:500]}")
 
 
 async def run_figure_script(request: FigureRunRequest) -> FigureRunResult:
-    """Run one figure script: in-process in local mode, else POST to the
-    execution host's `/figures/run` route."""
-    if settings.is_local:
-        return await run_figure_script_local(
-            LocalExecutor(),
-            script=request.script,
-            exec_config=request.exec,
-            project=request.project,
-            workdir_readonly=request.project.live_run_id is not None,
-        )
+    """Run one figure script: POST to the execution host's `/figures/run`
+    route."""
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT) as http_client:
+        async with _client() as http_client:
             response = await http_client.post(
-                _url("/figures/run"), json=request.model_dump(mode="json")
+                "/figures/run", json=request.model_dump(mode="json")
             )
-        if response.status_code >= HTTPStatus.BAD_REQUEST:
-            raise ExecutionHostError(
-                502, f"Execution host error: {response.text[:500]}"
-            )
+        _raise_for_status(response)
         return FigureRunResult.model_validate(response.json())
     except httpx.ConnectError as e:
         raise ExecutionHostError(503, "Execution host is unreachable") from e
@@ -72,37 +72,18 @@ async def run_figure_script(request: FigureRunRequest) -> FigureRunResult:
 
 
 async def stream_cell_run(request: CellRunRequest) -> AsyncIterator[dict[str, Any]]:
-    """Run one report's cells, streamed event by event: in-process in local
-    mode, else NDJSON POST to the execution host's `/cells/run` route."""
-    if settings.is_local:
-        try:
-            async with contextlib.aclosing(
-                run_cells(
-                    LocalExecutor(),
-                    cells=request.cells,
-                    exec_config=request.exec,
-                    project=request.project,
-                    workdir_readonly=request.project.live_run_id is not None,
-                )
-            ) as events:
-                async for event in events:
-                    yield event
-        except ExecutorError as e:
-            # Admission exhaustion or a failed VM start is retryable, not a run bug.
-            raise ExecutionHostError(503, e.detail) from e
-        return
+    """Run one report's cells, streamed event by event: NDJSON POST to the
+    execution host's `/cells/run` route."""
     try:
         async with (
-            httpx.AsyncClient(timeout=_TIMEOUT) as client,
+            _client() as client,
             client.stream(
-                "POST", _url("/cells/run"), json=request.model_dump(mode="json")
+                "POST", "/cells/run", json=request.model_dump(mode="json")
             ) as response,
         ):
             if response.status_code >= HTTPStatus.BAD_REQUEST:
                 await response.aread()
-                raise ExecutionHostError(
-                    502, f"Execution host error: {response.text[:500]}"
-                )
+                _raise_for_status(response)
             async for line in response.aiter_lines():
                 if line:
                     yield json.loads(line)

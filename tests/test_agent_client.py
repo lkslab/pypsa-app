@@ -108,10 +108,8 @@ def _title_payload() -> dict:
     }
 
 
-async def test_request_title_local_runs_through_title_agent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
+@pytest.mark.usefixtures("agent_asgi")
+async def test_request_title_runs_through_the_agent_titles_route() -> None:
     with title_agent.override(model=TestModel(custom_output_text='"Storage Needs."')):
         title = await request_title(_title_payload())
 

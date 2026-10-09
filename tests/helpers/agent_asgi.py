@@ -1,13 +1,20 @@
 """An in-process agent app for tests: the backend's agent endpoint is pointed at
-`create_app(runtime=<unsafe-process runtime>)` over a stock `httpx.ASGITransport`.
+`create_app(runtime=<unsafe-process runtime>)` over `StreamingASGITransport`.
 
-Stock `ASGITransport` buffers the response body, which only affects live
-streaming; that never goes over ASGI in production."""
+Stock `httpx.ASGITransport` buffers the whole response body before returning,
+so a cell run or turn would land as one burst after it ended and a client
+disconnect could never reach the app mid-stream. `StreamingASGITransport`
+hands the body out as the app sends it and tells the app about a disconnect
+when the response is closed."""
 
-from collections.abc import AsyncIterator
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx
+import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
@@ -16,12 +23,116 @@ from pypsa_app.backend.services.agent import endpoint
 from runner.percall.runtime import ProcessRuntime
 
 
+class _Body(httpx.AsyncByteStream):
+    def __init__(
+        self,
+        queue: "asyncio.Queue[bytes | BaseException | None]",
+        task: "asyncio.Task[None]",
+        disconnected: asyncio.Event,
+    ) -> None:
+        self._queue = queue
+        self._task = task
+        self._disconnected = disconnected
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        while True:
+            item = await self._queue.get()
+            if item is None:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            yield item
+
+    async def aclose(self) -> None:
+        self._disconnected.set()
+        if not self._task.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(self._task), timeout=2)
+            except (TimeoutError, asyncio.CancelledError):
+                self._task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await self._task
+
+
+class StreamingASGITransport(httpx.AsyncBaseTransport):
+    """Runs `app` as a task per request and streams its body chunk by chunk."""
+
+    def __init__(self, app: FastAPI) -> None:
+        self._app = app
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        body = await request.aread()
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": request.method,
+            "scheme": request.url.scheme,
+            "path": request.url.path,
+            "raw_path": request.url.raw_path.split(b"?")[0],
+            "query_string": request.url.query,
+            "root_path": "",
+            "headers": [(k.lower(), v) for k, v in request.headers.raw],
+            "client": ("127.0.0.1", 0),
+            "server": (request.url.host, request.url.port or 80),
+        }
+        queue: asyncio.Queue[bytes | BaseException | None] = asyncio.Queue()
+        started: asyncio.Future[tuple[int, list[tuple[bytes, bytes]]]] = (
+            asyncio.get_running_loop().create_future()
+        )
+        disconnected = asyncio.Event()
+        sent_body = False
+
+        async def receive() -> dict[str, Any]:
+            nonlocal sent_body
+            if not sent_body:
+                sent_body = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await disconnected.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                started.set_result((message["status"], message["headers"]))
+            elif message["type"] == "http.response.body":
+                if message.get("body"):
+                    queue.put_nowait(message["body"])
+
+        async def run() -> None:
+            try:
+                await self._app(scope, receive, send)  # type: ignore[arg-type]
+            except BaseException as exc:
+                if not started.done():
+                    started.set_exception(exc)
+                else:
+                    queue.put_nowait(exc)
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+            finally:
+                queue.put_nowait(None)
+
+        task = asyncio.create_task(run())
+        try:
+            status, headers = await started
+        except BaseException:
+            # Cancelled (or failed) before the response began: nothing owns
+            # the app task yet, so stop it here rather than leave it running.
+            disconnected.set()
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+            raise
+        return httpx.Response(
+            status, headers=headers, stream=_Body(queue, task, disconnected)
+        )
+
+
 @asynccontextmanager
 async def serving_agent() -> AsyncIterator[None]:
     """Enter the agent app's lifespan and route `endpoint.agent_client` at it."""
     app = create_app(runtime=ProcessRuntime())
     async with app.router.lifespan_context(app):
-        endpoint.configure("http://agent", lambda: httpx.ASGITransport(app=app))
+        endpoint.configure("http://agent", lambda: StreamingASGITransport(app))
         try:
             yield
         finally:
@@ -32,6 +143,20 @@ async def serving_agent() -> AsyncIterator[None]:
 async def agent_asgi() -> AsyncIterator[None]:
     async with serving_agent():
         yield
+
+
+@pytest.fixture
+def agent_asgi_sync() -> Iterator[None]:
+    """`agent_asgi` for sync tests, whose background work runs on loops the
+    fixture does not own: no lifespan, the runtime is set on the app directly
+    (a `ProcessRuntime` holds no loop-bound state)."""
+    app = create_app(runtime=ProcessRuntime())
+    app.state.runtime = ProcessRuntime()
+    endpoint.configure("http://agent", lambda: StreamingASGITransport(app))
+    try:
+        yield
+    finally:
+        endpoint.reset()
 
 
 class AsgiLocalAgent:

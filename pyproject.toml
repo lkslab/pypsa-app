@@ -284,12 +284,6 @@ name = "backend-never-imports-agent"
 type = "forbidden"
 source_modules = ["pypsa_app"]
 forbidden_modules = ["agent"]
-# The in-process chat edges, lazy imports inside the agent client.
-ignore_imports = [
-    "pypsa_app.backend.services.agent.client -> agent.loop",
-    "pypsa_app.backend.services.agent.client -> agent.title",
-    "pypsa_app.backend.services.agent.client -> agent.decide",
-]
 
 [[tool.importlinter.contracts]]
 name = "contract-standalone"

@@ -55,10 +55,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`
 - Forbidden: `agent`
-- Ignored imports:
-  - `pypsa_app.backend.services.agent.client -> agent.loop`
-  - `pypsa_app.backend.services.agent.client -> agent.title`
-  - `pypsa_app.backend.services.agent.client -> agent.decide`
 
 ### contract-standalone
 
