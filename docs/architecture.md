@@ -2,6 +2,94 @@
 
 Generated from module docstrings and feature-barrel comments; regenerate with `uv run python scripts/generate_architecture_docs.py`.
 
+## Import contracts
+
+### backend-layers
+
+- Type: `layers`
+- Layers, highest first:
+  1. `pypsa_app.backend.api`
+  2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
+  3. `pypsa_app.backend.kernel`
+  4. `pypsa_app.backend.process : pypsa_app.backend.utils`
+- Ignored imports:
+  - `pypsa_app.backend.models -> pypsa_app.backend.services.runs.record`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat`
+
+### lower-layers-never-see-fastapi
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`
+- Forbidden: `fastapi`, `pypsa_app.backend.api`
+
+### only-record-imports-datarecord
+
+- Type: `forbidden`
+- Source: `pypsa_app`, `agent`, `runner`
+- Forbidden: `datarecord`
+- Ignored imports:
+  - `pypsa_app.backend.kernel.record -> datarecord`
+
+### runner-standalone
+
+- Type: `forbidden`
+- Source: `runner`
+- Forbidden: `pypsa_app`, `agent`
+
+### runner-toolkit
+
+- Type: `forbidden`
+- Source: `pypsa_app`, `agent`
+- Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
+- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.snakemake_args`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
+- Ignored imports:
+  - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
+  - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
+  - `pypsa_app.backend.services.runs.compute.local -> runner.config`
+
+### backend-imports-agent-via-contract
+
+- Type: `forbidden`
+- Source: `pypsa_app`
+- Forbidden: `agent`
+- Ignored imports:
+  - `pypsa_app.backend.services.agent.client -> agent.loop`
+  - `pypsa_app.backend.services.agent.client -> agent.contract`
+  - `pypsa_app.backend.services.agent.client -> agent.executor`
+  - `pypsa_app.backend.services.agent.client -> agent.figure_run`
+  - `pypsa_app.backend.services.agent.client -> agent.cell_run`
+  - `pypsa_app.backend.services.agent.client -> agent.title`
+  - `pypsa_app.backend.services.agent.client -> agent.decide`
+  - `pypsa_app.backend.services.agent.retitle -> agent.contract`
+  - `pypsa_app.backend.services.agent.skills -> agent.contract`
+  - `pypsa_app.backend.services.agent.turn_spec -> agent.contract`
+  - `pypsa_app.backend.services.agent.turns -> agent.contract`
+  - `pypsa_app.backend.errors -> agent.contract`
+  - `pypsa_app.backend.referee.citations -> agent.knowledge`
+
+### agent-standalone
+
+- Type: `forbidden`
+- Source: `agent`
+- Forbidden: `pypsa_app`
+
+### service-domains
+
+- Type: `layers`
+- Containers: `pypsa_app.backend.services`
+- Layers, highest first:
+  1. `projects | map`
+  2. `runs | networks | statistics`
+- Ignored imports:
+  - `pypsa_app.backend.models -> pypsa_app.backend.services.runs.record`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads`
+  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat`
+  - `pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors`
+  - `pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.services.agent.monitors`
+
 ## src/pypsa_app
 
 ### src/pypsa_app
@@ -31,6 +119,7 @@ PyPSA App
 
 ### src/pypsa_app/backend/api
 
+- `backchannel_deps.py`: Turn-token dependencies every agent back-channel route takes.
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The two exception handlers every deployment answers errors through.
 
@@ -75,7 +164,6 @@ Agent routes (chat sessions and the service back-channel).
 Endpoints the agent service calls with a turn token.
 
 - `artifacts.py`: Agent session artifact read/write/edit.
-- `auth.py`: Shared turn-token dependency for the agent back-channel routes.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
@@ -111,6 +199,14 @@ Filter AST + SQLAlchemy evaluator for list endpoints.
 
 - `ast.py`: Filter Abstract Syntax Tree (AST) schema.
 - `sqla.py`: Translate a FilterAst into a SQLAlchemy boolean expression.
+
+### src/pypsa_app/backend/kernel
+
+The kernel layer below the service domains: workdir paths, layout, record.
+
+- `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
+- `record.py`: The app's only door to `datarecord`.
+- `workdir.py`: Project workdir store, the one module that owns workdir paths.
 
 ### src/pypsa_app/backend/observability
 
@@ -164,7 +260,6 @@ Pydantic schemas for API request/response models.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
-- `record.py`: The app's only door to `datarecord`.
 - `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus the parser that finds them in a document.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
 - `report_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
@@ -208,7 +303,7 @@ The map lens: what is lens-specific and nothing shared.
 
 ### src/pypsa_app/backend/services/networks
 
-Network import, registration, loading and the read-only query door.
+Network import, loading, promotion and the read-only query door.
 
 - `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `importer.py`: Converting a source file into a record and filing the row for it.
@@ -216,7 +311,6 @@ Network import, registration, loading and the read-only query door.
 - `load.py`: Loading a `pypsa.Network` back out of a record.
 - `promote.py`: Promoting a produced workdir network file, shared by both promote routes.
 - `queries.py`: Listing, filtering, and deleting network rows.
-- `registration.py`: Registering a network file that already lives on the user's own disk.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `uploads.py`: Streaming an incoming network file to disk under a size limit.
 
@@ -236,16 +330,14 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 
 ### src/pypsa_app/backend/services/projects
 
-Project lifecycle: creation, membership, registry, workdir and workflow.
+Project lifecycle: creation, membership, registry, git and workflow.
 
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
-- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
+- `file_registration.py`: Registering a network file that already lives on the user's own disk.
 - `git.py`: Read-only git access to a project's workflow clone.
-- `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
-- `workdir.py`: Project workdir store, the one module that owns workdir paths.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
 
 ### src/pypsa_app/backend/services/runs
@@ -256,6 +348,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
+- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `control.py`: Cancel and delete for a run: settle the row, then stop the job.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
 - `failures.py`: Summarises a failed run's jobs for the assistant.

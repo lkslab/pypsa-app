@@ -8,10 +8,15 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_active_user, get_db, viewable_network
+from pypsa_app.backend.api.deps import (
+    get_active_user,
+    get_db,
+    get_viewable_network_or_404,
+    viewable_network,
+)
 from pypsa_app.backend.api.utils.plots import to_render_response
 from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
@@ -56,9 +61,7 @@ def post_plot_render(
     the record. `render_plot`'s compute closure checks it instead, so the
     check only happens on a miss - see `RecordMissingError`.
     """
-    network = viewable_network(db, user, body.network_id)
-    if network is None:
-        raise HTTPException(404, "Network not found")
+    network = get_viewable_network_or_404(db, user, body.network_id)
 
     result = render_plot(Path(network.record_path), body.kind, body.params)
     return to_render_response(result, body.network_id)

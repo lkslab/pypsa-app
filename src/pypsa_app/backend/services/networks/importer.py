@@ -14,16 +14,16 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import UnsupportedSourceError
-from pypsa_app.backend.models import Network
-from pypsa_app.backend.services.networks.info import NetworkDbInfo, extract_network_info
-from pypsa_app.backend.services.record import (
+from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
+from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
     load_source_network,
     record_size,
     write_network_record,
 )
+from pypsa_app.backend.models import Network
+from pypsa_app.backend.services.networks.info import NetworkDbInfo, extract_network_info
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -47,7 +47,15 @@ def check_source_suffix(filename: str) -> str:
     return suffix
 
 
-def _apply_network_info(network: Network, info: NetworkDbInfo) -> None:
+def check_source_url(scheme: str, path: str | None) -> None:
+    """Refuse a non-http(s) scheme, then a path whose suffix is no source format."""
+    if scheme not in {"http", "https"}:
+        msg = "URL must use http or https"
+        raise DomainError(msg)
+    check_source_suffix(PurePosixPath(path or "").name)
+
+
+def apply_network_info(network: Network, info: NetworkDbInfo) -> None:
     """Copy extracted metadata onto a row and stamp the update history."""
     network.name = info["name"]
     network.dimensions = info["dimensions"]
@@ -88,7 +96,7 @@ def import_network_file(  # noqa: PLR0913
     n = load_source_network(file_path, display_name=original_filename)
     network_id = uuid.uuid4()
     target_dir = dest_dir or settings.networks_path / str(path_key)
-    dest = _write_record(n, target_dir, network_id)
+    dest = write_record(n, target_dir, network_id)
 
     try:
         network = Network(
@@ -100,7 +108,7 @@ def import_network_file(  # noqa: PLR0913
             record_size=record_size(dest),
             source_path=source_path,
         )
-        _apply_network_info(network, extract_network_info(n))
+        apply_network_info(network, extract_network_info(n))
         db.add(network)
         db.flush()
     except Exception:
@@ -125,7 +133,7 @@ def commit_imported_network(db: Session, network: Network) -> None:
         raise
 
 
-def _write_record(n: pypsa.Network, target_dir: Path, network_id: uuid.UUID) -> Path:
+def write_record(n: pypsa.Network, target_dir: Path, network_id: uuid.UUID) -> Path:
     """Write ``n`` as the record directory `target_dir/network_id`."""
     target_dir.mkdir(parents=True, exist_ok=True)
     dest = target_dir / str(network_id)

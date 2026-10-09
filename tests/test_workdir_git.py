@@ -10,6 +10,11 @@ from pathlib import Path
 
 import pytest
 
+from pypsa_app.backend.kernel.workdir import (
+    app_dir,
+    has_workflow,
+    project_dir,
+)
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import GitError, run_git
 from pypsa_app.backend.services.projects.git import (
@@ -24,11 +29,6 @@ from pypsa_app.backend.services.projects.git import (
     origin_url,
     show_file,
     snapshot_tree,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    app_dir,
-    has_workflow,
-    project_dir,
 )
 from pypsa_app.backend.settings import settings
 from runner.control import APP_DIR

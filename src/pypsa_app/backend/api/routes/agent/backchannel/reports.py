@@ -7,11 +7,12 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
+from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     require_editor,
 )
+from pypsa_app.backend.api.deps import get_db
+from pypsa_app.backend.kernel.workdir import read_report_file
 from pypsa_app.backend.schemas.agent import (
     AgentReportEdit,
     AgentReportResponse,
@@ -24,7 +25,6 @@ from pypsa_app.backend.services.agent.session_report import (
     save_session_report,
     session_report,
 )
-from pypsa_app.backend.services.projects.workdir import read_report_file
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Report

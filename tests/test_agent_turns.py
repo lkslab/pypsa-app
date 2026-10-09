@@ -23,6 +23,7 @@ from agent.loop import turn_events
 from agent.tools import agent as agent_instance
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -58,7 +59,6 @@ from pypsa_app.backend.services.agent.turn_spec import (
     build_turn_request as _build_turn_request,
 )
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
-from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import make_turn_spec

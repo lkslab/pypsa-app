@@ -7,10 +7,9 @@ this hides that async surface behind one private event loop rather than an
 `asyncio.run` per call, which would tear down and rebuild the loop (and,
 for a real transport, whatever it holds open) on every single method call.
 
-The only module under `pypsa_app` allowed to import `runner.backend`,
-`runner.transports` or `runner.config` (the `runner-internals-confined`
-import-linter contract). Everywhere else reaches runner only through the
-`ComputeBackend` seam.
+The only module under `pypsa_app` allowed to import runner's forbidden
+internals (the `runner-toolkit` import-linter contract lists them).
+Everywhere else reaches runner only through the `ComputeBackend` seam.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.projects.workdir import snakemake_cache_dir
+from pypsa_app.backend.kernel.workdir import snakemake_cache_dir
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,

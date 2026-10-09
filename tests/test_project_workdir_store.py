@@ -21,11 +21,7 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
-from pypsa_app.backend.models import Project, Run, RunStatus, User
-from pypsa_app.backend.services.networks.guest_stat import guest_symlink_target
-from pypsa_app.backend.services.networks.queries import delete_network_and_record
-from pypsa_app.backend.services.projects.project import delete_project_cascade
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     SESSION_RUNS_DIR,
     SNAKEMAKE_CACHE_DIR,
     RunInProgressError,
@@ -50,6 +46,10 @@ from pypsa_app.backend.services.projects.workdir import (
     under_projects_root,
     write_workdir_file,
 )
+from pypsa_app.backend.models import Project, Run, RunStatus, User
+from pypsa_app.backend.services.networks.guest_stat import guest_symlink_target
+from pypsa_app.backend.services.networks.queries import delete_network_and_record
+from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError

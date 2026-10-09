@@ -16,6 +16,7 @@ from agent.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
 from agent.tools import run_config_impl
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import workflow as workflow_route
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -26,7 +27,6 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
-from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.projects.workflow import WorkflowStatusInfo
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token

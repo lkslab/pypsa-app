@@ -16,13 +16,13 @@ from prefect import flow
 from prefect.client.orchestration import get_client
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.agent.workflow_configs import project_workflow_configs
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
     has_workflow,
     project_dir,
 )
+from pypsa_app.backend.models import Project
+from pypsa_app.backend.services.agent.workflow_configs import project_workflow_configs
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     WorkflowRequestError,

@@ -10,9 +10,8 @@ from collections.abc import AsyncIterator
 from functools import partial
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
@@ -22,13 +21,9 @@ from pypsa_app.backend.api.deps import (
     resolve_access,
     resolve_body_project,
 )
-from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import (
-    DEFAULT_SESSION_NAME,
-    AgentMessage,
     AgentSession,
     ProjectRole,
-    TitleSource,
     User,
 )
 from pypsa_app.backend.schemas.agent import (
@@ -46,13 +41,21 @@ from pypsa_app.backend.services.agent.artifacts import (
     check_artifacts,
     peek_artifact,
 )
-from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
     delete_agent_session,
+    get_own_session,
+    get_session_message,
+    list_own_sessions,
     live_message_ids,
+)
+from pypsa_app.backend.services.agent.session import (
+    create_session as create_session_row,
+)
+from pypsa_app.backend.services.agent.session import (
+    update_session as update_session_row,
 )
 from pypsa_app.backend.services.agent.session_report import bound_report_id
 from pypsa_app.backend.services.agent.turn_open import (
@@ -67,29 +70,11 @@ from pypsa_app.backend.services.agent.versions import (
     version_fields,
 )
 from pypsa_app.backend.services.feedback import ratings_for_session
-from pypsa_app.backend.services.projects.workdir import create_session_dir
+from pypsa_app.backend.services.figure_bundles import FigureNotFoundError
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-def _own_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession:
-    """The session, 404 unless the caller created it.
-
-    Ownership is private even to an admin. Admin listing and delete live in
-    ``routes/admin/sessions.py`` instead.
-    """
-    session = db.get(AgentSession, session_id)
-    if session is None or session.user_id != user.id:
-        raise HTTPException(404, "Session not found")
-    return session
-
-
-def _validated_model(db: Session, model: str | None) -> str | None:
-    if model is not None and model not in agent_capability(db).models:
-        raise HTTPException(422, "Model is not in the allowed list")
-    return model
 
 
 def _session_response(db: Session, session: AgentSession) -> AgentSessionResponse:
@@ -111,13 +96,7 @@ def list_sessions(
     user: Annotated[User, Depends(get_active_user)],
     filter_q: Annotated[str | None, Query(description="JSON filter AST")] = None,
 ) -> list[AgentSessionResponse]:
-    query = select(AgentSession).where(AgentSession.user_id == user.id)
-    query = apply_filter_to_query(
-        query,
-        filter_q,
-        {"project": FieldSpec(AgentSession.project_id, project_coercer)},
-    )
-    sessions = list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
+    sessions = list_own_sessions(db, user, filter_q)
     session_ids = [s.id for s in sessions]
     monitors_by_session = active_monitors(db, session_ids)
     live_ids = live_message_ids(db, session_ids)
@@ -136,7 +115,7 @@ def get_session(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSessionResponse:
-    session = _own_session(db, user, session_id)
+    session = get_own_session(db, user, session_id)
     return _session_response(db, session)
 
 
@@ -165,23 +144,7 @@ def create_session(
         if body.report_id is not None
         else None
     )
-    session = AgentSession(
-        user_id=user.id,
-        name=body.name,
-        title_source=(
-            TitleSource.DERIVED
-            if body.name == DEFAULT_SESSION_NAME
-            else TitleSource.USER
-        ),
-        model=_validated_model(db, body.model),
-        project_id=project.id,
-        instructions=body.instructions or None,
-        report_id=report_id,
-    )
-    db.add(session)
-    db.commit()
-    db.refresh(session)
-    create_session_dir(project, session.id)
+    session = create_session_row(db, user, project, body, report_id)
     return _session_response(db, session)
 
 
@@ -192,21 +155,8 @@ def update_session(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSessionResponse:
-    session = _own_session(db, user, session_id)
-    # A null name means nothing here, so only a real value renames.
-    if "name" in body.model_fields_set and body.name is not None:
-        session.name = body.name
-        session.title_source = TitleSource.USER
-    # Presence, not the value. A null model resets to the default, but an
-    # omitted one must survive a patch that only renames or edits instructions.
-    if "model" in body.model_fields_set:
-        session.model = _validated_model(db, body.model)
-    # Presence, not the value, mirroring model. Omitted leaves it alone, null
-    # or blank clears it.
-    if "instructions" in body.model_fields_set:
-        session.instructions = body.instructions or None
-    db.commit()
-    db.refresh(session)
+    session = get_own_session(db, user, session_id)
+    session = update_session_row(db, session, body)
     return _session_response(db, session)
 
 
@@ -219,7 +169,7 @@ async def delete_session(
 ) -> None:
     """Async so task.cancel() runs on the event loop that owns the task,
     same reason as the cancel route above."""
-    delete_agent_session(_own_session(db, user, session_id), db, turns)
+    delete_agent_session(get_own_session(db, user, session_id), db, turns)
 
 
 @router.get("/sessions/{session_id}/messages")
@@ -233,7 +183,7 @@ def list_messages(
     In local mode ``ratings_for_session`` returns an empty dict (no
     ``Feedback`` row can exist there), so no mode branch is needed.
     """
-    session = _own_session(db, user, session_id)
+    session = get_own_session(db, user, session_id)
     ratings = ratings_for_session(db, user, session_id)
     responses = []
     versions = version_fields(session)
@@ -259,10 +209,10 @@ def get_agent_figure(
     or SVG cannot read the app's cookies or DOM. SVG needs the same sandbox
     as HTML since a directly opened SVG runs its scripts too.
     """
-    session = _own_session(db, user, session_id)
+    session = get_own_session(db, user, session_id)
     path = figure_path(session.project, session.id, figure_id)
     if not path.is_file():
-        raise HTTPException(404, "Figure not found")
+        raise FigureNotFoundError
     media_type = FIGURE_MEDIA[path.suffix]
     headers = {
         "Content-Disposition": "inline",
@@ -284,7 +234,7 @@ def check_session_artifacts(
     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
     an artifact name.
     """
-    return check_artifacts(db, _own_session(db, user, session_id))
+    return check_artifacts(db, get_own_session(db, user, session_id))
 
 
 @router.get("/sessions/{session_id}/artifacts/{name}")
@@ -299,7 +249,7 @@ def get_session_artifact(
     Unlike the model's own back-channel read, an observer leaves no trace.
     A fresh specs.yaml stays unwritten.
     """
-    session = _own_session(db, user, session_id)
+    session = get_own_session(db, user, session_id)
     content = peek_artifact(session, name)
     return ArtifactContent(name=name, content=content)
 
@@ -321,7 +271,7 @@ async def post_message(
     Starting a turn demands EDITOR on the session's project, not just
     ownership. A caller demoted to viewer since the session was created still
     owns the session but gets 403 here."""
-    session = _own_session(db, user, session_id)
+    session = get_own_session(db, user, session_id)
     resolve_access(
         user,
         session.project,
@@ -349,7 +299,7 @@ async def regenerate_message(
 ) -> TurnStartedResponse:
     """Answer the session's last prompt again as a new version of its last
     reply. Async for the same reason as `post_message`."""
-    session = _own_session(db, user, session_id)
+    session = get_own_session(db, user, session_id)
     resolve_access(
         user,
         session.project,
@@ -375,7 +325,7 @@ def put_active_version(
     user: Annotated[User, Depends(get_active_user)],
 ) -> Response:
     """Switch the last reply to its ``body.index``-th completed version."""
-    session = _own_session(db, user, session_id)
+    session = get_own_session(db, user, session_id)
     resolve_access(
         user,
         session.project,
@@ -400,10 +350,7 @@ def stream_events(
     A live row always has a buffer, reserved before the row commits, so no
     buffer means a finished turn or a restart orphan the boot heal settles.
     """
-    _own_session(db, user, session_id)
-    row = db.get(AgentMessage, message)
-    if row is None or row.session_id != session_id or row.role != "assistant":
-        raise HTTPException(404, "Message not found")
+    get_session_message(db, get_own_session(db, user, session_id), message)
 
     buffer = turns.get_buffer(message)
 
@@ -425,6 +372,6 @@ async def cancel(
     turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> dict[str, bool]:
     """Async so task.cancel() runs on the event loop that owns the task."""
-    session = _own_session(db, user, session_id)
+    session = get_own_session(db, user, session_id)
     cancelled = cancel_session_turns(session, turns)
     return {"cancelled": cancelled}

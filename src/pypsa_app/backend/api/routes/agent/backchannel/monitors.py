@@ -6,14 +6,17 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
+from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
 )
-from pypsa_app.backend.models import MonitorKind, Run
+from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.agent import AgentMonitorArm, MonitorResponse
-from pypsa_app.backend.services.agent.monitors import arm_by_subject, to_response
+from pypsa_app.backend.services.agent.monitors import (
+    arm_by_subject,
+    monitor_run_status,
+    to_response,
+)
 
 router = APIRouter()
 
@@ -36,11 +39,7 @@ def create_agent_monitor(
         subject_id=body.subject_id,
         timeout=timedelta(seconds=body.timeout) if body.timeout is not None else None,
     )
-    run_status = None
-    if monitor.kind == MonitorKind.RUN:
-        run = db.get(Run, monitor.subject_id)
-        run_status = run.status if run is not None else None
-    return to_response(monitor, run_status)
+    return to_response(monitor, monitor_run_status(db, monitor))
 
 
 __all__ = ["router"]

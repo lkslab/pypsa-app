@@ -32,6 +32,7 @@ from pypsa_app.backend.schemas.feedback import (
     FeedbackResponse,
     RatingRequest,
 )
+from pypsa_app.backend.services.agent.session import get_own_session
 from pypsa_app.backend.services.agent.versions import active_messages
 
 SNAPSHOT_MAX_BYTES = 256_000
@@ -58,15 +59,6 @@ def coerce_kind(s: str) -> str:
 
 
 _FEEDBACK_FIELD_MAP: FieldMap = {"kind": FieldSpec(Feedback.kind, coerce_kind)}
-
-
-def _own_session(db: Session, user: User, session_id: UUID) -> AgentSession:
-    """The session, 404 unless the caller created it. Private even to admins,
-    same rule as the agent routes' own `_own_session`."""
-    session = db.get(AgentSession, session_id)
-    if session is None or session.user_id != user.id:
-        raise FeedbackError(404, "Session not found")
-    return session
 
 
 def _truncate_parts(value: Any) -> Any:
@@ -137,7 +129,7 @@ def rate_message(
     caught here to fall back onto the update path against the row the winner
     just committed, same pattern as `services/users.py`'s `create_user`.
     """
-    session = _own_session(db, user, session_id)
+    session = get_own_session(db, user, session_id)
     message = db.get(AgentMessage, message_id)
     if message is None or message.session_id != session.id:
         raise FeedbackError(404, "Message not found")
@@ -175,7 +167,7 @@ def clear_rating(db: Session, user: User, session_id: UUID, message_id: UUID) ->
     """Delete the caller's rating on a message. 404 if the message doesn't
     exist or isn't in this session, the same check `rate_message` makes;
     once past that, DELETE stays 204 whether or not a rating row exists."""
-    session = _own_session(db, user, session_id)
+    session = get_own_session(db, user, session_id)
     message = db.get(AgentMessage, message_id)
     if message is None or message.session_id != session.id:
         raise FeedbackError(404, "Message not found")

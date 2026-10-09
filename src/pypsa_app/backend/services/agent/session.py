@@ -7,12 +7,22 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
+from sqlalchemy.orm import joinedload
 
-from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
+from pypsa_app.backend.errors import DomainError, NotFoundError
+from pypsa_app.backend.filters import (
+    FieldMap,
+    FieldSpec,
+    apply_filter_to_query,
+    project_coercer,
+)
+from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
+    DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
     MessageStatus,
+    Project,
     TitleSource,
     utcnow,
 )
@@ -21,6 +31,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
+from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.versions import active_messages
 
 if TYPE_CHECKING:
@@ -30,7 +41,9 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.models import User
     from pypsa_app.backend.pagination import FilteredListParams
+    from pypsa_app.backend.schemas.agent import AgentSessionCreate, AgentSessionUpdate
     from pypsa_app.backend.services.agent.turns import TurnRegistry
 
 logger = logging.getLogger(__name__)
@@ -220,3 +233,104 @@ def live_message_ids(
         )
     ).all()
     return dict(cast("Sequence[tuple[uuid.UUID, uuid.UUID]]", rows))
+
+
+def get_own_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession:
+    """The session, 404 unless the caller created it.
+
+    Private even to an admin, who goes through ``get_session_for_admin``.
+    """
+    session = db.get(AgentSession, session_id)
+    if session is None or session.user_id != user.id:
+        msg = "Session not found"
+        raise NotFoundError(msg)
+    return session
+
+
+def get_session_for_admin(db: Session, session_id: uuid.UUID) -> AgentSession:
+    """Any session with its project's members eager-loaded, or a 404."""
+    session = db.scalars(
+        select(AgentSession)
+        .options(joinedload(AgentSession.project).selectinload(Project.members))
+        .where(AgentSession.id == session_id)
+    ).first()
+    if session is None:
+        msg = "Session not found"
+        raise NotFoundError(msg)
+    return session
+
+
+def list_own_sessions(
+    db: Session, user: User, filter_q: str | None
+) -> list[AgentSession]:
+    """The caller's own sessions, newest activity first, optionally filtered."""
+    query = apply_filter_to_query(
+        select(AgentSession).where(AgentSession.user_id == user.id),
+        filter_q,
+        {"project": FieldSpec(AgentSession.project_id, project_coercer)},
+    )
+    return list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
+
+
+def get_session_message(
+    db: Session, session: AgentSession, message_id: uuid.UUID
+) -> AgentMessage:
+    """One of the session's assistant messages, 404 for anything else."""
+    row = db.get(AgentMessage, message_id)
+    if row is None or row.session_id != session.id or row.role != "assistant":
+        msg = "Message not found"
+        raise NotFoundError(msg)
+    return row
+
+
+def validated_model(db: Session, model: str | None) -> str | None:
+    """``model`` unchanged when it is unset or on the allowed list, else 422."""
+    if model is not None and model not in agent_capability(db).models:
+        msg = "Model is not in the allowed list"
+        raise DomainError(msg, status_code=422)
+    return model
+
+
+def create_session(
+    db: Session,
+    user: User,
+    project: Project,
+    body: AgentSessionCreate,
+    report_id: uuid.UUID | None,
+) -> AgentSession:
+    """Persist a new session in ``project`` and create its session dir."""
+    session = AgentSession(
+        user_id=user.id,
+        name=body.name,
+        title_source=(
+            TitleSource.DERIVED
+            if body.name == DEFAULT_SESSION_NAME
+            else TitleSource.USER
+        ),
+        model=validated_model(db, body.model),
+        project_id=project.id,
+        instructions=body.instructions or None,
+        report_id=report_id,
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    create_session_dir(project, session.id)
+    return session
+
+
+def update_session(
+    db: Session, session: AgentSession, body: AgentSessionUpdate
+) -> AgentSession:
+    """Apply a patch. Only the fields the body actually carries are touched."""
+    if "name" in body.model_fields_set and body.name is not None:
+        session.name = body.name
+        session.title_source = TitleSource.USER
+    # Null resets the model to the default, an omitted field must survive.
+    if "model" in body.model_fields_set:
+        session.model = validated_model(db, body.model)
+    if "instructions" in body.model_fields_set:
+        session.instructions = body.instructions or None
+    db.commit()
+    db.refresh(session)
+    return session

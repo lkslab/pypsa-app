@@ -1,0 +1,137 @@
+"""Fail when a route module does ORM or session work.
+
+Reports ``path:line: rule`` for ``sqlalchemy-import`` (anything but
+``from sqlalchemy.orm import Session``) and ``session-call`` (an attribute call
+on a ``Session`` parameter, or any attribute access on one, which also catches
+bound methods like ``db.add`` and aliases like ``s = db``). Scans
+``api/routes`` by default. Stdlib only.
+"""
+
+from __future__ import annotations
+
+import ast
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+ROUTES_DIR = (
+    Path(__file__).resolve().parent.parent
+    / "src"
+    / "pypsa_app"
+    / "backend"
+    / "api"
+    / "routes"
+)
+
+
+def _is_session(annotation: ast.expr | None) -> bool:
+    """True for ``Session``, ``orm.Session`` and ``Annotated[Session, ...]``."""
+    if annotation is None:
+        return False
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        try:
+            annotation = ast.parse(annotation.value, mode="eval").body
+        except SyntaxError:
+            return False
+    if isinstance(annotation, ast.Name):
+        return annotation.id == "Session"
+    if isinstance(annotation, ast.Attribute):
+        return annotation.attr == "Session"
+    if isinstance(annotation, ast.Subscript):
+        base = annotation.value
+        name = base.id if isinstance(base, ast.Name) else getattr(base, "attr", "")
+        if name == "Annotated":
+            inner = annotation.slice
+            first = inner.elts[0] if isinstance(inner, ast.Tuple) else inner
+            return _is_session(first)
+    return False
+
+
+def _session_params(func: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    args = func.args
+    every = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+    if args.vararg:
+        every.append(args.vararg)
+    if args.kwarg:
+        every.append(args.kwarg)
+    return {a.arg for a in every if _is_session(a.annotation)}
+
+
+def _arg_names(args: ast.arguments) -> set[str]:
+    every = [*args.posonlyargs, *args.args, *args.kwonlyargs]
+    if args.vararg:
+        every.append(args.vararg)
+    if args.kwarg:
+        every.append(args.kwarg)
+    return {a.arg for a in every}
+
+
+def _with_aliases(body: ast.AST, sessions: frozenset[str]) -> frozenset[str]:
+    """Add names bound by plain ``name = <session name>`` assignments in ``body``."""
+    found = set(sessions)
+    changed = True
+    while changed:
+        changed = False
+        for sub in ast.walk(body):
+            if isinstance(sub, ast.Assign):
+                targets, value = sub.targets, sub.value
+            elif isinstance(sub, (ast.AnnAssign, ast.NamedExpr)) and sub.value:
+                targets, value = [sub.target], sub.value
+            else:
+                continue
+            if isinstance(value, ast.Name) and value.id in found:
+                for target in targets:
+                    if isinstance(target, ast.Name) and target.id not in found:
+                        found.add(target.id)
+                        changed = True
+    return frozenset(found)
+
+
+def _walk(node: ast.AST, sessions: frozenset[str]) -> Iterator[tuple[int, str]]:
+    """Yield violations, carrying session parameter names into nested scopes."""
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            if alias.name.split(".")[0] == "sqlalchemy":
+                yield node.lineno, "sqlalchemy-import"
+    elif isinstance(node, ast.ImportFrom):
+        if (node.module or "").split(".")[0] == "sqlalchemy" and not (
+            node.module == "sqlalchemy.orm"
+            and all(a.name == "Session" for a in node.names)
+        ):
+            yield node.lineno, "sqlalchemy-import"
+    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        # A parameter shadows an outer session name unless it is one itself.
+        sessions = frozenset((sessions - _arg_names(node.args)) | _session_params(node))
+        sessions = _with_aliases(node, sessions)
+    elif isinstance(node, ast.Lambda):
+        sessions = sessions - _arg_names(node.args)
+    elif (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id in sessions
+    ):
+        yield node.lineno, "session-call"
+    for child in ast.iter_child_nodes(node):
+        yield from _walk(child, sessions)
+
+
+def check(path: Path) -> list[str]:
+    tree = ast.parse(path.read_text(), filename=str(path))
+    return [
+        f"{path}:{line}: {rule}" for line, rule in sorted(set(_walk(tree, frozenset())))
+    ]
+
+
+def main(argv: list[str]) -> int:
+    paths = [Path(a) for a in argv] or sorted(ROUTES_DIR.rglob("*.py"))
+    violations = [v for p in paths for v in check(p)]
+    for v in violations:
+        print(v)  # noqa: T201
+    return 1 if violations else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

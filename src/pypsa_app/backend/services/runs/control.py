@@ -19,8 +19,8 @@ from prefect.states import Cancelling
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import Run, RunStatus
-from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.callback import send_pending

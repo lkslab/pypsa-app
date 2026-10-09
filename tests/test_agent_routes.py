@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, object_session
 
 from agent.errors import ErrorCode
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
     workflow as agent_workflow_module,
@@ -24,6 +25,13 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.workdir import (
+    create_session_dir,
+    project_dir,
+    read_report_file,
+    session_dir,
+)
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -58,18 +66,11 @@ from pypsa_app.backend.services.agent.artifacts import (
 )
 from pypsa_app.backend.services.agent.session_report import save_session_report
 from pypsa_app.backend.services.agent.turn_open import open_spec
-from pypsa_app.backend.services.projects.workdir import (
-    create_session_dir,
-    project_dir,
-    read_report_file,
-    session_dir,
-)
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     default_workflow_url,
     project_tag,
 )
-from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import control, storage
@@ -166,6 +167,7 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
             return session.get(User, stranger.id)
 
     other_app = FastAPI()
+    install_exception_handlers(other_app)
     other_app.include_router(agent_router, prefix=AGENT_PREFIX)
     other_app.dependency_overrides[get_current_user_optional] = _override
     # Shares the primary app's turn registry: a live buffer is process-global

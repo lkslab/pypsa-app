@@ -14,7 +14,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.services.record import (
+from pypsa_app.backend.kernel.record import (
     CorruptRecordError,
     PeriodWeighting,
     RecordMeta,

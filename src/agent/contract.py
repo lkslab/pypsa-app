@@ -1,12 +1,8 @@
 """The one eager backend-to-agent import surface.
 
-`pypsa_app.backend` may import from the agent package eagerly (at module
-scope) only through this module. Everything else is either a lazy
-in-function import (`services/agent/client.py`'s local-mode transport) or one
-of referee/citations.py's two sanctioned edges, which resolve citations
-through the same knowledge loaders and policy registry as retrieval.
-`[tool.importlinter]`'s `backend-imports-agent-via-contract` contract in
-pyproject.toml enforces this, and this module is what makes it true.
+`pypsa_app.backend` imports the agent package eagerly through this module,
+bar the sanctioned edges the `backend-imports-agent-via-contract` contract in
+pyproject.toml (rendered in docs/architecture.md) lists as ignores.
 """
 
 from __future__ import annotations

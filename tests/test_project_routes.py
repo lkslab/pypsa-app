@@ -5,25 +5,33 @@ asserted through HTTP like the other resources. Anonymous gets 401, pending gets
 403, and someone else's private project 404 rather than 403.
 """
 
+import asyncio
 import json
 import logging
 import threading
 import uuid
 from datetime import timedelta
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy import text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 import pypsa_app.backend.api.routes.projects as projects_module
 from agent.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import (
+    project_dir,
+    project_figure_dir,
+    report_file_path,
+    write_report_file,
+)
 from pypsa_app.backend.models import (
     AgentSession,
     Network,
@@ -40,13 +48,8 @@ from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.figure_bundles import FigureMeta, create_bundle
 from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
-from pypsa_app.backend.services.projects.workdir import (
-    project_dir,
-    project_figure_dir,
-    report_file_path,
-    write_report_file,
-)
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     clone_workflow,
@@ -850,6 +853,50 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
         assert fresh.get(Project, project_id) is None
     assert not network_record.exists()
     assert not project_workdir.exists()
+
+
+def _explode_after_delete(monkeypatch: pytest.MonkeyPatch) -> None:
+    def explode(doomed: Project) -> None:
+        session = object_session(doomed)
+        assert session is not None
+        session.delete(doomed)
+        msg = "disk gone"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(project_service, "delete_project_dir", explode)
+
+
+def test_delete_failing_mid_cascade_answers_500_with_request_id(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = add_project(db, admin_user(db))
+    project_id = project.id
+    _explode_after_delete(monkeypatch)
+
+    res = TestClient(app, raise_server_exceptions=False).delete(
+        f"/projects/{project_id}"
+    )
+
+    assert res.status_code == 500
+    body = res.json()
+    assert body["detail"] == "An internal server error occurred"
+    assert "request_id" in body
+    with new_session() as fresh:
+        assert fresh.get(Project, project_id) is not None
+
+
+def test_delete_cascade_rolls_back_pending_state_on_failure(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = add_project(db, admin_user(db))
+    _explode_after_delete(monkeypatch)
+
+    with pytest.raises(RuntimeError, match="disk gone"):
+        asyncio.run(project_service.delete_project_cascade(project, db, MagicMock()))
+
+    assert not db.deleted
+    assert not db.new
+    assert not db.dirty
 
 
 def test_delete_of_a_registered_project_still_removes_its_report_files(

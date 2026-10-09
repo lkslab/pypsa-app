@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
+from pypsa_app.backend.kernel.workdir import session_dir
 from pypsa_app.backend.services.networks.uploads import stream_to_file_with_limit
-from pypsa_app.backend.services.projects.workdir import session_dir
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

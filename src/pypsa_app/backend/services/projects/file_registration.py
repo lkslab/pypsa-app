@@ -18,16 +18,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.models import Network, ProjectMember, ProjectRole
-from pypsa_app.backend.services.networks.importer import (
-    _apply_network_info,
-    _write_record,
-    import_network_file,
-)
-from pypsa_app.backend.services.networks.info import extract_network_info
-from pypsa_app.backend.services.projects.project import create_project
-from pypsa_app.backend.services.projects.workdir import delete_project_dir
-from pypsa_app.backend.services.record import (
+from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
     RecordError,
@@ -35,6 +26,15 @@ from pypsa_app.backend.services.record import (
     load_source_network,
     record_size,
 )
+from pypsa_app.backend.kernel.workdir import delete_project_dir
+from pypsa_app.backend.models import Network, ProjectMember, ProjectRole
+from pypsa_app.backend.services.networks.importer import (
+    apply_network_info,
+    import_network_file,
+    write_record,
+)
+from pypsa_app.backend.services.networks.info import extract_network_info
+from pypsa_app.backend.services.projects.project import create_project
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -174,7 +174,7 @@ def _refresh_registered_network(network: Network, path: Path) -> Path:
     follows fails. A failure before that return drops it here.
     """
     n = load_source_network(path)
-    dest = _write_record(n, Path(network.record_path).parent, uuid.uuid4())
+    dest = write_record(n, Path(network.record_path).parent, uuid.uuid4())
     try:
         info = extract_network_info(n)
         size = record_size(dest)
@@ -184,7 +184,7 @@ def _refresh_registered_network(network: Network, path: Path) -> Path:
     network.filename = path.name
     network.record_path = str(dest)
     network.record_size = size
-    _apply_network_info(network, info)
+    apply_network_info(network, info)
     return dest
 
 

@@ -6,11 +6,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
+from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     require_editor,
 )
+from pypsa_app.backend.api.deps import get_db
+from pypsa_app.backend.kernel.workdir import SESSION_RUNS_DIR
 from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.schemas.agent import (
     AgentBundleSubmitRequest,
@@ -22,7 +23,6 @@ from pypsa_app.backend.services.agent.bundle import (
     submit_bundle,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.projects.workdir import SESSION_RUNS_DIR
 from pypsa_app.backend.services.runs.access import get_user_backends, select_backend
 
 logger = logging.getLogger(__name__)

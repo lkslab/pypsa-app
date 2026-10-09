@@ -147,8 +147,20 @@ def login(db: Session, body: LoginRequest) -> User:
     if user.status == UserStatus.DISABLED:
         raise AuthError(403, "disabled")
 
+    record_login(db, user)
+    return user
+
+
+def record_login(db: Session, user: User) -> None:
+    """Stamp the user's last login and commit it."""
     user.update_last_login()
     db.commit()
+
+
+def require_signed_in(user: User | None) -> User:
+    """The signed-in user, or a 401."""
+    if user is None:
+        raise AuthError(401, "Authentication required")
     return user
 
 

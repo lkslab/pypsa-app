@@ -38,8 +38,8 @@ import time
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.kernel.layout import escape_pattern
 from pypsa_app.backend.process.command import run_git
-from pypsa_app.backend.services.projects.layout import escape_pattern
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,

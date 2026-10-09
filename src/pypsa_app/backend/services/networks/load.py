@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.record import build_network
+from pypsa_app.backend.kernel.record import build_network
 
 if TYPE_CHECKING:
     from pathlib import Path

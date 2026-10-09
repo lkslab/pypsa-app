@@ -218,7 +218,18 @@ type = "layers"
 layers = [
     "pypsa_app.backend.api",
     "pypsa_app.backend.services : pypsa_app.backend.tasks",
+    "pypsa_app.backend.kernel",
     "pypsa_app.backend.process : pypsa_app.backend.utils",
+]
+ignore_imports = [
+    # genuinely wrong, removed by the phase-3 re-cut
+    "pypsa_app.backend.models -> pypsa_app.backend.services.runs.record",
+    # genuinely wrong, removed by the phase-3 re-cut
+    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer",
+    # genuinely wrong, removed by the phase-3 re-cut
+    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads",
+    # genuinely wrong, removed by the phase-3 re-cut
+    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat",
 ]
 
 [[tool.importlinter.contracts]]
@@ -241,7 +252,7 @@ name = "only-record-imports-datarecord"
 type = "forbidden"
 source_modules = ["pypsa_app", "agent", "runner"]
 forbidden_modules = ["datarecord"]
-ignore_imports = ["pypsa_app.backend.services.record -> datarecord"]
+ignore_imports = ["pypsa_app.backend.kernel.record -> datarecord"]
 
 [[tool.importlinter.contracts]]
 name = "runner-standalone"
@@ -250,18 +261,17 @@ source_modules = ["runner"]
 forbidden_modules = ["pypsa_app", "agent"]
 
 [[tool.importlinter.contracts]]
-name = "runner-internals-confined"
+name = "runner-toolkit"
 type = "forbidden"
-source_modules = ["pypsa_app"]
+source_modules = ["pypsa_app", "agent"]
 forbidden_modules = [
     "runner.backend",
-    "runner.transports",
     "runner.transport",
+    "runner.transports",
     "runner.config",
 ]
-# The local ComputeBackend adapter is the one module allowed to reach into
-# runner's own internals. Everywhere else speaks runner only through
-# the ComputeBackend protocol.
+# Everything else in runner is public by default; only the local ComputeBackend
+# adapter may reach the execution internals.
 ignore_imports = [
     "pypsa_app.backend.services.runs.compute.local -> runner.backend",
     "pypsa_app.backend.services.runs.compute.local -> runner.transport",
@@ -273,14 +283,7 @@ name = "backend-imports-agent-via-contract"
 type = "forbidden"
 source_modules = ["pypsa_app"]
 forbidden_modules = ["agent"]
-# The sanctioned backend->agent edges. agent.contract is the one eager import
-# surface (retitle.py, skills.py, turn_spec.py, turns.py, client.py, and errors.py for ErrorCode), client.py's local-mode
-# transport also takes agent.loop lazily (and agent.figure_run/agent.cell_run/
-# agent.executor to drive the shared script/cell runners in-process, and
-# agent.title and agent.decide to drive the session title generator and the
-# decision runner in-process), and
-# referee/citations.py resolves citations through the same knowledge loaders
-# as retrieval.
+# Sanctioned backend->agent edges; agent.contract is the eager surface, phase 2 prunes the rest.
 ignore_imports = [
     "pypsa_app.backend.services.agent.client -> agent.loop",
     "pypsa_app.backend.services.agent.client -> agent.contract",
@@ -298,94 +301,29 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "agent-imports-runner-public-only"
+name = "agent-standalone"
 type = "forbidden"
 source_modules = ["agent"]
-forbidden_modules = ["runner"]
-ignore_imports = [
-    # APP_DIR, the staging-path vocabulary for `stage_path`.
-    "agent.executor -> runner.control",
-    "agent.vm -> runner.control",
-    "agent.vm -> runner.vmhost",
-    "agent.vm -> runner.vmimage",
-    "agent.vm -> runner.vmguest",
-    "agent.vm -> runner.vmlaunch",
-    "agent.vm -> runner.caching",
-    # VmSettings, the VM host settings shared with the run transport.
-    "agent.* -> runner.settings",
-    # The snakemake tool shares the run path's extra_args parser.
-    "agent.exec_tools -> runner.snakemake_args",
-]
+forbidden_modules = ["pypsa_app"]
 
 [[tool.importlinter.contracts]]
-name = "service-packages-independent"
-type = "independence"
-modules = [
-    "pypsa_app.backend.services.statistics",
-    "pypsa_app.backend.services.map",
-    "pypsa_app.backend.services.runs",
-    "pypsa_app.backend.services.networks",
-    "pypsa_app.backend.services.projects",
-]
-# The delete cascade (project -> run control, project -> network queries) is
-# the one sanctioned cross-domain cycle. The workdir<->networks edges below
-# are the deliberate exceptions to an otherwise independent package. The
-# remaining lines are indirect bridges grimp resolves through modules outside
-# these five packages (services/agent, tasks, schemas/agent, backend.models),
-# orchestration and shared-infra layers that legitimately reach into more
-# than one domain, plus one TYPE_CHECKING-only edge.
+name = "service-domains"
+type = "layers"
+containers = ["pypsa_app.backend.services"]
+layers = ["projects | map", "runs | networks | statistics"]
 ignore_imports = [
-    "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.runs.control",
-    "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.networks.queries",
-    # The workflow clone holds the project's run lock for the length of the
-    # clone, the same one a run holds for the length of its launch.
-    "pypsa_app.backend.services.projects.workflow -> pypsa_app.backend.services.runs.limits",
-    "pypsa_app.backend.services.projects.workdir -> pypsa_app.backend.services.networks.importer",
-    "pypsa_app.backend.services.projects.workdir -> pypsa_app.backend.services.networks.uploads",
-    "pypsa_app.backend.services.projects.workdir -> pypsa_app.backend.services.networks.guest_stat",
-    "pypsa_app.backend.services.networks.queries -> pypsa_app.backend.services.projects.workdir",
-    "pypsa_app.backend.services.networks.promote -> pypsa_app.backend.services.projects.workdir",
-    "pypsa_app.backend.services.runs.control -> pypsa_app.backend.services.projects.workdir",
-    "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.services.projects.workdir",
-    "pypsa_app.backend.services.runs.reconcile -> pypsa_app.backend.services.projects.workdir",
-    "pypsa_app.backend.services.runs.compute.local -> pypsa_app.backend.services.projects.workdir",
-    "pypsa_app.backend.services.runs.failures -> pypsa_app.backend.services.projects.workdir",
-    "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.services.projects.config_snapshot",
-    "pypsa_app.backend.services.runs.compute.slurm_ssh -> pypsa_app.backend.services.projects.layout",
-    "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.metrics",
-    "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.time",
-    "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.sources",
-    "pypsa_app.backend.services.map.catalog -> pypsa_app.backend.services.statistics.support",
-    # TYPE_CHECKING-only: projects.project hints against BackendRegistry and
-    # ReportRunRegistry without importing either at runtime. The latter
-    # reaches runs.access through the turn payload's backends list.
-    "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.runs.backend_registry",
-    "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.report_runs",
-    # Report network links go through services/report.py, which reaches runs.access.
-    "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.report",
-    # backend.models is shared ORM infrastructure below all five packages.
-    # Run's failed_job property imports runs.record lazily (see its
-    # docstring) to avoid a cycle the other way, which still makes every
-    # projects/networks module that imports backend.models transitively
-    # reach runs.record.
+    # genuinely wrong, removed by the phase-3 re-cut
     "pypsa_app.backend.models -> pypsa_app.backend.services.runs.record",
-    # Prefect flows (tasks/dispatch.py, tasks/run_flow.py) and the agent
-    # services package (services/agent/session.py, monitors.py) are
-    # orchestration hubs that legitimately reach into every domain by design.
-    # Each internally fans out to several of the five packages, so the edge
-    # ignored here is the single point where one of the five hands off into
-    # the hub, not each of the hub's many internal destinations.
-    "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.agent.session",
-    "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.tasks.dispatch",
-    "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.tasks.run_flow",
+    # genuinely wrong, removed by the phase-3 re-cut
+    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer",
+    # genuinely wrong, removed by the phase-3 re-cut
+    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads",
+    # genuinely wrong, removed by the phase-3 re-cut
+    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat",
+    # genuinely wrong, removed by the phase-3 re-cut
     "pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors",
+    # genuinely wrong, removed by the phase-3 re-cut
     "pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.services.agent.monitors",
-    "pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.tasks.dispatch",
-    # A single-file registration files a stem-named project when none owns
-    # the path yet, mirroring a registered directory's own reattach, and
-    # deletes that project's workdir again if registering into it fails.
-    "pypsa_app.backend.services.networks.registration -> pypsa_app.backend.services.projects.project",
-    "pypsa_app.backend.services.networks.registration -> pypsa_app.backend.services.projects.workdir",
 ]
 
 [tool.ruff]
@@ -463,7 +401,10 @@ ignore = [
     'ANN',      # flake8-annotations
     'SLF001',   # private-member-access, tests legitimately reach into internals
 ]
-"src/pypsa_app/backend/api/**" = ['TID251']
+"src/pypsa_app/backend/api/deps.py" = ['TID251']
+"src/pypsa_app/backend/api/backchannel_deps.py" = ['TID251']
+"src/pypsa_app/backend/api/error_handlers.py" = ['TID251']
+"src/pypsa_app/backend/api/utils/**" = ['TID251']
 "src/pypsa_app/backend/main.py" = ['TID251']
 "src/pypsa_app/backend/auth/**" = ['TID251']
 "src/pypsa_app/backend/ratelimit.py" = ['TID251']

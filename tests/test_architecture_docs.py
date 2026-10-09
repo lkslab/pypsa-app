@@ -27,8 +27,20 @@ def _write_module(path: Path, docstring: str | None) -> None:
     path.write_text(body)
 
 
-def _scaffold(tmp_path: Path) -> None:
-    """A minimal tmp tree with the three Python roots and the frontend features root."""
+_MINIMAL_PYPROJECT = """
+[tool.importlinter]
+root_packages = ["pkg"]
+
+[[tool.importlinter.contracts]]
+name = "layered"
+type = "layers"
+layers = ["pkg.a", "pkg.b"]
+"""
+
+
+def _scaffold(tmp_path: Path, pyproject: str = _MINIMAL_PYPROJECT) -> None:
+    """A minimal tmp tree: the Python roots, the features root and a pyproject."""
+    (tmp_path / "pyproject.toml").write_text(pyproject)
     for py_root in PY_ROOTS:
         _write_module(tmp_path / py_root / "__init__.py", f"{py_root} package.")
     (tmp_path / FEATURES_ROOT).mkdir(parents=True, exist_ok=True)
@@ -102,3 +114,77 @@ def test_every_non_init_module_appears_exactly_once() -> None:
             seen.append(f"{current_dir}/{match.group(1)}")
 
     assert sorted(seen) == sorted(expected)
+
+
+_FORBIDDEN_PYPROJECT = """
+[tool.importlinter]
+root_packages = ["pkg"]
+
+[[tool.importlinter.contracts]]
+name = "toolkit-confined"
+type = "forbidden"
+source_modules = ["pkg.app"]
+forbidden_modules = ["pkg.lib.secret", "pkg.lib.hidden"]
+ignore_imports = [
+    "pkg.app.a -> pkg.lib.secret",
+]
+"""
+
+
+def test_contract_ignores_render_verbatim(tmp_path: Path) -> None:
+    _scaffold(tmp_path, _FORBIDDEN_PYPROJECT)
+    doc = generate_architecture_docs(root=tmp_path)
+    assert "## Import contracts" in doc
+    assert "toolkit-confined" in doc
+    assert "pkg.app.a -> pkg.lib.secret" in doc
+
+
+def test_added_ignore_changes_output(tmp_path: Path) -> None:
+    _scaffold(tmp_path, _FORBIDDEN_PYPROJECT)
+    before = generate_architecture_docs(root=tmp_path)
+    extended = _FORBIDDEN_PYPROJECT.replace(
+        '    "pkg.app.a -> pkg.lib.secret",\n',
+        '    "pkg.app.a -> pkg.lib.secret",\n    "pkg.app.b -> pkg.lib.hidden",\n',
+    )
+    _scaffold(tmp_path, extended)
+    after = generate_architecture_docs(root=tmp_path)
+    assert before != after
+    assert "pkg.app.b -> pkg.lib.hidden" in after
+
+
+def test_forbidden_contract_under_one_parent_renders_open_surface(
+    tmp_path: Path,
+) -> None:
+    _scaffold(tmp_path, _FORBIDDEN_PYPROJECT)
+    for name in ("secret", "hidden", "open_one"):
+        _write_module(tmp_path / "src" / "pkg" / "lib" / f"{name}.py", f"{name}.")
+    _write_module(tmp_path / "src" / "pkg" / "lib" / "__init__.py", "lib.")
+    _write_module(tmp_path / "src" / "pkg" / "lib" / "sub" / "__init__.py", "sub.")
+    doc = generate_architecture_docs(root=tmp_path)
+    assert "pkg.lib.open_one" in doc
+    assert "pkg.lib.sub" in doc
+    (surface,) = [ln for ln in doc.splitlines() if ln.startswith("- Open surface:")]
+    assert "pkg.lib.secret" not in surface
+    assert "pkg.lib.hidden" not in surface
+
+
+def test_real_runner_toolkit_open_surface_lists_public_modules() -> None:
+    doc = generate_architecture_docs(root=REPO_ROOT)
+    section = doc.split("### runner-toolkit", 1)[1].split("\n### ", 1)[0]
+    (surface,) = [ln for ln in section.splitlines() if ln.startswith("- Open surface:")]
+    assert "`runner.control`" in surface
+
+
+def test_unknown_contract_type_fails_fast(tmp_path: Path) -> None:
+    _scaffold(
+        tmp_path,
+        _FORBIDDEN_PYPROJECT.replace('type = "forbidden"', 'type = "independence"'),
+    )
+    with pytest.raises(ValueError, match="independence"):
+        generate_architecture_docs(root=tmp_path)
+
+
+def test_missing_contracts_section_fails_fast(tmp_path: Path) -> None:
+    _scaffold(tmp_path, "[project]\nname = 'x'\n")
+    with pytest.raises(ValueError, match="importlinter"):
+        generate_architecture_docs(root=tmp_path)

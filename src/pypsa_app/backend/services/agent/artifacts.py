@@ -12,6 +12,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import (
+    project_dir,
+    session_dir,
+)
 from pypsa_app.backend.models import RunStatus
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.config_static import check_config_static
@@ -25,10 +29,6 @@ from pypsa_app.backend.schemas.agent import AgentArtifactCheckResponse
 from pypsa_app.backend.services.agent.stage import (
     latest_bundle_run_id,
     session_stage,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    project_dir,
-    session_dir,
 )
 from pypsa_app.backend.settings import settings
 
