@@ -1,12 +1,13 @@
 """The guest env dicts, per-mount constructors, and quota and git-dir
 constants that make up the microVM guest environment shared by the run
-transport and the agent's VM runtime.
+transport and the per-call runtime (`runner.percall.vm`).
 
-Both `runner.transports.microvm` and `runner.percall.vm` import from here
-and compose their own mount tables out of these constructors, since which
-paths get mounted, and under what guest path, is caller-specific. `microsandbox`
-is imported eagerly here, as in `transports/microvm.py`, because both of this
-module's importers already depend on the `microvm` extra, unlike `vmimage.py`,
+The shared workdir triple (`isolated_workdir_mounts`) and the download-cache
+bind (`download_cache_mounts`) live here; shape-specific mount entries stay
+with each shape (`runner.transports.microvm`, `runner.percall.vm`).
+`microsandbox` is imported eagerly here, as in `transports/microvm.py`,
+because both of this module's importers already depend on the `microvm`
+extra, unlike `vmimage.py`,
 which stays import-light for settings and runner modules loaded in every
 install. `Sandbox.create` itself, and the boot probe built on it, live in
 `vmlaunch.py`, the one module that calls it.

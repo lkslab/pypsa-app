@@ -13,7 +13,6 @@ from http import HTTPStatus
 from typing import Any
 
 import httpx
-from pydantic import ValidationError
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.settings import settings
@@ -45,16 +44,13 @@ async def run_figure_script(request: FigureRunRequest) -> FigureRunResult:
     """Run one figure script: in-process in local mode, else POST to the
     execution host's `/figures/run` route."""
     if settings.is_local:
-        try:
-            return await run_figure_script_local(
-                LocalExecutor(),
-                script=request.script,
-                exec_config=request.exec,
-                project=request.project,
-                workdir_readonly=request.project.live_run_id is not None,
-            )
-        except ExecutorError as e:
-            raise ExecutionHostError(503, e.detail) from e
+        return await run_figure_script_local(
+            LocalExecutor(),
+            script=request.script,
+            exec_config=request.exec,
+            project=request.project,
+            workdir_readonly=request.project.live_run_id is not None,
+        )
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as http_client:
             response = await http_client.post(
@@ -71,7 +67,7 @@ async def run_figure_script(request: FigureRunRequest) -> FigureRunResult:
         raise ExecutionHostError(504, "Execution host request timed out") from e
     except httpx.TransportError as e:
         raise ExecutionHostError(502, "Execution host connection dropped") from e
-    except (ValueError, ValidationError) as e:
+    except ValueError as e:
         raise ExecutionHostError(502, "Execution host sent a malformed result") from e
 
 

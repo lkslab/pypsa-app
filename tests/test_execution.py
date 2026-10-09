@@ -96,25 +96,6 @@ async def test_run_figure_script_local_runs_a_real_script_through_local_executor
     }
 
 
-async def test_run_figure_script_local_executor_error_maps_to_503(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-
-    async def _boom(*args: object, **kwargs: object) -> FigureRunResult:
-        msg = "VM busy"
-        raise executor_module.ExecutorError(msg)
-
-    import pypsa_app.backend.services.execution as execution
-
-    monkeypatch.setattr(execution, "run_figure_script_local", _boom)
-
-    with pytest.raises(ExecutionHostError) as err:
-        await run_figure_script(_figure_request(tmp_path))
-    assert err.value.status_code == 503
-    assert err.value.detail == "VM busy"
-
-
 @respx.mock
 async def test_run_figure_script_posts_the_request_and_parses_the_result(
     tmp_path: Path,

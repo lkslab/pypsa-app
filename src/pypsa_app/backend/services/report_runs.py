@@ -500,14 +500,6 @@ async def start_run(
             index=0,
             reason=None,
         )
-        sidecar: dict[str, Any] = {
-            "run": run.model_dump(mode="json"),
-            "cells": [
-                ReportCellEntry.model_validate(e).model_dump() for e in cell_entries
-            ],
-        }
-        write_report_outputs(project, report.id, sidecar)
-
         request = CellRunRequest(
             user_id=user_id,
             cells=[CellSpec.model_validate(c) for c in cells[:total]],
@@ -522,6 +514,14 @@ async def start_run(
                 live_run_id=live_run_id(db, project.id),
             ),
         )
+        sidecar: dict[str, Any] = {
+            "run": run.model_dump(mode="json"),
+            "cells": [
+                ReportCellEntry.model_validate(e).model_dump() for e in cell_entries
+            ],
+        }
+        write_report_outputs(project, report.id, sidecar)
+
         outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK
         registry.schedule(
             report.id,

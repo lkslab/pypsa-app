@@ -46,11 +46,11 @@ async def test_build_runtime_microvm_raises_when_vm_import_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # runner.percall.vm may already be imported by another test module (e.g.
-    # test_percall_vm.py at collection time), in which case
-    # `from agent import vm` below would resolve straight from the
-    # `agent` package's cached `vm` attribute -- checked before sys.modules
-    # -- without ever re-touching `microsandbox`. Clear both so build_runtime's
-    # lazy import re-executes runner/percall/vm.py and hits the poisoned entry below.
+    # test_percall_vm.py at collection time), in which case the lazy import
+    # would resolve from the `runner.percall` package's cached `vm` attribute
+    # (checked before sys.modules) without re-touching `microsandbox`. Clear
+    # both so build_runtime's lazy import re-executes runner/percall/vm.py and
+    # hits the poisoned entry below.
     monkeypatch.delitem(sys.modules, "runner.percall.vm", raising=False)
     monkeypatch.delattr("runner.percall.vm", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", None)
