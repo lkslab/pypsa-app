@@ -1,4 +1,8 @@
-"""Agent service FastAPI app.
+"""Agent service FastAPI app: assistant + execution host.
+
+`/turns`, `/titles` and `/decisions` are the assistant. `/figures/run` and
+`/cells/run` host runner's per-call execution (`runner.percall`) for backend
+features, since this container holds `/dev/kvm`.
 
 The lifespan builds the `ExecRuntime` named by `AgentSettings.exec_runtime` and
 starts it; a `RuntimeUnavailableError` there propagates out of the lifespan,

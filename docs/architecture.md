@@ -260,6 +260,7 @@ Pydantic schemas for API request/response models.
 
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
 - `email.py`: Email notification service using SMTP.
+- `execution.py`: The backend's client of runner's per-call execution shape.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
@@ -426,7 +427,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
-- `main.py`: Agent service FastAPI app.
+- `main.py`: Agent service FastAPI app: assistant + execution host.
 - `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_tools.py`: Policy registry tools over `agent.projections`.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.

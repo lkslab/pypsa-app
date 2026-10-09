@@ -181,7 +181,9 @@ services:
       retries: 5
       start_period: 30s
 
-  # Assistant backend. Reached by the API through the service name (AGENT_SERVICE_URL
+  # Assistant + execution host: serves the assistant (/turns, /titles, /decisions) and
+  # hosts runner's per-call execution (/figures/run, /cells/run) for backend features,
+  # since this container holds /dev/kvm. Reached by the API through the service name (AGENT_SERVICE_URL
   # above), with no published port, unauthenticated /turns has no business being
   # reachable off-stack. Egress from this container deliberately reaches the app, the
   # LLM provider API, and git hosting (github.com) for cloning workflow repos into

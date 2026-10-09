@@ -291,7 +291,7 @@ name = "backend-imports-agent-via-contract"
 type = "forbidden"
 source_modules = ["pypsa_app"]
 forbidden_modules = ["agent"]
-# Sanctioned backend->agent edges; agent.contract is the eager surface, phase 2 prunes the rest.
+# Chat-shaped lazy edges plus agent.contract as the eager surface.
 ignore_imports = [
     "pypsa_app.backend.services.agent.client -> agent.loop",
     "pypsa_app.backend.services.agent.client -> agent.contract",
