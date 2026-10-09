@@ -334,6 +334,7 @@ def add_network(
     name: str = "net",
     record_path: str | None = None,
     source_run_id: uuid.UUID | None = None,
+    rename_note: str | None = None,
 ) -> Network:
     """A committed network row in ``project``.
 
@@ -346,6 +347,7 @@ def add_network(
         record_path=record_path or f"/nonexistent/{uuid.uuid4()}",
         name=name,
         source_run_id=source_run_id,
+        rename_note=rename_note,
     )
     db.add(network)
     db.commit()

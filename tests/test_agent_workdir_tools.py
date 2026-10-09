@@ -25,6 +25,7 @@ from tests.helpers.agent import run_context, tool_names
 from tests.helpers.back_channel import refusal
 
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
+NOTE = "1 clashing name was suffixed with its component type: Load 1."
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKFLOW_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow"
 WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
@@ -707,7 +708,9 @@ async def test_promote_network_dispatches_and_returns_reference(
 ) -> None:
     network_id = "22222222-3333-4444-5555-666666666666"
     route = respx.post(PROMOTE_BACKCHANNEL).mock(
-        return_value=httpx.Response(201, json={"network_id": network_id, "name": "net"})
+        return_value=httpx.Response(
+            201, json={"network_id": network_id, "name": "net", "rename_note": NOTE}
+        )
     )
 
     result = await tools.promote_network_impl(deps, "data/net.nc", run_id="r1")
@@ -715,7 +718,7 @@ async def test_promote_network_dispatches_and_returns_reference(
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"path": "data/net.nc", "run_id": "r1"}
-    assert result == {"network_id": network_id, "name": "net"}
+    assert result == {"network_id": network_id, "name": "net", "rename_note": NOTE}
 
 
 @respx.mock
