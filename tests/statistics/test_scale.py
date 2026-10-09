@@ -36,6 +36,7 @@ SCALE_BUDGET_SECONDS: dict[str, float] = {
     "capacity_factor": 20.0,
     "market_value": 20.0,
     "prices": 20.0,
+    "revenue": 20.0,
 }
 
 # Metrics the engine refuses at defaults on this record, as pypsa does: its
