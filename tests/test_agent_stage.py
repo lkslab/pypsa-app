@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from agent.contract import TurnRequest
 from agent.deps import TurnDeps
-from agent.schemas import ExecConfig
 from agent.tools import project_instructions
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
@@ -35,6 +34,7 @@ from pypsa_app.backend.services.agent.stage import (
     session_stage,
 )
 from pypsa_app.backend.services.agent.turn_spec import build_turn_request
+from runner.percall.models import ExecConfig
 from tests.helpers.agent import make_turn_spec, run_context, tool_names
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.test_agent_artifacts import _SPECS_WITHOUT_EMISSIONS

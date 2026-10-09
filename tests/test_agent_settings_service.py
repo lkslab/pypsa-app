@@ -2,7 +2,7 @@
 
 VM host knobs (image, sizing, caches) live on `runner.settings.VmSettings`,
 exercised in `tests/runner/test_settings.py`. microvm-requires-X checks live
-on `MicroVMRuntime.start()` (`tests/test_agent_vm_runtime.py`).
+on `MicroVMRuntime.start()` (`tests/runner/test_percall_vm.py`).
 """
 
 import pytest

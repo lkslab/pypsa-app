@@ -32,6 +32,12 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Ignored imports:
   - `pypsa_app.backend.kernel.record -> datarecord`
 
+### only-runner-imports-microsandbox
+
+- Type: `forbidden`
+- Source: `pypsa_app`, `agent`
+- Forbidden: `microsandbox`
+
 ### runner-standalone
 
 - Type: `forbidden`
@@ -43,7 +49,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
-- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
   - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
@@ -57,9 +63,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Ignored imports:
   - `pypsa_app.backend.services.agent.client -> agent.loop`
   - `pypsa_app.backend.services.agent.client -> agent.contract`
-  - `pypsa_app.backend.services.agent.client -> agent.executor`
-  - `pypsa_app.backend.services.agent.client -> agent.figure_run`
-  - `pypsa_app.backend.services.agent.client -> agent.cell_run`
   - `pypsa_app.backend.services.agent.client -> agent.title`
   - `pypsa_app.backend.services.agent.client -> agent.decide`
   - `pypsa_app.backend.services.agent.retitle -> agent.contract`
@@ -406,12 +409,9 @@ Background flows, their serving layer, and dispatch helpers.
 
 Agent service. Runs the assistant loop for pypsa-app.
 
-- `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `artifact_tools.py`: Tools over the artifact back-channel: specs.yaml, bundle.yaml.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
-- `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
-- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `contract.py`: The one eager backend-to-agent import surface.
@@ -421,8 +421,6 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
-- `executor.py`: Command execution seam for the agent service.
-- `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`agent.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
@@ -435,16 +433,13 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runs_tools.py`: The `runs` toolset: `diagnose_run` over the diagnostician, and `add_backend`.
-- `runtime.py`: The tool-call execution runtime seam.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
-- `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
 - `settings.py`: The agent service's own environment configuration.
 - `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
 - `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
 - `tools.py`: The assistant agent and its tools.
-- `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 
 ## src/runner
 
@@ -466,6 +461,21 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
 - `vmlaunch.py`: The one VM launch path: the only module under `src/runner/` that calls `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
+
+### src/runner/percall
+
+runner's per-call execution shape: ephemeral, one call, one executor.
+
+- `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
+- `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
+- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
+- `executor.py`: Command execution seam for per-call execution.
+- `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`runner.percall.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
+- `files.py`: Race-safe file opening for per-call execution and the tools around it.
+- `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
+- `runtime.py`: The tool-call execution runtime seam.
+- `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
+- `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 
 ### src/runner/plugin
 

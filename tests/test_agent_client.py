@@ -122,7 +122,6 @@ def _figure_payload(tmp_path, script: str) -> dict:
         },
         "project": {
             "project_id": "p1",
-            "workflow_url": None,
             "workdir": str(tmp_path),
             "networks": [],
         },
@@ -187,7 +186,6 @@ def _cells_payload(tmp_path, cells: list[dict]) -> dict:
         },
         "project": {
             "project_id": "p1",
-            "workflow_url": None,
             "workdir": str(tmp_path),
             "networks": [],
         },
@@ -307,15 +305,15 @@ async def test_stream_cell_run_local_executor_error_maps_to_503(
     rather than surfacing as an unexplained run failure."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
 
-    import agent.cell_run
-    from agent.executor import ExecutorError
+    import runner.percall.cell_run
+    from runner.percall.executor import ExecutorError
 
     async def _boom(*args: object, **kwargs: object):
         msg = "VM busy"
         raise ExecutorError(msg)
         yield  # pragma: no cover - unreachable, keeps this an async generator
 
-    monkeypatch.setattr(agent.cell_run, "run_cells", _boom)
+    monkeypatch.setattr(runner.percall.cell_run, "run_cells", _boom)
 
     with pytest.raises(AgentServiceError) as err:
         _ = [e async for e in stream_cell_run(_cells_payload(tmp_path, []))]

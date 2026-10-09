@@ -164,7 +164,7 @@ def is_checkout(path: Path) -> bool:
 
     Keyed on `.git/HEAD`, not `.git`, since a microVM tool call before the
     first clone leaves an empty `.git` behind as its read-only mountpoint
-    (`agent.vm.tool_volumes`).
+    (`runner.percall.vm.tool_volumes`).
     """
     return (path / ".git" / "HEAD").is_file()
 
@@ -228,8 +228,8 @@ def dir_holds_only_app_dir(path: Path) -> bool:
 
 # The exclude lines. `.pypsa-app/` is directory-anchored so it never matches a
 # file. `.script-*` hides the script runner's temp script/input/output files
-# (`agent.script_run.run_script`/`stream_script`), which live directly in the
-# workdir rather than under `.pypsa-app/` since the VM mounts them by
+# (`runner.percall.script_run.run_script`/`stream_script`), which live directly
+# in the workdir rather than under `.pypsa-app/` since the VM mounts them by
 # real path.
 _EXCLUDE_LINES = (f"{APP_DIR}/", ".script-*")
 

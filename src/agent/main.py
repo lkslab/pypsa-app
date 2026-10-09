@@ -16,15 +16,20 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from agent.cell_run import CellRunRequest, run_cells
 from agent.decide import DecisionError, DecisionRequest, DecisionResponse, decide
-from agent.executor import Executor, ExecutorError
-from agent.figure_run import FigureRunRequest, FigureRunResult, run_figure_script
 from agent.loop import turn_sse
-from agent.runtime import ExecRuntime, build_runtime
 from agent.schemas import TurnRequest
 from agent.settings import AgentSettings
 from agent.title import TitleRequest, TitleResponse, generate_title
+from runner.percall.admission import VmAdmission
+from runner.percall.cell_run import CellRunRequest, run_cells
+from runner.percall.executor import Executor, ExecutorError
+from runner.percall.figure_run import (
+    FigureRunRequest,
+    FigureRunResult,
+    run_figure_script,
+)
+from runner.percall.runtime import ExecRuntime, build_runtime
 from runner.settings import VmSettings
 
 
@@ -32,7 +37,12 @@ from runner.settings import VmSettings
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = AgentSettings()
     vm = VmSettings()
-    runtime = build_runtime(settings, vm)
+    admission = VmAdmission(
+        settings.vm_max_vms,
+        settings.vm_max_vms_per_user,
+        settings.vm_admission_wait,
+    )
+    runtime = build_runtime(settings.exec_runtime, vm, admission)
     await runtime.start()
     app.state.runtime = runtime
     try:

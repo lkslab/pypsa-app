@@ -271,7 +271,6 @@ async def regenerate_bundle(
         "exec": exec_config,
         "project": {
             "project_id": str(project.id),
-            "workflow_url": project.workflow_url,
             "workdir": workdir,
             "networks": networks,
             "live_run_id": live_run_id,

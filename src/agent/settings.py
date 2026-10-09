@@ -9,7 +9,7 @@ instead: `agent/main.py` builds both and hands them to `build_runtime`.
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from agent.runtime import Runtime
+from runner.percall.runtime import Runtime
 
 _CATEGORY = "Agent service"
 

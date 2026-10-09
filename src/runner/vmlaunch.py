@@ -2,7 +2,7 @@
 `Sandbox.create`.
 
 Both the run transport (`runner.transports.microvm`) and the agent's tool/
-dry-run VMs (`agent.vm`) go through `create_vm`, which bakes in
+dry-run VMs (`runner.percall.vm`) go through `create_vm`, which bakes in
 the knobs every launch shares (`SecurityProfile.RESTRICTED`, the guest
 uid:gid mirroring the host process, a managed root disk, the pull policy the
 image resolved under). Each caller supplies only what actually varies:

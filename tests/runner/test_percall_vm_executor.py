@@ -1,6 +1,6 @@
 """Behavioral tests for MicroVMExecutor, run against a real libkrun VM.
 
-Mirrors `tests/test_agent_executor.py`'s coverage of `LocalExecutor` so the
+Mirrors `tests/runner/test_percall_executor.py`'s coverage of `LocalExecutor` so the
 two share the same `Executor` seam guarantees, plus the microVM-specific
 isolation guarantees (workdir visibility, the hidden app dir, no network, no
 inherited env or fds) and, for the `dryrun` job class, the shared image's own
@@ -12,7 +12,7 @@ skips on a host without a usable `/dev/kvm` and a guest image (see
 where these run for real. None of this module's own imports touch
 `microsandbox`, so it collects fine even without the `microvm` extra
 installed. Only the `microvm_runtime` fixture (defined in conftest.py)
-imports `agent.vm` lazily, and only once a `kvm`-marked test actually
+imports `runner.percall.vm` lazily, and only once a `kvm`-marked test actually
 runs.
 """
 
@@ -23,10 +23,16 @@ from pathlib import Path
 
 import pytest
 
-from agent.admission import VmAdmission
-from agent.executor import ExecResult, VmBusyError, WriteRefusedError, stage_path
 from runner.control import APP_DIR
+from runner.percall.admission import VmAdmission
+from runner.percall.executor import (
+    ExecResult,
+    VmBusyError,
+    WriteRefusedError,
+    stage_path,
+)
 from tests.helpers.vm_env import NO_NESTED_EGRESS
+from tests.helpers.waiting import async_wait_for
 
 pytestmark = [
     pytest.mark.kvm,
@@ -398,7 +404,12 @@ async def test_admission_per_user_cap_raises_busy_across_different_workdirs(
     task_a = asyncio.create_task(
         executor.run(["/bin/sh", "-c", "sleep 3"], cwd_a, timeout=10, output_cap=1024)
     )
-    await asyncio.sleep(0.2)  # let task_a claim the one per-user slot first
+    await async_wait_for(
+        lambda: microvm_runtime.admission.active_for("same-user") == 1 or None,
+        timeout=10,
+        interval=0.05,
+        message="task_a never claimed the per-user slot",
+    )
     try:
         with pytest.raises(VmBusyError):
             await executor.run(

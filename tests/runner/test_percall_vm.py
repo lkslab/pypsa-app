@@ -1,13 +1,13 @@
 """Unit tests for MicroVMRuntime.start()/health(), the SDK monkeypatched.
 
-No KVM and no real microVM boot: every microsandbox symbol `agent.vm`
+No KVM and no real microVM boot: every microsandbox symbol `runner.percall.vm`
 calls (via `runner.vmlaunch`, the one module `create_vm`'s `Sandbox.create`
 and `boot_probe` live in) is replaced with an in-process fake, and the shared
 host/image helpers (`runner.vmhost.check_vm_host`, `runner.vmimage.prepare_image`)
 are monkeypatched directly rather than the lower-level pieces they wrap.
 Their own behaviour is covered by tests/runner/test_vmhost.py and
 test_vmimage.py. Still skipped entirely (via importorskip) when the `microvm`
-extra isn't installed, since `agent.vm` imports microsandbox at module
+extra isn't installed, since `runner.percall.vm` imports microsandbox at module
 level.
 """
 
@@ -23,14 +23,14 @@ pytest.importorskip("microsandbox")
 
 from microsandbox import ExecEventType, MicrosandboxError, PullPolicy
 
-import agent.vm as vm_module
-from agent.executor import ExecutorError, WriteRefusedError
-from agent.runtime import RuntimeUnavailableError
-from agent.settings import AgentSettings
-from agent.vm import MicroVMRuntime
+import runner.percall.vm as vm_module
 from runner import vmlaunch
 from runner.caching import output_cache_path
 from runner.control import APP_DIR
+from runner.percall.admission import VmAdmission
+from runner.percall.executor import ExecutorError, WriteRefusedError
+from runner.percall.runtime import RuntimeUnavailableError
+from runner.percall.vm import MicroVMRuntime
 from runner.settings import VmSettings
 from runner.vmguest import HostPermissions
 from runner.vmhost import VmHostError
@@ -91,10 +91,8 @@ class _FakeImageHandle:
         self.manifest_digest = manifest_digest
 
 
-def _settings(**overrides: Any) -> AgentSettings:
-    values: dict[str, Any] = {"exec_runtime": "microvm"}
-    values.update(overrides)
-    return AgentSettings(**values)
+def _admission() -> VmAdmission:
+    return VmAdmission(4, 2, 30.0)
 
 
 def _vm(**overrides: Any) -> VmSettings:
@@ -138,7 +136,7 @@ async def test_start_raises_kvm_message_when_check_vm_host_reports_it(
         raise VmHostError(msg)
 
     monkeypatch.setattr(vm_module, "check_vm_host", fake_check_vm_host)
-    runtime = MicroVMRuntime(_settings(), _vm())
+    runtime = MicroVMRuntime(_vm(), _admission())
 
     with pytest.raises(RuntimeUnavailableError, match="KVM device /dev/kvm"):
         await runtime.start()
@@ -152,7 +150,7 @@ async def test_start_raises_kernel_message_when_check_vm_host_reports_it(
         raise VmHostError(msg)
 
     monkeypatch.setattr(vm_module, "check_vm_host", fake_check_vm_host)
-    runtime = MicroVMRuntime(_settings(), _vm())
+    runtime = MicroVMRuntime(_vm(), _admission())
 
     with pytest.raises(
         RuntimeUnavailableError, match=r"kernel 5\.4 is older than 5\.6"
@@ -170,7 +168,7 @@ async def test_start_raises_when_prepare_image_fails(
 
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
     monkeypatch.setattr(vmlaunch, "prepare_image", fake_prepare_image)
-    runtime = MicroVMRuntime(_settings(), _vm())
+    runtime = MicroVMRuntime(_vm(), _admission())
 
     with pytest.raises(
         RuntimeUnavailableError, match=r"guest image .* could not be loaded"
@@ -186,7 +184,7 @@ async def test_start_raises_when_image_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
-    runtime = MicroVMRuntime(_settings(), _vm(image=None))
+    runtime = MicroVMRuntime(_vm(image=None), _admission())
 
     with pytest.raises(RuntimeUnavailableError, match="VM_IMAGE is required"):
         await runtime.start()
@@ -196,7 +194,7 @@ async def test_start_raises_when_pixi_cache_dir_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
-    runtime = MicroVMRuntime(_settings(), _vm(pixi_cache_dir=None))
+    runtime = MicroVMRuntime(_vm(pixi_cache_dir=None), _admission())
 
     with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
         await runtime.start()
@@ -209,7 +207,7 @@ async def test_start_checks_pixi_cache_dir_ahead_of_the_image(
     missing, so the operator sees the cache dir problem without first fixing
     the image setting and re-running to discover the next one."""
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
-    runtime = MicroVMRuntime(_settings(), _vm(image=None, pixi_cache_dir=None))
+    runtime = MicroVMRuntime(_vm(image=None, pixi_cache_dir=None), _admission())
 
     with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
         await runtime.start()
@@ -219,7 +217,7 @@ async def test_start_raises_image_message_when_boot_probe_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_healthy_start(monkeypatch, fail_exec=True)
-    runtime = MicroVMRuntime(_settings(), _vm())
+    runtime = MicroVMRuntime(_vm(), _admission())
 
     with pytest.raises(RuntimeUnavailableError, match="could not be booted"):
         await runtime.start()
@@ -229,7 +227,7 @@ async def test_health_after_successful_start_carries_digest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_healthy_start(monkeypatch)
-    runtime = MicroVMRuntime(_settings(), _vm())
+    runtime = MicroVMRuntime(_vm(), _admission())
 
     await runtime.start()
 
@@ -242,7 +240,7 @@ async def test_health_after_successful_start_carries_digest(
 async def test_start_prepares_the_image(monkeypatch: pytest.MonkeyPatch) -> None:
     """`start()` boot-probes the one shared image."""
     fake_sandbox = _patch_healthy_start(monkeypatch)
-    runtime = MicroVMRuntime(_settings(), _vm())
+    runtime = MicroVMRuntime(_vm(), _admission())
 
     await runtime.start()
 
@@ -271,7 +269,7 @@ async def test_start_reads_digest_after_probe_when_prepare_image_reports_none(
         return _FakeImageHandle(manifest_digest="sha256:afterboot")
 
     monkeypatch.setattr(vmlaunch.Image, "get", fake_get, raising=False)
-    runtime = MicroVMRuntime(_settings(), _vm())
+    runtime = MicroVMRuntime(_vm(), _admission())
 
     await runtime.start()
 
@@ -294,7 +292,7 @@ async def test_start_raises_when_late_digest_read_fails(
         raise MicrosandboxError(msg)
 
     monkeypatch.setattr(vmlaunch.Image, "get", fake_get, raising=False)
-    runtime = MicroVMRuntime(_settings(), _vm())
+    runtime = MicroVMRuntime(_vm(), _admission())
 
     with pytest.raises(RuntimeUnavailableError, match="could not be booted"):
         await runtime.start()
@@ -312,7 +310,7 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
         digest="sha256:cafef00d",
     )
     fake_sandbox = _patch_healthy_start(monkeypatch, prepared=prepared)
-    runtime = MicroVMRuntime(_settings(), _vm(image="/some/tarball.tar"))
+    runtime = MicroVMRuntime(_vm(image="/some/tarball.tar"), _admission())
 
     await runtime.start()
 
@@ -749,7 +747,7 @@ class _FakeNetwork:
 
 async def _started_runtime(monkeypatch: pytest.MonkeyPatch) -> MicroVMRuntime:
     _patch_healthy_start(monkeypatch)
-    runtime = MicroVMRuntime(_settings(), _vm())
+    runtime = MicroVMRuntime(_vm(), _admission())
     await runtime.start()
     return runtime
 
@@ -835,7 +833,7 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_pixi_ca
 
 
 # --- MicroVMExecutor: staged inputs and write_text (mocked SDK; the real
-# mount-table guarantees are kvm-marked in test_agent_vm_executor.py) --------
+# mount-table guarantees are kvm-marked in test_percall_vm_executor.py) --------
 
 
 def _patch_exec_sdk(
@@ -993,10 +991,10 @@ async def test_write_text_refused_by_the_vm_raises_naming_the_path(
 
 # The tests below drive the event pump and the deadline-expiry drain
 # directly, with a fake decoded-line iterator standing in for
-# `agent.vm._stream_events` - no VM, no handle iteration.
+# `runner.percall.vm._stream_events` - no VM, no handle iteration.
 # They cover the pieces of `MicroVMExecutor.stream`'s byte-counter-capped
 # plumbing that don't need a real exec to exercise: everything else in that
-# path is `kvm`-marked in test_agent_vm_executor.py.
+# path is `kvm`-marked in test_percall_vm_executor.py.
 
 
 async def test_exited_flag_survives_a_large_unconsumed_backlog() -> None:

@@ -2,7 +2,7 @@
 constants that make up the microVM guest environment shared by the run
 transport and the agent's VM runtime.
 
-Both `runner.transports.microvm` and `agent.vm` import from here
+Both `runner.transports.microvm` and `runner.percall.vm` import from here
 and compose their own mount tables out of these constructors, since which
 paths get mounted, and under what guest path, is caller-specific. `microsandbox`
 is imported eagerly here, as in `transports/microvm.py`, because both of this

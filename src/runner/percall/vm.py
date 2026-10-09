@@ -1,7 +1,8 @@
 """The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 
-The only module in the agent service allowed to import `microsandbox` (the
-`microvm` extra). One ephemeral libkrun microVM per call, booting the one
+One of runner's two `microsandbox` importers (with `runner.transports.microvm`;
+the `only-runner-imports-microsandbox` contract keeps every other package off
+it), behind the `microvm` extra. One ephemeral libkrun microVM per call, booting the one
 guest image (`VM_IMAGE`, the Dockerfile's `guest` stage) in one of two job
 classes. `tool` (every tool call but the snakemake dry-run) has no network and
 runs with `runner.vmguest.tool_env`, which puts the image's baked `/opt/tools`
@@ -20,10 +21,10 @@ is bind-mounted read-only: the api process runs git in that same checkout
 later, so the guest must never be able to plant hooks or config there. Every
 model-driven write goes through this mount table too - `write_text` boots the
 same tool-class VM for the file tools, and staged inputs (`stage`) are placed
-through the guest fs into the `.pypsa-app` shadow - so no agent Python writes
+through the guest fs into the `.pypsa-app` shadow - so no host Python writes
 a project path and the read-only `.git` holds for every tool, not just exec. The
 guest uid mirrors the host process, and admission is capped globally and per
-user through `agent.admission.VmAdmission`.
+user through `runner.percall.admission.VmAdmission`.
 """
 
 import asyncio
@@ -48,8 +49,10 @@ from microsandbox import (
     Sandbox,
 )
 
-from agent.admission import VmAdmission
-from agent.executor import (
+from runner.caching import output_cache_path
+from runner.control import APP_DIR
+from runner.percall.admission import VmAdmission
+from runner.percall.executor import (
     _DRAIN_TIMEOUT,  # the same deadline-vs-drain bound LocalExecutor.stream uses
     STREAM_LINE_CAP,
     ExecResult,
@@ -60,9 +63,7 @@ from agent.executor import (
     decode_capped,
     workdir_lock,
 )
-from agent.runtime import Runtime, RuntimeHealth, RuntimeUnavailableError
-from runner.caching import output_cache_path
-from runner.control import APP_DIR
+from runner.percall.runtime import Runtime, RuntimeHealth, RuntimeUnavailableError
 from runner.vmguest import (
     GIT_DIR,
     GUEST_HOME,
@@ -86,7 +87,6 @@ from runner.vmlaunch import (
 )
 
 if TYPE_CHECKING:
-    from agent.settings import AgentSettings
     from runner.settings import VmSettings
 
 logger = logging.getLogger(__name__)
@@ -271,15 +271,10 @@ class MicroVMRuntime:
     name: Runtime = "microvm"
     exec_allowed = True
 
-    def __init__(self, settings: "AgentSettings", vm: "VmSettings") -> None:
-        self.settings = settings
+    def __init__(self, vm: "VmSettings", admission: VmAdmission) -> None:
         self.vm = vm
         self.image: PreparedImage | None = None
-        self.admission = VmAdmission(
-            settings.vm_max_vms,
-            settings.vm_max_vms_per_user,
-            settings.vm_admission_wait,
-        )
+        self.admission = admission
 
     @property
     def image_digest(self) -> str | None:

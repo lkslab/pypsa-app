@@ -12,14 +12,15 @@ from pydantic_ai import ModelRetry
 
 from agent import tools
 from agent.context import TREE
-from agent.executor import ExecutorError, LocalExecutor
 from agent.figure_tools import (
     attach_figure_impl,
     create_figure_impl,
     regenerate_figure_impl,
 )
-from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.schemas import ProjectDirInfo
 from agent.tools import TurnDeps
+from runner.percall.executor import ExecutorError, LocalExecutor
+from runner.percall.models import ExecConfig
 from tests.helpers.agent import run_context, tool_names
 from tests.helpers.back_channel import refusal
 

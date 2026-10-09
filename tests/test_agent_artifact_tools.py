@@ -17,11 +17,11 @@ from agent.deps import TurnDeps
 from agent.loop import turn_events
 from agent.schemas import (
     AppConfig,
-    ExecConfig,
     ModelConfig,
     ProjectDirInfo,
     TurnRequest,
 )
+from runner.percall.models import ExecConfig
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 

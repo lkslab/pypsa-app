@@ -68,7 +68,7 @@ dependencies = [
     # OTLP/HTTP protobuf exporter are declared here.
     "opentelemetry-sdk>=1.44,<2",
     "opentelemetry-exporter-otlp-proto-http>=1.44,<2",
-    # agent/cell_driver.py's execution shell for report cells.
+    # runner/percall/cell_driver.py's execution shell for report cells.
     "ipython>=9,<10",
 ]
 
@@ -255,6 +255,14 @@ forbidden_modules = ["datarecord"]
 ignore_imports = ["pypsa_app.backend.kernel.record -> datarecord"]
 
 [[tool.importlinter.contracts]]
+name = "only-runner-imports-microsandbox"
+type = "forbidden"
+source_modules = ["pypsa_app", "agent"]
+forbidden_modules = ["microsandbox"]
+# Direct imports only: runner reaches it, and consumers reach runner.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
 name = "runner-standalone"
 type = "forbidden"
 source_modules = ["runner"]
@@ -287,9 +295,6 @@ forbidden_modules = ["agent"]
 ignore_imports = [
     "pypsa_app.backend.services.agent.client -> agent.loop",
     "pypsa_app.backend.services.agent.client -> agent.contract",
-    "pypsa_app.backend.services.agent.client -> agent.executor",
-    "pypsa_app.backend.services.agent.client -> agent.figure_run",
-    "pypsa_app.backend.services.agent.client -> agent.cell_run",
     "pypsa_app.backend.services.agent.client -> agent.title",
     "pypsa_app.backend.services.agent.client -> agent.decide",
     "pypsa_app.backend.services.agent.retitle -> agent.contract",

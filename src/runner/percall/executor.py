@@ -1,4 +1,4 @@
-"""Command execution seam for the agent service.
+"""Command execution seam for per-call execution.
 
 LocalExecutor runs commands as unconfined subprocesses on the host. A future
 gVisor-backed executor implements the same Executor protocol behind this seam.
@@ -164,7 +164,7 @@ def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
 @dataclass
 class _LineStreamOutcome:
     """Out-parameter `_stream_lines_bounded` fills in, mirroring
-    `agent.vm._StreamOutcome`'s shape for the same reason: an async
+    `runner.percall.vm._StreamOutcome`'s shape for the same reason: an async
     generator can't also return a value."""
 
     timed_out: bool = False

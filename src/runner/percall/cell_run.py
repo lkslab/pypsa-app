@@ -13,9 +13,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from agent.executor import STREAM_LINE_CAP, ExecResult, Executor
-from agent.schemas import ExecConfig, ProjectDirInfo
-from agent.script_run import stream_script
+from runner.percall.executor import STREAM_LINE_CAP, ExecResult, Executor
+from runner.percall.models import ExecConfig, ExecProject
+from runner.percall.script_run import stream_script
 
 logger = logging.getLogger(__name__)
 
@@ -53,12 +53,12 @@ class CellRunRequest(BaseModel):
     user_id: str
     cells: list[CellSpec]
     exec: ExecConfig
-    project: ProjectDirInfo
+    project: ExecProject
 
 
 def _driver_source() -> str:
     return (
-        importlib.resources.files("agent")
+        importlib.resources.files("runner.percall")
         .joinpath("cell_driver.py")
         .read_text(encoding="utf-8")
     )
@@ -133,7 +133,7 @@ async def run_cells(
     *,
     cells: list[CellSpec],
     exec_config: ExecConfig,
-    project: ProjectDirInfo,
+    project: ExecProject,
     workdir_readonly: bool = False,
 ) -> AsyncGenerator[dict[str, Any]]:
     """Run `cells` in one driver process and stream their outcome.

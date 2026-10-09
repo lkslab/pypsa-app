@@ -5,8 +5,9 @@ import contextlib
 
 import pytest
 
-from agent.admission import VmAdmission
-from agent.executor import VmBusyError
+from runner.percall.admission import VmAdmission
+from runner.percall.executor import VmBusyError
+from tests.helpers.waiting import async_wait_for
 
 
 async def test_third_slot_waits_then_raises_when_total_cap_is_full() -> None:
@@ -72,8 +73,12 @@ async def test_external_cancellation_while_waiting_on_global_releases_user_slot(
                 pass  # pragma: no cover - cancelled before ever admitted
 
         task = asyncio.create_task(waiter())
-        await asyncio.sleep(0.05)  # let it acquire user "b" and block on global
-        assert admission.active_for("b") == 1
+        await async_wait_for(
+            lambda: admission.active_for("b") == 1 or None,
+            timeout=2,
+            interval=0.01,
+            message="waiter never acquired the user slot",
+        )
 
         task.cancel()
         with pytest.raises(asyncio.CancelledError):

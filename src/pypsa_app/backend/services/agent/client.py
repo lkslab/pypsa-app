@@ -93,18 +93,15 @@ async def stream_turn(request: "TurnRequest") -> AsyncIterator[TurnEvent]:
 async def _run_figure_local(payload: dict[str, Any]) -> dict[str, Any]:
     """Drive the figure-script runner in-process, the local-mode counterpart
     of `_stream_local` above."""
-    # Lazy so the agent package is only required when actually running local.
-    # Sanctioned backend->agent import, alongside this module's own agent.loop
-    # import.
-    from agent.executor import LocalExecutor  # noqa: PLC0415
-    from agent.figure_run import FigureRunRequest as _FigureRunRequest  # noqa: PLC0415
-    from agent.figure_run import run_figure_script as _run_script  # noqa: PLC0415
+    # Lazy so the per-call executor stack only loads when actually running local.
+    from runner.percall import figure_run  # noqa: PLC0415
+    from runner.percall.executor import LocalExecutor  # noqa: PLC0415
 
     try:
-        request = _FigureRunRequest.model_validate(payload)
+        request = figure_run.FigureRunRequest.model_validate(payload)
     except ValidationError as e:
         raise AgentServiceError(502, f"Agent service error: {str(e)[:500]}") from e
-    result = await _run_script(
+    result = await figure_run.run_figure_script(
         LocalExecutor(),
         script=request.script,
         exec_config=request.exec,
@@ -139,23 +136,20 @@ async def _stream_cells_local(
 ) -> AsyncGenerator[dict[str, Any]]:
     """Drive `run_cells` in-process, the streaming counterpart of
     `_run_figure_local` above."""
-    # Lazy so the agent package is only required when actually running local.
-    # Sanctioned backend->agent import, alongside this module's other lazy
-    # agent imports.
-    from agent.cell_run import CellRunRequest as _CellRunRequest  # noqa: PLC0415
-    from agent.cell_run import run_cells as _run_cells  # noqa: PLC0415
-    from agent.executor import (  # noqa: PLC0415
+    # Lazy so the per-call executor stack only loads when actually running local.
+    from runner.percall import cell_run  # noqa: PLC0415
+    from runner.percall.executor import (  # noqa: PLC0415
         ExecutorError,
         LocalExecutor,
     )
 
     try:
-        request = _CellRunRequest.model_validate(payload)
+        request = cell_run.CellRunRequest.model_validate(payload)
     except ValidationError as e:
         raise AgentServiceError(502, f"Agent service error: {str(e)[:500]}") from e
     try:
         async with contextlib.aclosing(
-            _run_cells(
+            cell_run.run_cells(
                 LocalExecutor(),
                 cells=request.cells,
                 exec_config=request.exec,
@@ -210,7 +204,7 @@ async def _request_title_local(payload: dict[str, Any]) -> str:
     `_run_figure_local` above."""
     # Lazy so the agent package is only required when actually running local.
     # Sanctioned backend->agent import, alongside this module's own agent.loop
-    # and agent.figure_run imports.
+    # import.
     from agent.title import TitleRequest, generate_title  # noqa: PLC0415
 
     try:

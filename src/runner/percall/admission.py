@@ -9,7 +9,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from agent.executor import VmBusyError
+from runner.percall.executor import VmBusyError
 
 _BUSY_DETAIL = "All VM slots are busy, retry in a moment"
 

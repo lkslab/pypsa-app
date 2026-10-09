@@ -1,11 +1,11 @@
 """The tool-call execution runtime seam.
 
-`build_runtime` reads `AgentSettings.exec_runtime` and returns the matching
+`build_runtime` takes the runtime name and returns the matching
 `ExecRuntime`: `unsafe-process` wraps the existing unconfined `LocalExecutor`,
-`disabled` refuses every call, and `microvm` lazily imports `agent.vm` so
+`disabled` refuses every call, and `microvm` lazily imports `runner.percall.vm` so
 importing this module never requires the `microvm` extra. The `microvm`
 runtime also needs `VmSettings` (`runner.settings`), the VM host image/sizing
-settings shared with the run transport.
+settings shared with the run transport, and a `VmAdmission` capping its VMs.
 """
 
 from collections.abc import AsyncGenerator, Mapping, Sequence
@@ -14,10 +14,16 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel
 
-from agent.executor import ExecResult, Executor, ExecutorError, JobClass, LocalExecutor
+from runner.percall.executor import (
+    ExecResult,
+    Executor,
+    ExecutorError,
+    JobClass,
+    LocalExecutor,
+)
 
 if TYPE_CHECKING:
-    from agent.settings import AgentSettings
+    from runner.percall.admission import VmAdmission
     from runner.settings import VmSettings
 
 Runtime = Literal["microvm", "disabled", "unsafe-process"]
@@ -141,23 +147,25 @@ class DisabledRuntime:
         return DisabledExecutor()
 
 
-def build_runtime(settings: "AgentSettings", vm: "VmSettings") -> ExecRuntime:
-    """Build the `ExecRuntime` named by `settings.exec_runtime`. `vm` is only
-    used by the `microvm` runtime, but every caller passes it: `agent/main.py`
-    builds both settings objects together at boot."""
-    if settings.exec_runtime == "unsafe-process":
+def build_runtime(
+    name: Runtime, vm: "VmSettings", admission: "VmAdmission"
+) -> ExecRuntime:
+    """Build the `ExecRuntime` called `name`. `vm` and `admission` are only
+    used by the `microvm` runtime, but every caller passes them: the host
+    builds them together at boot."""
+    if name == "unsafe-process":
         return ProcessRuntime()
-    if settings.exec_runtime == "disabled":
+    if name == "disabled":
         return DisabledRuntime()
     try:
         # Lazy: the microvm extra is optional.
-        from agent import vm as vm_module  # noqa: PLC0415
+        from runner.percall import vm as vm_module  # noqa: PLC0415
     except ModuleNotFoundError as e:
         # Only the missing extra is a deployment fact worth translating; a
-        # renamed SDK symbol or a broken import inside agent.vm is a bug and
-        # surfaces as itself.
+        # renamed SDK symbol or a broken import inside runner.percall.vm is a
+        # bug and surfaces as itself.
         if e.name != "microsandbox":
             raise
         msg = "microsandbox is not installed, install the microvm extra"
         raise RuntimeUnavailableError(msg) from e
-    return vm_module.MicroVMRuntime(settings, vm)
+    return vm_module.MicroVMRuntime(vm, admission)
