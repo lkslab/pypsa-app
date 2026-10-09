@@ -20,7 +20,7 @@ import pandas as pd
 import pypsa
 
 from pypsa_app.backend.kernel.record import write_network_record
-from tests.helpers.networks import solved
+from tests.helpers.networks import example_network, solved
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -315,7 +315,7 @@ def _declared(n: pypsa.Network) -> pypsa.Network:
 
 
 def _scigrid() -> pypsa.Network:
-    n = pypsa.examples.scigrid_de()
+    n = example_network("scigrid_de")
     for column in ("voltage", "frequency"):
         first = n.c.buses.static[column].astype(str).str.split(";").str[0]
         n.c.buses.static[column] = pd.to_numeric(first, errors="coerce")
@@ -324,7 +324,7 @@ def _scigrid() -> pypsa.Network:
 
 def _loaded(example: str) -> Callable[[], pypsa.Network]:
     def load() -> pypsa.Network:
-        n = _declared(getattr(pypsa.examples, example)())
+        n = _declared(example_network(example))
         if example == "carbon_management":
             return n
         return solved(n)
@@ -333,7 +333,7 @@ def _loaded(example: str) -> Callable[[], pypsa.Network]:
 
 
 def _stochastic() -> pypsa.Network:
-    return solved(_declared(pypsa.examples.stochastic_network()))
+    return solved(_declared(example_network("stochastic_network")))
 
 
 def _multi_period() -> pypsa.Network:
@@ -499,7 +499,7 @@ def _eur() -> pypsa.Network:
 
 def _scaled_ac_dc_meshed(factor: float) -> pypsa.Network:
     """A freshly solved `ac_dc_meshed` with every load scaled by `factor`."""
-    n = _declared(pypsa.examples.ac_dc_meshed())
+    n = _declared(example_network("ac_dc_meshed"))
     n.c.loads.static["p_set"] = n.c.loads.static["p_set"] * factor
     if not n.c.loads.dynamic.p_set.empty:
         n.c.loads.dynamic.p_set = n.c.loads.dynamic.p_set * factor

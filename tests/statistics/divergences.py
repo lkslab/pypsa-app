@@ -48,37 +48,6 @@ class Divergence:
     )
 
 
-def _stochastic_groupby_false(metric: str) -> Divergence:
-    def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
-        # The same rows as grouping by name, which pypsa does answer.
-        import pandas as pd
-
-        from pypsa_app.backend.services.statistics.engine import compute_statistics
-        from pypsa_app.backend.services.statistics.query import StatisticsQuery
-
-        by_name = compute_statistics(
-            StatisticsQuery(metric=metric, networks=fixture.networks, groupby=["name"]),
-            fixture.records,
-        )
-        assert frame.dimensions == ("component", "scenario", "name")
-        # Sums of floats in a different order differ in the last bits.
-        pd.testing.assert_frame_equal(frame.frame, by_name.frame, rtol=1e-9)
-
-    return Divergence(
-        slug=f"{metric}-stochastic-groupby-false",
-        metric=metric,
-        fixture="stochastic_network",
-        query={"groupby": False},
-        reason=(
-            "pypsa's `_aggregate_components` calls `rename_axis('name', axis=0)` on "
-            "the (scenario, name) index of a stochastic network and raises "
-            "TypeError, while every grouped query on the same network keeps the "
-            "scenario level. The engine answers per (scenario, name)."
-        ),
-        documented=documented,
-    )
-
-
 def _expanded_storage(fixture: str) -> Divergence:
     def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
         # pypsa's own optimal and installed capacity (both take `storage`), put
@@ -438,8 +407,6 @@ def _curtailment_divergences() -> list[Divergence]:
         agrees = _SERIES_ONLY_AGREES.get(case.fixture)
         if case.metric != "curtailment" or agrees is None or case.slug in agrees:
             continue
-        if (case.fixture, case.slug) == ("stochastic_network", "groupby-false"):
-            continue  # pypsa raises there, held by the stochastic entry
         found.append(
             _curtailment_series_only(
                 case.fixture, case.slug, case.query(_stand_in(case.fixture))
@@ -726,27 +693,6 @@ def _price_divergences() -> list[Divergence]:
 
 
 DIVERGENCES: list[Divergence] = [
-    *(
-        _stochastic_groupby_false(m)
-        for m in (
-            "installed_capacity",
-            "optimal_capacity",
-            "expanded_capacity",
-            "capex",
-            "installed_capex",
-            "expanded_capex",
-            "fom",
-            "opex",
-            "system_cost",
-            "energy_balance",
-            "supply",
-            "withdrawal",
-            "capacity_factor",
-            "curtailment",
-            "revenue",
-            "market_value",
-        )
-    ),
     *_curtailment_divergences(),
     *_regex_divergences(),
     *_price_divergences(),

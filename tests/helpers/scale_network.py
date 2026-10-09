@@ -74,17 +74,20 @@ def build_scale_network() -> pypsa.Network:
         "2013-01-01", periods=SCALE_SNAPSHOTS, freq="h", name="snapshot"
     )
     pattern = np.arange(SCALE_SNAPSHOTS) % steps
-    tiled = {
-        (c.name, attr): frame.iloc[pattern].set_axis(index)
-        for c in network.components
-        for attr, frame in c.dynamic.items()
-        if frame.shape[1]
-    }
-    network.set_snapshots(index)
+    # Keep the 24-step frames and empty the originals, so `set_snapshots` has
+    # nothing to reindex and only one full-year copy is ever held: the scale
+    # record's write peaks near the runner's memory as it is.
+    seeds = {}
     for c in network.components:
-        for attr, frame in tiled.items():
-            if attr[0] == c.name:
-                c.dynamic[attr[1]] = frame
+        for attr, frame in c.dynamic.items():
+            if frame.shape[1]:
+                seeds[c.name, attr] = frame
+                c.dynamic[attr] = frame.iloc[:, :0]
+    network.set_snapshots(index)
+    for (component, attr), frame in seeds.items():
+        network.components[component].dynamic[attr] = frame.iloc[pattern].set_axis(
+            index
+        )
     for column in _WEIGHTINGS:
         network.snapshot_weightings[column] = 1.0
     return network
