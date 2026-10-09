@@ -239,6 +239,9 @@ class Network(Base):
     record_path: Mapped[str] = mapped_column(Text, unique=True, index=True)
     source_path: Mapped[str | None] = mapped_column(Text)
     record_size: Mapped[int | None] = mapped_column(BigInteger)
+    # What pypsa's loader suffixed to break name clashes across component
+    # types, as a per-type count note; NULL when nothing clashed.
+    rename_note: Mapped[str | None] = mapped_column(Text)
 
     # Metadata from PyPSA Network
     name: Mapped[str | None] = mapped_column(String(255))

@@ -25,6 +25,7 @@ from pypsa_app.backend.services.networks.info import extract_network_info
 from pypsa_app.backend.services.networks.uploads import make_temp_path
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
+from tests.helpers.networks import clashing_network_file
 
 # --- stream_to_file_with_limit -------------------------------------------
 
@@ -257,3 +258,40 @@ def test_a_failed_row_build_takes_the_record_back_down(
     user_dir = settings.networks_path / str(user.id)
     assert not [p for p in user_dir.iterdir() if p.is_dir()]
     assert not db.scalars(sa.select(Network)).all()
+
+
+# --- the rename note -------------------------------------------------------
+
+
+def test_clashing_names_leave_a_per_type_note_on_the_row(import_env) -> None:
+    db, user, project, _make_upload = import_env
+    source = clashing_network_file(make_temp_path(user.id, ".nc"))
+
+    network = import_network_file(source, "eur.nc", user.id, db, project_id=project.id)
+
+    db.expire_all()
+    assert db.get(Network, network.id).rename_note == (
+        "3 clashing names were suffixed with their component type: "
+        "Link 1, Load 1, Store 1."
+    )
+
+
+def test_a_single_rename_reads_in_the_singular(import_env) -> None:
+    db, user, project, _make_upload = import_env
+    source = clashing_network_file(make_temp_path(user.id, ".nc"), ("Load",))
+
+    network = import_network_file(source, "eur.nc", user.id, db, project_id=project.id)
+
+    assert network.rename_note == (
+        "1 clashing name was suffixed with its component type: Load 1."
+    )
+
+
+def test_a_clash_free_network_carries_no_note(import_env) -> None:
+    db, user, project, make_upload = import_env
+
+    network = import_network_file(
+        make_upload(), "net.nc", user.id, db, project_id=project.id
+    )
+
+    assert network.rename_note is None

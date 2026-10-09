@@ -14,6 +14,7 @@ import duckdb
 import pandas as pd
 import pypsa
 import pypsa.examples
+from pypsa.network.names import unchecked_names
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import write_network_record
@@ -145,6 +146,28 @@ def dtype_clash_network() -> pypsa.Network:
     n.add("Bus", ["b0", "b1"], carrier="AC", voltage=380)
     n.add("Line", "l0", bus0="b0", bus1="b1", carrier="AC", voltage=380.5)
     return n
+
+
+def clashing_network_file(
+    path: Path, clashing: tuple[str, ...] = ("Load", "Store", "Link")
+) -> Path:
+    """A netCDF at ``path`` where a member of each ``clashing`` type reuses a bus name.
+
+    netCDF export runs no clash check, so pypsa's loader suffixes those
+    members on the way back in, one rename per type.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Bus", ["b0", "b1"])
+    with unchecked_names(n):
+        for component in clashing:
+            if component == "Link":
+                n.add("Link", "b1", bus0="b0", bus1="b1", p_nom=1)
+            else:
+                n.add(component, "b0", bus="b0")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n.export_to_netcdf(path)
+    return path
 
 
 def dispatch_network(*, snapshots: pd.Index | None = None) -> pypsa.Network:
