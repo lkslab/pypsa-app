@@ -1,0 +1,94 @@
+[
+ {
+  "route": "/projects/eac5d356-528a-420b-928f-3c8488f0f30e/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716?view=tables",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://127.0.0.1:8766/projects/eac5d356-528a-420b-928f-3c8488f0f30e/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716?section=tables",
+  "errors": [
+   "404 http://127.0.0.1:8766/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://127.0.0.1:8766/api/v1/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716/components/Carrier?limit=500",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://127.0.0.1:8766/api/v1/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716/components/Carrier?limit=500",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_eac5d356_528a_420b_928f_3c8488f0f30e_networks_c9d9a779_dfd0_4d54_b538_424cc89b3716_view_tables-1280-light.png"
+ },
+ {
+  "route": "/projects/eac5d356-528a-420b-928f-3c8488f0f30e/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716?view=tables",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://127.0.0.1:8766/projects/eac5d356-528a-420b-928f-3c8488f0f30e/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716?section=tables",
+  "errors": [
+   "404 http://127.0.0.1:8766/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://127.0.0.1:8766/api/v1/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716/components/Carrier?limit=500",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_eac5d356_528a_420b_928f_3c8488f0f30e_networks_c9d9a779_dfd0_4d54_b538_424cc89b3716_view_tables-1280-dark.png"
+ },
+ {
+  "route": "/projects/eac5d356-528a-420b-928f-3c8488f0f30e/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716?view=tables",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://127.0.0.1:8766/projects/eac5d356-528a-420b-928f-3c8488f0f30e/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716?section=tables",
+  "errors": [
+   "404 http://127.0.0.1:8766/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://127.0.0.1:8766/api/v1/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716/components/Carrier?limit=500",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b.sticky",
+    "tr.border-b.transition-colors",
+    "th.h-10.px-2",
+    "span#base-ui-_r_24_.inline-flex"
+   ],
+   "count": 34
+  },
+  "file": "projects_eac5d356_528a_420b_928f_3c8488f0f30e_networks_c9d9a779_dfd0_4d54_b538_424cc89b3716_view_tables-375-light.png"
+ },
+ {
+  "route": "/projects/eac5d356-528a-420b-928f-3c8488f0f30e/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716?view=tables",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://127.0.0.1:8766/projects/eac5d356-528a-420b-928f-3c8488f0f30e/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716?section=tables",
+  "errors": [
+   "404 http://127.0.0.1:8766/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://127.0.0.1:8766/api/v1/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716/components/Carrier?limit=500",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://127.0.0.1:8766/api/v1/networks/c9d9a779-dfd0-4d54-b538-424cc89b3716/components/Carrier?limit=500",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b.sticky",
+    "tr.border-b.transition-colors",
+    "th.h-10.px-2",
+    "span#base-ui-_r_2a_.inline-flex"
+   ],
+   "count": 34
+  },
+  "file": "projects_eac5d356_528a_420b_928f_3c8488f0f30e_networks_c9d9a779_dfd0_4d54_b538_424cc89b3716_view_tables-375-dark.png"
+ }
+]
