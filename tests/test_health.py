@@ -111,7 +111,13 @@ def test_local_health_checks() -> None:
     assert body["status"] == "degraded"
 
     app.state.local_prefect = SimpleNamespace(is_serving=True)
-    body = TestClient(app).get("/health").json()
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(
+                200, json={"status": "ok", "runtime": "unsafe-process"}
+            )
+        )
+        body = TestClient(app).get("/health").json()
     assert body["checks"]["worker"] == {"status": "healthy", "detail": ""}
     assert body["status"] == "healthy"
 
@@ -232,10 +238,31 @@ def test_server_health_no_backends_skips_prefect_and_worker() -> None:
 # --- agent / runs -----------------------------------------------------
 
 
-def test_local_health_skips_agent() -> None:
-    body = TestClient(build()).get("/health").json()
+def test_local_health_probes_agent_and_reports_unreachable() -> None:
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(side_effect=httpx.ConnectError("refused"))
+        body = TestClient(build()).get("/health").json()
 
-    assert body["checks"]["agent"] == {"status": "skipped", "detail": ""}
+    assert body["checks"]["agent"] == {
+        "status": "unhealthy",
+        "detail": "agent service unreachable",
+    }
+    assert body["status"] == "degraded"
+
+
+def test_local_health_probes_agent_and_reports_runtime() -> None:
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(
+                200, json={"status": "ok", "runtime": "unsafe-process"}
+            )
+        )
+        body = TestClient(build()).get("/health").json()
+
+    assert body["checks"]["agent"] == {
+        "status": "unconfined",
+        "detail": "unsafe-process",
+    }
 
 
 def _with_agent(**overrides: object) -> Any:

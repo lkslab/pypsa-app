@@ -109,8 +109,12 @@ class LocalAgentProcess:
             backoff = min(backoff * 2, _BACKOFF_CAP)
             try:
                 self._proc = await self._spawn()
-            except OSError:
-                logger.warning("Local agent respawn failed", exc_info=True)
+            except Exception:  # fault isolation: the supervisor must keep retrying
+                logger.warning(
+                    "Local agent respawn failed",
+                    extra={"backoff": backoff},
+                    exc_info=True,
+                )
                 # The loop retries after the next backoff.
 
     async def stop(self) -> None:
