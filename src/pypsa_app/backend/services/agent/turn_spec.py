@@ -20,14 +20,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent.contract import TurnRequest
-from pypsa_app.backend.models import Network, Project, User
+from pypsa_app.backend.kernel.workdir import live_run
+from pypsa_app.backend.models import Project, User
 from pypsa_app.backend.services.agent.client import AgentServiceError
 from pypsa_app.backend.services.agent.llm import (
     allowed_models,
     decision_model,
     resolve_connection,
 )
-from pypsa_app.backend.services.projects.workdir import live_run
+from pypsa_app.backend.services.networks.queries import list_project_networks
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings
@@ -156,11 +157,9 @@ def project_networks_payload(
     Shared with the figure-regeneration flow, which needs the same list to
     hand a bundle's script its read-only record mounts.
     """
-    rows = db.query(Network).filter(Network.project_id == project_id).all()
     return [
         {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
-        for n in rows
-        if not n.record_missing
+        for n in list_project_networks(db, project_id)
     ]
 
 

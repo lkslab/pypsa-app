@@ -5,16 +5,15 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
+from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
     require_editor,
 )
-from pypsa_app.backend.models import Network
+from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.agent import (
     AgentNetworkListed,
     AgentNetworkPromotedResponse,
@@ -24,6 +23,7 @@ from pypsa_app.backend.schemas.agent import (
 from pypsa_app.backend.schemas.project import PromoteRequest
 from pypsa_app.backend.services.agent.landing import project_networks
 from pypsa_app.backend.services.networks.promote import promote_project_network
+from pypsa_app.backend.services.networks.queries import get_project_network
 from pypsa_app.backend.services.networks.sql import query_record
 
 logger = logging.getLogger(__name__)
@@ -56,13 +56,7 @@ def query_agent_network(
     project or its record has gone from disk - a listing mismatch should not
     let the model tell "not mine" apart from "record gone".
     """
-    network = db.get(Network, network_id)
-    if (
-        network is None
-        or network.project_id != context.project.id
-        or network.record_missing
-    ):
-        raise HTTPException(404, "Network not found")
+    network = get_project_network(db, context.project.id, network_id)
     result = query_record(Path(network.record_path), body.sql)
     return AgentNetworkQueryResponse(**result)
 

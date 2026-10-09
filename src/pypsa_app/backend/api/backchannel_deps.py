@@ -1,4 +1,4 @@
-"""Shared turn-token dependency for the agent back-channel routes."""
+"""Turn-token dependencies every agent back-channel route takes."""
 
 from typing import Annotated, NamedTuple, cast
 

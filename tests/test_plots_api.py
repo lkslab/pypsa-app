@@ -19,9 +19,9 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.plots import router as plots_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Network, ProjectRole
-from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from tests.helpers.networks import add_network, sited_network
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as

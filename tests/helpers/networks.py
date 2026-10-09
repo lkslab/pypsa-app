@@ -16,8 +16,8 @@ import pypsa
 import pypsa.examples
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.models import Network, Project
-from pypsa_app.backend.services.record import write_network_record
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:

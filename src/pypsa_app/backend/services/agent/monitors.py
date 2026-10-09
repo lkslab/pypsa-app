@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import run_label
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -53,7 +54,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.handover import complete_study
-from pypsa_app.backend.services.projects.workdir import run_label
 from pypsa_app.backend.services.refs import network_ref
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
@@ -204,6 +204,15 @@ def arm_by_subject(
         )
     msg = f"No run or task {subject_id} to monitor"
     raise MonitorSubjectNotFoundError(msg)
+
+
+def monitor_run_status(db: Session, monitor: AgentMonitor) -> RunStatus | None:
+    """The watched run's current status, None for a task monitor or a run
+    row that is gone."""
+    if monitor.kind != MonitorKind.RUN:
+        return None
+    run = db.get(Run, monitor.subject_id)
+    return run.status if run is not None else None
 
 
 def to_response(monitor: AgentMonitor, run_status: RunStatus | None) -> MonitorResponse:

@@ -4,13 +4,13 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
     audit_admin_override,
     get_db,
-    load_network,
+    get_network_or_404,
     require_permission,
 )
 from pypsa_app.backend.models import Permission, ProjectRole, User
@@ -45,9 +45,7 @@ def delete_network_admin(
     admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
 ) -> MessageResponse:
     """Delete any network (admin only)"""
-    network = load_network(db, network_id)
-    if not network:
-        raise HTTPException(404, "Network not found")
+    network = get_network_or_404(db, network_id)
 
     access = effective_role(
         admin,

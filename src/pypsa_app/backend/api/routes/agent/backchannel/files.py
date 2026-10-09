@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
+from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
     require_editor,

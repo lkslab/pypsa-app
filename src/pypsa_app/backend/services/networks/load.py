@@ -12,12 +12,12 @@ from pathlib import Path
 import pypsa
 
 from pypsa_app.backend.cache import get_network_cache
+from pypsa_app.backend.kernel.record import build_network, record_size
 from pypsa_app.backend.services.networks.info import (
     NetworkDbInfo,
     extract_network_info,
     sanitize_carriers_inplace,
 )
-from pypsa_app.backend.services.record import build_network, record_size
 from pypsa_app.backend.utils.validation import validate_path
 
 logger = logging.getLogger(__name__)

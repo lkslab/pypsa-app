@@ -1,1 +1,1 @@
-"""Network import, registration, loading and the read-only query door."""
+"""Network import, loading, promotion and the read-only query door."""

@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
@@ -24,6 +24,7 @@ from pypsa_app.backend.api.deps import (
     require_network,
     resolve_body_project,
 )
+from pypsa_app.backend.kernel.record import component_page
 from pypsa_app.backend.models import Network, ProjectRole, User
 from pypsa_app.backend.pagination import (
     FilteredListParams,
@@ -51,12 +52,13 @@ from pypsa_app.backend.services.map.catalog import (
 )
 from pypsa_app.backend.services.networks.load import load_network
 from pypsa_app.backend.services.networks.queries import (
+    apply_network_update,
     delete_network_and_record,
     list_networks_page,
     network_response,
+    readable_record_path,
 )
-from pypsa_app.backend.services.networks.registration import register_network_path
-from pypsa_app.backend.services.record import component_page
+from pypsa_app.backend.services.projects.file_registration import register_network_path
 from pypsa_app.backend.services.statistics.frames import network_map_frames
 from pypsa_app.backend.services.statistics.geo import network_map
 from pypsa_app.backend.services.statistics.metrics import network_map_metrics
@@ -124,13 +126,7 @@ def update_network(
     db: Annotated[Session, Depends(get_db)],
 ) -> NetworkResponse:
     """Update network properties. Demands EDITOR on the network's project."""
-    network = auth.model
-
-    if body.name is not None:
-        network.name = body.name
-
-    db.commit()
-    db.refresh(network)
+    network = apply_network_update(db, auth.model, body.name)
 
     logger.info(
         "Network updated",
@@ -157,10 +153,9 @@ def get_component_data(
 
     No network is built for this. The record answers the page out of parquet.
     """
-    if auth.model.record_missing:
-        raise HTTPException(404, "Network record not found")
+    record_path = readable_record_path(auth.model)
     page = component_page(
-        Path(auth.model.record_path),
+        record_path,
         component_name,
         offset=pagination.offset,
         limit=pagination.limit,
@@ -183,9 +178,8 @@ def get_network_map(
 
     No network is built for this either, and nothing here is cached server-side.
     """
-    if auth.model.record_missing:
-        raise HTTPException(404, "Network record not found")
-    payload = network_map(Path(auth.model.record_path), carrier)
+    record_path = readable_record_path(auth.model)
+    payload = network_map(record_path, carrier)
     return MapGeoResponse(**payload)
 
 
@@ -198,9 +192,8 @@ def get_network_map_metrics(
 
     No network is built for this either, and nothing here is cached server-side.
     """
-    if auth.model.record_missing:
-        raise HTTPException(404, "Network record not found")
-    payload = network_map_metrics(Path(auth.model.record_path), carrier)
+    record_path = readable_record_path(auth.model)
+    payload = network_map_metrics(record_path, carrier)
     return MapMetricsResponse(**payload)
 
 
@@ -217,11 +210,8 @@ def get_network_map_frames(
     Read straight from the record, no network built and nothing cached
     server-side. `start`/`end` window the snapshots, inclusive/exclusive.
     """
-    if auth.model.record_missing:
-        raise HTTPException(404, "Network record not found")
-    payload = network_map_frames(
-        Path(auth.model.record_path), carrier, step=step, start=start, end=end
-    )
+    record_path = readable_record_path(auth.model)
+    payload = network_map_frames(record_path, carrier, step=step, start=start, end=end)
     return MapFramesResponse(**payload)
 
 
@@ -234,9 +224,8 @@ def get_network_map_snapshots(
     Read straight from the record, no network built and nothing cached
     server-side.
     """
-    if auth.model.record_missing:
-        raise HTTPException(404, "Network record not found")
-    payload = network_map_snapshots(Path(auth.model.record_path))
+    record_path = readable_record_path(auth.model)
+    payload = network_map_snapshots(record_path)
     return MapSnapshotsResponse(**payload)
 
 
@@ -248,9 +237,8 @@ def get_network_map_sources(
 
     No network is built for this either, and nothing here is cached server-side.
     """
-    if auth.model.record_missing:
-        raise HTTPException(404, "Network record not found")
-    payload = network_map_sources(Path(auth.model.record_path))
+    record_path = readable_record_path(auth.model)
+    payload = network_map_sources(record_path)
     return MapSourcesResponse(**payload)
 
 
@@ -268,10 +256,9 @@ def get_network_map_values(
     Read straight from the record, no network built and nothing cached
     server-side. `start`/`end` window the snapshots, inclusive/exclusive.
     """
-    if auth.model.record_missing:
-        raise HTTPException(404, "Network record not found")
+    record_path = readable_record_path(auth.model)
     payload = network_source_values(
-        Path(auth.model.record_path),
+        record_path,
         component,
         source,
         step=step,
@@ -304,10 +291,7 @@ def export_network(
     response has streamed; nothing netcdf is stored.
     """
     network = auth.model
-    if network.record_missing:
-        raise HTTPException(404, "Network record not found")
-
-    n = load_network(Path(network.record_path))
+    n = load_network(readable_record_path(network))
 
     tmp_path: Path | None = None
     try:

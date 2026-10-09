@@ -28,6 +28,7 @@ from prefect.exceptions import TerminationSignal
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
@@ -37,7 +38,6 @@ from pypsa_app.backend.models import (
     RunStatus,
     utcnow,
 )
-from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import control, storage
 from pypsa_app.backend.services.runs import limits as limits_module
 from pypsa_app.backend.services.runs.compute import (

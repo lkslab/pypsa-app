@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, object_session
 from agent.errors import ErrorCode
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
     workflow as agent_workflow_module,
@@ -27,6 +28,14 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.workdir import (
+    create_session_dir,
+    project_dir,
+    project_figure_dir,
+    read_report_file,
+    session_dir,
+)
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -64,19 +73,11 @@ from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.figure_bundles import (
     read_bundle,
 )
-from pypsa_app.backend.services.projects.workdir import (
-    create_session_dir,
-    project_dir,
-    project_figure_dir,
-    read_report_file,
-    session_dir,
-)
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     default_workflow_url,
     project_tag,
 )
-from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import control, storage
@@ -178,6 +179,7 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
             return session.get(User, stranger.id)
 
     other_app = FastAPI()
+    install_exception_handlers(other_app)
     other_app.include_router(agent_router, prefix=AGENT_PREFIX)
     other_app.dependency_overrides[get_current_user_optional] = _override
     # Shares the primary app's turn registry: a live buffer is process-global
@@ -2862,7 +2864,7 @@ def test_agent_run_status_of_a_bundle_run_names_its_scenarios(
 ) -> None:
     """The results analyst reads every scenario of the run's submission with
     the network its manifest declares, as far as it exists on disk."""
-    from pypsa_app.backend.services.projects.workdir import (
+    from pypsa_app.backend.kernel.workdir import (
         submission_dir,
         submission_file_relpath,
     )
@@ -3994,7 +3996,7 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
 def test_a_settled_specs_moves_the_session_to_the_pre_bundle_toolset(
     agent_client: TestClient, db: Session
 ) -> None:
-    from pypsa_app.backend.services.projects.workdir import create_session_dir
+    from pypsa_app.backend.kernel.workdir import create_session_dir
     from tests.test_referee_specs import GOOD_SPECS
 
     session_id, project = _session_with_project(db, _caller(db))

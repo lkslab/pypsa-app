@@ -18,21 +18,21 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
-from pypsa_app.backend.models import AgentMessage, utcnow
+from pypsa_app.backend.kernel.workdir import session_dir
+from pypsa_app.backend.models import AgentMessage, Project, utcnow
 from pypsa_app.backend.services.figure_spec import (
     FigureSpecError,
     render_findings,
     validate_figure,
 )
 from pypsa_app.backend.services.networks.uploads import stream_to_file_with_limit
-from pypsa_app.backend.services.projects.workdir import session_dir
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import AgentSession, Project
+    from pypsa_app.backend.models import AgentSession
 
 FIGURE_MEDIA: dict[str, str] = {
     ".png": "image/png",
@@ -57,6 +57,23 @@ class FigureError(DomainError):
     """A figure could not be stored or resolved. Client-facing."""
 
     status_code = 422
+
+
+class FiguresNeedProjectError(DomainError):
+    """A figure write landed on a session that has no project."""
+
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__("Figures need a project")
+
+
+def session_project(db: Session, project_id: uuid.UUID | None) -> Project:
+    """The session's project row, refused when the session carries none."""
+    project = db.get(Project, project_id) if project_id is not None else None
+    if project is None:
+        raise FiguresNeedProjectError
+    return project
 
 
 def _read_bounded(chunks: Iterable[bytes], max_bytes: int) -> bytes:

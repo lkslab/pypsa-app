@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import RegistrationError
+from pypsa_app.backend.kernel.record import SUPPORTED_SOURCE_SUFFIXES
+from pypsa_app.backend.kernel.workdir import ensure_app_dir, exclude_app_dir
 from pypsa_app.backend.models import (
     ComputeBackendRow,
     Project,
@@ -29,8 +31,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.project import delete_project_cascade_sync
-from pypsa_app.backend.services.projects.workdir import ensure_app_dir, exclude_app_dir
-from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.control import APP_DIR
 

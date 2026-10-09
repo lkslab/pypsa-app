@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 import pandas as pd
 
-from pypsa_app.backend.services.record import ComponentNotFoundError, record_sql
+from pypsa_app.backend.kernel.record import ComponentNotFoundError, record_sql
 from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.metrics import RESULT_OUTPUTS, UNITS
 from pypsa_app.backend.services.statistics.sources import (
@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.services.record import RecordSQL, SourceSpec
+    from pypsa_app.backend.kernel.record import RecordSQL, SourceSpec
 
 # The map's node type and its three branch types, the only ones the map lens
 # renders.

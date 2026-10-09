@@ -26,6 +26,15 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 
+from pypsa_app.backend.kernel.workdir import (
+    MANIFEST_NAME,
+    SUBMISSION_CONFIG,
+    SUBMISSION_SCENARIOS,
+    has_workflow,
+    is_plain_relative,
+    session_file_path,
+    workflow_has_file,
+)
 from pypsa_app.backend.process.command import CommandError
 from pypsa_app.backend.referee.bundle import (
     Bundle,
@@ -38,15 +47,6 @@ from pypsa_app.backend.referee.citations import knowledge_available
 from pypsa_app.backend.referee.methods import PayloadSpec, method_payload_specs
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.projects.workdir import (
-    MANIFEST_NAME,
-    SUBMISSION_CONFIG,
-    SUBMISSION_SCENARIOS,
-    has_workflow,
-    is_plain_relative,
-    session_file_path,
-    workflow_has_file,
-)
 from pypsa_app.backend.utils.validation import InvalidPathError
 
 if TYPE_CHECKING:

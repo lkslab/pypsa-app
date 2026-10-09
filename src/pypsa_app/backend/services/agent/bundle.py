@@ -44,6 +44,23 @@ import yaml
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.layout import escape_pattern
+from pypsa_app.backend.kernel.workdir import (
+    MANIFEST_NAME,
+    SESSION_RUNS_DIR,
+    SUBMISSION_CONFIG,
+    SUBMISSION_SCENARIOS,
+    BundleRunKey,
+    bundle_run_key,
+    next_submission_index,
+    project_dir,
+    session_dir,
+    submission_dir,
+    submission_file_relpath,
+    submission_prefix,
+    submission_reldir,
+    write_submission_file,
+)
 from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.referee.bundle import (
     DEFAULT_SCENARIO,
@@ -96,23 +113,6 @@ from pypsa_app.backend.services.agent.staging import (
     empty_staging,
     needs_staging,
     stage_submission,
-)
-from pypsa_app.backend.services.projects.layout import escape_pattern
-from pypsa_app.backend.services.projects.workdir import (
-    MANIFEST_NAME,
-    SESSION_RUNS_DIR,
-    SUBMISSION_CONFIG,
-    SUBMISSION_SCENARIOS,
-    BundleRunKey,
-    bundle_run_key,
-    next_submission_index,
-    project_dir,
-    session_dir,
-    submission_dir,
-    submission_file_relpath,
-    submission_prefix,
-    submission_reldir,
-    write_submission_file,
 )
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,

@@ -7,17 +7,16 @@ A chart drawn for a report is a project figure bundle instead
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, Form, Query, UploadFile
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
+from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
     require_editor,
 )
+from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
-from pypsa_app.backend.models import Project
 from pypsa_app.backend.schemas.agent import (
     AgentAssumptionsCatalogueResponse,
     AgentAssumptionsFigureResponse,
@@ -28,7 +27,11 @@ from pypsa_app.backend.services.agent.assumptions_figure import (
     show_assumptions,
     show_assumptions_catalogue,
 )
-from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, store_figure
+from pypsa_app.backend.services.agent.figures import (
+    FIGURE_MEDIA,
+    session_project,
+    store_figure,
+)
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -66,7 +69,7 @@ def create_assumptions_figure(
     numbers the run will use without authoring a chart or running anything.
     """
     session = context.turn.session
-    project = _session_project(db, session.project_id)
+    project = session_project(db, session.project_id)
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     result = show_assumptions(
         project,
@@ -91,13 +94,6 @@ def get_assumptions_catalogue(
     draws; the same data the draw reads.
     """
     session = context.turn.session
-    project = _session_project(db, session.project_id)
+    project = session_project(db, session.project_id)
     result = show_assumptions_catalogue(project, session.id, horizons=horizons)
     return AgentAssumptionsCatalogueResponse(**result)
-
-
-def _session_project(db: Session, project_id: object) -> Project:
-    project = db.get(Project, project_id) if project_id is not None else None
-    if project is None:
-        raise HTTPException(409, "Figures need a project")
-    return project

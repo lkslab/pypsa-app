@@ -5,17 +5,17 @@ from pathlib import Path
 
 import pytest
 
-from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.projects.layout import (
+from pypsa_app.backend.kernel.layout import (
     LAYOUT_FILE,
     WorkflowLayoutError,
     escape_pattern,
     parse_layout,
 )
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     project_dir,
     read_workflow_layout,
 )
+from pypsa_app.backend.models import Project
 from pypsa_app.backend.settings import settings
 
 

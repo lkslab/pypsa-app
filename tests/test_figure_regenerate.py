@@ -12,13 +12,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
+from pypsa_app.backend.kernel.workdir import app_dir
 from pypsa_app.backend.services.agent import client as agent_client_module
 from pypsa_app.backend.services.figure_bundles import (
     FigureMeta,
     create_bundle,
     read_bundle,
 )
-from pypsa_app.backend.services.projects.workdir import app_dir
 from pypsa_app.backend.tasks import flows
 from tests.helpers.networks import add_network
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as

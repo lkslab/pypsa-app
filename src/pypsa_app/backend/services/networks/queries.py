@@ -15,12 +15,14 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.filters import (
     FieldMap,
     FieldSpec,
     apply_filter_to_query,
     project_coercer,
 )
+from pypsa_app.backend.kernel.workdir import under_projects_root
 from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.pagination import (
     FilteredListParams,
@@ -33,10 +35,11 @@ from pypsa_app.backend.schemas.network import (
     NetworkListResponse,
     NetworkResponse,
 )
-from pypsa_app.backend.services.projects.workdir import under_projects_root
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
+    import uuid
+
     from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
@@ -73,6 +76,23 @@ def delete_network_and_record(network: Network, db: Session) -> str:
             return f"Network {filename} deleted successfully"
 
     return f"Network {filename} removed from database (file cleanup may be needed)"
+
+
+def readable_record_path(network: Network) -> Path:
+    """The network's record directory, refused as 404 once it is gone from disk."""
+    if network.record_missing:
+        msg = "Network record not found"
+        raise NotFoundError(msg)
+    return Path(network.record_path)
+
+
+def apply_network_update(db: Session, network: Network, name: str | None) -> Network:
+    """Apply a network update and commit it. A ``None`` field is left alone."""
+    if name is not None:
+        network.name = name
+    db.commit()
+    db.refresh(network)
+    return network
 
 
 def network_response(network: Network, access: Access) -> NetworkResponse:
@@ -179,3 +199,50 @@ def list_all_networks_page(
     ``PROJECTS_MANAGE_ALL`` permission at the route.
     """
     return _list_networks(db, admin, filters, restrict=False)
+
+
+def list_project_networks(db: Session, project_id: uuid.UUID) -> list[Network]:
+    """The project's networks whose record is still on disk."""
+    rows = db.scalars(select(Network).where(Network.project_id == project_id))
+    return [n for n in rows if not n.record_missing]
+
+
+def get_project_network(
+    db: Session, project_id: uuid.UUID, network_id: uuid.UUID
+) -> Network:
+    """A network the project owns whose record is still on disk."""
+    network = db.get(Network, network_id)
+    if network is None or network.project_id != project_id or network.record_missing:
+        msg = "Network not found"
+        raise NotFoundError(msg)
+    return network
+
+
+def resolve_figure_networks(
+    db: Session, project_id: uuid.UUID, network_ids: list[uuid.UUID]
+) -> list[uuid.UUID] | str:
+    """The networks a figure bundle cites, checked against the project.
+
+    An empty list is the "custom" sentinel for a figure with no source
+    network; otherwise 404 unless every id names a network in the project.
+    """
+    if not network_ids:
+        return "custom"
+    require_project_networks(db, project_id, network_ids)
+    return network_ids
+
+
+def require_project_networks(
+    db: Session, project_id: uuid.UUID, network_ids: list[uuid.UUID]
+) -> None:
+    """404 unless every id names a network in the project."""
+    found = set(
+        db.scalars(
+            select(Network.id).where(
+                Network.id.in_(network_ids), Network.project_id == project_id
+            )
+        )
+    )
+    if any(nid not in found for nid in network_ids):
+        msg = "Network not found"
+        raise NotFoundError(msg)

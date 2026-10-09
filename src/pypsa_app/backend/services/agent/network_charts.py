@@ -6,7 +6,7 @@ figure template of that kind (`figure_templates`), so no multi-thousand-number
 payload passes through the model. Each builder returns the template's `data`
 plus a small `summary` the analyst quotes from and `notes` on what was
 folded or dropped. Everything is read off the record through
-`services.record`'s SQL door and the map services rather than a rebuilt
+`kernel.record`'s SQL door and the map services rather than a rebuilt
 pypsa network: a chart needs one aggregate per carrier, which DuckDB
 computes over the record's output frames without materialising every
 per-snapshot table the way `build_network` does. The sign conventions
@@ -25,14 +25,14 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.agent.figure_templates import kept_areas
-from pypsa_app.backend.services.figure_spec import MAX_SERIES
-from pypsa_app.backend.services.record import (
+from pypsa_app.backend.kernel.record import (
     RecordSQL,
     connection_table,
     record_sql,
     static_table,
 )
+from pypsa_app.backend.services.agent.figure_templates import kept_areas
+from pypsa_app.backend.services.figure_spec import MAX_SERIES
 from pypsa_app.backend.services.statistics.geo import (
     UnknownBusCarrierError,
     resolve_bus_carrier,

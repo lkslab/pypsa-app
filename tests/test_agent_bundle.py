@@ -23,6 +23,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.kernel.workdir import (
+    create_session_dir,
+    project_dir,
+    session_dir,
+    submission_dir,
+    submission_file_relpath,
+)
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -60,13 +67,6 @@ from pypsa_app.backend.services.agent.bundle import (
 from pypsa_app.backend.services.agent.model_profile import PROFILES, sharing_decision
 from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
-from pypsa_app.backend.services.projects.workdir import (
-    create_session_dir,
-    project_dir,
-    session_dir,
-    submission_dir,
-    submission_file_relpath,
-)
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.git import MODEL_SNAKEFILE, clone_into, git, init_repo, tree_digest

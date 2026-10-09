@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.errors import DomainError
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.services.record import RecordSQL
+    from pypsa_app.backend.kernel.record import RecordSQL
 
 __all__ = ["UnsupportedRecordShapeError", "require_flat_record"]
 

@@ -4,14 +4,17 @@ from pathlib import PurePosixPath
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, Form, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_body_project
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
 from pypsa_app.backend.models import ProjectRole, User
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.networks.importer import check_source_suffix
+from pypsa_app.backend.services.networks.importer import (
+    check_source_suffix,
+    check_source_url,
+)
 from pypsa_app.backend.services.networks.uploads import (
     make_temp_path,
     stream_to_file_with_limit,
@@ -86,9 +89,7 @@ async def create_network_from_url(
         db, user, project_id, ProjectRole.EDITOR, request=request
     )
     url_str = str(url)
-    if url.scheme not in {"http", "https"}:
-        raise HTTPException(400, "URL must use http or https")
-    check_source_suffix(PurePosixPath(url.path or "").name)
+    check_source_url(url.scheme, url.path)
 
     return await queue_task(
         import_network_from_url_flow,

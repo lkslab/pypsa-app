@@ -10,15 +10,15 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
+from pypsa_app.backend.kernel.workdir import (
+    read_report_file,
+    write_report_file,
+)
 from pypsa_app.backend.models import AgentSession, Report
 from pypsa_app.backend.schemas.agent import AgentReportResponse
 from pypsa_app.backend.services.agent.errors import (
     ReportConflictError,
     ReportNotInProjectError,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    read_report_file,
-    write_report_file,
 )
 from pypsa_app.backend.services.report import (
     ReportSnippetNotFoundError,

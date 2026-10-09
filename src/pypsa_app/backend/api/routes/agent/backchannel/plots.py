@@ -11,22 +11,22 @@ without ever reaching `render_plot`.
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
+from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
 )
+from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.utils.plots import to_render_response
-from pypsa_app.backend.models import Network
 from pypsa_app.backend.schemas.plots import (
     AgentPlotRenderResponse,
     PlotKindInfo,
     PlotKindsResponse,
     PlotRenderRequest,
 )
+from pypsa_app.backend.services.networks.queries import get_project_network
 from pypsa_app.backend.services.plots.service import (
     kind_infos,
     plot_directive,
@@ -54,13 +54,7 @@ def render_agent_plot(
     may quote, and `directive` is the `::plot{...}` text it can paste
     verbatim into a chat message or a report.
     """
-    network = db.get(Network, body.network_id)
-    if (
-        network is None
-        or network.project_id != context.project.id
-        or network.record_missing
-    ):
-        raise HTTPException(404, "Network not found")
+    network = get_project_network(db, context.project.id, body.network_id)
 
     result = render_plot(Path(network.record_path), body.kind, body.params)
     base = to_render_response(result, body.network_id)

@@ -33,9 +33,9 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.projects.project import delete_project_cascade_sync
-from pypsa_app.backend.services.projects.workdir import app_dir, ensure_app_dir
+from pypsa_app.backend.kernel.workdir import app_dir, ensure_app_dir
 from pypsa_app.backend.services.projects.workflow import clone_workflow
-from pypsa_app.backend.services.record import record_size
+from pypsa_app.backend.kernel.record import record_size
 from pypsa_app.backend.settings import settings
 from pypsa_app.scenarios.manifest import (
     APP_DIR_NAME,

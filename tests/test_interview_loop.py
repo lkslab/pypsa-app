@@ -36,6 +36,7 @@ from agent.schemas import KnowledgeConfig, ProjectDirInfo
 from agent.workdir import get_run_status_impl
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -52,9 +53,6 @@ from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.figure_bundles import (
     FigureMeta,
     create_bundle,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    create_session_dir,
 )
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX

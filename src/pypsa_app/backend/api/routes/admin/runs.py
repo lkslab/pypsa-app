@@ -4,14 +4,14 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
     audit_admin_override,
     get_backend_registry,
     get_db,
-    load_run,
+    get_run_or_404,
     require_permission,
 )
 from pypsa_app.backend.models import Permission, ProjectRole, User
@@ -46,9 +46,7 @@ def delete_run_admin(
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
     """Delete any run (admin only)"""
-    run = load_run(db, run_id)
-    if not run:
-        raise HTTPException(404, "Run not found")
+    run = get_run_or_404(db, run_id)
 
     access = effective_role(
         admin,

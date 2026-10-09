@@ -13,7 +13,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.services.record import build_network, write_network_record
+from pypsa_app.backend.kernel.record import build_network, write_network_record
 from tests.helpers.networks import dispatch_network, solved
 
 

@@ -41,13 +41,13 @@ from agent.registry import (
 )
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import AgentSession
-from pypsa_app.backend.referee.verdict import Stage
-from pypsa_app.backend.services.agent.landing import landing_state
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
     project_dir,
 )
+from pypsa_app.backend.models import AgentSession
+from pypsa_app.backend.referee.verdict import Stage
+from pypsa_app.backend.services.agent.landing import landing_state
 from pypsa_app.backend.services.projects.workflow import (
     default_workflow_url,
     workflow_status,

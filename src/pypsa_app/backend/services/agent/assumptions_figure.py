@@ -36,6 +36,12 @@ import httpx
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import (
+    ensure_app_dir,
+    has_workflow,
+    project_dir,
+    session_dir,
+)
 from pypsa_app.backend.referee.specs import settled_entries
 from pypsa_app.backend.services.agent import figure_templates
 from pypsa_app.backend.services.agent.assumptions_plan import (
@@ -52,12 +58,6 @@ from pypsa_app.backend.services.agent.assumptions_plan import (
 from pypsa_app.backend.services.agent.figures import store_figure
 from pypsa_app.backend.services.agent.model_profile import effective_config
 from pypsa_app.backend.services.agent.renewable_profiles import capacity_factors
-from pypsa_app.backend.services.projects.workdir import (
-    ensure_app_dir,
-    has_workflow,
-    project_dir,
-    session_dir,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Callable

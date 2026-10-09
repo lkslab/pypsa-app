@@ -14,6 +14,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import (
+    project_dir,
+    session_dir,
+)
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.bundle_static import check_bundle_static
 from pypsa_app.backend.referee.specs import check_specs, runs_rewrite, specs_scaffold
@@ -21,10 +25,6 @@ from pypsa_app.backend.services.agent.staging import (
     empty_staging,
     needs_staging,
     stage_submission,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    project_dir,
-    session_dir,
 )
 from pypsa_app.backend.settings import settings
 

@@ -1,1 +1,1 @@
-"""Project lifecycle: creation, membership, registry, workdir and workflow."""
+"""Project lifecycle: creation, membership, registry, git and workflow."""

@@ -16,6 +16,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.kernel.workdir import (
+    app_dir,
+    project_dir,
+    project_figure_json_path,
+    write_project_figure_bundle,
+)
 from pypsa_app.backend.models import (
     Network,
     Project,
@@ -35,12 +41,6 @@ from pypsa_app.backend.services.figure_bundles import (
     read_bundle,
     replace_figure_json,
     require_regenerable,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    app_dir,
-    project_dir,
-    project_figure_json_path,
-    write_project_figure_bundle,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import mint_turn

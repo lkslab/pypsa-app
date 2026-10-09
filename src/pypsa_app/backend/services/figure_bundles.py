@@ -2,7 +2,7 @@
 `generate.py` and `meta.json`, written and validated only by the api.
 
 A bundle id is the phase 2 grammar (32 lowercase hex, no suffix,
-`projects.workdir.PROJECT_FIGURE_ID_RE`). `generate.py` is stored verbatim and
+`kernel.workdir.PROJECT_FIGURE_ID_RE`). `generate.py` is stored verbatim and
 never executed here -- the VM script runner is what runs it, with the
 project's records bound read-only.
 """
@@ -18,14 +18,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, ValidationError
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import utcnow
-from pypsa_app.backend.services.agent import client
-from pypsa_app.backend.services.figure_spec import (
-    FigureSpecError,
-    render_findings,
-    validate_figure,
-)
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     PROJECT_FIGURE_ID_RE,
     project_dir,
     project_figure_dir,
@@ -33,6 +26,13 @@ from pypsa_app.backend.services.projects.workdir import (
     project_figures_root,
     read_project_figure_file,
     write_project_figure_bundle,
+)
+from pypsa_app.backend.models import utcnow
+from pypsa_app.backend.services.agent import client
+from pypsa_app.backend.services.figure_spec import (
+    FigureSpecError,
+    render_findings,
+    validate_figure,
 )
 
 logger = logging.getLogger(__name__)

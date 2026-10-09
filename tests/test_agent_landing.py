@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import AgentMessage, Network, utcnow
 from pypsa_app.backend.services.agent.artifacts import ensure_specs
 from pypsa_app.backend.services.agent.landing import (
@@ -15,7 +16,6 @@ from pypsa_app.backend.services.agent.landing import (
     last_reply_at,
     project_networks,
 )
-from pypsa_app.backend.services.projects.workdir import create_session_dir
 from tests.helpers.networks import add_network, solved, write_record_network
 from tests.test_agent_bundle import AGENT_PREFIX, KNOWLEDGE_ROOT, _system_session
 

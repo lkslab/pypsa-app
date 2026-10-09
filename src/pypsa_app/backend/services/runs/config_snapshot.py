@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from pypsa_app.backend.services.projects.workdir import resolve_workdir_file
+from pypsa_app.backend.kernel.workdir import resolve_workdir_file
 from pypsa_app.backend.utils.validation import InvalidPathError
 
 if TYPE_CHECKING:
