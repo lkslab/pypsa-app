@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.kernel.workdir import app_dir
 from pypsa_app.backend.services import execution as execution_module
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FigureMeta,
     create_bundle,
     read_bundle,

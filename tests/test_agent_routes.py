@@ -70,7 +70,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     write_artifact,
 )
 from pypsa_app.backend.services.agent.turn_open import open_spec
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     read_bundle,
 )
 from pypsa_app.backend.services.projects.workflow import (
@@ -78,7 +78,7 @@ from pypsa_app.backend.services.projects.workflow import (
     default_workflow_url,
     project_tag,
 )
-from pypsa_app.backend.services.report import create_report
+from pypsa_app.backend.services.reports.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import control, storage
 from pypsa_app.backend.services.runs.compute import CollectResult

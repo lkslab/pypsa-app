@@ -33,7 +33,7 @@ from pypsa_app.backend.schemas.figures import (
 )
 from pypsa_app.backend.services.agent.figure_draw import draw_and_store
 from pypsa_app.backend.services.agent.figure_templates import GUIDANCE
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FIGURE_JSON_MAX_BYTES,
     SCRIPT_MAX_CHARS,
     FigureMeta,

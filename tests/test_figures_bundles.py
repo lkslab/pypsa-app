@@ -30,7 +30,7 @@ from pypsa_app.backend.models import (
     User,
     UserStatus,
 )
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FigureBundleError,
     FigureMeta,
     FigureNotFoundError,

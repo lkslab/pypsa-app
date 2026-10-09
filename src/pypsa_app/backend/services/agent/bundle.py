@@ -123,6 +123,7 @@ from pypsa_app.backend.services.runs.dispatch import (
     dispatch_run,
     resolve_run_target,
 )
+from pypsa_app.backend.services.runs.record import failed_job_of
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 
@@ -864,7 +865,7 @@ def _settle_scenario(
 def _failed_scenarios(run: Run) -> list[str]:
     """The scenario the run's earliest failed job belonged to, read off its
     `{run}` wildcard; empty when no job failed or the job carried none."""
-    job = run.failed_job
+    job = failed_job_of(run)
     if job is None or not isinstance(job.wildcards, dict):
         return []
     name = job.wildcards.get("run")
@@ -929,7 +930,7 @@ def _settle(
         )
     checks, results = _settle_scenarios(project, session_id, submission, manifest)
     for name in failed_scenarios:
-        job = run.failed_job
+        job = failed_job_of(run)
         rule = f" in rule {job.rule}" if job is not None else ""
         checks.fail("scenario-failed", f"scenario '{name}' failed{rule}")
     if run.status == RunStatus.FAILED:

@@ -8,9 +8,9 @@ pypsa_app.manage ...``) without booting the app.
 
 import click
 
+from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations, verify_schema
-from pypsa_app.backend.services import runtime_settings
 
 
 def _prepare_db() -> None:

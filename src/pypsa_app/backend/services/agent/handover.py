@@ -20,10 +20,10 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from pypsa_app.backend.kernel.workdir import promote_network
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.networks.importer import commit_imported_network
+from pypsa_app.backend.services.networks.promote import promote_network
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

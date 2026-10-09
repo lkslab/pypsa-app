@@ -12,16 +12,11 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
   3. `pypsa_app.backend.kernel`
   4. `pypsa_app.backend.process : pypsa_app.backend.utils`
-- Ignored imports:
-  - `pypsa_app.backend.models -> pypsa_app.backend.services.runs.record`
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer`
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads`
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat`
 
 ### lower-layers-never-see-fastapi
 
 - Type: `forbidden`
-- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`, `pypsa_app.backend.runtime_settings`
 - Forbidden: `fastapi`, `pypsa_app.backend.api`
 
 ### only-record-imports-datarecord
@@ -96,14 +91,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `projects | map`
   2. `runs | networks | statistics`
-- Ignored imports:
-  - `pypsa_app.backend.models -> pypsa_app.backend.services.runs.record`
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer`
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads`
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat`
-  - `pypsa_app.backend.services.projects.registry -> pypsa_app.backend.services.runs.backend_registry`
-  - `pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors`
-  - `pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.services.agent.monitors`
 
 ## src/pypsa_app
 
@@ -129,6 +116,7 @@ PyPSA App
 - `permissions.py`: The instance-admin capability table.
 - `policy.py`: Project-membership policy, who can do what on a project and why.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
+- `runtime_settings.py`: Generic global key-value settings store.
 - `settings.py`: Application configuration using environment variables
 - `workflow_catalog.py`: The workflow catalog, which model ids map to a repo and a pinned ref.
 
@@ -222,8 +210,10 @@ Filter AST + SQLAlchemy evaluator for list endpoints.
 
 The kernel layer below the service domains: workdir paths, layout, record.
 
+- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 - `record.py`: The app's only door to `datarecord`.
+- `record_views.py`: The SQL views over an opened record, for every consumer that writes SQL.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
 
 ### src/pypsa_app/backend/observability
@@ -279,16 +269,16 @@ Pydantic schemas for API request/response models.
 
 ### src/pypsa_app/backend/services
 
+Backend services: the root holds only `execution.py`, the rest live in packages.
+
+- `execution.py`: The backend's client of runner's per-call execution shape.
+
+### src/pypsa_app/backend/services/accounts
+
+Accounts: authentication, user management and account emails.
+
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
 - `email.py`: Email notification service using SMTP.
-- `execution.py`: The backend's client of runner's per-call execution shape.
-- `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
-- `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
-- `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
-- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus `unresolved_entity_refs`, the db-backed resolver report.py's referee check injects to tell a written reference from a dangling one.
-- `report.py`: Reports: owns the row+file invariant, plus response assembly.
-- `report_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
-- `runtime_settings.py`: Generic global key-value settings store.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 
 ### src/pypsa_app/backend/services/agent
@@ -303,6 +293,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service.
 - `errors.py`: Agent-session errors shared across modules.
+- `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `figure_draw.py`: Draw a chart through a figure template and store it as a project figure bundle.
 - `figure_gallery.py`: The figure gallery: every chart the app can draw, under production inputs.
 - `figure_templates.py`: Figure templates: the one layout of every standard chart the assistant draws.
@@ -313,6 +304,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `landing.py`: The landing state a session's turn starts from: its networks and specs.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
 - `model_profile.py`: Model execution profiles: what a bundle's run needs to invoke a model the way its Snakefile does, and the config layering the fold reproduces.
+- `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `network_charts.py`: Chart payloads for the app's standard network figures, read off a record.
 - `network_data.py`: Statistics over the project's networks for the agent's network analyst.
@@ -334,6 +326,13 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
+### src/pypsa_app/backend/services/figures
+
+Figure artifacts: the figure.json spec validator and the project figure bundles.
+
+- `bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
+- `spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
+
 ### src/pypsa_app/backend/services/map
 
 The map lens: what is lens-specific and nothing shared.
@@ -344,7 +343,6 @@ The map lens: what is lens-specific and nothing shared.
 
 Network import, loading, promotion and the read-only query door.
 
-- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `importer.py`: Converting a source file into a record and filing the row for it.
 - `info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
 - `load.py`: Loading a `pypsa.Network` back out of a record, cached and collected.
@@ -352,7 +350,7 @@ Network import, loading, promotion and the read-only query door.
 - `queries.py`: Listing, filtering, and deleting network rows.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `statistics.py`: Functions for generating PyPSA statistics and plots
-- `uploads.py`: Streaming an incoming network file to disk under a size limit.
+- `uploads.py`: Temp paths for an incoming network file before it is imported.
 
 ### src/pypsa_app/backend/services/plots
 
@@ -379,6 +377,13 @@ Project lifecycle: creation, membership, registry, git and workflow.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
+
+### src/pypsa_app/backend/services/reports
+
+Reports: report documents and the cell runs that execute their code.
+
+- `cell_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
+- `report.py`: Reports: owns the row+file invariant, plus response assembly.
 
 ### src/pypsa_app/backend/services/runs
 
@@ -438,7 +443,9 @@ Background flows, their serving layer, and dispatch helpers.
 - `agent_token.py`: Short lived signed tokens for the agent back-channel.
 - `allowlists.py`: What the API accepts for statistics and visualisations.
 - `errors.py`: Error sanitization for user-facing task responses.
+- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus `unresolved_entity_refs`, the db-backed resolver report.py's referee check injects to tell a written reference from a dangling one.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
+- `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
 
 ### src/pypsa_app/scenarios

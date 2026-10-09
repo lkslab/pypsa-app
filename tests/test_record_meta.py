@@ -16,13 +16,15 @@ import pytest
 
 from pypsa_app.backend.kernel.record import (
     CorruptRecordError,
+    open_record,
+    write_network_record,
+)
+from pypsa_app.backend.kernel.record_views import (
     PeriodWeighting,
     RecordMeta,
     ScenarioWeight,
-    open_record,
     record_meta,
     record_sql,
-    write_network_record,
 )
 from tests.helpers.networks import example_network
 

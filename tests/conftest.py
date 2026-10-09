@@ -36,11 +36,14 @@ from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.report_runs import ReportRunRegistry
+from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from runner.settings import VmSettings
 from runner.vmhost import kvm_available
+
+# Shared workdir-store fixtures (workdir and promotion tests).
+pytest_plugins = ["tests.helpers.workdir"]
 
 # Repo root, used to resolve the default guest test image path below.
 _REPO_ROOT = Path(__file__).parent.parent

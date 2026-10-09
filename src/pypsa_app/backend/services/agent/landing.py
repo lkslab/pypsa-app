@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from sqlalchemy import func, select
 
-from pypsa_app.backend.kernel.record import has_results
+from pypsa_app.backend.kernel.record_views import has_results
 from pypsa_app.backend.models import AgentMessage, MessageStatus, Network
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
 

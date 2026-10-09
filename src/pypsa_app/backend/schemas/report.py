@@ -6,7 +6,7 @@ The body lives at ``kernel.workdir.report_file_path`` and is read into
 
 ``ReportRun``/``ReportCellEntry``/``ReportOutputs`` are the run sidecar's own
 shape (``kernel.workdir.report_outputs_path``), owned by
-``services.report_runs``.
+``services.reports.cell_runs``.
 """
 
 from datetime import datetime

@@ -5,7 +5,7 @@ import json
 import pytest
 
 from pypsa_app.backend.services.agent import figure_templates as ft
-from pypsa_app.backend.services.figure_spec import validate_figure
+from pypsa_app.backend.services.figures.spec import validate_figure
 
 MAX_BYTES = 8 * 1024 * 1024
 

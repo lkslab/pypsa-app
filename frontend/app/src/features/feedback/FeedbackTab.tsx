@@ -37,7 +37,7 @@ const KIND_VARIANT: Record<FeedbackKind, BadgeVariant> = {
 
 const chipLabel = (tag: string): string => FEEDBACK_CHIPS.find((c) => c.id === tag)?.label ?? tag
 
-/** The snapshot's own shape (`services/feedback.py`'s `build_snapshot`), read
+/** The snapshot's own shape (`services/agent/feedback.py`'s `build_snapshot`), read
  * out of the untyped JSON blob the schema carries as `Record<string, unknown>`. */
 interface SnapshotMessage {
   role: string

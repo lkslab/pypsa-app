@@ -31,7 +31,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Report,
 )
-from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.services.projects.project import delete_project_cascade_sync
 from pypsa_app.backend.kernel.workdir import app_dir, ensure_app_dir
 from pypsa_app.backend.services.projects.workflow import clone_workflow

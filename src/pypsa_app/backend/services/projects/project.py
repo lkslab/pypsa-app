@@ -54,7 +54,7 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
 from pypsa_app.backend.services.networks.queries import delete_network_and_record
-from pypsa_app.backend.services.report import report_network_ids
+from pypsa_app.backend.services.reports.report import report_network_ids
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.settings import settings
 
@@ -65,7 +65,7 @@ if TYPE_CHECKING:
     from sqlalchemy import CursorResult, ScalarSelect, Select
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
-    from pypsa_app.backend.services.report_runs import ReportRunRegistry
+    from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)

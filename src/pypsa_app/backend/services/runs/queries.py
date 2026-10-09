@@ -45,7 +45,8 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
     RunSummary,
 )
-from pypsa_app.backend.services.agent.monitors import armed_subject_ids
+from pypsa_app.backend.services.agent.monitor_subjects import armed_subject_ids
+from pypsa_app.backend.services.runs import record
 from pypsa_app.backend.settings import settings
 
 
@@ -97,11 +98,11 @@ def run_summary(run: Run, access: Access, *, monitored: bool = False) -> RunSumm
 
 def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunResponse:
     """A run's full detail response, stamped with the access it was resolved
-    under. Unlike ``run_summary``, reads ``run.networks`` and ``run.failed_job``,
+    under. Unlike ``run_summary``, reads ``run.networks`` and ``record.failed_job_of``,
     each an extra query, affordable for a single row but never called from the
     list path."""
     role = _resolved_role(access)
-    failed_job = run.failed_job
+    failed_job = record.failed_job_of(run)
     return RunResponse(
         **_run_summary_fields(run, role),
         monitored=monitored,

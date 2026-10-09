@@ -25,9 +25,10 @@ from pypsa_app.backend.kernel.workdir import (
     write_report_outputs,
 )
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
-from pypsa_app.backend.services import execution, report_runs
-from pypsa_app.backend.services import report as report_service
+from pypsa_app.backend.services import execution
 from pypsa_app.backend.services.projects.project import delete_project_cascade
+from pypsa_app.backend.services.reports import cell_runs as report_runs
+from pypsa_app.backend.services.reports import report as report_service
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from tests.helpers.users import (
     add_member,
@@ -609,7 +610,7 @@ async def test_concurrent_starts_leave_exactly_one_stoppable_run(
     `project` (like `db`) resolves through this module's own `app` fixture,
     which sets `agent_exec_python=sys.executable` -- no client/HTTP layer
     involved, `start_run` is driven directly so the race is exactly the one
-    inside `report_runs.py`, not whatever ordering a TestClient happens to
+    inside `cell_runs.py`, not whatever ordering a TestClient happens to
     give two threads.
     """
     report = report_service.create_report(

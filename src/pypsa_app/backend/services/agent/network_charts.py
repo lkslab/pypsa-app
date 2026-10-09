@@ -25,14 +25,14 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.kernel.record import (
+from pypsa_app.backend.kernel.record_views import (
     RecordSQL,
     connection_table,
     record_sql,
     static_table,
 )
 from pypsa_app.backend.services.agent.figure_templates import kept_areas
-from pypsa_app.backend.services.figure_spec import MAX_SERIES
+from pypsa_app.backend.services.figures.spec import MAX_SERIES
 from pypsa_app.backend.services.statistics.geo import (
     UnknownBusCarrierError,
     resolve_bus_carrier,

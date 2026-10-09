@@ -13,7 +13,8 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.kernel.record import has_results, write_network_record
+from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.record_views import has_results
 from pypsa_app.backend.services.agent.figure_templates import draw, draw_with_notes
 from pypsa_app.backend.services.agent.network_charts import (
     ChartDataError,

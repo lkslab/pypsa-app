@@ -1,6 +1,6 @@
 """The map lens' capacity metrics, per bus/carrier and per transmission branch.
 
-Pure pandas over `kernel.record.record_sql`, the only door onto the record's
+Pure pandas over `kernel.record_views.record_sql`, the only door onto the record's
 DuckDB connection. Never builds a `pypsa.Network`, proven equal to
 `n.statistics.installed_capacity` for the fixtures in `tests/test_map_metrics.py`.
 
@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, TypedDict
 import numpy as np
 import pandas as pd
 
-from pypsa_app.backend.kernel.record import RESULT_OUTPUTS, record_sql
+from pypsa_app.backend.kernel.record_views import RESULT_OUTPUTS, record_sql
 from pypsa_app.backend.services.statistics.geo import (
     BRANCH_COMPONENTS,
     UnknownBusCarrierError,
@@ -38,7 +38,7 @@ from pypsa_app.backend.utils.serializers import clean_float
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from pypsa_app.backend.kernel.record import RecordSQL
+    from pypsa_app.backend.kernel.record_views import RecordSQL
 
 __all__ = [
     "ONE_PORT_COMPONENTS",

@@ -5,7 +5,8 @@ figures dir and gets an opaque id back; a session-scoped route later serves
 the file to the browser. A `.json` upload is a chart artifact (the ECharts
 `figure.json` contract, the assumptions sign-off chart), validated before it
 ever touches disk. The other media types are opaque static files. A chart
-meant for a report is a project figure bundle instead (`figure_bundles.py`).
+meant for a report is a project figure bundle instead
+(`services/figures/bundles.py`).
 """
 
 from __future__ import annotations
@@ -20,12 +21,12 @@ from sqlalchemy import select
 from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
 from pypsa_app.backend.kernel.workdir import session_dir
 from pypsa_app.backend.models import AgentMessage, Project, utcnow
-from pypsa_app.backend.services.figure_spec import (
+from pypsa_app.backend.services.figures.spec import (
     FigureSpecError,
     render_findings,
     validate_figure,
 )
-from pypsa_app.backend.services.networks.uploads import stream_to_file_with_limit
+from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

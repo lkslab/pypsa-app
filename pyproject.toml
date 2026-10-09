@@ -30,10 +30,10 @@ dependencies = [
     # datarecord extra brings the record reader/writer. Pinned to the PyPSA
     # fork's dev-lkstrp branch; drop once those changes land upstream in PyPSA.
     # Keep in step with docker/guest/tools/pixi.toml.
-    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@0627ed820a6389ca071c7171660c760da9a1bf1c",
+    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@231389728a104e373f2842b966b551fd3a9a0195",
     # Pinned to the datarecord fork's dev-lkstrp branch (the per-type schema
     # the PyPSA writer needs); drop once it lands upstream in datarecord.
-    "datarecord @ git+https://github.com/lkslab/datarecord@8d90e97fee6629009a368efb22643f9beee96047",
+    "datarecord @ git+https://github.com/lkslab/datarecord@76380ed57d92066978869dc00b751bb799e47802",
     # Already installed transitively via datarecord; declared directly since
     # services/networks/sql.py's `SET allowed_directories` lockdown needs
     # >=1.2.
@@ -135,7 +135,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "pypsa_app" = ["knowledge/**/*"]
 "pypsa_app.backend" = ["static/**/*"]
-"pypsa_app.backend.services" = ["echarts_function_keys.json"]
+"pypsa_app.backend.services.figures" = ["echarts_function_keys.json"]
 "pypsa_app.backend.services.agent" = ["basemaps/*.json"]
 "agent" = ["context/**/*"]
 
@@ -143,12 +143,13 @@ where = ["src"]
 version_scheme = "no-guess-dev"
 
 [tool.uv]
-# The pinned pypsa rev's metadata still names the datarecord fork by its
-# pre-lkslab URL; override it so resolution unifies on the direct pin above
-# (mirrors the guest manifest's dependency-overrides). Drop this once the
-# pypsa pin reaches the rebased fork, whose datarecord extra is a bare name.
+# The pinned pypsa rev's datarecord extra is a bare name, but its
+# `[tool.uv.sources]` maps it to the datarecord fork's dev-lkstrp branch;
+# override it so resolution unifies on the direct pin above (mirrors the
+# guest manifest's dependency-overrides). Drop this once the datarecord
+# changes land upstream and the pypsa fork stops sourcing a branch.
 override-dependencies = [
-    "datarecord @ git+https://github.com/lkslab/datarecord@8d90e97fee6629009a368efb22643f9beee96047",
+    "datarecord @ git+https://github.com/lkslab/datarecord@76380ed57d92066978869dc00b751bb799e47802",
 ]
 exclude-newer = "7 days"
 # microsandbox 0.6.18 lands after the rolling 7-day cutoff above; pin its own
@@ -222,16 +223,6 @@ layers = [
     "pypsa_app.backend.kernel",
     "pypsa_app.backend.process : pypsa_app.backend.utils",
 ]
-ignore_imports = [
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.models -> pypsa_app.backend.services.runs.record",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat",
-]
 
 [[tool.importlinter.contracts]]
 name = "lower-layers-never-see-fastapi"
@@ -245,6 +236,7 @@ source_modules = [
     "pypsa_app.backend.observability",
     "pypsa_app.backend.referee",
     "pypsa_app.backend.process",
+    "pypsa_app.backend.runtime_settings",
 ]
 forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
 
@@ -333,24 +325,6 @@ name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
 layers = ["projects | map", "runs | networks | statistics"]
-ignore_imports = [
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.models -> pypsa_app.backend.services.runs.record",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat",
-    # Re-registering a path an earlier project was cloned to deletes that
-    # project first, the same cascade projects.project runs, which needs a
-    # backend registry to cancel its runs.
-    "pypsa_app.backend.services.projects.registry -> pypsa_app.backend.services.runs.backend_registry",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors",
-    # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.services.agent.monitors",
-]
 
 [tool.ruff]
 # submodules: the fork, the knowledge base and pypsa-app-dev lint themselves

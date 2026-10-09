@@ -23,8 +23,8 @@ from pypsa_app.backend.schemas.statistics import (
     MAX_BATCH_SPECS,
 )
 from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
-from pypsa_app.backend.services.refs import network_ref, report_ref, run_ref
 from pypsa_app.backend.utils.allowlists import StatisticName
+from pypsa_app.backend.utils.refs import network_ref, report_ref, run_ref
 
 
 class TextPart(BaseModel):

@@ -23,7 +23,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
-from pypsa_app.backend.services import users as users_service
+from pypsa_app.backend.services.accounts import users as users_service
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.db import enable_sqlite_fk_cascades
 from tests.helpers.users import (

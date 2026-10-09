@@ -29,7 +29,7 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import utcnow
 from pypsa_app.backend.services import execution
-from pypsa_app.backend.services.figure_spec import (
+from pypsa_app.backend.services.figures.spec import (
     FigureSpecError,
     render_findings,
     validate_figure,

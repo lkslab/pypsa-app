@@ -50,7 +50,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FigureMeta,
     create_bundle,
 )
@@ -64,7 +64,7 @@ from tests.test_agent_bundle import (
     _bundle_doc,
     _local_git_repo,
 )
-from tests.test_figure_bundles import VALID_FIGURE_JSON
+from tests.test_figures_bundles import VALID_FIGURE_JSON
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
