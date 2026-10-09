@@ -30,7 +30,7 @@ dependencies = [
     # datarecord extra brings the record reader/writer. Pinned to the PyPSA
     # fork's dev-lkstrp branch; drop once those changes land upstream in PyPSA.
     # Keep in step with docker/guest/tools/pixi.toml.
-    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@c2977a7285bf66ce1e6f26e8caa239bddb387ecf",
+    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@bb55cd84dceab9bb8c985f696202a28a28aae28b",
     # Pinned to the datarecord fork's dev-lkstrp branch (the per-type schema
     # the PyPSA writer needs); drop once it lands upstream in datarecord.
     "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",

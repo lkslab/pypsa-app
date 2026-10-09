@@ -40,6 +40,8 @@ class NetworkResponse(BaseModel):
     components_count: dict[str, int] | None = None
     meta: dict[str, Any] | None = None
     facets: dict[str, Any] | None = None
+    # Per-type counts of the clashing names pypsa suffixed, null when nothing clashed.
+    rename_note: str | None = None
 
     # Provenance
     source_run_id: UUID | None = None

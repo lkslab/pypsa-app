@@ -114,6 +114,7 @@ def _import_from_file(
             "network_id": str(network.id),
             "filename": network.filename,
             "size": network.record_size,
+            "rename_note": network.rename_note,
         }
     except Exception:
         db.rollback()

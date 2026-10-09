@@ -294,7 +294,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/urllib3-2.8.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xarray-2026.7.0-pyhc364b38_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xyzservices-2026.9.1-pyhd8ed1ab_0.conda
-      - pypi: git+https://github.com/lkslab/PyPSA?rev=c2977a7285bf66ce1e6f26e8caa239bddb387ecf#c2977a7285bf66ce1e6f26e8caa239bddb387ecf
+      - pypi: git+https://github.com/lkslab/PyPSA?rev=bb55cd84dceab9bb8c985f696202a28a28aae28b#bb55cd84dceab9bb8c985f696202a28a28aae28b
       - pypi: git+https://github.com/lkslab/datarecord?rev=adbcdd7138f50c67d74a1ac9a1eaf0d733be6619#adbcdd7138f50c67d74a1ac9a1eaf0d733be6619
       - pypi: https://files.pythonhosted.org/packages/02/c3/253a89ee03fc9b9682f1541728eb66db7db22148cd94f89ab22528cd1e1b/deprecation-2.1.0-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/2b/74/5155452610328255ed1b2ba7698cd453877e5822eb9e3477b96b25379af6/linopy-0.9.1-py3-none-any.whl
@@ -596,7 +596,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/urllib3-2.8.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xarray-2026.7.0-pyhc364b38_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xyzservices-2026.9.1-pyhd8ed1ab_0.conda
-      - pypi: git+https://github.com/lkslab/PyPSA?rev=c2977a7285bf66ce1e6f26e8caa239bddb387ecf#c2977a7285bf66ce1e6f26e8caa239bddb387ecf
+      - pypi: git+https://github.com/lkslab/PyPSA?rev=bb55cd84dceab9bb8c985f696202a28a28aae28b#bb55cd84dceab9bb8c985f696202a28a28aae28b
       - pypi: git+https://github.com/lkslab/datarecord?rev=adbcdd7138f50c67d74a1ac9a1eaf0d733be6619#adbcdd7138f50c67d74a1ac9a1eaf0d733be6619
       - pypi: https://files.pythonhosted.org/packages/02/c3/253a89ee03fc9b9682f1541728eb66db7db22148cd94f89ab22528cd1e1b/deprecation-2.1.0-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0f/a3/c05ca796e1197618a774b01e596aeedfefc2f7d8c01ae3054e910b120e8a/pydantic_core-2.46.5-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl
@@ -8819,9 +8819,9 @@ packages:
   run_exports: {}
   size: 53963
   timestamp: 1788530754725
-- pypi: git+https://github.com/lkslab/PyPSA?rev=c2977a7285bf66ce1e6f26e8caa239bddb387ecf#c2977a7285bf66ce1e6f26e8caa239bddb387ecf
+- pypi: git+https://github.com/lkslab/PyPSA?rev=bb55cd84dceab9bb8c985f696202a28a28aae28b#bb55cd84dceab9bb8c985f696202a28a28aae28b
   name: pypsa
-  version: 0.35.1.post1.dev472+gc2977a728
+  version: 0.35.1.post1.dev474+gbb55cd84d
   requires_dist:
   - numpy
   - scipy

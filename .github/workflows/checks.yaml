@@ -224,7 +224,8 @@ jobs:
 
   statistics-scale:
     name: Statistics scale
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # Writing the record peaks at ~5.3 GB RSS, more than the 2-vCPU runner holds.
     # The first run writes the 8760-snapshot record (minutes) before timing
     # anything; the metrics themselves have seconds of budget each.
     timeout-minutes: 45

@@ -29,6 +29,14 @@ line. network_metadata holds the network's n.meta, one row
 per top-level key with the value as JSON; filter by key and drill in with
 json_extract rather than selecting every row, since one value can run to
 tens of KB.
+Network names follow one rule on import: when a name clashes across
+component types, the first type in the order Bus, Carrier, Line,
+Transformer, Link, Process, Generator, Load, StorageUnit, Store,
+ShuntImpedance, GlobalConstraint keeps it and each later one carries a
+`-<Type>` suffix (`AT0 0` the load becomes `AT0 0-Load`, or `AT0 0-Load-2`,
+`-3` if that is taken too), so bus names never change.
+A network's rename note says how many per type. Map the user's own names to
+the record's through that rule, and back, in answers and in scripts.
 Add a finding when a figure is worth keeping, revise it in place as the
 study moves, and remove it when a later run invalidates it. Prose, refs and
 cells may sit anywhere in the document; leave the user's prose untouched.

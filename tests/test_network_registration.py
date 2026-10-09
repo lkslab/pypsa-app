@@ -28,7 +28,7 @@ from pypsa_app.backend.services.projects.file_registration import (
     register_single_file,
 )
 from pypsa_app.backend.settings import settings
-from tests.helpers.networks import dtype_clash_network
+from tests.helpers.networks import clashing_network_file, dtype_clash_network
 from tests.helpers.users import add_project
 
 if TYPE_CHECKING:
@@ -171,6 +171,30 @@ def test_reregistering_a_changed_file_refreshes_the_same_row(
     db.expire_all()
     assert row_of(db, first["id"]).record_path != superseded
     assert not Path(superseded).exists()
+
+
+def test_reregistering_refreshes_the_rename_note(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    """The note tracks the file as it is now, set by a clash and cleared once clean."""
+    project = _project(db)
+    client = TestClient(app)
+    body = {"path": str(source_nc), "project_id": str(project.id)}
+
+    def register() -> str | None:
+        network_id = client.post("/networks/register", json=body).json()["id"]
+        db.expire_all()
+        return row_of(db, network_id).rename_note
+
+    assert register() is None
+    clashing_network_file(source_nc)
+    assert register() == (
+        "3 clashing names were suffixed with their component type: "
+        "Link 1, Load 1, Store 1."
+    )
+    write_nc(source_nc, buses=2)
+    assert register() is None
+    assert len(db.scalars(select(Network)).all()) == 1
 
 
 def test_reregistering_an_unchanged_file_returns_the_same_row(

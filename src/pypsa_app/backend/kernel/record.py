@@ -129,18 +129,22 @@ class ComponentNotFoundError(DomainError):
 
 def load_source_network(
     path: Path, *, display_name: str | None = None
-) -> pypsa.Network:
+) -> tuple[pypsa.Network, dict[str, dict[str, str]]]:
     """Read an uploaded source file (`SUPPORTED_SOURCE_SUFFIXES`) as a network.
+
+    Returns the network and the names pypsa rewrote on load to break a clash
+    across component types, `{type: {old: new}}`, empty when nothing clashed.
 
     `display_name` is the name the user knows the file by, for the failure
     message when `path` is an internal temp name.
     """
     try:
         with _source_load_lock, _dispatchable(path) as source:
-            return pypsa.Network(str(source))
+            n = pypsa.Network(str(source))
     except Exception as exc:
         msg = f"{display_name or path.name} could not be read as a network"
         raise SourceLoadError(msg) from exc
+    return n, getattr(n, "deduplicated_names", {})
 
 
 @contextmanager

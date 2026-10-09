@@ -1100,6 +1100,17 @@
       "readOnly": true,
       "title": "Ref",
       "type": "string"
+     },
+     "rename_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rename Note"
      }
     },
     "required": [
@@ -4604,6 +4615,17 @@
        }
       ],
       "title": "Record Size"
+     },
+     "rename_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rename Note"
      },
      "source_run_id": {
       "anyOf": [

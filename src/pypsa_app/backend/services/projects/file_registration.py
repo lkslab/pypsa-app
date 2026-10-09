@@ -31,6 +31,7 @@ from pypsa_app.backend.models import Network, ProjectMember, ProjectRole
 from pypsa_app.backend.services.networks.importer import (
     apply_network_info,
     import_network_file,
+    rename_note,
     write_record,
 )
 from pypsa_app.backend.services.networks.info import extract_network_info
@@ -173,7 +174,7 @@ def _refresh_registered_network(network: Network, path: Path) -> Path:
     directory it wrote, which is the caller's to drop if the commit that
     follows fails. A failure before that return drops it here.
     """
-    n = load_source_network(path)
+    n, renames = load_source_network(path)
     dest = write_record(n, Path(network.record_path).parent, uuid.uuid4())
     try:
         info = extract_network_info(n)
@@ -184,6 +185,7 @@ def _refresh_registered_network(network: Network, path: Path) -> Path:
     network.filename = path.name
     network.record_path = str(dest)
     network.record_size = size
+    network.rename_note = rename_note(renames)
     apply_network_info(network, info)
     return dest
 

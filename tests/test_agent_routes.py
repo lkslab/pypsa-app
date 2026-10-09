@@ -86,6 +86,7 @@ from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import mark_checkout
+from tests.helpers.networks import clashing_network_file
 from tests.helpers.users import add_member, authenticate_as
 
 pytestmark = pytest.mark.prefect
@@ -2881,6 +2882,27 @@ def test_agent_promote_creates_network_with_provenance(
     assert network.project_id == project.id
     assert network.source_run_id == run.id
     assert body["ref"] == f':network{{id="{network.id}"}}'
+    assert body["rename_note"] is None
+
+
+def test_agent_promote_tells_the_model_which_names_were_suffixed(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    clashing_network_file(project_dir(project) / "results" / "eur.nc")
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/promote",
+        json={"path": "results/eur.nc"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    assert r.json()["rename_note"] == (
+        "3 clashing names were suffixed with their component type: "
+        "Link 1, Load 1, Store 1."
+    )
 
 
 def _live_run_get(client: TestClient, token: str) -> httpx.Response:
