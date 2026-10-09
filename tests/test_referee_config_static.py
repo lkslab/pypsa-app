@@ -872,3 +872,38 @@ def test_real_pypsa_eur_refuses_the_spain_study_cost_writes() -> None:
     assert "swapped" in next(f.msg for f in verdicts[1].findings if f.level == "fail")
     assert not [c for c in _fail_codes(verdicts[2]) if c.startswith("adjustment")]
     assert "type-mismatch" not in _fail_codes(verdicts[2])
+
+
+@pytest.mark.skipif(
+    not (EUR_ROOT / "config" / "schema.default.json").is_file(),
+    reason="pypsa-eur submodule not checked out",
+)
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("sector.industry_t.endogen", True),
+        ("sector.endogenous_sectors.enable", True),
+        ("sector.endogenous_sectors.subsectors", ["steel"]),
+        ("sector.steel_bof.pledge", False),
+        ("sector.shipping_endogenous", True),
+        ("sector.shipping_hydrogen", {2030: False, 2040: True}),
+        ("industry.temporal_electricity_industry_load", True),
+        ("industry.process_emissions_cc", False),
+        ("waste.waste_to_energy", True),
+    ],
+)
+def test_real_pypsa_eur_accepts_the_industry_pathway_switches(
+    key: str, value: object
+) -> None:
+    """The fork's endogenous industry, shipping and waste switches are live
+    keys of the pinned checkout: in its schema, of the right type, and read by
+    a script (no dead key)."""
+    verdict = check_config_static(
+        _bundle([_config_change(key, value)]), EUR_ROOT, KNOWLEDGE_ROOT
+    )
+
+    assert not [
+        c
+        for c in _fail_codes(verdict)
+        if c in {"key-not-in-schema", "type-mismatch", "dead-key"}
+    ]
