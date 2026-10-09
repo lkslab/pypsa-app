@@ -10,7 +10,6 @@ import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
-from pydantic_ai import ModelRetry
 
 from agent.schemas import ProjectDirInfo
 from agent.tools import STATISTICS_ROW_CAP, TurnDeps, statistics_impl
@@ -133,13 +132,14 @@ async def test_tool_reports_the_back_channels_full_row_count(deps: TurnDeps) -> 
 
 
 @respx.mock
-async def test_tool_refusal_is_retried_with_the_detail(deps: TurnDeps) -> None:
+async def test_tool_refusal_returns_the_detail_as_an_error(deps: TurnDeps) -> None:
     respx.post(STATISTICS_BACKCHANNEL).mock(
         return_value=httpx.Response(422, json={"detail": "groupby: unknown grouper"})
     )
 
-    with pytest.raises(ModelRetry, match="unknown grouper"):
-        await statistics_impl(deps, [NETWORK_ID], "supply", groupby=["nope"])
+    result = await statistics_impl(deps, [NETWORK_ID], "supply", groupby=["nope"])
+
+    assert result == {"error": "groupby: unknown grouper"}
 
 
 @pytest.fixture
