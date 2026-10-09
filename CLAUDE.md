@@ -249,8 +249,8 @@ private members.
 
 ### Two deployment modes (`MODE` setting)
 
-- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is server-only and is rejected with "is a server-mode setting".
-- **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth only exists in server mode, while the assistant runs in both — in local mode as a subprocess the backend spawns and supervises (`services/agent/local_process.py`), reached over a private Unix socket, the same HTTP surface as the server-mode agent container; the local settings router only in local mode (why the OpenAPI dump merges both).
+- **local**: Single-user, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. The assistant runs as a subprocess the backend spawns and supervises (`services/agent/local_process.py`), reached over a private Unix socket, the same HTTP surface as the server-mode agent container. Its env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is server-only and is rejected with "is a server-mode setting".
+- **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth only exists in server mode, while the assistant runs in both; the local settings router only in local mode (why the OpenAPI dump merges both).
 
 ### Backend (`src/pypsa_app/`)
 

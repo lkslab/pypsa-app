@@ -28,6 +28,7 @@ _READY_POLL = 0.1
 _STOP_TIMEOUT = 10.0
 _BACKOFF_START = 1.0
 _BACKOFF_CAP = 30.0
+_HEALTHY_LIFETIME = 30.0
 
 
 class LocalAgentProcess:
@@ -75,7 +76,11 @@ class LocalAgentProcess:
         sock = str(self._dir / "agent.sock")
         self._sock = sock
         endpoint.configure("http://agent", lambda: httpx.AsyncHTTPTransport(uds=sock))
-        self._proc = await self._spawn()
+        try:
+            self._proc = await self._spawn()
+        except BaseException:
+            await self.stop()
+            raise
         self._supervisor = asyncio.create_task(self._supervise())
         try:
             await self._wait_ready(_READY_TIMEOUT)
@@ -93,13 +98,13 @@ class LocalAgentProcess:
             assert proc is not None  # noqa: S101 set before the supervisor starts
             started = asyncio.get_running_loop().time()
             returncode = await proc.wait()
+            # A child that lived a while was healthy: restart the backoff.
+            if asyncio.get_running_loop().time() - started > _HEALTHY_LIFETIME:
+                backoff = _BACKOFF_START
             logger.warning(
                 "Local agent exited, respawning",
                 extra={"returncode": returncode, "backoff": backoff},
             )
-            # A child that lived a while was healthy: restart the backoff.
-            if asyncio.get_running_loop().time() - started > _BACKOFF_CAP:
-                backoff = _BACKOFF_START
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _BACKOFF_CAP)
             try:
@@ -111,8 +116,12 @@ class LocalAgentProcess:
     async def stop(self) -> None:
         if self._supervisor is not None:
             self._supervisor.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
+            try:
                 await self._supervisor
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                logger.warning("Local agent supervisor had died", exc_info=True)
             self._supervisor = None
         proc = self._proc
         if proc is not None and proc.returncode is None:

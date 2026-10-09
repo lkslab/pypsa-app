@@ -2,6 +2,7 @@
 ASGI seam, and the agent's parent-pid watchdog."""
 
 import asyncio
+import contextlib
 from collections.abc import Iterator
 
 import httpx
@@ -74,17 +75,38 @@ async def test_agent_asgi_serves_health(agent_asgi: None) -> None:
 
 async def test_watch_parent_exits_once_the_parent_changes() -> None:
     pids = iter([100, 100, 1])
-    exited: list[bool] = []
+    calls: list[str] = []
     await asyncio.wait_for(
         watch_parent(
             100,
             getppid=lambda: next(pids),
             interval=0,
-            on_orphan=lambda: exited.append(True),
+            on_orphan=lambda: calls.append("orphan"),
+            grace=0,
+            hard_exit=lambda: calls.append("hard_exit"),
         ),
         timeout=5,
     )
-    assert exited == [True]
+    assert calls == ["orphan", "hard_exit"]
+
+
+async def test_watch_parent_does_not_force_exit_when_shutdown_cancels_it() -> None:
+    calls: list[str] = []
+    task = asyncio.create_task(
+        watch_parent(
+            100,
+            getppid=lambda: 1,
+            interval=0,
+            on_orphan=lambda: calls.append("orphan"),
+            grace=60,
+            hard_exit=lambda: calls.append("hard_exit"),
+        )
+    )
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert calls == ["orphan"]
 
 
 async def test_watch_parent_keeps_polling_while_the_parent_lives() -> None:
@@ -94,3 +116,5 @@ async def test_watch_parent_keeps_polling_while_the_parent_lives() -> None:
     await asyncio.sleep(0.05)
     assert not task.done()
     task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task

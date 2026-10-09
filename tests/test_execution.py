@@ -23,6 +23,7 @@ from pypsa_app.backend.services.execution import (
 from runner.percall.cell_run import CellRunRequest, CellSpec
 from runner.percall.figure_run import FigureRunRequest, FigureRunResult
 from runner.percall.models import ExecConfig, ExecProject
+from runner.percall.runtime import ProcessRuntime
 
 HOST = "http://agent:8000"
 
@@ -126,6 +127,59 @@ async def test_run_figure_script_unreachable_maps_to_503(tmp_path: Path) -> None
     with pytest.raises(ExecutionHostError) as err:
         await run_figure_script(_figure_request(tmp_path))
     assert err.value.status_code == 503
+
+
+@pytest.mark.usefixtures("agent_asgi")
+async def test_run_figure_script_executor_error_maps_to_503(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A busy or failed-to-start VM on `/figures/run` keeps its own detail."""
+
+    async def _boom(*args: object, **kwargs: object) -> FigureRunResult:
+        msg = "VM busy"
+        raise executor_module.ExecutorError(msg)
+
+    import agent.main as agent_main
+
+    monkeypatch.setattr(agent_main, "run_figure_script", _boom)
+    with pytest.raises(ExecutionHostError) as err:
+        await run_figure_script(_figure_request(tmp_path))
+    assert err.value.status_code == 503
+    assert err.value.detail == "VM busy"
+
+
+@pytest.mark.usefixtures("agent_asgi")
+async def test_run_figure_script_exec_disabled_maps_to_503(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(ProcessRuntime, "exec_allowed", False)
+    with pytest.raises(ExecutionHostError) as err:
+        await run_figure_script(_figure_request(tmp_path))
+    assert err.value.status_code == 503
+    assert err.value.detail == "Code execution is disabled on this instance"
+
+
+@respx.mock
+async def test_run_figure_script_non_json_503_falls_back_to_the_body_text(
+    tmp_path: Path,
+) -> None:
+    respx.post(f"{HOST}/figures/run").mock(
+        return_value=httpx.Response(503, text="upstream gone")
+    )
+    with pytest.raises(ExecutionHostError) as err:
+        await run_figure_script(_figure_request(tmp_path))
+    assert err.value.status_code == 503
+    assert err.value.detail == "upstream gone"
+
+
+async def test_run_figure_script_without_an_endpoint_maps_to_503(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "agent_service_url", None)
+    with pytest.raises(ExecutionHostError) as err:
+        await run_figure_script(_figure_request(tmp_path))
+    assert err.value.status_code == 503
+    assert err.value.detail == "Execution host is unreachable"
 
 
 @respx.mock

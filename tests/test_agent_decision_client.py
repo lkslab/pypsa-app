@@ -35,7 +35,7 @@ def _server(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("agent_asgi")
-async def test_local_returns_parsed_answers() -> None:
+async def test_returns_parsed_answers_over_the_agent() -> None:
     with decision_agent.override(model=TestModel()):
         out = await request_decision(_payload())
     assert out["answers"]["stale"]["type"] == "noul"
@@ -43,7 +43,7 @@ async def test_local_returns_parsed_answers() -> None:
 
 
 @pytest.mark.usefixtures("agent_asgi")
-async def test_local_emulation_failure_maps_to_backend_error() -> None:
+async def test_emulation_failure_maps_to_backend_error() -> None:
 
     def boom(messages: list[ModelMessage], info: AgentInfo) -> Any:
         msg = "model down"
@@ -56,7 +56,7 @@ async def test_local_emulation_failure_maps_to_backend_error() -> None:
 
 
 @pytest.mark.usefixtures("agent_asgi")
-async def test_local_invalid_payload_maps_to_backend_error() -> None:
+async def test_invalid_payload_maps_to_backend_error() -> None:
     with pytest.raises(DecisionError):
         await request_decision({"state": "s"})
 
@@ -117,7 +117,7 @@ async def test_server_422_detail_does_not_echo_the_api_key() -> None:
 
 
 @pytest.mark.usefixtures("agent_asgi")
-async def test_local_invalid_payload_does_not_echo_the_api_key() -> None:
+async def test_invalid_payload_does_not_echo_the_api_key() -> None:
     payload = _payload()
     payload["model"] = {"kind": "bogus", "model": "m", "api_key": "sk-secret"}
     with pytest.raises(DecisionError) as err:

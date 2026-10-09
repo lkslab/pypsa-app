@@ -37,7 +37,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `runner`
-- Forbidden: `pypsa_app`, `agent`
+- Forbidden: `pypsa_app`, `agent`, `agent_contract`
 
 ### runner-toolkit
 
@@ -60,7 +60,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `agent_contract`
-- Forbidden: `pypsa_app`, `agent`
+- Forbidden: `pypsa_app`, `agent`, `pydantic_ai`, `sqlalchemy`, `fastapi`, `httpx`, `prefect`, `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
 
 ### agent-standalone
 

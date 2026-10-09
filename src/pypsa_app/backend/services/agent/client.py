@@ -12,7 +12,7 @@ from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.agent.errors import AgentServiceError, DecisionError
 
 if TYPE_CHECKING:
-    # For typing only. The runtime object comes from `turn_spec.build_turn_request`.
+    # For typing only: the runtime object comes from `turn_spec.build_turn_request`.
     from agent_contract.schemas import TurnRequest
 
 

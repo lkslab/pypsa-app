@@ -259,7 +259,7 @@ allow_indirect_imports = true
 name = "runner-standalone"
 type = "forbidden"
 source_modules = ["runner"]
-forbidden_modules = ["pypsa_app", "agent"]
+forbidden_modules = ["pypsa_app", "agent", "agent_contract"]
 
 [[tool.importlinter.contracts]]
 name = "runner-toolkit"
@@ -289,7 +289,19 @@ forbidden_modules = ["agent"]
 name = "contract-standalone"
 type = "forbidden"
 source_modules = ["agent_contract"]
-forbidden_modules = ["pypsa_app", "agent"]
+forbidden_modules = [
+    "pypsa_app",
+    "agent",
+    "pydantic_ai",
+    "sqlalchemy",
+    "fastapi",
+    "httpx",
+    "prefect",
+    "runner.backend",
+    "runner.transport",
+    "runner.transports",
+    "runner.config",
+]
 
 [[tool.importlinter.contracts]]
 name = "agent-standalone"

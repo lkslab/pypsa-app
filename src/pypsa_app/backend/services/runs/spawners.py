@@ -98,8 +98,7 @@ async def verify_agent_runtime(settings: Settings) -> None:
     probe = await probe_agent()
     if not probe.reachable:
         logger.warning(
-            "Agent service unreachable at %s: %s",
-            settings.agent_service_url or "the local agent",
+            "Agent service unreachable: %s",
             probe.error,
         )
         return

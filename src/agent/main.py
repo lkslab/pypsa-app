@@ -15,6 +15,7 @@ import contextlib
 import json
 import logging
 import os
+import signal
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -44,7 +45,15 @@ logger = logging.getLogger(__name__)
 _PARENT_POLL_INTERVAL = 2.0
 
 
-def _exit_orphaned() -> None:
+_ORPHAN_GRACE = 10.0
+
+
+def _terminate_orphaned() -> None:
+    """Ask uvicorn to shut down normally, so the lifespan teardown runs."""
+    signal.raise_signal(signal.SIGTERM)
+
+
+def _hard_exit() -> None:
     os._exit(1)
 
 
@@ -53,17 +62,23 @@ async def watch_parent(
     *,
     getppid: Callable[[], int] = os.getppid,
     interval: float = _PARENT_POLL_INTERVAL,
-    on_orphan: Callable[[], None] = _exit_orphaned,
+    on_orphan: Callable[[], None] = _terminate_orphaned,
+    grace: float = _ORPHAN_GRACE,
+    hard_exit: Callable[[], None] = _hard_exit,
 ) -> None:
     """Poll `getppid` until it stops answering `parent_pid`, then call
-    `on_orphan` (exit the process), so the agent never outlives the api that
-    spawned it."""
+    `on_orphan` (SIGTERM, so shutdown runs the lifespan teardown) and, if the
+    process is still alive after `grace`, `hard_exit`: the agent never outlives
+    the api that spawned it."""
     while True:
         if getppid() != parent_pid:
             break
         await asyncio.sleep(interval)
     logger.warning("parent process changed, exiting", extra={"parent_pid": parent_pid})
     on_orphan()
+    await asyncio.sleep(grace)
+    logger.error("agent still alive after orphan shutdown, forcing exit")
+    hard_exit()
 
 
 router = APIRouter()

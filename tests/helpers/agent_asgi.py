@@ -46,9 +46,18 @@ class _Body(httpx.AsyncByteStream):
     async def aclose(self) -> None:
         self._disconnected.set()
         if not self._task.done():
+            current = asyncio.current_task()
+            cancelling = current.cancelling() if current is not None else 0
             try:
                 await asyncio.wait_for(asyncio.shield(self._task), timeout=2)
-            except (TimeoutError, asyncio.CancelledError):
+            except TimeoutError:
+                self._task.cancel()
+            except asyncio.CancelledError:
+                # Swallow only the app task's own cancellation; a cancel aimed
+                # at the consuming task must propagate.
+                if current is not None and current.cancelling() > cancelling:
+                    self._task.cancel()
+                    raise
                 self._task.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await self._task
@@ -109,6 +118,10 @@ class StreamingASGITransport(httpx.AsyncBaseTransport):
                 if isinstance(exc, asyncio.CancelledError):
                     raise
             finally:
+                if not started.done():
+                    started.set_exception(
+                        RuntimeError("ASGI app returned without starting a response")
+                    )
                 queue.put_nowait(None)
 
         task = asyncio.create_task(run())
@@ -150,8 +163,9 @@ def agent_asgi_sync() -> Iterator[None]:
     """`agent_asgi` for sync tests, whose background work runs on loops the
     fixture does not own: no lifespan, the runtime is set on the app directly
     (a `ProcessRuntime` holds no loop-bound state)."""
-    app = create_app(runtime=ProcessRuntime())
-    app.state.runtime = ProcessRuntime()
+    runtime = ProcessRuntime()
+    app = create_app(runtime=runtime)
+    app.state.runtime = runtime
     endpoint.configure("http://agent", lambda: StreamingASGITransport(app))
     try:
         yield
