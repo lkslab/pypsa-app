@@ -15,16 +15,14 @@ from pypsa_app.backend.services.networks.importer import (
     check_source_suffix,
     check_source_url,
 )
-from pypsa_app.backend.services.networks.uploads import (
-    make_temp_path,
-    stream_to_file_with_limit,
-)
+from pypsa_app.backend.services.networks.uploads import make_temp_path
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     import_network_from_file_flow,
     import_network_from_url_flow,
     queue_task,
 )
+from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from pypsa_app.backend.utils.validation import ExternalHttpUrl
 
 router = APIRouter()

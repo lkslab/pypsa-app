@@ -73,7 +73,7 @@ from pypsa_app.backend.services.statistics.time import (
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.kernel.record import RecordSQL
+    from pypsa_app.backend.kernel.record_views import RecordSQL
 
 __all__ = ["AttributeKind"]
 

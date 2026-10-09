@@ -1,6 +1,6 @@
 """The map lens' time-varying metrics: energy balance per bus, flow per branch.
 
-Pure pandas over `kernel.record.record_sql`, mirroring `metrics`'s
+Pure pandas over `kernel.record_views.record_sql`, mirroring `metrics`'s
 port-table pattern and reusing its `branch_ports`/`member_port_counts` so the
 transmission branch set stays one definition. Never builds a `pypsa.Network`.
 
@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, TypedDict
 
 import pandas as pd
 
-from pypsa_app.backend.kernel.record import record_sql
+from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.geo import (
     UnknownBusCarrierError,
@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.kernel.record import RecordSQL
+    from pypsa_app.backend.kernel.record_views import RecordSQL
 
 __all__ = [
     "FLOW_OUTPUTS",

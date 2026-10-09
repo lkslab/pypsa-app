@@ -4,8 +4,9 @@ The workdir is the workflow git checkout itself, with repo content at the root
 and app-owned state under a git-excluded `.pypsa-app/` inside it. A provisioned
 project's workdir sits under `projects_path/{id}`. A registered one *is* the
 directory the user handed us, carried on `Project.path`. Callers hand in a
-project plus a workdir-relative key and get resolution, listing, writes, and
-promotion of run outputs into Network rows. Nothing else in pypsa-app may touch
+project plus a workdir-relative key and get resolution, listing and writes.
+Promotion of run outputs into Network rows lives in `services.networks.promote`,
+which this module hands resolved paths. Nothing else in pypsa-app may touch
 workdir paths.
 """
 
@@ -19,12 +20,16 @@ import shutil
 import stat
 import tempfile
 import uuid
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import sqlalchemy as sa
 
-from pypsa_app.backend.errors import DomainError, ErrorCode, UnsupportedSourceError
+from pypsa_app.backend.errors import DomainError, ErrorCode
+from pypsa_app.backend.kernel.guest_stat import (
+    guest_symlink_target,
+    read_guest_stat,
+)
 from pypsa_app.backend.kernel.layout import (
     LAYOUT_FILE,
     WorkflowLayout,
@@ -32,19 +37,8 @@ from pypsa_app.backend.kernel.layout import (
     parse_layout,
 )
 from pypsa_app.backend.models import Run, RunStatus
-from pypsa_app.backend.services.networks.guest_stat import (
-    guest_symlink_target,
-    read_guest_stat,
-)
-from pypsa_app.backend.services.networks.importer import (
-    check_source_suffix,
-    import_network_file,
-)
-from pypsa_app.backend.services.networks.uploads import (
-    make_temp_path,
-    stream_to_file_with_limit,
-)
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 from runner.control import APP_DIR
 
@@ -53,7 +47,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Network, Project
+    from pypsa_app.backend.models import Project
 
 logger = logging.getLogger(__name__)
 
@@ -471,7 +465,7 @@ def project_figures_root(project: Project) -> Path:
 def project_figure_dir(project: Project, figure_id: str) -> Path:
     """The bundle dir a `figure_id` names, validated but not checked for
     existence. The id's grammar is the only check made here; a bundle's
-    contents are validated on write instead (`services/figure_bundles.py`).
+    contents are validated on write instead (`services/figures/bundles.py`).
     """
     if not PROJECT_FIGURE_ID_RE.fullmatch(figure_id):
         msg = "Figure not found"
@@ -755,39 +749,3 @@ def write_workdir_file(
         path.unlink(missing_ok=True)
         raise
     return WorkdirEntry(path.name, rel.as_posix(), "file", size)
-
-
-def promote_network(
-    db: Session, project: Project, rel_path: str, run: Run | None = None
-) -> Network:
-    """Promote a workdir network file into a Network row owned by the project.
-
-    Copies the source into a temp path and imports that copy, so the source
-    file is never touched. Every promotion is its own network, including a
-    second promotion of the same output. The display name comes from the request
-    key, not `source.name`: a cache hit resolves to an opaque blob name with
-    neither the caller's suffix nor a meaningful filename.
-    """
-    require_workdir_writable(db, project)
-    source = resolve_workdir_file(project, rel_path)
-    display_name = PurePosixPath(rel_path).name
-    try:
-        suffix = check_source_suffix(display_name)
-    except UnsupportedSourceError as exc:
-        msg = f"{exc}, got: {rel_path}"
-        raise UnsupportedSourceError(msg) from exc
-    tmp = make_temp_path(project.id, suffix)
-    shutil.copy(source, tmp)
-    try:
-        return import_network_file(
-            tmp,
-            original_filename=display_name,
-            path_key=project.id,
-            db=db,
-            source_run_id=run.id if run else None,
-            source_path=rel_path,
-            project_id=project.id,
-            dest_dir=ensure_app_dir(project) / "networks",
-        )
-    finally:
-        tmp.unlink(missing_ok=True)

@@ -469,7 +469,7 @@ async def start_run(
     # report whose row and files are already gone, recreating the sidecar
     # (and, for a provisioned project, `.pypsa-app/` itself) behind the
     # delete's back -- see `services.projects.project.delete_project_cascade`
-    # and `services.report.delete_report`, which hold this same lock for
+    # and `services.reports.report.delete_report`, which hold this same lock for
     # their whole delete for exactly this reason.
     async with registry.lock(report.id):
         # `populate_existing=True` forces a real SELECT: a plain `db.get`

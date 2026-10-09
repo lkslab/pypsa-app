@@ -17,7 +17,7 @@ from pypsa_app.backend.schemas.feedback import (
     FeedbackResponse,
     RatingRequest,
 )
-from pypsa_app.backend.services.feedback import (
+from pypsa_app.backend.services.agent.feedback import (
     clear_rating,
     rate_message,
     submit_feedback,

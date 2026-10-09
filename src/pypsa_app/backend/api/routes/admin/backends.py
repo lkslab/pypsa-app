@@ -14,7 +14,7 @@ from pypsa_app.backend.api.deps import (
 )
 from pypsa_app.backend.models import ComputeBackendRow, Permission, User
 from pypsa_app.backend.schemas.backend import BackendAllowlistUpdate, BackendResponse
-from pypsa_app.backend.services import users as users_service
+from pypsa_app.backend.services.accounts import users as users_service
 from pypsa_app.backend.services.runs.access import list_backends as list_all_backends
 
 router = APIRouter()

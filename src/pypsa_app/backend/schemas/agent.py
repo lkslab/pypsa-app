@@ -12,7 +12,7 @@ from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
-from pypsa_app.backend.services.refs import network_ref, report_ref, run_ref
+from pypsa_app.backend.utils.refs import network_ref, report_ref, run_ref
 
 
 class TextPart(BaseModel):

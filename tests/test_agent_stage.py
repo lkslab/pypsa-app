@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from agent.contract import TurnRequest
 from agent.deps import TurnDeps
 from agent.tools import project_instructions
+from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
@@ -26,7 +27,6 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
 )
-from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import artifacts, llm, turns
 from pypsa_app.backend.services.agent.stage import (
     SETTLED,

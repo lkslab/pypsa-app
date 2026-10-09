@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, TypedDict
 import duckdb
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.kernel.record import record_sql
+from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:

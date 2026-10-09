@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import pypsa_app.backend.services.email as email_module
+import pypsa_app.backend.services.accounts.email as email_module
 import pypsa_app.backend.settings as settings_module
 
 

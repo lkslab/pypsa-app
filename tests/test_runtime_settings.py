@@ -13,12 +13,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes import settings as settings_routes
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import AgentModel, utcnow
-from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.settings import Settings
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
