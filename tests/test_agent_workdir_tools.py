@@ -584,6 +584,57 @@ async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
     assert argv == ["pixi", "run", "snakemake", "-n", "--forceall", "--cores", "8"]
 
 
+async def test_snakemake_dry_run_merges_repeated_sticky_flags(
+    deps: TurnDeps,
+) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+
+    await tools.snakemake_impl(
+        deps,
+        targets=["all"],
+        extra_args=[
+            "--set-resources",
+            "a:mem_mb=1",
+            "--set-resources",
+            "b:mem_mb=2",
+            "--",
+            "extra",
+        ],
+    )
+
+    assert rec.calls[0]["argv"] == [
+        "pixi",
+        "run",
+        "snakemake",
+        "-n",
+        "--set-resources",
+        "a:mem_mb=1",
+        "b:mem_mb=2",
+        "--",
+        "extra",
+        "all",
+    ]
+
+
+@pytest.mark.parametrize("execute", [False, True])
+async def test_snakemake_refuses_denied_flag_before_any_side_effect(
+    deps: TurnDeps, *, execute: bool
+) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+    with respx.mock(assert_all_called=False) as router:
+        route = router.post(RUNS_BACKCHANNEL)
+
+        result = await tools.snakemake_impl(
+            deps, extra_args=["--unlock"], execute=execute
+        )
+
+    assert "--unlock" in result["error"]
+    assert rec.calls == []
+    assert not route.called
+
+
 async def test_snakemake_dry_run_uses_dryrun_timeout_and_job_class(
     deps: TurnDeps,
 ) -> None:
