@@ -476,6 +476,7 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 - `runtime.py`: The tool-call execution runtime seam.
 - `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
 - `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
+- `vmstream.py`: The per-call microVM exec event pump: draining a handle's event stream into buffers, or into a line queue under a deadline and a backlog cap.
 
 ### src/runner/plugin
 

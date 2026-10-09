@@ -164,7 +164,7 @@ def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
 @dataclass
 class _LineStreamOutcome:
     """Out-parameter `_stream_lines_bounded` fills in, mirroring
-    `runner.percall.vm._StreamOutcome`'s shape for the same reason: an async
+    `runner.percall.vmstream._StreamOutcome`'s shape for the same reason: an async
     generator can't also return a value."""
 
     timed_out: bool = False

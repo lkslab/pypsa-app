@@ -18,6 +18,8 @@ from pathlib import Path
 
 from microsandbox import HostPermissions, MountConfig, MountKind
 
+from runner.control import APP_DIR
+
 GUEST_HOME = "/home/appuser"
 
 # Where the guest image's baked pixi env (Dockerfile's `guest` stage) puts
@@ -130,3 +132,36 @@ def cache_mount(
         readonly=readonly,
         host_permissions=HostPermissions.MIRROR,
     )
+
+
+def isolated_workdir_mounts(
+    workdir: str,
+    shadow_dir: Path,
+    git_dir: str,
+    quota_mib: int,
+    *,
+    readonly: bool = False,
+) -> dict[str, MountConfig]:
+    """The workdir isolation triple both VM shapes mount: the workdir itself
+    (read-write, or read-only when `readonly`), `<workdir>/.pypsa-app`
+    shadowed by the throwaway `shadow_dir`, and `<workdir>/.git` bound
+    read-only from `git_dir`, so the guest can read history but never plant a
+    hook the host-side git later runs.
+    """
+    return {
+        workdir: workdir_mount(workdir, quota_mib, readonly=readonly),
+        f"{workdir}/{APP_DIR}": app_dir_shadow_mount(shadow_dir),
+        f"{workdir}/{GIT_DIR}": readonly_mount(git_dir),
+    }
+
+
+def download_cache_mounts(
+    download_cache_dir: str | None, quota_mib: int
+) -> dict[str, MountConfig]:
+    """The `{GUEST_HOME}/.cache` bind of the shared download cache, empty
+    when the cache is unset."""
+    if download_cache_dir is None:
+        return {}
+    return {
+        f"{GUEST_HOME}/.cache": cache_mount(download_cache_dir, quota_mib),
+    }

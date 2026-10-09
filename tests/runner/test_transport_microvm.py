@@ -42,7 +42,7 @@ from microsandbox import (
     SandboxStatus,
 )
 
-from runner import control, vmlaunch
+from runner import control, vmguest, vmlaunch
 from runner.backend import LaunchError, RunnerBusyError, build_backend
 from runner.config import RunnerConfig
 from runner.settings import VmSettings
@@ -377,7 +377,7 @@ class TestRunEnv:
         config = _config(vm_pixi_cache_dir=f"{CACHE}/pixi")
         env = microvm.run_env(config)
         assert env == {
-            "HOME": microvm.GUEST_HOME,
+            "HOME": vmguest.GUEST_HOME,
             "PATH": "/usr/local/bin:/usr/bin:/bin",
             "LANG": "C.UTF-8",
             "PIXI_CACHE_DIR": f"{CACHE}/pixi",
