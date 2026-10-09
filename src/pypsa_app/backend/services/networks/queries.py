@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import shutil
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -38,8 +39,6 @@ from pypsa_app.backend.schemas.network import (
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
@@ -216,6 +215,18 @@ def get_project_network(
         msg = "Network not found"
         raise NotFoundError(msg)
     return network
+
+
+def get_project_networks(
+    db: Session, project_id: uuid.UUID, network_ids: list[str]
+) -> list[Network]:
+    """`get_project_network` for each id, in order; a malformed id is not found."""
+    try:
+        uuids = [uuid.UUID(network_id) for network_id in network_ids]
+    except ValueError as e:
+        msg = "Network not found"
+        raise NotFoundError(msg) from e
+    return [get_project_network(db, project_id, network_id) for network_id in uuids]
 
 
 def resolve_figure_networks(

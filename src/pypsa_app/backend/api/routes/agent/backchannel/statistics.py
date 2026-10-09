@@ -1,18 +1,14 @@
 """Agent statistics over a turn token, the same table the public route answers."""
 
 from typing import Annotated
-from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.api.backchannel_deps import TurnContext, get_turn_context
 from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
-    TurnContext,
-    get_turn_context,
-)
-from pypsa_app.backend.models import Network
 from pypsa_app.backend.schemas.statistics import AgentStatisticsResponse
+from pypsa_app.backend.services.networks.queries import get_project_networks
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from pypsa_app.backend.services.statistics.service import statistics_table
 
@@ -34,18 +30,6 @@ def agent_statistics(
     404, same message either way, when a network is not in the session's
     project or its record has gone from disk, as in `query_agent_network`.
     """
-    networks: list[Network] = []
-    for network_id in query.networks:
-        try:
-            network = db.get(Network, UUID(network_id))
-        except ValueError:
-            network = None
-        if (
-            network is None
-            or network.project_id != context.project.id
-            or network.record_missing
-        ):
-            raise HTTPException(404, "Network not found")
-        networks.append(network)
+    networks = get_project_networks(db, context.project.id, query.networks)
     table = statistics_table(query, networks, head=AGENT_ROWS)
     return AgentStatisticsResponse.model_validate(table, from_attributes=True)

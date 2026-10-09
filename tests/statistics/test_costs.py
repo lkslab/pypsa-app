@@ -8,7 +8,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.services.record import write_network_record
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.query import (
     StatisticsQuery,

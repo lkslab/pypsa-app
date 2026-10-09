@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import pytest
 
+from pypsa_app.backend.kernel.record import record_sql
 from pypsa_app.backend.services.map.frames import network_map_frames
 from pypsa_app.backend.services.map.metrics import (
     branch_members,
     network_map_metrics,
 )
 from pypsa_app.backend.services.plots.service import render_plot
-from pypsa_app.backend.services.record import record_sql
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
 

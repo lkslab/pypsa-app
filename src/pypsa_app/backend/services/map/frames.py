@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, TypedDict, Unpack
 
 import pandas as pd
 
+from pypsa_app.backend.kernel.record import record_sql
 from pypsa_app.backend.services.map.metrics import (
     BRANCH_TYPES,
     EngineOptions,
@@ -29,7 +30,6 @@ from pypsa_app.backend.services.map.metrics import (
     resolve_carrier,
     transmission_carriers,
 )
-from pypsa_app.backend.services.record import record_sql
 from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.support import (
     FLOW_OUTPUTS,
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.services.record import RecordSQL
+    from pypsa_app.backend.kernel.record import RecordSQL
 
 __all__ = [
     "MapFrameBranches",

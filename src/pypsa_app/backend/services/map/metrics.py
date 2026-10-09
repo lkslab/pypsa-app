@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
 
 import pandas as pd
 
-from pypsa_app.backend.services.record import record_sql
+from pypsa_app.backend.kernel.record import record_sql
 from pypsa_app.backend.services.statistics.assets import transmission_branches
 from pypsa_app.backend.services.statistics.engine import compute_on_record
 from pypsa_app.backend.services.statistics.geo import (
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.services.record import RecordSQL
+    from pypsa_app.backend.kernel.record import RecordSQL
 
 __all__ = [
     "BRANCH_TYPES",

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
-from pypsa_app.backend.services.record import RecordError, RecordSQL
+from pypsa_app.backend.kernel.record import RecordError, RecordSQL
 from pypsa_app.backend.services.statistics.groupers import GROUPERS
 from pypsa_app.backend.services.statistics.query import (
     StatisticsQuery,

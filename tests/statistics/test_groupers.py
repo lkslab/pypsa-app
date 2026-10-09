@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.services.record import write_network_record
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.groupers import (
     GROUPERS,

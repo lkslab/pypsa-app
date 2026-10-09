@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-from pypsa_app.backend.services.record import write_network_record
+from pypsa_app.backend.kernel.record import write_network_record
 
 __all__ = [
     "SCALE_SEED",
