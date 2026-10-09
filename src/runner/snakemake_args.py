@@ -1,5 +1,6 @@
 """The one owner of snakemake CLI semantics: parse, merge and render the
-sticky last-flag-wins flag family, and refuse the deny-listed flags."""
+sticky last-flag-wins flag family, refuse the denied flags everywhere and the
+app-owned reserved flags at the client boundary."""
 
 from __future__ import annotations
 
@@ -18,9 +19,52 @@ STICKY_FLAGS: tuple[str, ...] = (
     "--set-resource-scopes",
     "--config",
 )
-DENIED_FLAGS: tuple[str, ...] = ("--delete-all-output", "--unlock")
+# Destructive or state-faking: refused by `parse`, so everywhere.
+DENIED_FLAGS: tuple[str, ...] = (
+    "--delete-all-output",
+    "--delete-temp-output",
+    "--unlock",
+    "--cleanup-metadata",
+    "--cleanup-shadow",
+    "--touch",
+    "--dry-run",
+    "--directory",
+)
+# Composed by the app or the backend: refused only in client args.
+RESERVED_FLAGS: tuple[str, ...] = (
+    "--profile",
+    "--workflow-profile",
+    "--executor",
+    "--configfile",
+    "--logger",
+)
+_OWNERS = {
+    "--profile": "set by the compute backend",
+    "--workflow-profile": "set by the compute backend",
+    "--executor": "set by the compute backend",
+    "--configfile": "set by the run request",
+    "--logger": "owned by the runner",
+}
 
-_ALIASES = {"-C": "--config"}
+# Spelling -> canonical flag, measured against snakemake 9.27's argparse.
+_ALIASES = {
+    "-C": "--config",
+    "--dryrun": "--dry-run",
+    "-n": "--dry-run",
+    "-t": "--touch",
+    "-d": "--directory",
+    "--cm": "--cleanup-metadata",
+    "-e": "--executor",
+    "--configfiles": "--configfile",
+}
+_SPELLINGS = {
+    **{f: f for f in (*STICKY_FLAGS, *DENIED_FLAGS, *RESERVED_FLAGS)},
+    **_ALIASES,
+}
+_STICKY_SPELLINGS = tuple(s for s, f in _SPELLINGS.items() if f in STICKY_FLAGS)
+_LONG_SPELLINGS = tuple(s for s in _SPELLINGS if s.startswith("--"))
+# Snakemake's zero-argument short options, which argparse lets a cluster chain.
+_SHORT_SWITCHES = frozenset("hntkfFlSDvpa")
 
 
 class SnakemakeArgsError(ValueError):
@@ -31,12 +75,23 @@ class SnakemakeArgsError(ValueError):
         self.flag = flag
 
 
+def _shown(flag: str, token: str | None) -> str:
+    return flag if token in (None, flag) else f"{token} (resolves to {flag})"
+
+
 class DeniedFlagError(SnakemakeArgsError):
-    """A deny-listed flag appeared before `--`."""
+    """A denied flag appeared before `--`."""
 
     def __init__(self, flag: str, token: str | None = None) -> None:
-        shown = flag if token in (None, flag) else f"{token} (resolves to {flag})"
-        super().__init__(flag, f"snakemake flag {shown} is not allowed")
+        super().__init__(flag, f"snakemake flag {_shown(flag, token)} is not allowed")
+
+
+class ReservedFlagError(SnakemakeArgsError):
+    """A reserved flag appeared before `--` in client args; `owner` says who sets it."""
+
+    def __init__(self, flag: str, token: str | None = None) -> None:
+        self.owner = _OWNERS[flag]
+        super().__init__(flag, f"snakemake flag {_shown(flag, token)} is {self.owner}")
 
 
 @dataclass(frozen=True)
@@ -59,18 +114,39 @@ def _match(token: str, names: Sequence[str]) -> tuple[str, str | None] | None:
     return None
 
 
-def _denied(arg: str) -> str | None:
-    """Return the denied flag `arg` is, or abbreviates (argparse accepts any
-    unique long-option prefix), with or without an `=value` suffix."""
-    if not arg.startswith("--") or arg == "--":
-        return None
-    head = arg.split("=", 1)[0]
-    if head == "--":
-        return None
-    for flag in DENIED_FLAGS:
-        if flag.startswith(head):
-            return flag
-    return None
+def _resolve(token: str) -> tuple[str, ...]:
+    """Return the canonical flags `token` may name.
+
+    A long token (`=value` dropped) that is exactly a known spelling names only
+    that flag, so `--config` never reads as `--configfile`; otherwise it names
+    every flag it abbreviates (argparse takes any unique prefix). A short
+    cluster names each listed alias up to its first value-taking or unknown
+    character, so `-pn` names `--dry-run` while `-c4` names nothing.
+    """
+    if token.startswith("--"):
+        head = token.split("=", 1)[0]
+        if head == "--":
+            return ()
+        if head in _SPELLINGS:
+            return (_SPELLINGS[head],)
+        return tuple(
+            dict.fromkeys(_SPELLINGS[s] for s in _LONG_SPELLINGS if s.startswith(head))
+        )
+    if not token.startswith("-"):
+        return ()
+    flags = []
+    for char in token[1:]:
+        if f"-{char}" in _ALIASES:
+            flags.append(_ALIASES[f"-{char}"])
+        if char not in _SHORT_SWITCHES:
+            break
+    return tuple(flags)
+
+
+def _listed(token: str, tier: Sequence[str]) -> str | None:
+    """Return the first flag of `tier` that `token` may name."""
+    named = _resolve(token)
+    return next((flag for flag in tier if flag in named), None)
 
 
 def _split(flag: str, value: str) -> tuple[str, str]:
@@ -86,7 +162,6 @@ def parse(args: Sequence[str] | None) -> SnakemakeArgs:
     sticky: dict[str, dict[str, str]] = {}
     tail: list[str] = []
     positionals: tuple[str, ...] = ()
-    names = (*STICKY_FLAGS, *_ALIASES)
     i = 0
     while i < len(tokens):
         arg = tokens[i]
@@ -94,14 +169,14 @@ def parse(args: Sequence[str] | None) -> SnakemakeArgs:
         if arg == "--":
             positionals = tuple(tokens[i:])
             break
-        denied = _denied(arg)
+        denied = _listed(arg, DENIED_FLAGS)
         if denied:
             raise DeniedFlagError(denied, arg)
         if arg.startswith("-C") and arg != "-C" and not arg.startswith("-C="):
             # argparse's attached short form, `-Ck=v` is `--config k=v`.
             hit: tuple[str, str | None] | None = ("-C", arg[2:])
         else:
-            hit = _match(arg, names)
+            hit = _match(arg, _STICKY_SPELLINGS)
         if hit is None:
             tail.append(arg)
             continue
@@ -121,6 +196,19 @@ def parse(args: Sequence[str] | None) -> SnakemakeArgs:
             key, val = _split(flag, value)
             family[key] = val
     return SnakemakeArgs(sticky=sticky, tail=tuple(tail), positionals=positionals)
+
+
+def parse_client_args(args: Sequence[str] | None) -> SnakemakeArgs:
+    """Parse args a client (a run request or the assistant) passed, also
+    refusing the reserved flags the app or backend composes itself."""
+    parsed = parse(args)
+    for arg in args or ():
+        if arg == "--":
+            break
+        reserved = _listed(arg, RESERVED_FLAGS)
+        if reserved:
+            raise ReservedFlagError(reserved, arg)
+    return parsed
 
 
 def merge(*layers: SnakemakeArgs) -> SnakemakeArgs:

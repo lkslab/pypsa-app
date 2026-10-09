@@ -1,5 +1,5 @@
 """Tests for `runner.snakemake_args`: parse, merge and render over the sticky
-flag family and the deny-list."""
+flag family, the denied flags and the client-boundary reserved flags."""
 
 from __future__ import annotations
 
@@ -7,12 +7,15 @@ import pytest
 
 from runner.snakemake_args import (
     DENIED_FLAGS,
+    RESERVED_FLAGS,
     STICKY_FLAGS,
     DeniedFlagError,
+    ReservedFlagError,
     SnakemakeArgs,
     SnakemakeArgsError,
     merge,
     parse,
+    parse_client_args,
     render,
 )
 
@@ -25,7 +28,23 @@ def test_constants() -> None:
         "--set-resource-scopes",
         "--config",
     )
-    assert DENIED_FLAGS == ("--delete-all-output", "--unlock")
+    assert DENIED_FLAGS == (
+        "--delete-all-output",
+        "--delete-temp-output",
+        "--unlock",
+        "--cleanup-metadata",
+        "--cleanup-shadow",
+        "--touch",
+        "--dry-run",
+        "--directory",
+    )
+    assert RESERVED_FLAGS == (
+        "--profile",
+        "--workflow-profile",
+        "--executor",
+        "--configfile",
+        "--logger",
+    )
 
 
 def test_repeated_flags_parse_into_one_family() -> None:
@@ -48,9 +67,9 @@ def test_repeated_flags_parse_into_one_family() -> None:
 
 
 def test_space_form_takes_every_value_until_next_flag() -> None:
-    parsed = parse(["--set-threads", "a=1", "b=2", "--dry-run"])
+    parsed = parse(["--set-threads", "a=1", "b=2", "--keep-going"])
     assert parsed.sticky["--set-threads"] == {"a": "1", "b": "2"}
-    assert parsed.tail == ("--dry-run",)
+    assert parsed.tail == ("--keep-going",)
 
 
 def test_last_value_for_a_key_wins() -> None:
@@ -110,6 +129,10 @@ def test_unknown_flags_round_trip_in_order() -> None:
         ("--delete-a", "--delete-all-output"),
         ("--delete-all-output=1", "--delete-all-output"),
         ("--delete-all=1", "--delete-all-output"),
+        ("--tou", "--touch"),
+        ("--direc", "--directory"),
+        ("--cleanup-m", "--cleanup-metadata"),
+        ("--delete-t=1", "--delete-temp-output"),
     ],
 )
 def test_abbreviated_denied_flags_are_refused(token: str, flag: str) -> None:
@@ -119,9 +142,104 @@ def test_abbreviated_denied_flags_are_refused(token: str, flag: str) -> None:
     assert token in str(exc.value)
 
 
-def test_denied_flag_longer_than_token_head_is_not_matched() -> None:
-    argv = ["--until", "x", "--delete-temp-output"]
+def test_token_longer_than_a_denied_flag_is_not_matched() -> None:
+    argv = ["--until", "x", "--touches"]
     assert list(parse(argv).tail) == argv
+    assert list(parse_client_args(argv).tail) == argv
+
+
+@pytest.mark.parametrize(
+    ("token", "flag"),
+    [
+        ("-t", "--touch"),
+        ("-n", "--dry-run"),
+        ("-d", "--directory"),
+        ("-dfoo", "--directory"),
+        ("--dryrun", "--dry-run"),
+        ("--cm", "--cleanup-metadata"),
+        ("-pn", "--dry-run"),
+        ("-np", "--dry-run"),
+    ],
+)
+def test_denied_aliases_and_short_clusters_are_refused(token: str, flag: str) -> None:
+    with pytest.raises(DeniedFlagError) as exc:
+        parse([token])
+    assert exc.value.flag == flag
+    assert f"{token} (resolves to {flag})" in str(exc.value)
+    with pytest.raises(DeniedFlagError):
+        parse_client_args([token])
+
+
+@pytest.mark.parametrize(
+    ("argv", "flag", "owner"),
+    [
+        (["--configfile", "x"], "--configfile", "set by the run request"),
+        (["--configfiles", "x"], "--configfile", "set by the run request"),
+        (["--conf", "x"], "--configfile", "set by the run request"),
+        (["--prof", "p"], "--profile", "set by the compute backend"),
+        (["--profile", "p"], "--profile", "set by the compute backend"),
+        (["-e", "slurm"], "--executor", "set by the compute backend"),
+        (["-pe", "x"], "--executor", "set by the compute backend"),
+        (["--executor=slurm"], "--executor", "set by the compute backend"),
+        (
+            ["--workflow-profile", "p"],
+            "--workflow-profile",
+            "set by the compute backend",
+        ),
+        (["--logger", "x"], "--logger", "owned by the runner"),
+    ],
+)
+def test_reserved_flags_are_refused_only_at_the_client_boundary(
+    argv: list[str], flag: str, owner: str
+) -> None:
+    assert list(parse(argv).tail) == argv
+    with pytest.raises(ReservedFlagError) as exc:
+        parse_client_args(["--cores", "1", *argv])
+    assert exc.value.flag == flag
+    assert exc.value.owner == owner
+    assert isinstance(exc.value, SnakemakeArgsError)
+    message = str(exc.value)
+    assert owner in message
+    assert argv[0] in message
+    assert flag in message
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--cores", "4"],
+        ["-c4"],
+        ["-j", "8"],
+        ["--jobs", "2"],
+        ["--forceall"],
+        ["-F"],
+        ["--force"],
+        ["--until", "r"],
+        ["--omit-from", "r"],
+        ["--rerun-triggers", "mtime"],
+        ["--keep-going"],
+        ["--logger-foo-bar", "x"],
+    ],
+)
+def test_workflow_controls_pass_both_checks(argv: list[str]) -> None:
+    assert list(parse(argv).tail) == argv
+    assert list(parse_client_args(argv).tail) == argv
+
+
+@pytest.mark.parametrize("argv", [["--config", "k=v"], ["-Ck=v"]])
+def test_config_stays_sticky_at_the_client_boundary(argv: list[str]) -> None:
+    assert parse_client_args(argv).sticky["--config"] == {"k": "v"}
+
+
+def test_client_boundary_refuses_denied_flags() -> None:
+    with pytest.raises(DeniedFlagError) as exc:
+        parse_client_args(["--unlock"])
+    assert exc.value.flag == "--unlock"
+
+
+def test_listed_flags_after_double_dash_are_positionals() -> None:
+    argv = ["--", "--profile", "-n", "--touch", "--configfile"]
+    assert parse_client_args(argv).positionals == tuple(argv[1:])
 
 
 def test_empty_name_with_value_is_opaque_not_denied() -> None:
