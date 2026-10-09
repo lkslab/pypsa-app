@@ -312,6 +312,8 @@ ignore_imports = [
     "agent.vm -> runner.caching",
     # VmSettings, the VM host settings shared with the run transport.
     "agent.* -> runner.settings",
+    # The snakemake tool shares the run path's extra_args parser.
+    "agent.exec_tools -> runner.snakemake_args",
 ]
 
 [[tool.importlinter.contracts]]
