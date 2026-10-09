@@ -21,9 +21,9 @@ from pypsa_app.backend.kernel.record import (
     StaleRecordError,
     build_network,
     open_record,
-    record_sql,
     write_network_record,
 )
+from pypsa_app.backend.kernel.record_views import record_sql
 from tests.helpers.networks import dispatch_network, example_network, solved
 
 EUR_MINI = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"

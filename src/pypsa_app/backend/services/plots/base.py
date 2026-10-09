@@ -3,7 +3,7 @@
 A `PlotKind` is stateless and reused across requests (the registry holds one
 instance per kind, `services.plots.all_kinds`). It never touches
 `pypsa.Network` or `datarecord` directly - `compute` takes the record's SQL
-door (`kernel.record.RecordSQL`) and returns a tidy `pd.DataFrame`, `option`
+door (`kernel.record_views.RecordSQL`) and returns a tidy `pd.DataFrame`, `option`
 turns that frame into an ECharts option. Generic over its own pydantic params
 model (`ParamsT`) so a concrete kind's `compute`/`option`/`frame_defaults`
 see their own fields typed, while the registry itself stores kinds
@@ -24,7 +24,7 @@ from pypsa_app.backend.services.statistics import time as time_module
 if TYPE_CHECKING:
     from pydantic import ValidationError
 
-    from pypsa_app.backend.kernel.record import RecordSQL
+    from pypsa_app.backend.kernel.record_views import RecordSQL
     from pypsa_app.backend.services.statistics.time import MapHorizon, Step
 
 __all__ = [

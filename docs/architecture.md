@@ -199,6 +199,7 @@ The kernel layer below the service domains: workdir paths, layout, record.
 - `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 - `record.py`: The app's only door to `datarecord`.
+- `record_views.py`: The SQL views over an opened record, for every consumer that writes SQL.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
 
 ### src/pypsa_app/backend/observability

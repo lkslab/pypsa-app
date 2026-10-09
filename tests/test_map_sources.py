@@ -25,10 +25,9 @@ from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import (
     ComponentNotFoundError,
-    RecordSQL,
-    record_sql,
     write_network_record,
 )
+from pypsa_app.backend.kernel.record_views import RecordSQL, record_sql
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.map.catalog import (
     _static_entry,
@@ -909,7 +908,7 @@ def test_an_injection_shaped_source_name_never_reaches_sql(
     record_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`RecordSQL.query` is the record door's one SQL-execution method (see
-    `record.py`). Spying on it directly proves the payload is rejected by
+    `record_views.py`). Spying on it directly proves the payload is rejected by
     `resolve_source`'s own name checks before any statement is built, rather
     than merely failing to have an observable side effect (a fresh
     `record_sql` always reopens the same immutable parquet, so a "row count
