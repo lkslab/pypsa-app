@@ -294,8 +294,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/urllib3-2.8.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xarray-2026.7.0-pyhc364b38_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xyzservices-2026.9.1-pyhd8ed1ab_0.conda
-      - pypi: git+https://github.com/lkslab/PyPSA?rev=231389728a104e373f2842b966b551fd3a9a0195#231389728a104e373f2842b966b551fd3a9a0195
-      - pypi: git+https://github.com/lkslab/datarecord?rev=76380ed57d92066978869dc00b751bb799e47802#76380ed57d92066978869dc00b751bb799e47802
+      - pypi: git+https://github.com/lkslab/PyPSA?rev=c2977a7285bf66ce1e6f26e8caa239bddb387ecf#c2977a7285bf66ce1e6f26e8caa239bddb387ecf
+      - pypi: git+https://github.com/lkslab/datarecord?rev=adbcdd7138f50c67d74a1ac9a1eaf0d733be6619#adbcdd7138f50c67d74a1ac9a1eaf0d733be6619
       - pypi: https://files.pythonhosted.org/packages/02/c3/253a89ee03fc9b9682f1541728eb66db7db22148cd94f89ab22528cd1e1b/deprecation-2.1.0-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/2b/74/5155452610328255ed1b2ba7698cd453877e5822eb9e3477b96b25379af6/linopy-0.9.1-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/51/6d/3014112c7f717d1253223faa13b6db3ac3a64ed00ab2a3bc1b942bc9cdd4/polars-1.44.2-py3-none-any.whl
@@ -596,8 +596,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/urllib3-2.8.0-pyhd8ed1ab_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xarray-2026.7.0-pyhc364b38_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/xyzservices-2026.9.1-pyhd8ed1ab_0.conda
-      - pypi: git+https://github.com/lkslab/PyPSA?rev=231389728a104e373f2842b966b551fd3a9a0195#231389728a104e373f2842b966b551fd3a9a0195
-      - pypi: git+https://github.com/lkslab/datarecord?rev=76380ed57d92066978869dc00b751bb799e47802#76380ed57d92066978869dc00b751bb799e47802
+      - pypi: git+https://github.com/lkslab/PyPSA?rev=c2977a7285bf66ce1e6f26e8caa239bddb387ecf#c2977a7285bf66ce1e6f26e8caa239bddb387ecf
+      - pypi: git+https://github.com/lkslab/datarecord?rev=adbcdd7138f50c67d74a1ac9a1eaf0d733be6619#adbcdd7138f50c67d74a1ac9a1eaf0d733be6619
       - pypi: https://files.pythonhosted.org/packages/02/c3/253a89ee03fc9b9682f1541728eb66db7db22148cd94f89ab22528cd1e1b/deprecation-2.1.0-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/0f/a3/c05ca796e1197618a774b01e596aeedfefc2f7d8c01ae3054e910b120e8a/pydantic_core-2.46.5-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl
       - pypi: https://files.pythonhosted.org/packages/11/ee/76593af47097d9633109bed04dbcf2170707dd84313ca29f436f9234bc51/bottleneck-1.6.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl
@@ -8819,9 +8819,9 @@ packages:
   run_exports: {}
   size: 53963
   timestamp: 1788530754725
-- pypi: git+https://github.com/lkslab/PyPSA?rev=231389728a104e373f2842b966b551fd3a9a0195#231389728a104e373f2842b966b551fd3a9a0195
+- pypi: git+https://github.com/lkslab/PyPSA?rev=c2977a7285bf66ce1e6f26e8caa239bddb387ecf#c2977a7285bf66ce1e6f26e8caa239bddb387ecf
   name: pypsa
-  version: 0.35.1.post1.dev471+g231389728
+  version: 0.35.1.post1.dev472+gc2977a728
   requires_dist:
   - numpy
   - scipy
@@ -8888,7 +8888,7 @@ packages:
   - pytest ; extra == 'docs'
   - cartopy>=0.16 ; extra == 'docs'
   requires_python: '>=3.11'
-- pypi: git+https://github.com/lkslab/datarecord?rev=76380ed57d92066978869dc00b751bb799e47802#76380ed57d92066978869dc00b751bb799e47802
+- pypi: git+https://github.com/lkslab/datarecord?rev=adbcdd7138f50c67d74a1ac9a1eaf0d733be6619#adbcdd7138f50c67d74a1ac9a1eaf0d733be6619
   name: datarecord
   version: 0.0.0
   requires_dist:

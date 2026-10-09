@@ -30,10 +30,10 @@ dependencies = [
     # datarecord extra brings the record reader/writer. Pinned to the PyPSA
     # fork's dev-lkstrp branch; drop once those changes land upstream in PyPSA.
     # Keep in step with docker/guest/tools/pixi.toml.
-    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@231389728a104e373f2842b966b551fd3a9a0195",
+    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@c2977a7285bf66ce1e6f26e8caa239bddb387ecf",
     # Pinned to the datarecord fork's dev-lkstrp branch (the per-type schema
     # the PyPSA writer needs); drop once it lands upstream in datarecord.
-    "datarecord @ git+https://github.com/lkslab/datarecord@76380ed57d92066978869dc00b751bb799e47802",
+    "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",
     # Already installed transitively via datarecord; declared directly since
     # services/networks/sql.py's `SET allowed_directories` lockdown needs
     # >=1.2.
@@ -148,7 +148,7 @@ version_scheme = "no-guess-dev"
 # guest manifest's dependency-overrides). Drop this once the datarecord
 # changes land upstream and the pypsa fork stops sourcing a branch.
 override-dependencies = [
-    "datarecord @ git+https://github.com/lkslab/datarecord@76380ed57d92066978869dc00b751bb799e47802",
+    "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",
 ]
 exclude-newer = "7 days"
 # microsandbox 0.6.18 lands after the rolling 7-day cutoff above; pin its own
