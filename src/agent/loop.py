@@ -37,14 +37,14 @@ from agent.events import (
     usage_event,
 )
 from agent.llm import build_model
-from agent.schemas import (
+from agent.tools import TOOL_CALL_BUDGET, agent
+from agent_contract.schemas import (
     HistoryEntry,
     RecordedEntry,
     TextEntry,
     TurnRequest,
     role_config,
 )
-from agent.tools import TOOL_CALL_BUDGET, agent
 from runner.percall.executor import Executor, LocalExecutor
 
 logger = logging.getLogger(__name__)

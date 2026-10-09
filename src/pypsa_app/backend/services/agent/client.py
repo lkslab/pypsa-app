@@ -15,8 +15,8 @@ from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     # For typing only. The runtime object comes from `turn_spec.build_turn_request`,
-    # and `agent.contract` is the one eager import surface.
-    from agent.contract import TurnRequest
+    # .
+    from agent_contract.schemas import TurnRequest
 
 
 class AgentServiceError(DomainError):
@@ -40,7 +40,7 @@ async def _stream_local(request: "TurnRequest") -> AsyncIterator[TurnEvent]:
     every event of the turn would land at once, after the model finished.
     """
     # Lazy so the agent package is only required when actually running local.
-    # agent.loop is a sanctioned edge in the backend-imports-agent-via-contract
+    # agent.loop is a sanctioned edge in the backend-never-imports-agent
     # contract (pyproject.toml).
     from agent.loop import turn_events  # noqa: PLC0415
 

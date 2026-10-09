@@ -12,8 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from agent.deps import TurnDeps
-from agent.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
 from agent.tools import run_config_impl
+from agent_contract.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import workflow as workflow_route
 from pypsa_app.backend.kernel.workdir import project_dir

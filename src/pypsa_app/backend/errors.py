@@ -2,7 +2,7 @@
 
 from typing import Any, ClassVar
 
-from agent.contract import ErrorCode
+from agent_contract.errors import ErrorCode
 
 __all__ = [
     "DomainError",

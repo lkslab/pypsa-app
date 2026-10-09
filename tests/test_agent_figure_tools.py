@@ -17,8 +17,8 @@ from agent.figure_tools import (
     create_figure_impl,
     regenerate_figure_impl,
 )
-from agent.schemas import ProjectDirInfo
 from agent.tools import TurnDeps
+from agent_contract.schemas import ProjectDirInfo
 from runner.percall.executor import ExecutorError, LocalExecutor
 from runner.percall.models import ExecConfig
 from tests.helpers.agent import run_context, tool_names

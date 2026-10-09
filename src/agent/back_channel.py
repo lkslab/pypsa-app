@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 
 from agent.deps import TurnDeps, halt_turn, headers, json_dict
-from agent.errors import ErrorCode
+from agent_contract.errors import ErrorCode
 
 # The fixed name arm_monitor gives the workflow clone's own task monitor
 # (backchannel/workflow.py), so a not-ready site can pick it out of

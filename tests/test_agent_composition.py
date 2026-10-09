@@ -16,7 +16,14 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.loop import turn_events
-from agent.schemas import (
+from agent.subagents import REGISTRY, toolset_tool_names
+from agent.tools import (
+    agent,
+    agent_instructions,
+    project_instructions,
+    skill_instructions,
+)
+from agent_contract.schemas import (
     AppConfig,
     BackendInfo,
     ExecConfig,
@@ -24,13 +31,6 @@ from agent.schemas import (
     ModelConfig,
     ProjectDirInfo,
     TurnRequest,
-)
-from agent.subagents import REGISTRY, toolset_tool_names
-from agent.tools import (
-    agent,
-    agent_instructions,
-    project_instructions,
-    skill_instructions,
 )
 from tests.helpers.agent import run_context, study_sections, tool_names
 

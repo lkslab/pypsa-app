@@ -27,7 +27,7 @@ from agent.decide import (
     decide,
     decision_agent,
 )
-from agent.schemas import ModelConfig
+from agent_contract.schemas import ModelConfig
 
 
 def _config(kind: str = "decision") -> ModelConfig:

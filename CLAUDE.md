@@ -277,15 +277,14 @@ imports (regenerated on any `pyproject.toml` edit), so read it instead of expect
 it; `runner-standalone` and `agent-standalone` keep runner and agent free of the app;
 `runner-toolkit` makes every runner module public except the execution internals the local
 `ComputeBackend` adapter alone reaches (a new runner module is public by default);
-`backend-imports-agent-via-contract` routes the backend's eager agent imports through
-`agent/contract.py` (bar the sanctioned ignores the contract lists). `agent/subagents.py` holds the in-process subagent primitive (`define`,
+`backend-never-imports-agent` keeps the backend off the agent except the three lazy in-process chat edges in `services/agent/client.py`; the shared models, `ErrorCode`, knowledge card loader and skill names live in the standalone `src/agent_contract` package (`contract-standalone`) that both sides import. `agent/subagents.py` holds the in-process subagent primitive (`define`,
 `register`, `delegate`, and the boot-time `verify_registry` check against the context tree).
 `agent/runs_tools.py`'s `diagnose_run` is the only model-facing wrapper over a subagent (the
 diagnostician).
 
 The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at
-`settings.knowledge_path` — bump the gitlink to ship new knowledge content (`KNOWLEDGE_DIR` overrides the root, for local mode or a checkout visible at the same path in the `api` and `agent` containers). `src/agent/knowledge.py`
+`settings.knowledge_path` — bump the gitlink to ship new knowledge content (`KNOWLEDGE_DIR` overrides the root, for local mode or a checkout visible at the same path in the `api` and `agent` containers). `src/agent_contract/knowledge.py`
 resolves cards under that root and the retrieval toolset (`src/agent/knowledge_tools.py`) is hidden
 when the turn carries no knowledge config. The Docker image and the wheel refuse to build without
 the tree (`make knowledge` initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret), so

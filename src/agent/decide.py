@@ -26,7 +26,7 @@ from pydantic_ai import Agent
 from agent import telemetry
 from agent.context import TREE
 from agent.llm import build_model
-from agent.schemas import ModelConfig
+from agent_contract.schemas import ModelConfig
 
 logger = logging.getLogger(__name__)
 

@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 
 from agent import projections
-from agent.knowledge import KnowledgeError
 from agent.registry import RegistryError
+from agent_contract.knowledge import KnowledgeError
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 

@@ -22,7 +22,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 ### only-record-imports-datarecord
 
 - Type: `forbidden`
-- Source: `pypsa_app`, `agent`, `runner`
+- Source: `pypsa_app`, `agent`, `agent_contract`, `runner`
 - Forbidden: `datarecord`
 - Ignored imports:
   - `pypsa_app.backend.kernel.record -> datarecord`
@@ -42,7 +42,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 ### runner-toolkit
 
 - Type: `forbidden`
-- Source: `pypsa_app`, `agent`
+- Source: `pypsa_app`, `agent`, `agent_contract`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
 - Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.snakemake_args`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
 - Ignored imports:
@@ -50,22 +50,21 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
   - `pypsa_app.backend.services.runs.compute.local -> runner.config`
 
-### backend-imports-agent-via-contract
+### backend-never-imports-agent
 
 - Type: `forbidden`
 - Source: `pypsa_app`
 - Forbidden: `agent`
 - Ignored imports:
   - `pypsa_app.backend.services.agent.client -> agent.loop`
-  - `pypsa_app.backend.services.agent.client -> agent.contract`
   - `pypsa_app.backend.services.agent.client -> agent.title`
   - `pypsa_app.backend.services.agent.client -> agent.decide`
-  - `pypsa_app.backend.services.agent.retitle -> agent.contract`
-  - `pypsa_app.backend.services.agent.skills -> agent.contract`
-  - `pypsa_app.backend.services.agent.turn_spec -> agent.contract`
-  - `pypsa_app.backend.services.agent.turns -> agent.contract`
-  - `pypsa_app.backend.errors -> agent.contract`
-  - `pypsa_app.backend.referee.citations -> agent.knowledge`
+
+### contract-standalone
+
+- Type: `forbidden`
+- Source: `agent_contract`
+- Forbidden: `pypsa_app`, `agent`
 
 ### agent-standalone
 
@@ -436,15 +435,12 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
-- `contract.py`: The one eager backend-to-agent import surface.
 - `decide.py`: Structured decisions over a state: named questions in, typed answers out.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
-- `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
-- `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
@@ -455,13 +451,23 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runs_tools.py`: The `runs` toolset: `diagnose_run` over the diagnostician, and `add_backend`.
-- `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `settings.py`: The agent service's own environment configuration.
 - `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
 - `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
 - `tools.py`: The assistant agent and its tools.
+
+## src/agent_contract
+
+### src/agent_contract
+
+The wire contract shared by the backend and the agent service.
+
+- `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
+- `knowledge.py`: Typed loader for the assistant's knowledge base.
+- `schemas.py`: Wire schemas between pypsa-app and the agent service.
+- `skills.py`: The skill names both sides agree on.
 
 ## src/runner
 

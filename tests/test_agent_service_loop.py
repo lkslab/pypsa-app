@@ -13,9 +13,10 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from agent.context import TREE
-from agent.errors import ErrorCode
 from agent.loop import turn_events, turn_sse
-from agent.schemas import (
+from agent.tools import agent
+from agent_contract.errors import ErrorCode
+from agent_contract.schemas import (
     AppConfig,
     ArmedMonitor,
     ModelConfig,
@@ -25,7 +26,6 @@ from agent.schemas import (
     TextEntry,
     TurnRequest,
 )
-from agent.tools import agent
 from runner.percall.executor import ExecResult
 from runner.percall.models import ExecConfig
 

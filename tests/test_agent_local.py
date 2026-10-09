@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
-from agent.contract import TurnRequest
+from agent_contract.schemas import TurnRequest
 from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.services.agent import llm

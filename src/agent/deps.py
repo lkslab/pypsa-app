@@ -14,7 +14,7 @@ from agent.events import (
     TreeBudget,
     TurnEvent,
 )
-from agent.schemas import (
+from agent_contract.schemas import (
     BackendInfo,
     KnowledgeConfig,
     ModelConfig,

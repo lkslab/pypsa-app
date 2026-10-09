@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 if TYPE_CHECKING:
-    from agent.errors import ErrorCode
+    from agent_contract.errors import ErrorCode
 
 
 def refusal(

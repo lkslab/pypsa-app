@@ -22,9 +22,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from agent.decide import DecisionError, DecisionRequest, DecisionResponse, decide
 from agent.loop import turn_sse
-from agent.schemas import TurnRequest
 from agent.settings import AgentSettings
 from agent.title import TitleRequest, TitleResponse, generate_title
+from agent_contract.schemas import TurnRequest
 from runner.percall.admission import VmAdmission
 from runner.percall.cell_run import CellRunRequest, run_cells
 from runner.percall.executor import Executor, ExecutorError

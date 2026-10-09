@@ -16,7 +16,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
-from agent.contract import role_config
+from agent_contract.schemas import role_config
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import has_workflow
 from pypsa_app.backend.models import (

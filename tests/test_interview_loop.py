@@ -33,7 +33,7 @@ from agent.bundle_tools import submit_bundle_impl
 from agent.check_tools import check_artifacts_impl
 from agent.deps import TurnDeps
 from agent.policy_tools import get_policy_coverage_impl, query_policy_impl
-from agent.schemas import KnowledgeConfig, ProjectDirInfo
+from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import create_session_dir

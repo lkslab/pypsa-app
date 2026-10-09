@@ -8,7 +8,6 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 import agent.main as agent_main
-from agent.schemas import ModelConfig
 from agent.title import (
     TITLE_INPUT_BUDGET,
     TitleRequest,
@@ -18,6 +17,7 @@ from agent.title import (
     project_title_agent,
     title_agent,
 )
+from agent_contract.schemas import ModelConfig
 
 
 def _model_config() -> ModelConfig:

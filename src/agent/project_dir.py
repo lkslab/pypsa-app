@@ -19,9 +19,9 @@ from agent.back_channel import (
     send,
     workflow_not_ready,
 )
-from agent.context import STUDY_SKILL
 from agent.deps import TurnDeps, json_dict
-from agent.schemas import ProjectDirInfo
+from agent_contract.schemas import ProjectDirInfo
+from agent_contract.skills import STUDY_SKILL
 from runner.percall.models import ExecConfig
 
 

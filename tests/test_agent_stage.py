@@ -9,9 +9,9 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from agent.contract import TurnRequest
 from agent.deps import TurnDeps
 from agent.tools import project_instructions
+from agent_contract.schemas import TurnRequest
 from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
