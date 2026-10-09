@@ -444,3 +444,28 @@ def test_slurm_ssh_removed_fields_are_rejected(tmp_path: Path, field: str) -> No
 
     with pytest.raises(Exception, match=field):
         load_backends_file(path)
+
+
+@pytest.mark.parametrize("arg", ["--delete-all-output", "${DENIED_ARG}"])
+def test_slurm_ssh_refuses_a_denied_snakemake_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arg: str
+) -> None:
+    monkeypatch.setenv("DENIED_ARG", "--delete-all-output")
+    path = write(
+        tmp_path,
+        f"""
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: hpc.example
+            user: runner
+            key_path: /keys/hpc
+            known_hosts: /keys/known_hosts
+            remote_root: /scratch/runner
+            snakemake_args: ["{arg}"]
+        """,
+    )
+
+    with pytest.raises(BackendsFileError, match="--delete-all-output") as exc:
+        load_backends_file(path)
+    assert "hpc-a" in str(exc.value)

@@ -905,6 +905,46 @@ def test_malformed_layout_is_422_and_leaves_no_run_behind(
     assert db.scalars(select(Run).where(Run.project_id == project.id)).all() == []
 
 
+def test_denied_snakemake_arg_is_422_and_leaves_no_run_behind(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, client = _layout_project(app, db, tmp_path, "pull: []\n")
+    submitted: list[object] = []
+
+    async def spy(*args: object, **kwargs: object) -> None:
+        submitted.append(args)
+
+    monkeypatch.setattr(dispatch, "arun_deployment", spy)
+
+    res = client.post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "snakemake_args": ["--unlock"]},
+    )
+
+    assert res.status_code == 422, res.text
+    assert "--unlock" in res.json()["detail"]
+    assert submitted == []
+    db.expire_all()
+    assert db.scalars(select(Run).where(Run.project_id == project.id)).all() == []
+
+
+def test_repeated_set_resources_is_accepted_and_stored_raw(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    project, client = _layout_project(app, db, tmp_path, "pull: []\n")
+    args = ["--set-resources", "a:mem=1", "--set-resources", "b:mem=2"]
+
+    res = client.post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "snakemake_args": args},
+    )
+
+    assert res.status_code == 201, res.text
+    assert _stored_run(res.json()["id"]).snakemake_args == args
+
+
 def test_create_in_unknown_project_is_404(app: FastAPI, db: Session) -> None:
     authenticate_as(app, add_user(db))
 

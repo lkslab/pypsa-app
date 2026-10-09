@@ -38,6 +38,8 @@ from pypsa_app.backend.services.runs.access import (
 from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
 from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
+from runner.snakemake_args import SnakemakeArgsError
+from runner.snakemake_args import parse as parse_snakemake_args
 
 if TYPE_CHECKING:
     import uuid
@@ -148,6 +150,11 @@ async def dispatch_run(
     params: RunCreateParams,
 ) -> Run:
     """Submit the run flow for ``backend`` and insert the row it will load by its id."""
+    # First, so a denied or malformed flag refuses before any side effect.
+    try:
+        parse_snakemake_args(params.snakemake_args)
+    except SnakemakeArgsError as e:
+        raise RunRequestError(422, str(e)) from e
     # Read before any flow run exists, so a malformed file refuses the create.
     layout = await run_in_threadpool(read_workflow_layout, project)
     pull = params.pull
