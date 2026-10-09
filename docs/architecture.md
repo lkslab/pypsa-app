@@ -43,7 +43,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
-- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.snakemake_args`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
   - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
@@ -460,6 +460,7 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, and where its release assets are downloaded from.
 - `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
+- `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, and refuse the deny-listed flags.
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the agent's VM runtime.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
