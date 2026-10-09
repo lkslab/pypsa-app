@@ -1992,17 +1992,21 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
     assert "output" in codes
 
 
+# Fixed, not uuid4(): xdist workers must collect identical test ids.
+_SESSION_ID = "4c19e684-951b-46d0-8832-9393ce8ccf59"
+
+
 @pytest.mark.parametrize(
     ("configfile", "expected"),
     [
-        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/7/config.yaml", BundleRunKey(7)),
-        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/config.yaml", BundleRunKey(1)),
+        (f".pypsa-app/sessions/{_SESSION_ID}/runs/7/config.yaml", BundleRunKey(7)),
+        (f".pypsa-app/sessions/{_SESSION_ID}/runs/1/config.yaml", BundleRunKey(1)),
         ("config/test/config.validator.yaml", None),
         # The per-scenario shape of the one-run-per-scenario days.
-        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/study/config.yaml", None),
-        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/abc/config.yaml", None),
-        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/7/config.yml", None),
-        (f"other/sessions/{uuid.uuid4()}/runs/7/config.yaml", None),
+        (f".pypsa-app/sessions/{_SESSION_ID}/runs/1/study/config.yaml", None),
+        (f".pypsa-app/sessions/{_SESSION_ID}/runs/abc/config.yaml", None),
+        (f".pypsa-app/sessions/{_SESSION_ID}/runs/7/config.yml", None),
+        (f"other/sessions/{_SESSION_ID}/runs/7/config.yaml", None),
     ],
 )
 def test_bundle_run_key(configfile: str, expected: BundleRunKey | None) -> None:

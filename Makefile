@@ -88,7 +88,7 @@ check:
 	uv sync --extra dev --extra server
 	uv run --no-sync pre-commit run --all-files
 	uv run --no-sync mypy
-	uv run --no-sync pytest
+	uv run --no-sync pytest -n auto --dist loadgroup
 	bash scripts/design-lint.sh
 	bash scripts/design-lint-config.sh
 	cd frontend/app && npm run gen:echarts-keys -- --check

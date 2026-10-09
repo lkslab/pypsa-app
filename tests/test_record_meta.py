@@ -24,6 +24,7 @@ from pypsa_app.backend.services.record import (
     record_sql,
     write_network_record,
 )
+from tests.helpers.networks import example_network
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -107,7 +108,7 @@ def test_two_period_network_yields_its_periods(tmp_path: Path) -> None:
 
 
 def test_stochastic_example_yields_scenarios(tmp_path: Path) -> None:
-    n = pypsa.examples.stochastic_network()
+    n = example_network("stochastic_network")
     path = _record(n, tmp_path)
 
     meta = record_meta(path)

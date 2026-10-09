@@ -132,15 +132,15 @@ jobs:
 
   pytest:
     name: Pytest (${{ matrix.backend }})
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    # The suite takes ~20 minutes on a nominal runner; a slow one stretches
-    # that past 30, so the cap leaves room for runner variance, not a hang.
+    # 4 vCPU so the xdist workers below run in parallel.
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # The cap leaves room for runner variance, not a hang.
     timeout-minutes: 45
 
     strategy:
       fail-fast: false
       matrix:
-        # postgres only on main; PRs already hit it via Integration + E2E.
+        # postgres only on main; PRs already hit it via Integration.
         backend: ${{ github.event_name == 'push' && fromJSON('["sqlite","postgres"]') || fromJSON('["sqlite"]') }}
 
 
@@ -197,9 +197,10 @@ jobs:
         echo "TEST_POSTGRES_URL=postgresql+psycopg2://test:test@localhost:$PORT/test" >> "$GITHUB_ENV"
         for _ in $(seq 1 30); do docker exec "$CID" pg_isready -U test -d test && exit 0; sleep 2; done
         docker logs "$CID"; exit 1
+    # loadgroup keeps each xdist_group, such as the postgres database, on one worker.
     - name: Run pytest
       run: >
-        uv run --no-sync pytest -v
+        uv run --no-sync pytest -n auto --dist loadgroup -v
         --cov --junitxml=junit.xml -o junit_family=legacy
         && uv run --no-sync coverage xml
 
@@ -223,8 +224,8 @@ jobs:
 
   kvm:
     name: Sandbox (KVM)
-    # Blacksmith x64 runners expose /dev/kvm (Firecracker microVMs with nested
-    # virt), so the microvm suite runs on the same compute as every other job.
+    # Blacksmith x64 runners of any size expose /dev/kvm, and this job boots no
+    # stack, so 2 vCPU suffices.
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
@@ -277,11 +278,10 @@ jobs:
 
   integration:
     name: Integration
-    # This job boots the compose stack, so it needs a runner with a Docker daemon.
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    # A cold stack builds the app image; the fixture ships a pixi.lock so its
-    # first Snakemake run installs from the lock instead of a full conda solve.
-    timeout-minutes: 45
+    # Boots the stack once for both black-box suites, Playwright first.
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # Budgets a cold image build, both suites and one Playwright retry.
+    timeout-minutes: 60
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -305,12 +305,41 @@ jobs:
       with:
         node-version: 22
         cache: npm
-        cache-dependency-path: frontend/app/package-lock.json
+        cache-dependency-path: |
+          frontend/app/package-lock.json
+          e2e/package-lock.json
 
     # The shared tests/conftest.py imports the server-mode OIDC module
     # (authlib), so the integration suite needs the server extra to collect.
     - name: Install dependencies
       run: uv sync --extra dev --extra server
+
+    # `make test-e2e` unrolled, so the browser install is its own cached-looking
+    # step and a failing journey is not buried under `npm ci` output.
+    - name: Install Playwright harness
+      working-directory: e2e
+      run: npm ci
+
+    # Before the stack, not just before the browser. Playwright transpiles the
+    # specs without checking them, so a type error would otherwise surface
+    # mid-journey, after a cold compose build. Neither step needs the stack.
+    - name: Type-check
+      working-directory: e2e
+      run: npm run typecheck
+
+    # Persists the Chromium download across runs, keyed on the Playwright
+    # version so a bump busts it. --with-deps below still installs the OS
+    # libraries (fast, apt-cached) even on a cache hit.
+    - name: Cache Playwright browsers
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ hashFiles('e2e/package-lock.json') }}
+        restore-keys: playwright-
+
+    - name: Install Chromium
+      working-directory: e2e
+      run: npx playwright install --with-deps chromium
 
     # Persists pixi/rattler's package cache (PIXI_CACHE_DIR in compose.yaml)
     # across runs, so the fixture workflow's conda env installs from a warm
@@ -323,9 +352,18 @@ jobs:
         restore-keys: pixi-cache-
 
     - name: Start the test stack
+      id: stack
       run: make test-stack-up
 
+    # Each suite runs whenever the stack came up, so a red first suite does not
+    # hide the second.
+    - name: Run browser journeys
+      if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
+      working-directory: e2e
+      run: npx playwright test
+
     - name: Run integration suite
+      if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
       run: make test-integration
 
     # Base flags of the Makefile's COMPOSE_TEST, inlined so this file stays the
@@ -343,10 +381,10 @@ jobs:
 
   integration-kvm:
     name: Integration (KVM)
-    # Same Blacksmith KVM-capable runner as the `kvm` job above. This is the
+    # KVM-capable like the `kvm` job above. This is the
     # confined shape of the integration suite; the `integration` job above is
     # the unsafe-process shape, where the microvm-only tests skip.
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     # `make test-stack-up` also builds the guest image tarball here, on
     # top of the cold-image-build and pixi-lock-install cost the plain
     # `integration` job already budgets for.
@@ -442,7 +480,7 @@ jobs:
     name: Integration (Slurm)
     # This job boots the compose stack plus the slurm fixture container, so it
     # needs a runner with a Docker daemon, same as the `integration` job above.
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 45
     steps:
     - name: Checkout repository
@@ -508,88 +546,5 @@ jobs:
       run: |
         docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
           -f compose/compose.fakellm.yaml -f compose/compose.slurm.yaml \
-          --env-file compose/.env.local logs --no-color --tail=300
-        docker ps -a
-
-  e2e:
-    name: E2E
-    # Needs a Docker daemon, same as the integration job.
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    # As above, plus the Chromium download and one Playwright retry.
-    timeout-minutes: 60
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        fetch-depth: 0   # Needed for setuptools_scm
-
-    - uses: ./.github/actions/checkout-knowledge
-      with:
-        token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
-
-    # Not for a test runner. `make test-stack-up` computes the image version with
-    # setuptools_scm through `uv run`.
-    - name: Install uv
-      uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
-      with:
-        enable-cache: true
-        python-version: "3.13"
-
-    # Before the stack, which builds the frontend with this npm.
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
-      with:
-        node-version: 22
-        cache: npm
-        cache-dependency-path: e2e/package-lock.json
-
-    # `make test-e2e` unrolled, so the browser install is its own cached-looking
-    # step and a failing journey is not buried under `npm ci` output.
-    - name: Install Playwright harness
-      working-directory: e2e
-      run: npm ci
-
-    # Before the stack, not just before the browser. Playwright transpiles the
-    # specs without checking them, so a type error would otherwise surface
-    # mid-journey, after a cold compose build. Neither step needs the stack.
-    - name: Type-check
-      working-directory: e2e
-      run: npm run typecheck
-
-    # Persists pixi/rattler's package cache (PIXI_CACHE_DIR in compose.yaml)
-    # across runs, so the fixture workflow's conda env installs from a warm
-    # cache instead of downloading packages every time.
-    - name: Cache pixi packages
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-      with:
-        path: data/runner/pixi-cache
-        key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
-        restore-keys: pixi-cache-
-
-    - name: Start the test stack
-      run: make test-stack-up
-
-    # Persists the Chromium download across runs, keyed on the Playwright
-    # version so a bump busts it. --with-deps below still installs the OS
-    # libraries (fast, apt-cached) even on a cache hit.
-    - name: Cache Playwright browsers
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-      with:
-        path: ~/.cache/ms-playwright
-        key: playwright-${{ hashFiles('e2e/package-lock.json') }}
-        restore-keys: playwright-
-
-    - name: Install Chromium
-      working-directory: e2e
-      run: npx playwright install --with-deps chromium
-
-    - name: Run browser journeys
-      working-directory: e2e
-      run: npx playwright test
-
-    - name: Dump stack diagnostics
-      if: failure()
-      run: |
-        docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
-          -f compose/compose.fakellm.yaml \
           --env-file compose/.env.local logs --no-color --tail=300
         docker ps -a

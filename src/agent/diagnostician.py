@@ -86,7 +86,13 @@ async def dry_run(
     configfile: str | None = None,
     extra_args: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Dry-run snakemake in the project dir to validate a config change."""
+    """Dry-run snakemake in the project dir to validate a config change.
+
+    extra_args are extra snakemake CLI args. Repeated --set-resources,
+    --set-threads, --set-scatter, --set-resource-scopes and --config merge
+    per key, the last value per key wins. --unlock and --delete-all-output
+    are refused.
+    """
     return await snakemake_impl(
         ctx.deps.turn, targets, configfile, extra_args, execute=False
     )

@@ -29,6 +29,7 @@ from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.record import record_sql
 from tests.helpers.networks import (
     dispatch_network,
+    example_network,
     solved,
     two_period_network,
     with_weightings,
@@ -634,7 +635,7 @@ def unsupported(request: pytest.FixtureRequest, app: FastAPI, tmp_path: Path):
     network = (
         two_period_network()
         if request.param == "multi-period"
-        else pypsa.examples.stochastic_network()
+        else example_network("stochastic_network")
     )
     network_id = write_record_network(network, tmp_path)
     return request.param, TestClient(app), network_id
