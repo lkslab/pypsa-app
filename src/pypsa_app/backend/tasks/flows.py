@@ -23,7 +23,7 @@ from pypsa_app.backend.services.agent.turn_spec import (
     live_run_id,
     project_networks_payload,
 )
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FigureBundleError,
     regenerate_bundle,
 )

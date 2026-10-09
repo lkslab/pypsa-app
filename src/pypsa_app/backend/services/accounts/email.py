@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 _SHORT_VERSION = re.sub(r"\.post\d+\.", ".", __version__).split("+")[0]
 
-_TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "templates"
+_TEMPLATE_DIR = Path(__file__).resolve().parent.parent.parent / "templates"
 _jinja_env = Environment(
     loader=FileSystemLoader(str(_TEMPLATE_DIR)),
     autoescape=True,

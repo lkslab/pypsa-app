@@ -46,7 +46,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.figure_bundles import FigureMeta, create_bundle
+from pypsa_app.backend.services.figures.bundles import FigureMeta, create_bundle
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.project import apply_generated_project_name

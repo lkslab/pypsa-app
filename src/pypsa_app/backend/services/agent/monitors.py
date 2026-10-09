@@ -54,11 +54,11 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.monitor_subjects import clear_monitor, json_safe
-from pypsa_app.backend.services.refs import network_ref
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
 from pypsa_app.backend.services.runs.record import failed_jobs_of
 from pypsa_app.backend.tasks.dispatch import status_from_flow_run
+from pypsa_app.backend.utils.refs import network_ref
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project, User

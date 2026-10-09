@@ -59,7 +59,7 @@ from pypsa_app.backend.schemas.project import (
     WorkflowStatusResponse,
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FigureBundleError,
     FigureNotFoundError,
     list_bundles,
@@ -87,7 +87,7 @@ from pypsa_app.backend.services.projects.workflow import (
     project_tag,
     workflow_status,
 )
-from pypsa_app.backend.services.report_runs import ReportRunRegistry
+from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (

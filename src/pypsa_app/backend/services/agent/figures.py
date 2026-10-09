@@ -4,7 +4,7 @@ A tool call uploads bytes over the back channel into the session's app-owned
 figures dir and gets an opaque id back; a session-scoped route later serves
 the file to the browser. Session figures are opaque static files, `.png` and
 `.svg` only -- a chart artifact is a project-owned figure bundle instead
-(`services/figure_bundles.py`).
+(`services/figures/bundles.py`).
 """
 
 from __future__ import annotations

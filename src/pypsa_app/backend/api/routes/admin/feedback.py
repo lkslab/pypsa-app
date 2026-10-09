@@ -11,7 +11,7 @@ from pypsa_app.backend.schemas.feedback import (
     FeedbackFilterParams,
     FeedbackListResponse,
 )
-from pypsa_app.backend.services.feedback import list_feedback_page
+from pypsa_app.backend.services.agent.feedback import list_feedback_page
 
 router = APIRouter()
 

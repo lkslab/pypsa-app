@@ -18,6 +18,7 @@ from pypsa_app.backend.auth.session import (
 )
 from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_login
+from pypsa_app.backend.runtime_settings import password_login_enabled
 from pypsa_app.backend.schemas.auth import (
     LoginRequest,
     PasswordChangeRequest,
@@ -25,9 +26,8 @@ from pypsa_app.backend.schemas.auth import (
     SetupRequest,
     UserResponse,
 )
-from pypsa_app.backend.services import auth as auth_service
-from pypsa_app.backend.services.email import send_new_user_pending_email
-from pypsa_app.backend.services.runtime_settings import password_login_enabled
+from pypsa_app.backend.services.accounts import auth as auth_service
+from pypsa_app.backend.services.accounts.email import send_new_user_pending_email
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
 
 router = APIRouter()

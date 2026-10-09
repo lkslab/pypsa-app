@@ -105,6 +105,7 @@ PyPSA App
 - `permissions.py`: The instance-admin capability table.
 - `policy.py`: Project-membership policy, who can do what on a project and why.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
+- `runtime_settings.py`: Generic global key-value settings store.
 - `settings.py`: Application configuration using environment variables
 - `workflow_catalog.py`: The workflow catalog, which model ids map to a repo and a pinned ref.
 
@@ -247,16 +248,16 @@ Pydantic schemas for API request/response models.
 
 ### src/pypsa_app/backend/services
 
+Backend services: the root holds only `execution.py`, the rest live in packages.
+
+- `execution.py`: The backend's client of runner's per-call execution shape.
+
+### src/pypsa_app/backend/services/accounts
+
+Accounts: authentication, user management and account emails.
+
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
 - `email.py`: Email notification service using SMTP.
-- `execution.py`: The backend's client of runner's per-call execution shape.
-- `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
-- `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
-- `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
-- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus the parser that finds them in a document.
-- `report.py`: Reports: owns the row+file invariant, plus response assembly.
-- `report_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
-- `runtime_settings.py`: Generic global key-value settings store.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 
 ### src/pypsa_app/backend/services/agent
@@ -269,6 +270,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service.
 - `errors.py`: Agent-session errors shared across modules.
+- `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `figures.py`: Figures a turn drops into chat.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
@@ -288,6 +290,13 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
+
+### src/pypsa_app/backend/services/figures
+
+Figure artifacts: the figure.json spec validator and the project figure bundles.
+
+- `bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
+- `spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
 
 ### src/pypsa_app/backend/services/map
 
@@ -332,6 +341,13 @@ Project lifecycle: creation, membership, registry, git and workflow.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
+
+### src/pypsa_app/backend/services/reports
+
+Reports: report documents and the cell runs that execute their code.
+
+- `cell_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
+- `report.py`: Reports: owns the row+file invariant, plus response assembly.
 
 ### src/pypsa_app/backend/services/runs
 
@@ -390,6 +406,7 @@ Background flows, their serving layer, and dispatch helpers.
 
 - `agent_token.py`: Short lived signed tokens for the agent back-channel.
 - `errors.py`: Error sanitization for user-facing task responses.
+- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus the parser that finds them in a document.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.

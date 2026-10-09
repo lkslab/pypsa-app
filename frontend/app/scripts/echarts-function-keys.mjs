@@ -28,7 +28,7 @@ const APP_DIR = path.resolve(SCRIPT_DIR, "..")
 const ECHARTS_DTS = path.resolve(APP_DIR, "node_modules/echarts/types/dist/echarts.d.ts")
 const OUTPUT_PATH = path.resolve(
   APP_DIR,
-  "../../src/pypsa_app/backend/services/echarts_function_keys.json",
+  "../../src/pypsa_app/backend/services/figures/echarts_function_keys.json",
 )
 
 // How many `.prop` / `[]` steps to follow from `EChartsOption` itself. Bounds

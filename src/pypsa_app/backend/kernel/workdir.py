@@ -465,7 +465,7 @@ def project_figures_root(project: Project) -> Path:
 def project_figure_dir(project: Project, figure_id: str) -> Path:
     """The bundle dir a `figure_id` names, validated but not checked for
     existence. The id's grammar is the only check made here; a bundle's
-    contents are validated on write instead (`services/figure_bundles.py`).
+    contents are validated on write instead (`services/figures/bundles.py`).
     """
     if not PROJECT_FIGURE_ID_RE.fullmatch(figure_id):
         msg = "Figure not found"

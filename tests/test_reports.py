@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.services.report as report_service
+import pypsa_app.backend.services.reports.report as report_service
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.kernel.workdir import (
     read_report_file,

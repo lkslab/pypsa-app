@@ -41,6 +41,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     check_artifacts,
     peek_artifact,
 )
+from pypsa_app.backend.services.agent.feedback import ratings_for_session
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
@@ -69,8 +70,7 @@ from pypsa_app.backend.services.agent.versions import (
     set_active_version,
     version_fields,
 )
-from pypsa_app.backend.services.feedback import ratings_for_session
-from pypsa_app.backend.services.figure_bundles import FigureNotFoundError
+from pypsa_app.backend.services.figures.bundles import FigureNotFoundError
 
 logger = logging.getLogger(__name__)
 

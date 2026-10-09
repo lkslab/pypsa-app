@@ -1,6 +1,6 @@
 """The entity-ref parser in the refs service."""
 
-from pypsa_app.backend.services.refs import ENTITY_REF_KINDS, parse_entity_ref_offsets
+from pypsa_app.backend.utils.refs import ENTITY_REF_KINDS, parse_entity_ref_offsets
 
 
 def test_parses_known_kinds_in_order_with_offsets() -> None:

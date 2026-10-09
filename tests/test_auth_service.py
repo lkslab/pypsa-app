@@ -24,7 +24,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
-from pypsa_app.backend.services import auth as auth_service
+from pypsa_app.backend.services.accounts import auth as auth_service
 
 GOOD_PASSWORD = "correct-horse"
 

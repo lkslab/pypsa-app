@@ -72,7 +72,7 @@ zero projects, same as any other action that doesn't itself create one.
 
 ## Deleting a user
 
-`services/users.py::delete_user` refuses with 409 (`"User still owns N project(s)"`)
+`services/accounts/users.py::delete_user` refuses with 409 (`"User still owns N project(s)"`)
 while the target still holds an ownership stake in any project — they are the sole
 `owner` member of it, per `_sole_owned_project_count`. A user with no projects, or
 whose owned projects all have a co-owner, deletes cleanly: their `ProjectMember` rows
@@ -199,7 +199,7 @@ caller is demoting or removing themselves as the sole remaining owner.
 
 An admin manages the allowlist wholesale through
 `PUT /api/v1/admin/backends/{backend_id}/allowlist` (`BackendAllowlistUpdate.user_ids`,
-`services/users.py::set_backend_allowlist`), which replaces the set atomically —
+`services/accounts/users.py::set_backend_allowlist`), which replaces the set atomically —
 an unknown id 404s before anything is written, and an empty list clears the
 allowlist, reopening the backend to every member.
 
