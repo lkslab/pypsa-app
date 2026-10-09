@@ -1,0 +1,22 @@
+"""The statistics response, one tidy table."""
+
+from pydantic import BaseModel
+
+
+class StatisticsResponse(BaseModel):
+    """A statistic as columns of equal length.
+
+    `dimensions` names the leading columns, `value` is the last. Snapshots
+    and steps are ISO strings, and a NaN or infinite value is null.
+    """
+
+    metric: str
+    unit: str | None
+    dimensions: list[str]
+    columns: dict[str, list[str | float | int | None]]
+
+
+class AgentStatisticsResponse(StatisticsResponse):
+    """The statistics response for the agent: the first rows and the full count."""
+
+    total_rows: int

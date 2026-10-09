@@ -428,9 +428,9 @@ def _inject_marginal_price_coverage_gap(
 
     `a0`=10, `a2`=90 at every snapshot, `a1`=20 at every snapshot except the
     first, where its row is dropped entirely - the record's own encoding of
-    an unassigned dual (see `statistics.frames`'s module docstring and
-    `statistics.sources.covered_grouped`). Asymmetric prices so dropping `a1`
-    actually shifts the per-snapshot mean, not just its row count.
+    an unassigned dual (see `statistics.sources.covered_grouped`). Asymmetric
+    prices so dropping `a1` actually shifts the per-snapshot mean, not just its
+    row count.
     """
     path = record_path / "outputs" / "marginal_price.parquet"
     con = duckdb.connect()
@@ -454,16 +454,13 @@ def _inject_marginal_price_coverage_gap(
     con.unregister("_tmp")
 
 
-def test_marginal_price_averages_per_snapshot_before_bucketing(
+def test_marginal_price_reads_an_unassigned_dual_as_zero_like_pypsa(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    """A flat `AVG` over every `(bus, snapshot)` row over-weights the five
-    snapshots where all three AC buses have a row against the one snapshot
-    where `a1` is missing (an unassigned dual): `n.buses_t.marginal_price`'s
-    own `.mean(axis=1)` skips a missing bus per snapshot before ever
-    averaging across time, so the per-step aggregation must too, or the two
-    diverge - the rectangular fixture used everywhere else never exercises
-    this gap since every bus has a row at every snapshot there.
+    """The plot reads the engine's `prices`, which counts a bus with no row at
+    a snapshot as priced 0 there, as `n.statistics.prices` does
+    (`reindex(fill_value=0)`), so `a1`'s missing first snapshot pulls the
+    three-bus mean down.
     """
     network = solved(dispatch_network())
     network_id = write_record_network(network, tmp_path)
@@ -478,11 +475,8 @@ def test_marginal_price_averages_per_snapshot_before_bucketing(
     assert len(body["frame"]["rows"]) == 1
     actual = body["frame"]["rows"][0][1]
 
-    per_snapshot_means = [50.0, 40.0, 40.0, 40.0, 40.0, 40.0]
-    correct = sum(per_snapshot_means) / len(per_snapshot_means)
-    flat_avg = (10.0 + 90.0 + 5 * (10.0 + 20.0 + 90.0)) / (2 + 5 * 3)
-    assert correct != pytest.approx(flat_avg, abs=1e-3)  # sanity: they diverge
-    assert actual == pytest.approx(correct, abs=1e-6)
+    expected = (10.0 + (20.0 * 5 / 6) + 90.0) / 3
+    assert actual == pytest.approx(expected, abs=1e-6)
 
 
 # --- a non-timestamp snapshot axis --------------------------------------
@@ -553,11 +547,9 @@ def weighted(app: FastAPI, tmp_path: Path) -> Dispatched:
 def _weighted_energy_total_reference(
     n: pypsa.Network, bus_carrier: str
 ) -> dict[str, float]:
-    """Carrier totals, each member's power times its type's weighting column.
+    """Carrier totals, each member's power times the `generators` weighting.
 
-    `n.statistics.energy_balance` weighs every component by `generators`, but
-    the record's contract is `stores` for `Store`/`StorageUnit`, so the
-    reference weighs the unweighted per-snapshot power itself.
+    Pypsa weighs every component by `generators`, `Store`/`StorageUnit` too.
     """
     transmission = _transmission_carriers(n, bus_carrier)
     non_transmission = [c for c in n.carriers.index if c not in transmission]
@@ -570,16 +562,15 @@ def _weighted_energy_total_reference(
         drop_zero=False,
         round=12,
     )
+    weights = n.snapshot_weightings["generators"].to_numpy()
     totals: dict[str, float] = {}
-    for (component, carrier), series in power.iterrows():
-        column = "stores" if component in {"Store", "StorageUnit"} else "generators"
-        weights = n.snapshot_weightings[column].to_numpy()
+    for (_component, carrier), series in power.iterrows():
         totals[carrier] = totals.get(carrier, 0.0) + float(series.to_numpy() @ weights)
     return {k: v for k, v in totals.items() if abs(v) > 1e-9}
 
 
 @pytest.mark.parametrize("carrier", ["AC", "H2"])
-def test_weighted_energy_balance_total_weighs_each_type_by_its_column(
+def test_weighted_energy_balance_total_weighs_every_type_by_generators(
     weighted: Dispatched, carrier: str
 ) -> None:
     body = weighted.solved.render("energy_balance", bus_carrier=carrier, per="total")
@@ -610,19 +601,19 @@ def test_weighted_transmission_flow_is_the_generators_weighted_mean(
         )
 
 
-def test_weighted_marginal_price_is_the_generators_weighted_mean(
+def test_weighted_marginal_price_is_the_engines_time_weighted_price(
     weighted: Dispatched,
 ) -> None:
+    """Each bus's `objective`-weighted mean price, averaged over the X buses."""
     n = weighted.network
     body = weighted.solved.render("marginal_price", bus_carrier="AC", step="D")
     x_buses = n.buses.index[n.buses["carrier"] == "AC"]
-    per_snapshot = n.buses_t.marginal_price[x_buses].mean(axis=1)
-    generators = n.snapshot_weightings["generators"]
-    expected = (per_snapshot * generators).sum() / generators.sum()
+    objective = n.snapshot_weightings["objective"]
+    per_bus = n.buses_t.marginal_price[x_buses].mul(objective, axis=0).sum()
+    expected = per_bus.sum() / (objective.sum() * len(x_buses))
 
     ((_, value),) = body["frame"]["rows"]
     assert value == pytest.approx(float(expected), abs=1e-6)
-    assert value != pytest.approx(float(per_snapshot.mean()), abs=1e-6)
 
 
 # --- multi-period and stochastic records are refused -----------------------
@@ -653,6 +644,6 @@ def test_render_plot_refuses_a_record_with_a_second_axis(
 
     assert res.status_code == 422, res.text
     assert res.json()["detail"] == (
-        f"statistics for {shape} networks are not available yet; "
-        "they arrive with the statistics engine"
+        "the map and plots show single-period deterministic networks; "
+        "ask the statistics endpoint for multi-period or stochastic results"
     )

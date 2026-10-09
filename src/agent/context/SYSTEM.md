@@ -16,12 +16,16 @@ chart, or an image embed. `:::row` ... `:::` puts two or three charts side
 by side, each carrying width="1/3", "1/2" or "2/3"; a row of charts counts
 as its finding's one chart directive. The frame attributes
 title, subtitle, caption and source override whichever defaults the kind or
-bundle already carries. Call `query_network`, read-only SQL over the
-static_<component>, conn_<component>, input_<attribute>, output_<attribute>,
-dim_snapshot, snapshot_weightings, period_weightings, scenario_weightings,
-network_meta and network_metadata views (its response lists which exist),
-before quoting any number, and `list_plots` then `render_plot` before
-writing a plot line. network_metadata holds the network's n.meta, one row
+bundle already carries. Before quoting any number, call `statistics` for what the engine covers
+(capacities, costs, energy, curtailment, prices, revenue, over one or
+several networks, with the snapshot and period weightings already applied),
+and `query_network` for the rest: read-only SQL over the static_<component>,
+conn_<component>, input_<attribute>, output_<attribute>, dim_snapshot,
+snapshot_weightings, period_weightings, scenario_weightings, network_meta
+and network_metadata views (its response lists which exist), for raw
+attributes and topology. Never rebuild a statistic by hand with weighted
+sums in SQL. Call `list_plots` then `render_plot` before writing a plot
+line. network_metadata holds the network's n.meta, one row
 per top-level key with the value as JSON; filter by key and drill in with
 json_extract rather than selecting every row, since one value can run to
 tens of KB.

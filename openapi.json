@@ -1947,6 +1947,69 @@
     "title": "AgentSessionUpdate",
     "type": "object"
    },
+   "AgentStatisticsResponse": {
+    "description": "The statistics response for the agent: the first rows and the full count.",
+    "properties": {
+     "columns": {
+      "additionalProperties": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Columns",
+      "type": "object"
+     },
+     "dimensions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Dimensions",
+      "type": "array"
+     },
+     "metric": {
+      "title": "Metric",
+      "type": "string"
+     },
+     "total_rows": {
+      "title": "Total Rows",
+      "type": "integer"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "metric",
+     "unit",
+     "dimensions",
+     "columns",
+     "total_rows"
+    ],
+    "title": "AgentStatisticsResponse",
+    "type": "object"
+   },
    "AgentWorkflowClone": {
     "description": "Clone ``workflow`` at ``ref`` into the session project's workdir.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the app's default\nworkflow.",
     "properties": {
@@ -3870,7 +3933,7 @@
     "type": "object"
    },
    "MapFramesResponse": {
-    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.statistics.frames.network_map_frames`.",
+    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.map.frames.network_map_frames`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapFrameBranches"
@@ -4109,7 +4172,7 @@
     "type": "object"
    },
    "MapMetricsResponse": {
-    "description": "Capacity statistics for one bus carrier.\n\nSee `services.statistics.metrics.network_map_metrics`.",
+    "description": "Capacity statistics for one bus carrier.\n\nSee `services.map.metrics.network_map_metrics`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapBranchMetrics"
@@ -7294,6 +7357,38 @@
     "title": "SharingCapabilities",
     "type": "object"
    },
+   "SnapshotWindow": {
+    "additionalProperties": false,
+    "description": "A snapshot range to restrict a time metric to.\n\nAn app extension on top of pypsa's statistics, so it is not parity-gated.",
+    "properties": {
+     "end": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start"
+     }
+    },
+    "title": "SnapshotWindow",
+    "type": "object"
+   },
    "SourceEntry": {
     "description": "One selectable map source, catalog metadata only - no values.\n\nSee `services.map.catalog.SourceEntry`.",
     "properties": {
@@ -7511,6 +7606,311 @@
      "values"
     ],
     "title": "SourceValuesResponse",
+    "type": "object"
+   },
+   "StatisticsFilters": {
+    "additionalProperties": false,
+    "description": "Which assets a statistic counts.",
+    "properties": {
+     "at_port": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "const": "all",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At Port"
+     },
+     "bus_carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bus Carrier"
+     },
+     "carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Carrier"
+     },
+     "components": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Components"
+     }
+    },
+    "title": "StatisticsFilters",
+    "type": "object"
+   },
+   "StatisticsQuery": {
+    "additionalProperties": false,
+    "description": "One statistics request: a metric over one or several networks.",
+    "properties": {
+     "cost_types": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "marginal_cost",
+          "marginal_cost_quadratic",
+          "marginal_cost_storage",
+          "spill_cost",
+          "start_up_cost",
+          "shut_down_cost",
+          "stand_by_cost"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Types"
+     },
+     "direction": {
+      "anyOf": [
+       {
+        "enum": [
+         "supply",
+         "withdrawal",
+         "both",
+         "input",
+         "output"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Direction"
+     },
+     "drop_zero": {
+      "default": true,
+      "title": "Drop Zero",
+      "type": "boolean"
+     },
+     "filters": {
+      "$ref": "#/components/schemas/StatisticsFilters"
+     },
+     "groupby": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "const": false,
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Groupby"
+     },
+     "groupby_time": {
+      "anyOf": [
+       {
+        "enum": [
+         "sum",
+         "mean",
+         "none"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Groupby Time"
+     },
+     "metric": {
+      "enum": [
+       "system_cost",
+       "capex",
+       "installed_capex",
+       "expanded_capex",
+       "overnight_cost",
+       "fom",
+       "optimal_capacity",
+       "installed_capacity",
+       "expanded_capacity",
+       "opex",
+       "supply",
+       "withdrawal",
+       "transmission",
+       "energy_balance",
+       "curtailment",
+       "capacity_factor",
+       "revenue",
+       "market_value",
+       "prices"
+      ],
+      "title": "Metric",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "step": {
+      "anyOf": [
+       {
+        "enum": [
+         "M",
+         "W",
+         "D",
+         "snapshot"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Step"
+     },
+     "storage": {
+      "default": false,
+      "title": "Storage",
+      "type": "boolean"
+     },
+     "weighting": {
+      "default": "load",
+      "enum": [
+       "load",
+       "time"
+      ],
+      "title": "Weighting",
+      "type": "string"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SnapshotWindow"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "metric",
+     "networks"
+    ],
+    "title": "StatisticsQuery",
+    "type": "object"
+   },
+   "StatisticsResponse": {
+    "description": "A statistic as columns of equal length.\n\n`dimensions` names the leading columns, `value` is the last. Snapshots\nand steps are ISO strings, and a NaN or infinite value is null.",
+    "properties": {
+     "columns": {
+      "additionalProperties": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Columns",
+      "type": "object"
+     },
+     "dimensions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Dimensions",
+      "type": "array"
+     },
+     "metric": {
+      "title": "Metric",
+      "type": "string"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "metric",
+     "unit",
+     "dimensions",
+     "columns"
+    ],
+    "title": "StatisticsResponse",
     "type": "object"
    },
    "TaskListItem": {
@@ -11682,6 +12082,59 @@
     ]
    }
   },
+  "/api/v1/agent/statistics": {
+   "post": {
+    "description": "The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.\n\n404, same message either way, when a network is not in the session's\nproject or its record has gone from disk, as in `query_agent_network`.",
+    "operationId": "agent_statistics_api_v1_agent_statistics_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StatisticsQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentStatisticsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Agent Statistics",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/workdir/live-run": {
    "get": {
     "description": "The run blocking workdir writes on the session's project, if any.",
@@ -15690,6 +16143,48 @@
     "summary": "Patch Agent Model",
     "tags": [
      "settings"
+    ]
+   }
+  },
+  "/api/v1/statistics": {
+   "post": {
+    "description": "A statistic computed fresh from the networks' records.\n\n404 for an unknown network, one the caller may not view, or one whose\nrecord has gone from disk.",
+    "operationId": "post_statistics_api_v1_statistics_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StatisticsQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StatisticsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Statistics",
+    "tags": [
+     "statistics"
     ]
    }
   },
