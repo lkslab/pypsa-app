@@ -3,10 +3,10 @@
 Networks are stored as datarecord parquet directories in the format PyPSA
 itself owns (`Network.to_datarecord` / `Network.from_datarecord`). Converting an
 uploaded source file into a record, opening a record for lazy per-attribute
-reads, reading one page of a component table out of it, materialising a
-`pypsa.Network` back out of it, sizing it on disk, all of it goes through
-here, so no other module imports `datarecord` (the `only-record-imports-datarecord`
-import-linter contract) and the storage format stays swappable from one file.
+reads, materialising a `pypsa.Network` back out of it and sizing it on disk all
+go through here, so no other module imports `datarecord` (the
+`only-record-imports-datarecord` import-linter contract) and the storage format
+stays swappable from one file.
 
 The SQL views over an opened record live in `kernel.record_views`.
 

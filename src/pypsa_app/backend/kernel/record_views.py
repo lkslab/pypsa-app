@@ -5,6 +5,8 @@ consumer reads: `static_<C>`, `conn_<C>`, `input_<a>`, `output_<a>`,
 `dim_snapshot`, `snapshot_weightings`, `period_weightings`,
 `scenario_weightings`, `network_meta` (typed as `RecordMeta`) and
 `network_metadata` (the network's `n.meta`, one row per top-level key).
+It also pages a component's static and connection tables (`component_page`,
+`static_table`, `connection_table`).
 
 `record_views` builds on `kernel.record` (the datarecord adapter), never the
 other way round.

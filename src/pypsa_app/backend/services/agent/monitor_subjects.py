@@ -2,7 +2,7 @@
 subject id.
 
 Imports only ``models`` and ``sqlalchemy``, never ``monitors``, so ``runs`` can
-mark and revoke monitors without reaching the 900-line state machine.
+mark and revoke monitors without reaching the monitor state machine.
 """
 
 from __future__ import annotations
