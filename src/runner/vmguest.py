@@ -6,7 +6,7 @@ The shared workdir triple (`isolated_workdir_mounts`) and the download-cache
 bind (`download_cache_mounts`) live here; shape-specific mount entries stay
 with each shape (`runner.transports.microvm`, `runner.percall.vm`).
 `microsandbox` is imported eagerly here, as in `transports/microvm.py`,
-because both of this module's importers already depend on the `microvm`
+because its importers already depend on the `microvm`
 extra, unlike `vmimage.py`,
 which stays import-light for settings and runner modules loaded in every
 install. `Sandbox.create` itself, and the boot probe built on it, live in

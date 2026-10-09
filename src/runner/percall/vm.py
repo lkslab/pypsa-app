@@ -1,8 +1,9 @@
 """The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 
 One of the few modules allowed to import `microsandbox` (the
-`only-runner-imports-microsandbox` contract keeps every other module off it),
-behind the `microvm` extra. One ephemeral libkrun microVM per call, booting the one
+`only-runner-imports-microsandbox` contract keeps `pypsa_app` and `agent`
+off it), behind the `microvm` extra. One ephemeral libkrun microVM per call,
+booting the one
 guest image (`VM_IMAGE`, the Dockerfile's `guest` stage) in one of two job
 classes. `tool` (every tool call but the snakemake dry-run) has no network and
 runs with `runner.vmguest.tool_env`, which puts the image's baked `/opt/tools`
