@@ -74,9 +74,8 @@ def build_scale_network() -> pypsa.Network:
         "2013-01-01", periods=SCALE_SNAPSHOTS, freq="h", name="snapshot"
     )
     pattern = np.arange(SCALE_SNAPSHOTS) % steps
-    # Keep the 24-step frames and empty the originals, so `set_snapshots` has
-    # nothing to reindex and only one full-year copy is ever held: the scale
-    # record's write peaks near the runner's memory as it is.
+    # Keep the 24-step frames and empty the originals, so `set_snapshots`
+    # reindexes nothing and only one full-year copy is ever held.
     seeds = {}
     for c in network.components:
         for attr, frame in c.dynamic.items():
