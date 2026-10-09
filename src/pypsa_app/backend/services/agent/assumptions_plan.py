@@ -60,7 +60,6 @@ SECTOR_TECHNOLOGIES: dict[str, list[str]] = {
         "central water pit storage",
     ],
     "transport": _TRANSPORT_FUELS,
-    "shipping": _TRANSPORT_FUELS,
     "aviation": _TRANSPORT_FUELS,
     "biomass": ["BtL", "biogas", "solid biomass", "electrobiofuels"],
     # The hydrogen grid, the DRI route and carbon management ride the
@@ -73,7 +72,13 @@ SECTOR_TECHNOLOGIES: dict[str, list[str]] = {
         "hydrogen direct iron reduction furnace",
         "direct air capture",
         "CO2 pipeline",
+        # the endogenous steel and cement routes of the fork
+        "blast furnace-basic oxygen furnace",
+        "electric arc furnace",
+        "cement dry clinker",
+        "cement carbon capture retrofit",
     ],
+    "shipping": [*_TRANSPORT_FUELS, "CH4 liquefaction"],
 }
 
 # The sector block a row sits in; an unlisted row is power.
@@ -92,7 +97,18 @@ SECTOR_OF: dict[str, str] = {
         ),
         "Hydrogen",
     ),
-    **dict.fromkeys(("direct air capture", "CO2 pipeline"), "Carbon"),
+    **dict.fromkeys(
+        ("direct air capture", "CO2 pipeline", "cement carbon capture retrofit"),
+        "Carbon",
+    ),
+    **dict.fromkeys(
+        (
+            "blast furnace-basic oxygen furnace",
+            "electric arc furnace",
+            "cement dry clinker",
+        ),
+        "Industry",
+    ),
     **dict.fromkeys(
         (
             "Fischer-Tropsch",
@@ -102,6 +118,7 @@ SECTOR_OF: dict[str, str] = {
             "solid biomass",
             "electrobiofuels",
             "biomass-to-methanol",
+            "CH4 liquefaction",
         ),
         "Fuels",
     ),

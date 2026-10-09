@@ -97,20 +97,48 @@ _SECTOR_EXACT: dict[str, str] = {
     "electricity": "Power",
 }
 _SECTOR_RULES: list[tuple[tuple[str, ...], str]] = [
-    (("co2", "process emissions"), "Carbon"),
+    # the steel and cement routes' emission buses are CO2 in tonnes
+    (("co2", "process emissions", "emission"), "Carbon"),
     (("h2", "hydrogen"), "Hydrogen"),
     # industrial process heat goes before the Heat rule: the fork's temperature
-    # band buses and low-temperature heat for industry are industry demand, not
-    # the buildings heat sector
+    # band buses, low-temperature heat for industry and the cement kiln's heat
+    # bus are industry demand, not the buildings heat sector
     (("heat100-200 industry", "heat200-500 industry", "heat500+ industry"), "Industry"),
-    (("heat for industry",), "Industry"),
+    (("heat for industry", "cement heat"), "Industry"),
     (("heat", "water tank", "water pits"), "Heat"),
     (
         ("ev", "li ion", "land transport", "shipping", "aviation", "kerosene"),
         "Transport",
     ),
-    (("industry", "steel", "hvc", "ammonia", "naphtha", "methanol"), "Industry"),
-    (("gas", "oil", "biomass", "coal", "lignite", "uranium", "solid"), "Fuels"),
+    (
+        (
+            "industry",
+            "steel",
+            "hbi",
+            "dri",
+            "cement",
+            "clinker",
+            "hvc",
+            "ammonia",
+            "naphtha",
+            "methanol",
+        ),
+        "Industry",
+    ),
+    (
+        (
+            "gas",
+            "lng",
+            "oil",
+            "biomass",
+            "coal",
+            "lignite",
+            "uranium",
+            "solid",
+            "waste",
+        ),
+        "Fuels",
+    ),
     (("battery",), "Power"),
 ]
 
@@ -417,6 +445,17 @@ def capacity_bars_data(
     investment bar of a carrier are told apart by shading.
     """
     group = _electricity_group(record_path, bus_carrier)
+    if bus_carrier is not None:
+        with record_sql(record_path) as sql:
+            non_energy = _non_energy_bus_carriers(sql)
+        mass = [c for c in group if c in non_energy]
+        if mass:
+            listed = ", ".join(f"{c} ({non_energy[c]})" for c in mass)
+            msg = (
+                f"{listed} carries mass, not energy: its links are sized in tonnes "
+                "per hour and have no GW capacity to chart"
+            )
+            raise ChartDataError(msg)
     installed, optimal, solved = _metrics_by_carrier(record_path, group)
     if quantity == "optimal" and not solved:
         msg = "the network is not solved; draw the installed capacity instead"

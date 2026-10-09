@@ -200,6 +200,16 @@ def solved_variant(tmp_path: Path) -> Path:
         ("heat100-200 industry", "Industry"),
         ("heat500+ industry", "Industry"),
         ("low-temperature heat for industry", "Industry"),
+        ("cement heat", "Industry"),
+        ("steel", "Industry"),
+        ("hbi", "Industry"),
+        ("DRI reduction agent", "Industry"),
+        ("clinker", "Industry"),
+        ("cement emission", "Carbon"),
+        ("BOF emission", "Carbon"),
+        ("LNG", "Fuels"),
+        ("waste", "Fuels"),
+        ("shipping", "Transport"),
         ("mystery", None),
     ],
 )
@@ -572,7 +582,8 @@ def test_sankey_links_draw_a_broken_loop_as_a_return() -> None:
     ]
 
 
-def test_energy_flows_leave_mass_buses_out(tmp_path: Path) -> None:
+def _mass_bus_network() -> pypsa.Network:
+    """A CCGT venting into a co2 bus in tonnes."""
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
     n.add("Carrier", ["gas", "AC", "co2", "CCGT", "electricity"])
@@ -601,8 +612,12 @@ def test_energy_flows_leave_mass_buses_out(tmp_path: Path) -> None:
     )
     n.add("Store", "co2 stock", bus="atmosphere", carrier="co2", e_nom=1e9)
     n.add("Load", "demand", bus="a", carrier="electricity", p_set=2e4)
+    return n
+
+
+def test_energy_flows_leave_mass_buses_out(tmp_path: Path) -> None:
     path = tmp_path / "ccgt"
-    write_network_record(solved(n), path)
+    write_network_record(solved(_mass_bus_network()), path)
 
     payload = energy_flows_data(path)
 
@@ -617,6 +632,14 @@ def test_energy_flows_leave_mass_buses_out(tmp_path: Path) -> None:
     }
     assert payload.notes[0] == "mass carriers left out, not energy: co2 (t_co2)"
     draw("sankey", payload.data)
+
+
+def test_capacity_bars_refuse_a_mass_bus(tmp_path: Path) -> None:
+    path = tmp_path / "ccgt"
+    write_network_record(_mass_bus_network(), path)
+
+    with pytest.raises(ChartDataError, match="mass, not energy"):
+        capacity_bars_data(path, "co2", "installed")
 
 
 def _gas_network() -> pypsa.Network:
