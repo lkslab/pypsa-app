@@ -116,6 +116,7 @@ def network_response(network: Network, access: Access) -> NetworkResponse:
         components_count=network.components_count,
         meta=network.meta,
         facets=network.facets,
+        rename_note=network.rename_note,
         source_run_id=network.source_run_id,
         project_id=network.project_id,
         effective_role=role,

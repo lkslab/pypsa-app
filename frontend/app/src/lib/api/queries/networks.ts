@@ -90,8 +90,9 @@ export function useDeleteNetwork() {
   })
 }
 
-/** What an import task reports back. The id is what lets us open the network. */
-type ImportResult = { data?: { network_id?: string } } | null
+/** What an import task reports back. The id is what lets us open the network,
+ *  the note says which clashing names the import suffixed. */
+type ImportResult = { data?: { network_id?: string; rename_note?: string | null } } | null
 
 /** What `useImportNetwork` takes, a file or a URL, both scoped to a project. */
 export type ImportSource = { file: File; projectId: string } | { url: string; projectId: string }
@@ -139,29 +140,28 @@ export function useImportNetwork() {
     onSuccess: (result) => {
       invalidateNetworkLists(qc)
       const id = result?.data?.network_id
+      const description = result?.data?.rename_note ?? undefined
       // Offered, not forced: the import finishes long after the user moved on,
       // so stealing focus with a navigation would interrupt whatever they do now.
       // The network's project is resolved on click rather than eagerly, so a
       // late import that nobody opens never pays for the extra request.
-      toast.success(
-        "Network imported",
-        id
-          ? {
-              action: {
-                label: "Open network",
-                onClick: () => {
-                  void qc
-                    .fetchQuery(networkQuery(id))
-                    // Path built inline rather than through lib/open's projectPath:
-                    // that module is built on this one, so importing it back here
-                    // would cycle.
-                    .then((network) => navigate(`/projects/${network.project_id}/networks/${network.id}`))
-                    .catch(showApiError)
-                },
-              },
-            }
-          : undefined,
-      )
+      toast.success("Network imported", {
+        description,
+        ...(id && {
+          action: {
+            label: "Open network",
+            onClick: () => {
+              void qc
+                .fetchQuery(networkQuery(id))
+                // Path built inline rather than through lib/open's projectPath:
+                // that module is built on this one, so importing it back here
+                // would cycle.
+                .then((network) => navigate(`/projects/${network.project_id}/networks/${network.id}`))
+                .catch(showApiError)
+            },
+          },
+        }),
+      })
     },
     onError: showApiError,
   })
@@ -202,8 +202,8 @@ export function useRegisterNetwork() {
   return useMutation({
     mutationFn: async ({ path, projectId }: { path: string; projectId: string }) =>
       unwrap(await api.POST("/api/v1/networks/register", { body: { path, project_id: projectId } })),
-    onSuccess: () => {
-      toast.success("Network registered")
+    onSuccess: (network) => {
+      toast.success("Network registered", { description: network.rename_note ?? undefined })
       invalidateNetworkLists(qc)
     },
     onError: showApiError,

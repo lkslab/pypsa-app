@@ -2977,6 +2977,8 @@ export interface components {
             network_id: string;
             /** Ref */
             readonly ref: string;
+            /** Rename Note */
+            rename_note?: string | null;
         };
         /** AgentNetworkQuery */
         AgentNetworkQuery: {
@@ -4273,6 +4275,8 @@ export interface components {
             record_path?: string | null;
             /** Record Size */
             record_size?: number | null;
+            /** Rename Note */
+            rename_note?: string | null;
             /** Source Run Id */
             source_run_id?: string | null;
             /** Tags */

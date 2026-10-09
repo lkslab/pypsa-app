@@ -3267,8 +3267,8 @@ wheels = [
 
 [[package]]
 name = "pypsa"
-version = "0.35.1.post1.dev471+g231389728"
-source = { git = "https://github.com/lkslab/PyPSA?rev=231389728a104e373f2842b966b551fd3a9a0195#231389728a104e373f2842b966b551fd3a9a0195" }
+version = "0.35.1.post1.dev473+g7149b9e81"
+source = { git = "https://github.com/lkslab/PyPSA?rev=7149b9e81e87866275d4d5995e86794adf5ec38b#7149b9e81e87866275d4d5995e86794adf5ec38b" }
 dependencies = [
     { name = "deprecation" },
     { name = "geopandas" },
@@ -3396,7 +3396,7 @@ requires-dist = [
     { name = "pydantic", extras = ["email"], specifier = ">=2.13.4,<3" },
     { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], specifier = ">=2,<3" },
     { name = "pydantic-settings", specifier = ">=2.14.2,<3" },
-    { name = "pypsa", extras = ["datarecord", "excel", "hdf5"], git = "https://github.com/lkslab/PyPSA?rev=231389728a104e373f2842b966b551fd3a9a0195" },
+    { name = "pypsa", extras = ["datarecord", "excel", "hdf5"], git = "https://github.com/lkslab/PyPSA?rev=7149b9e81e87866275d4d5995e86794adf5ec38b" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1,<10" },
     { name = "pytest-alembic", marker = "extra == 'dev'", specifier = ">=0.12,<0.13" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=1.4.0,<2" },

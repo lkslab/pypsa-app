@@ -37,6 +37,9 @@ class _FakeNetwork:
         self.filename = "grid.nc"
         self.record_path = f"/records/{self.id}"
         self.record_size = 42
+        self.rename_note = (
+            "1 clashing name was suffixed with its component type: Load 1."
+        )
 
 
 class _FakeSession:
@@ -146,6 +149,7 @@ def test_the_file_import_flow_commits_and_removes_the_temp_file(
         "network_id": str(network.id),
         "filename": "grid.nc",
         "size": 42,
+        "rename_note": network.rename_note,
     }
     assert session.committed
     assert session.closed
