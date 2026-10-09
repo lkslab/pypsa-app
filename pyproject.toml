@@ -223,11 +223,8 @@ layers = [
 ]
 ignore_imports = [
     # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer",
     # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads",
     # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat",
 ]
 
 [[tool.importlinter.contracts]]
@@ -316,11 +313,8 @@ containers = ["pypsa_app.backend.services"]
 layers = ["projects | map", "runs | networks | statistics"]
 ignore_imports = [
     # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer",
     # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads",
     # genuinely wrong, removed by the phase-3 re-cut
-    "pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat",
     # genuinely wrong, removed by the phase-3 re-cut
     "pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors",
     # genuinely wrong, removed by the phase-3 re-cut

@@ -12,10 +12,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
   3. `pypsa_app.backend.kernel`
   4. `pypsa_app.backend.process : pypsa_app.backend.utils`
-- Ignored imports:
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer`
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads`
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat`
 
 ### lower-layers-never-see-fastapi
 
@@ -85,9 +81,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   1. `projects | map`
   2. `runs | networks | statistics`
 - Ignored imports:
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.importer`
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.uploads`
-  - `pypsa_app.backend.kernel.workdir -> pypsa_app.backend.services.networks.guest_stat`
   - `pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors`
   - `pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.services.agent.monitors`
 
@@ -205,6 +198,7 @@ Filter AST + SQLAlchemy evaluator for list endpoints.
 
 The kernel layer below the service domains: workdir paths, layout, record.
 
+- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
 - `record.py`: The app's only door to `datarecord`.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
@@ -307,14 +301,13 @@ The map lens: what is lens-specific and nothing shared.
 
 Network import, loading, promotion and the read-only query door.
 
-- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `importer.py`: Converting a source file into a record and filing the row for it.
 - `info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
 - `load.py`: Loading a `pypsa.Network` back out of a record.
 - `promote.py`: Promoting a produced workdir network file, shared by both promote routes.
 - `queries.py`: Listing, filtering, and deleting network rows.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
-- `uploads.py`: Streaming an incoming network file to disk under a size limit.
+- `uploads.py`: Temp paths for an incoming network file before it is imported.
 
 ### src/pypsa_app/backend/services/plots
 
@@ -400,6 +393,7 @@ Background flows, their serving layer, and dispatch helpers.
 - `agent_token.py`: Short lived signed tokens for the agent back-channel.
 - `errors.py`: Error sanitization for user-facing task responses.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
+- `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
 
 ## src/agent

@@ -12,7 +12,7 @@ from __future__ import annotations
 import struct
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.networks.guest_stat import (
+from pypsa_app.backend.kernel.guest_stat import (
     GuestStat,
     _decode_guest_stat,
     _decode_symlink_target,

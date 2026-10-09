@@ -32,13 +32,11 @@ from pypsa_app.backend.services.networks.importer import (
     commit_imported_network,
     import_network_file,
 )
-from pypsa_app.backend.services.networks.uploads import (
-    make_temp_path,
-    stream_to_file_with_limit,
-)
+from pypsa_app.backend.services.networks.uploads import make_temp_path
 from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
+from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from pypsa_app.backend.utils.validation import validate_external_url
 
 logger = logging.getLogger(__name__)
