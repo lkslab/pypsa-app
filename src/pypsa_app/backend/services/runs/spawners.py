@@ -85,21 +85,21 @@ async def verify_agent_runtime(settings: Settings) -> None:
     """Refuse to boot when this process's agent runtime disagrees with what the
     agent service itself reports.
 
-    No-op in local mode (there is no separate agent service to ask) and when
-    the agent isn't configured. Unreachable only warns: a service that hasn't
+    Local mode always checks (against `unsafe-process`); server mode is a no-op
+    when the agent isn't configured. Unreachable only warns: a service that hasn't
     started yet, or isn't deployed at all, is a deployment fact this process
     cannot diagnose, not a misconfiguration. The hosted-profile refusal is
     deliberately not wired here, it depends on a profile that does not exist
     yet.
     """
-    if settings.is_local or not settings.agent_enabled:
+    if not settings.is_local and not settings.agent_enabled:
         return
 
     probe = await probe_agent()
     if not probe.reachable:
         logger.warning(
             "Agent service unreachable at %s: %s",
-            settings.agent_service_url,
+            settings.agent_service_url or "the local agent",
             probe.error,
         )
         return
@@ -108,9 +108,10 @@ async def verify_agent_runtime(settings: Settings) -> None:
         raise SpawnerMismatchError(msg)
 
     reported = probe.health.runtime
-    if reported != settings.agent_exec_runtime:
+    expected = settings.resolved_agent_exec_runtime
+    if reported != expected:
         msg = (
-            f"AGENT_EXEC_RUNTIME={settings.agent_exec_runtime} but the agent "
+            f"AGENT_EXEC_RUNTIME={expected} but the agent "
             f"service reports runtime {reported}"
         )
         raise SpawnerMismatchError(msg)

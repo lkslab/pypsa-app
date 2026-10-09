@@ -123,12 +123,6 @@ async def test_probe_agent_non_json_body_reports_no_health() -> None:
 # --- verify_agent_runtime --------------------------------------------------------
 
 
-async def test_verify_agent_runtime_noop_in_local_mode() -> None:
-    settings = Settings(mode="local")
-    # No respx mock installed at all: a request would raise, proving none is made.
-    await verify_agent_runtime(settings)
-
-
 async def test_verify_agent_runtime_noop_when_agent_not_enabled() -> None:
     settings = Settings(
         mode="server",

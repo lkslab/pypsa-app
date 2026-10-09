@@ -52,6 +52,11 @@ from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.observability.metrics import build_registry, render
 from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
+from pypsa_app.backend.services.agent import endpoint
+from pypsa_app.backend.services.agent.local_process import (
+    start_local_agent,
+    stop_local_agent,
+)
 from pypsa_app.backend.services.agent.monitors import heal_half_claimed_monitors
 from pypsa_app.backend.services.agent.status import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
@@ -216,10 +221,13 @@ def _make_lifespan(
             logger.info("Healed %d orphaned report run(s) to error", healed_reports)
 
         if settings.is_local:
-            # The in-process agent signs its own turn tokens, so mint a secret
-            # for this process rather than sharing one across containers.
+            # The backend signs turn tokens, so mint a secret for this process
+            # rather than sharing one across containers.
             settings.agent_service_secret = secrets.token_urlsafe(32)
-            logger.info("In-process agent enabled")
+            await start_local_agent(app)
+            logger.info("Local agent subprocess started")
+        elif settings.agent_service_url:
+            endpoint.configure(settings.agent_service_url)
 
         await _sync_backend_registry(app, settings)
 
@@ -266,6 +274,8 @@ def _make_lifespan(
         yield
 
         logger.info("Shutting down PyPSA Web App API")
+        if settings.is_local:
+            await stop_local_agent(app)
         if app.state.tick_task is not None:
             app.state.tick_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

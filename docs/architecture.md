@@ -278,6 +278,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `figures.py`: Figures a turn drops into chat.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
+- `local_process.py`: The local-mode agent: one supervised subprocess serving over a Unix socket.
 - `model_profile.py`: The app-owned execution profile a bundle run uses to invoke a model.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).

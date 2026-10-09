@@ -443,6 +443,21 @@ def _prefect_harness() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _in_process_local_agent(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A lifespan run in local mode serves the agent app in-process instead of
+    spawning the real subprocess (`tests/test_agent_local_process.py` drives that
+    one directly)."""
+    import pypsa_app.backend.main as backend_main
+    from pypsa_app.backend.services.agent import endpoint
+    from tests.helpers.agent_asgi import start_asgi_agent, stop_asgi_agent
+
+    monkeypatch.setattr(backend_main, "start_local_agent", start_asgi_agent)
+    monkeypatch.setattr(backend_main, "stop_local_agent", stop_asgi_agent)
+    yield
+    endpoint.reset()
+
+
+@pytest.fixture(autouse=True)
 def _bundled_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unit tests read fixture trees through KNOWLEDGE_ROOT, never a developer's
     KNOWLEDGE_DIR (a local .env may point the singleton at a real checkout)."""

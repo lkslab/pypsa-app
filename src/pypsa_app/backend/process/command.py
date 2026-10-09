@@ -2,9 +2,10 @@
 
 `run_command` owns the policy every call site used to reimplement on its own:
 timeout, environment overrides layered over the inherited environment, and one
-error family. `run_git` layers git's fixed commit identity and terminal-prompt
-suppression on top of it, for the read-only diff machinery and the workflow
-clone alike.
+error family. `spawn_service` starts the one long-running child (the local
+agent) and hands it back. `run_git` layers git's fixed commit identity and
+terminal-prompt suppression on top of it, for the read-only diff machinery and
+the workflow clone alike.
 
 `agent_contract/knowledge.py` and `src/runner` are a deliberate exception: each
 owns its own runner at its own process boundary.
@@ -12,6 +13,7 @@ owns its own runner at its own process boundary.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 from dataclasses import dataclass
@@ -153,6 +155,20 @@ def run_git(
     )
 
 
+async def spawn_service(
+    argv: Sequence[str], *, env: Mapping[str, str]
+) -> asyncio.subprocess.Process:
+    """Start a long-running child and return it, the caller owning its lifetime.
+
+    stdout and stderr are inherited, so the child logs into this process's
+    streams. `env` overrides are layered over the inherited environment.
+    """
+    return await asyncio.create_subprocess_exec(
+        *argv,
+        env={**os.environ, **env},
+    )
+
+
 __all__ = [
     "CLONE_TIMEOUT",
     "GIT_TIMEOUT",
@@ -162,4 +178,5 @@ __all__ = [
     "GitError",
     "run_command",
     "run_git",
+    "spawn_service",
 ]
