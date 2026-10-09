@@ -1152,30 +1152,24 @@ _CONVERSIONS = (
     "heat100-200 industry gas CC: gas -> heat100-200 industry, co2 stored, co2",
     (
         "heat100-200 industry industrial heat pump high temperature: "
-        "low voltage -> heat100-200 industry"
+        "AC -> heat100-200 industry"
     ),
-    (
-        "heat100-200 industry solid biomass: "
-        "solid biomass for industry -> heat100-200 industry"
-    ),
+    ("heat100-200 industry solid biomass: solid biomass -> heat100-200 industry"),
     (
         "heat100-200 industry solid biomass CC: "
-        "solid biomass for industry, co2, co2 stored -> heat100-200 industry"
+        "solid biomass, co2 -> heat100-200 industry, co2 stored"
     ),
     "heat200-500 industry gas: gas -> heat200-500 industry, co2",
     "heat200-500 industry gas CC: gas -> heat200-500 industry, co2 stored, co2",
     "heat200-500 industry hydrogen: H2 -> heat200-500 industry",
-    (
-        "heat200-500 industry solid biomass: "
-        "solid biomass for industry -> heat200-500 industry"
-    ),
+    ("heat200-500 industry solid biomass: solid biomass -> heat200-500 industry"),
     (
         "heat200-500 industry solid biomass CC: "
-        "solid biomass for industry, co2 -> heat200-500 industry, co2 stored"
+        "solid biomass, co2 -> heat200-500 industry, co2 stored"
     ),
-    "heat>500 industry gas: gas -> heat>500 industry, co2",
-    "heat>500 industry gas CC: gas -> heat>500 industry, co2 stored, co2",
-    "heat>500 industry hydrogen: H2 -> heat>500 industry",
+    "heat500+ industry gas: gas -> heat500+ industry, co2",
+    "heat500+ industry gas CC: gas -> heat500+ industry, co2 stored, co2",
+    "heat500+ industry hydrogen: H2 -> heat500+ industry",
     "home battery charger: low voltage -> home battery",
     "home battery discharger: home battery -> low voltage",
     "industry methanol: methanol -> industry methanol, co2",
@@ -1272,7 +1266,7 @@ _BUS_SECTORS = _sectors(
     Industry=[
         "heat100-200 industry",
         "heat200-500 industry",
-        "heat>500 industry",
+        "heat500+ industry",
         "gas for industry",
         "coal for industry",
         "solid biomass for industry",

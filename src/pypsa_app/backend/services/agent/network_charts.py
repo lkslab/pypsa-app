@@ -99,6 +99,11 @@ _SECTOR_EXACT: dict[str, str] = {
 _SECTOR_RULES: list[tuple[tuple[str, ...], str]] = [
     (("co2", "process emissions"), "Carbon"),
     (("h2", "hydrogen"), "Hydrogen"),
+    # industrial process heat goes before the Heat rule: the fork's temperature
+    # band buses and low-temperature heat for industry are industry demand, not
+    # the buildings heat sector
+    (("heat100-200 industry", "heat200-500 industry", "heat500+ industry"), "Industry"),
+    (("heat for industry",), "Industry"),
     (("heat", "water tank", "water pits"), "Heat"),
     (
         ("ev", "li ion", "land transport", "shipping", "aviation", "kerosene"),

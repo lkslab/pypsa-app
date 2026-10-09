@@ -197,6 +197,9 @@ def solved_variant(tmp_path: Path) -> Path:
         ("gas", "Fuels"),
         ("co2 stored", "Carbon"),
         ("kerosene for aviation", "Transport"),
+        ("heat100-200 industry", "Industry"),
+        ("heat500+ industry", "Industry"),
+        ("low-temperature heat for industry", "Industry"),
         ("mystery", None),
     ],
 )
