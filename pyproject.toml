@@ -30,10 +30,10 @@ dependencies = [
     # datarecord extra brings the record reader/writer. Pinned to the PyPSA
     # fork's dev-lkstrp branch; drop once those changes land upstream in PyPSA.
     # Keep in step with docker/guest/tools/pixi.toml.
-    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@0627ed820a6389ca071c7171660c760da9a1bf1c",
+    "pypsa[datarecord,excel,hdf5] @ git+https://github.com/lkslab/PyPSA@231389728a104e373f2842b966b551fd3a9a0195",
     # Pinned to the datarecord fork's dev-lkstrp branch (the per-type schema
     # the PyPSA writer needs); drop once it lands upstream in datarecord.
-    "datarecord @ git+https://github.com/lkslab/datarecord@8d90e97fee6629009a368efb22643f9beee96047",
+    "datarecord @ git+https://github.com/lkslab/datarecord@76380ed57d92066978869dc00b751bb799e47802",
     # Already installed transitively via datarecord; declared directly since
     # services/networks/sql.py's `SET allowed_directories` lockdown needs
     # >=1.2.
@@ -142,12 +142,13 @@ where = ["src"]
 version_scheme = "no-guess-dev"
 
 [tool.uv]
-# The pinned pypsa rev's metadata still names the datarecord fork by its
-# pre-lkslab URL; override it so resolution unifies on the direct pin above
-# (mirrors the guest manifest's dependency-overrides). Drop this once the
-# pypsa pin reaches the rebased fork, whose datarecord extra is a bare name.
+# The pinned pypsa rev's datarecord extra is a bare name, but its
+# `[tool.uv.sources]` maps it to the datarecord fork's dev-lkstrp branch;
+# override it so resolution unifies on the direct pin above (mirrors the
+# guest manifest's dependency-overrides). Drop this once the datarecord
+# changes land upstream and the pypsa fork stops sourcing a branch.
 override-dependencies = [
-    "datarecord @ git+https://github.com/lkslab/datarecord@8d90e97fee6629009a368efb22643f9beee96047",
+    "datarecord @ git+https://github.com/lkslab/datarecord@76380ed57d92066978869dc00b751bb799e47802",
 ]
 exclude-newer = "7 days"
 # microsandbox 0.6.18 lands after the rolling 7-day cutoff above; pin its own
