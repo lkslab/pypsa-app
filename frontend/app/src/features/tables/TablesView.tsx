@@ -1,4 +1,6 @@
 import { useMemo } from "react"
+import { Info } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Toolbar } from "@/components/shell/Toolbar"
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -156,6 +158,15 @@ export default function TablesView({ networkId }: { networkId: string }) {
         />
         {isFetching && <Spinner className="h-auto" />}
       </Toolbar>
+
+      {network?.rename_note && (
+        <div className="shrink-0 px-3 py-2">
+          <Alert>
+            <Info />
+            <AlertDescription>{network.rename_note}</AlertDescription>
+          </Alert>
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-auto">
         {isLoading ? (

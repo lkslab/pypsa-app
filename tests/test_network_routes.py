@@ -50,6 +50,21 @@ def test_viewer_reads_the_network(app: FastAPI, db: Session) -> None:
     assert "owner" not in res.json()
 
 
+@pytest.mark.parametrize(
+    "note", [None, "1 clashing name was suffixed with its component type: Load 1."]
+)
+def test_the_network_carries_its_rename_note(
+    app: FastAPI, db: Session, note: str | None
+) -> None:
+    owner = add_user(db)
+    network = add_network(db, add_project(db, owner), rename_note=note)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).get(f"/networks/{network.id}")
+
+    assert res.json()["rename_note"] == note
+
+
 def test_viewer_is_403_on_rename(app: FastAPI, db: Session) -> None:
     owner = add_user(db)
     project = add_project(db, owner)

@@ -494,6 +494,7 @@ class AgentRunStatusResponse(BaseModel):
 class AgentNetworkPromotedResponse(BaseModel):
     network_id: UUID
     name: str
+    rename_note: str | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property

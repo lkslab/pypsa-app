@@ -29,6 +29,8 @@ from pypsa_app.backend.services.networks.info import NetworkDbInfo, extract_netw
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import pypsa
     from sqlalchemy.orm import Session
 
@@ -74,6 +76,23 @@ def resolve_network_name(
         if candidate and candidate.strip() and candidate.strip() != _PYPSA_UNNAMED:
             return candidate.strip()
     return PurePosixPath(filename).stem or filename
+
+
+def rename_note(renames: Mapping[str, Mapping[str, str]]) -> str | None:
+    """The client-facing note on names pypsa suffixed on load, `None` when clean.
+
+    Counts per component type, in the order the loader reported them.
+    """
+    counts = [(component, len(names)) for component, names in renames.items() if names]
+    total = sum(count for _, count in counts)
+    if not total:
+        return None
+    breakdown = ", ".join(f"{component} {count}" for component, count in counts)
+    if total == 1:
+        return f"1 clashing name was suffixed with its component type: {breakdown}."
+    return (
+        f"{total} clashing names were suffixed with their component type: {breakdown}."
+    )
 
 
 def apply_network_info(
@@ -122,7 +141,7 @@ def import_network_file(  # noqa: PLR0913
     this function only converts. ``name`` is the row's display name when
     given; else the file's own name, else the filename's stem.
     """
-    n = load_source_network(file_path, display_name=original_filename)
+    n, renames = load_source_network(file_path, display_name=original_filename)
     network_id = uuid.uuid4()
     target_dir = dest_dir or settings.networks_path / str(path_key)
     dest = write_record(n, target_dir, network_id)
@@ -136,6 +155,7 @@ def import_network_file(  # noqa: PLR0913
             record_path=str(dest),
             record_size=record_size(dest),
             source_path=source_path,
+            rename_note=rename_note(renames),
         )
         apply_network_info(network, extract_network_info(n), name=name)
         db.add(network)

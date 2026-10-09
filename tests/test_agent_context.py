@@ -201,6 +201,11 @@ def test_packaged_tree_ships_the_study_and_the_playground_skills() -> None:
         TREE.skill("nope")
 
 
+def test_packaged_tree_system_teaches_the_rename_convention() -> None:
+    assert "`-<Type>` suffix" in TREE.system
+    assert "names never change" in TREE.system
+
+
 def test_packaged_tree_has_only_the_diagnostician_subagent() -> None:
     assert [s.name for s in TREE.subagents()] == ["diagnostician"]
 

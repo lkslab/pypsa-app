@@ -31,6 +31,7 @@ from pypsa_app.backend.models import Network, ProjectMember, ProjectRole
 from pypsa_app.backend.services.networks.importer import (
     apply_network_info,
     import_network_file,
+    rename_note,
     write_record,
 )
 from pypsa_app.backend.services.networks.info import extract_network_info
@@ -187,7 +188,7 @@ def _refresh_registered_network(
     replaces the row's name; absent, the row keeps the one it has (a rename
     survives a refresh), falling back to the file only if it never had one.
     """
-    n = load_source_network(path)
+    n, renames = load_source_network(path)
     dest = write_record(n, Path(network.record_path).parent, uuid.uuid4())
     try:
         info = extract_network_info(n)
@@ -198,6 +199,7 @@ def _refresh_registered_network(
     network.filename = path.name
     network.record_path = str(dest)
     network.record_size = size
+    network.rename_note = rename_note(renames)
     apply_network_info(network, info, name=name or network.name)
     return dest
 

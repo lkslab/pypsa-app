@@ -76,4 +76,8 @@ def promote_agent_network(
             "created_by": context.user.username,
         },
     )
-    return AgentNetworkPromotedResponse(network_id=network.id, name=network.name or "")
+    return AgentNetworkPromotedResponse(
+        network_id=network.id,
+        name=network.name or "",
+        rename_note=network.rename_note,
+    )

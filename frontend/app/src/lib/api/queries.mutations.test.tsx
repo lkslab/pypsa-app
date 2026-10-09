@@ -209,7 +209,7 @@ describe("useImportNetwork", () => {
     expect(groups[0]?.activeKey).toBe("network:n9")
     // A fresh tab carries no view, so the lens toggle's default, the map, shows.
     expect(groups[0]?.entries[0]?.state).toEqual({})
-    expect(toast.success).toHaveBeenCalledWith("Network imported")
+    expect(toast.success).toHaveBeenCalledWith("Network imported", { description: undefined })
     // Nothing fetched: the project came with the request.
     expect(http.requests.some((r) => r.path === "/api/v1/networks/n9")).toBe(false)
   })
@@ -312,7 +312,7 @@ describe("useRegisterNetworks", () => {
     const groups = groupsOf(useTabStore.getState())
     expect(groups.flatMap((g) => g.entries.map((e) => e.key))).toEqual(["network:n1", "network:n2"])
     expect(groups[0]?.activeKey).toBe("network:n2")
-    expect(toast.success).toHaveBeenCalledWith("2 networks imported")
+    expect(toast.success).toHaveBeenCalledWith("2 networks imported", { description: undefined })
   })
 
   it("keeps a failed file out of the tabs and reports it in its outcome", async () => {

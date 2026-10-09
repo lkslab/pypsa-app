@@ -235,7 +235,7 @@ def test_bob_carries_the_knowledge_rules_and_offers_the_skills() -> None:
 
 
 def test_bobs_text_is_under_the_line_budget() -> None:
-    assert INSTRUCTIONS.count("\n") < 110
+    assert INSTRUCTIONS.count("\n") < 120
 
 
 async def test_every_bob_tool_mention_is_one_bob_can_call(

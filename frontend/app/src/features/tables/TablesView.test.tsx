@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { TabProvider } from "@/stores/tab-providers"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import type { components } from "@/lib/api/schema"
 import TablesView from "./TablesView"
 
 const NETWORK_ID = "n1"
@@ -27,6 +28,17 @@ const generatorTable = {
   ],
   dtypes: { bus: "object", carrier: "object", p_nom: "float64" },
   total: 2,
+}
+
+const network: components["schemas"]["NetworkResponse"] = {
+  id: NETWORK_ID,
+  name: "Grid",
+  filename: "grid.nc",
+  created_at: "2026-01-01T00:00:00Z",
+  project_id: "p1",
+  effective_role: "editor",
+  record_missing: false,
+  components_count: { Generator: 2 },
 }
 
 const emptyTable = { component: "Carrier", limit: 50, offset: 0, columns: [], index: [], data: [], dtypes: {}, total: 0 }
@@ -69,21 +81,27 @@ const rowFor = (name: string) => screen.getByText(name).closest("tr") as HTMLEle
 beforeEach(() => {
   http = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: null })
-  http.route(`/api/v1/networks/${NETWORK_ID}`, {
-    id: NETWORK_ID,
-    name: "Grid",
-    filename: "grid.nc",
-    created_at: "2026-01-01T00:00:00Z",
-    project_id: "p1",
-    effective_role: "editor",
-    record_missing: false,
-    components_count: { Generator: 2 },
-  })
+  http.route(`/api/v1/networks/${NETWORK_ID}`, network)
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, emptyTable)
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Generator`, generatorTable)
 })
 
 describe("TablesView", () => {
+  it("shows the network's rename note above the table", async () => {
+    const note = "3 clashing names were suffixed with their component type: Link 1, Load 1, Store 1."
+    http.route(`/api/v1/networks/${NETWORK_ID}`, { ...network, rename_note: note })
+    setup()
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(note)
+  })
+
+  it("shows no note for a network nothing was renamed in", async () => {
+    setup()
+    await screen.findByText("gen1")
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
   it("renders a header per visible column and a row per index", async () => {
     setup()
     expect(await screen.findByText("gen1")).toBeInTheDocument()
