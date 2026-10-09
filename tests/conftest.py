@@ -603,19 +603,18 @@ async def microvm_runtime(
 ):
     """A started `MicroVMRuntime`, shared by the whole `kvm` session.
 
-    Imports `agent.vm` lazily so collecting this fixture never requires
+    Imports `runner.percall.vm` lazily so collecting this fixture never requires
     the `microvm` extra outside a `kvm`-marked test actually requesting it.
     `loop_scope="session"` keeps it on the same event loop as the tests in
-    `tests/test_agent_vm_executor.py` (which pins the same scope via its
+    `tests/runner/test_percall_vm_executor.py` (which pins the same scope via its
     own `pytestmark`); pytest-asyncio's default function-scoped loop would
     otherwise tear down between tests while this session-scoped fixture (and
     the VMs/locks it holds) is still alive.
     """
-    from agent.settings import AgentSettings
-    from agent.vm import MicroVMRuntime
+    from runner.percall.admission import VmAdmission
+    from runner.percall.vm import MicroVMRuntime
 
     pixi_cache_dir = tmp_path_factory.mktemp("pixi-cache")
-    settings = AgentSettings(exec_runtime="microvm", vm_admission_wait=1.0)
     vm = VmSettings(
         tool_cpus=1,
         tool_memory_mib=1024,
@@ -624,7 +623,7 @@ async def microvm_runtime(
         dryrun_cpus=1,
         dryrun_memory_mib=1024,
     )
-    runtime = MicroVMRuntime(settings, vm)
+    runtime = MicroVMRuntime(vm, VmAdmission(4, 2, 1.0))
     await runtime.start()
     yield runtime
     await runtime.stop()

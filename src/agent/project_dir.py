@@ -7,10 +7,8 @@ import these without importing `agent.tools` itself, which would cycle back
 consultant `Agent`). Nothing here imports `agent.tools`.
 """
 
-import os
-import stat
 from pathlib import Path
-from typing import Any, BinaryIO, NamedTuple
+from typing import Any, NamedTuple
 
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
@@ -23,7 +21,8 @@ from agent.back_channel import (
 )
 from agent.context import STUDY_SKILL
 from agent.deps import TurnDeps, json_dict
-from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.schemas import ProjectDirInfo
+from runner.percall.models import ExecConfig
 
 
 async def exec_enabled(
@@ -127,39 +126,6 @@ def safe_write_path(root: Path, user_path: str) -> Path:
         )
         raise ModelRetry(msg)
     return resolved
-
-
-class FileChangedError(OSError):
-    """The file at a checked path changed identity before it could be opened."""
-
-
-def open_verified(resolved: Path) -> BinaryIO:
-    """Open an already-resolved path for reading, so a symlink swapped in
-    after the path check is refused instead of followed.
-
-    lstat first (a final-component swap that already happened shows up as a
-    non-regular file), open with `O_NOFOLLOW` (a swap landing between the
-    lstat and the open fails with ELOOP), then confirm via fstat that the
-    opened file is the very inode the lstat saw, which also catches an
-    intermediate directory swapped for a symlink in that same window. An
-    intermediate-directory swap that fully lands before the lstat is out of
-    this helper's reach.
-    """
-    st = resolved.lstat()
-    if not stat.S_ISREG(st.st_mode):
-        msg = "not a regular file"
-        raise FileChangedError(msg)
-    fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW)
-    try:
-        opened = os.fstat(fd)
-    except BaseException:
-        os.close(fd)
-        raise
-    if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino):
-        os.close(fd)
-        msg = "the file changed while being opened"
-        raise FileChangedError(msg)
-    return os.fdopen(fd, "rb")
 
 
 async def require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:

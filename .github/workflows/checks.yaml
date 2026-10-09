@@ -273,7 +273,7 @@ jobs:
     # tests execute.
     - name: Run VM runtime tests
       run: |
-        uv run --no-sync pytest tests/test_agent_vm_runtime.py -v
+        uv run --no-sync pytest tests/runner/test_percall_vm.py tests/runner/test_percall_vmstream.py tests/runner/test_vmguest.py -v
         uv run --no-sync pytest tests/runner/test_transport_microvm.py tests/runner/test_vmimage.py tests/runner/test_vmlaunch.py -v
 
   integration:

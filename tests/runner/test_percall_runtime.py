@@ -12,8 +12,10 @@ from fastapi.testclient import TestClient
 from pydantic_ai.models.test import TestModel
 
 import agent.main as agent_main
-from agent.executor import ExecutorError, LocalExecutor
-from agent.runtime import (
+from agent.tools import agent as pydantic_agent
+from runner.percall.admission import VmAdmission
+from runner.percall.executor import ExecutorError, LocalExecutor
+from runner.percall.runtime import (
     DisabledExecutor,
     DisabledRuntime,
     ProcessRuntime,
@@ -21,20 +23,20 @@ from agent.runtime import (
     RuntimeUnavailableError,
     build_runtime,
 )
-from agent.settings import AgentSettings
-from agent.tools import agent as pydantic_agent
 from runner.settings import VmSettings
+
+_ADMISSION = VmAdmission(4, 2, 30.0)
 
 
 async def test_build_runtime_returns_process_runtime_for_unsafe_process() -> None:
-    runtime = build_runtime(AgentSettings(exec_runtime="unsafe-process"), VmSettings())
+    runtime = build_runtime("unsafe-process", VmSettings(), _ADMISSION)
     assert isinstance(runtime, ProcessRuntime)
     assert runtime.name == "unsafe-process"
     assert runtime.exec_allowed is True
 
 
 async def test_build_runtime_returns_disabled_runtime_by_default() -> None:
-    runtime = build_runtime(AgentSettings(), VmSettings())
+    runtime = build_runtime("disabled", VmSettings(), _ADMISSION)
     assert isinstance(runtime, DisabledRuntime)
     assert runtime.name == "disabled"
     assert runtime.exec_allowed is False
@@ -43,34 +45,32 @@ async def test_build_runtime_returns_disabled_runtime_by_default() -> None:
 async def test_build_runtime_microvm_raises_when_vm_import_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # agent.vm may already be imported by another test module (e.g.
-    # test_agent_vm_runtime.py at collection time), in which case
-    # `from agent import vm` below would resolve straight from the
-    # `agent` package's cached `vm` attribute -- checked before sys.modules
-    # -- without ever re-touching `microsandbox`. Clear both so build_runtime's
-    # lazy import re-executes agent/vm.py and hits the poisoned entry below.
-    monkeypatch.delitem(sys.modules, "agent.vm", raising=False)
-    monkeypatch.delattr("agent.vm", raising=False)
+    # runner.percall.vm may already be imported by another test module (e.g.
+    # test_percall_vm.py at collection time), in which case the lazy import
+    # would resolve from the `runner.percall` package's cached `vm` attribute
+    # (checked before sys.modules) without re-touching `microsandbox`. Clear
+    # both so build_runtime's lazy import re-executes runner/percall/vm.py and
+    # hits the poisoned entry below.
+    monkeypatch.delitem(sys.modules, "runner.percall.vm", raising=False)
+    monkeypatch.delattr("runner.percall.vm", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", None)
-    settings = AgentSettings(exec_runtime="microvm")
     vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
     with pytest.raises(RuntimeUnavailableError):
-        build_runtime(settings, vm)
+        build_runtime("microvm", vm, _ADMISSION)
 
 
 async def test_build_runtime_microvm_propagates_a_broken_vm_import(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An installed microsandbox missing a symbol agent.vm imports (an
+    """An installed microsandbox missing a symbol runner.percall.vm imports (an
     SDK bump renaming one, say) is a bug, not the missing extra: it must not
     come back as "install the microvm extra"."""
-    monkeypatch.delitem(sys.modules, "agent.vm", raising=False)
-    monkeypatch.delattr("agent.vm", raising=False)
+    monkeypatch.delitem(sys.modules, "runner.percall.vm", raising=False)
+    monkeypatch.delattr("runner.percall.vm", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", types.ModuleType("microsandbox"))
-    settings = AgentSettings(exec_runtime="microvm")
     vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
     with pytest.raises(ImportError) as excinfo:
-        build_runtime(settings, vm)
+        build_runtime("microvm", vm, _ADMISSION)
     assert not isinstance(excinfo.value, ModuleNotFoundError)
 
 
@@ -246,7 +246,7 @@ def test_lifespan_start_failure_fails_test_client_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        agent_main, "build_runtime", lambda settings, vm: _FailingRuntime()
+        agent_main, "build_runtime", lambda name, vm, admission: _FailingRuntime()
     )
     with pytest.raises(RuntimeUnavailableError), TestClient(agent_main.app):
         pass

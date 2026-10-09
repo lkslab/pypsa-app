@@ -12,7 +12,6 @@ from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from agent.context import TREE
-from agent.executor import ExecResult
 from agent.loop import turn_events
 from agent.schemas import (
     AppConfig,
@@ -23,6 +22,7 @@ from agent.schemas import (
 )
 from agent.subagents import REGISTRY, SALVAGE_PROMPT
 from agent.tools import TurnDeps, agent
+from runner.percall.executor import ExecResult
 from tests.helpers.agent import tool_names
 
 RUN_ID = "run-1"

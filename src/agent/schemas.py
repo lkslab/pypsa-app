@@ -1,10 +1,11 @@
 """Wire schemas between pypsa-app and the agent service."""
 
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from runner.percall.models import ExecConfig, ExecProject
 
 ModelKind = Literal["chat", "decision"]
 
@@ -49,46 +50,14 @@ class RecordedEntry(BaseModel):
 HistoryEntry = Annotated[TextEntry | RecordedEntry, Field(discriminator="kind")]
 
 
-class ExecConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    python: str
-    timeout: int
-    output_cap: int
-    default_repo_url: str
-    dryrun_timeout: int
-    report_run_timeout: int
-
-
-class ProjectNetworkInfo(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: str
-    name: str
-    record_path: str
-
-
 Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 
 
-class ProjectDirInfo(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    project_id: str
+class ProjectDirInfo(ExecProject):
     workflow_url: str | None = None
-    workdir: str
-    networks: list[ProjectNetworkInfo] = Field(default_factory=list)
-    # The run live on the project when this was built (turn start, figure or
-    # report job); its presence makes the workdir mount read-only.
-    live_run_id: str | None = None
     # The study stage at turn open (a snapshot); None where no session backs
     # the payload (figure and report jobs).
     stage: Stage | None = None
-
-    def record_paths(self) -> list[Path]:
-        """The project's network records, as host paths for a VM's
-        read-only mounts (`agent.vm.tool_volumes`)."""
-        return [Path(n.record_path) for n in self.networks]
 
 
 class BackendInfo(BaseModel):

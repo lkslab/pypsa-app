@@ -14,12 +14,10 @@ from pydantic_ai.models.test import TestModel
 
 from agent.context import TREE
 from agent.errors import ErrorCode
-from agent.executor import ExecResult
 from agent.loop import turn_events, turn_sse
 from agent.schemas import (
     AppConfig,
     ArmedMonitor,
-    ExecConfig,
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
@@ -28,6 +26,8 @@ from agent.schemas import (
     TurnRequest,
 )
 from agent.tools import agent
+from runner.percall.executor import ExecResult
+from runner.percall.models import ExecConfig
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 

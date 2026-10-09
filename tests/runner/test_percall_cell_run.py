@@ -15,9 +15,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import agent.main as agent_main
-from agent.cell_run import _TRUNCATED_DETAIL, CellSpec, run_cells
-from agent.executor import ExecResult, LocalExecutor, VmBusyError
-from agent.schemas import ExecConfig, ProjectDirInfo, ProjectNetworkInfo
+from runner.percall.cell_run import _TRUNCATED_DETAIL, CellSpec, run_cells
+from runner.percall.executor import ExecResult, LocalExecutor, VmBusyError
+from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
 from tests.helpers.waiting import wait_for
 
 PRINT_CODE = "print('hi')"
@@ -51,10 +51,10 @@ def _exec_config(**overrides: Any) -> ExecConfig:
     return ExecConfig(**values)
 
 
-def _project(workdir: Path, **overrides: Any) -> ProjectDirInfo:
+def _project(workdir: Path, **overrides: Any) -> ExecProject:
     values: dict[str, Any] = {"project_id": "p1", "workdir": str(workdir)}
     values.update(overrides)
-    return ProjectDirInfo(**values)
+    return ExecProject(**values)
 
 
 def _cell_events(events: list[dict]) -> list[dict]:
@@ -62,7 +62,7 @@ def _cell_events(events: list[dict]) -> list[dict]:
 
 
 async def _collect(
-    executor: Any, *, cells: list[CellSpec], project: ProjectDirInfo, **overrides: Any
+    executor: Any, *, cells: list[CellSpec], project: ExecProject, **overrides: Any
 ) -> list[dict]:
     return [
         event
@@ -506,7 +506,6 @@ def _cells_run_body() -> dict[str, Any]:
         },
         "project": {
             "project_id": "11111111-1111-1111-1111-111111111111",
-            "workflow_url": None,
             "workdir": "/nonexistent",
         },
     }
@@ -641,4 +640,4 @@ async def test_cell_driver_and_input_are_staged_and_the_workdir_stays_untouched(
     contents = list(staged.values())
     assert any("cells" in text for text in contents)  # the driver's input JSON
     assert any("def " in text for text in contents)  # the driver source itself
-    assert list(tmp_path.rglob("*")) == []  # noqa: ASYNC240 cheap test-dir scan
+    assert list(tmp_path.rglob("*")) == []

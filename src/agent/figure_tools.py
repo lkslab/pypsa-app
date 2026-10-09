@@ -16,14 +16,14 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.back_channel import BackChannelError, back_channel, error_result, send
 from agent.deps import TurnDeps, json_dict
-from agent.executor import ExecutorError
-from agent.figure_run import run_figure_script
 from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import live_run_or_error
-from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import results_ready as _results_ready
 from agent.project_dir import safe_path as _safe_path
+from runner.percall.executor import ExecutorError
+from runner.percall.figure_run import run_figure_script
+from runner.percall.files import open_verified as _open_verified
 
 # How much of a failing script's stderr rides along with its ModelRetry, so a
 # traceback stays legible without ballooning the model's context.

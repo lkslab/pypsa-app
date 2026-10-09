@@ -8,7 +8,6 @@ import copy
 import hashlib
 import sys
 import threading
-import time
 import uuid
 
 import pytest
@@ -26,8 +25,8 @@ from pypsa_app.backend.kernel.workdir import (
     write_report_outputs,
 )
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
+from pypsa_app.backend.services import execution, report_runs
 from pypsa_app.backend.services import report as report_service
-from pypsa_app.backend.services import report_runs
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from tests.helpers.users import (
@@ -38,7 +37,7 @@ from tests.helpers.users import (
     anonymous,
     authenticate_as,
 )
-from tests.helpers.waiting import wait_for
+from tests.helpers.waiting import async_wait_for, wait_for
 
 PRINT_CELL = "print('hi')"
 EXPR_CELL = "1 + 1"
@@ -287,7 +286,7 @@ def test_started_events_record_the_running_cell(
     report = create(client, project, markdown=_doc(PRINT_CELL, EXPR_CELL))
     hashes = [_hash(PRINT_CELL), _hash(EXPR_CELL)]
 
-    async def _fake_stream(payload):
+    async def _fake_stream(_request):
         for index, cell_hash in enumerate(hashes):
             yield {"event": "started", "index": index, "hash": cell_hash}
             yield {"event": "cell", "index": index, "hash": cell_hash, "ok": True}
@@ -300,7 +299,7 @@ def test_started_events_record_the_running_cell(
         runs.append((data["run"].get("current"), data["run"]["index"]))
         return original(project_, report_id_, data)
 
-    monkeypatch.setattr(report_runs, "stream_cell_run", _fake_stream)
+    monkeypatch.setattr(execution, "stream_cell_run", _fake_stream)
     monkeypatch.setattr(report_runs, "write_report_outputs", _recording_write)
 
     start = client.post(f"/reports/{report['id']}/run", json={})
@@ -453,6 +452,7 @@ def test_stop_while_a_cell_write_is_in_flight_settles_terminal(
     report = create(client, project, markdown=_doc(PRINT_CELL, LONG_SLEEP_CELL))
 
     write_started = threading.Event()
+    write_landed = threading.Event()
     release_write = threading.Event()
     original = report_runs.write_report_outputs
 
@@ -465,7 +465,10 @@ def test_stop_while_a_cell_write_is_in_flight_settles_terminal(
             stale = copy.deepcopy(data)
             write_started.set()
             release_write.wait(timeout=10)
-            return original(project_, report_id_, stale)
+            try:
+                return original(project_, report_id_, stale)
+            finally:
+                write_landed.set()
         return original(project_, report_id_, data)
 
     monkeypatch.setattr(report_runs, "write_report_outputs", _slow_write)
@@ -483,7 +486,11 @@ def test_stop_while_a_cell_write_is_in_flight_settles_terminal(
 
     # What matters is what's on disk once the delayed write has had time to
     # land, not just what `stop` itself returned.
-    time.sleep(0.5)
+    wait_for(
+        lambda: True if write_landed.is_set() else None,
+        timeout=10,
+        message="the delayed write never landed",
+    )
 
     row = db.get(Report, uuid.UUID(report["id"]))
     assert row is not None
@@ -562,15 +569,18 @@ async def _wait_cell0_reported(
     """Async-poll (never `time.sleep`: this test drives the background task
     on the very same event loop) until cell 0's outputs land, i.e. the
     process is genuinely past its first cell and into the sleep."""
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + wait_seconds
-    while loop.time() < deadline:
+
+    def _reported() -> bool | None:
         data = read_report_outputs(project, report_id)
         cells = (data or {}).get("cells") or []
-        if cells and cells[0]["outputs"]:
-            return
-        await asyncio.sleep(0.05)
-    raise AssertionError("cell 0 never reported outputs")
+        return True if cells and cells[0]["outputs"] else None
+
+    await async_wait_for(
+        _reported,
+        timeout=wait_seconds,
+        interval=0.05,
+        message="cell 0 never reported outputs",
+    )
 
 
 async def test_concurrent_starts_leave_exactly_one_stoppable_run(
@@ -764,15 +774,20 @@ async def test_deleting_a_project_cancels_a_live_run_and_recreates_no_dir(
     await report_runs.start_run(db, report, project, registry, None, user_id="tester")
     assert registry.is_active(report.id)
     workdir = project_dir(project)
+    task = registry._tasks[report.id]
 
     await delete_project_cascade(project, db, BackendRegistry(), registry)
 
     assert not registry.is_active(report.id)
     assert not workdir.exists()
 
-    # A would-be orphaned task gets a moment to (wrongly) recreate the dir;
-    # the cascade already awaited its cancellation, so nothing is left to.
-    await asyncio.sleep(0.2)
+    # A would-be orphaned task could still (wrongly) recreate the dir; the
+    # cascade already awaited its cancellation, so it must be finished.
+    await async_wait_for(
+        lambda: True if task.done() else None,
+        timeout=5,
+        message="the cancelled run task never finished",
+    )
     assert not workdir.exists()
 
 
@@ -804,6 +819,7 @@ async def test_start_queued_on_a_project_delete_refuses_once_the_report_is_gone(
     await report_runs.start_run(db, report, project, registry, None, user_id="tester")
     assert registry.is_active(report.id)
     workdir = project_dir(project)
+    task = registry._tasks[report.id]
 
     queued: list[BaseException] = []
 
@@ -834,7 +850,11 @@ async def test_start_queued_on_a_project_delete_refuses_once_the_report_is_gone(
     assert not workdir.exists()
 
     # No orphan is left running that could recreate the just-removed dir.
-    await asyncio.sleep(0.2)
+    await async_wait_for(
+        lambda: True if task.done() else None,
+        timeout=5,
+        message="the cancelled run task never finished",
+    )
     assert not workdir.exists()
 
 

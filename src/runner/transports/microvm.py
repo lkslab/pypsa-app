@@ -52,13 +52,11 @@ from runner.backend import LaunchError, RunnerBusyError
 from runner.transports.process import ProcessTransport
 from runner.vmguest import (
     GIT_DIR,
-    GUEST_HOME,
     STOP_TIMEOUT,
-    app_dir_shadow_mount,
     cache_mount,
+    download_cache_mounts,
     guest_env,
-    readonly_mount,
-    workdir_mount,
+    isolated_workdir_mounts,
 )
 from runner.vmhost import check_vm_host, kvm_available
 from runner.vmlaunch import (
@@ -140,25 +138,23 @@ def run_volumes(
     """
     vm = _vm_settings(config)
     ctl_dir = str(control.control_dir(workdir, job_id))
-    volumes: dict[str, MountConfig] = {
-        workdir: workdir_mount(workdir, vm.workdir_quota_mib),
-        f"{workdir}/{control.APP_DIR}": app_dir_shadow_mount(shadow_root / "app_dir"),
-        ctl_dir: MountConfig(
-            kind=MountKind.BIND,
-            bind=ctl_dir,
-            quota_mib=_CONTROL_DIR_QUOTA_MIB,
-            host_permissions=HostPermissions.MIRROR,
-        ),
-        f"{workdir}/{GIT_DIR}": readonly_mount(f"{workdir}/{GIT_DIR}"),
-    }
+    volumes = isolated_workdir_mounts(
+        workdir,
+        shadow_root / "app_dir",
+        f"{workdir}/{GIT_DIR}",
+        vm.workdir_quota_mib,
+    )
+    volumes[ctl_dir] = MountConfig(
+        kind=MountKind.BIND,
+        bind=ctl_dir,
+        quota_mib=_CONTROL_DIR_QUOTA_MIB,
+        host_permissions=HostPermissions.MIRROR,
+    )
     pixi_cache_dir = _pixi_cache_dir(config)
     volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, vm.cache_quota_mib)
     if config.cache_dir is not None:
         volumes[config.cache_dir] = cache_mount(config.cache_dir, vm.cache_quota_mib)
-    if vm.download_cache_dir is not None:
-        volumes[f"{GUEST_HOME}/.cache"] = cache_mount(
-            vm.download_cache_dir, vm.cache_quota_mib
-        )
+    volumes.update(download_cache_mounts(vm.download_cache_dir, vm.cache_quota_mib))
     return volumes
 
 

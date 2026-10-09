@@ -1,12 +1,13 @@
 """The guest env dicts, per-mount constructors, and quota and git-dir
 constants that make up the microVM guest environment shared by the run
-transport and the agent's VM runtime.
+transport and the per-call runtime (`runner.percall.vm`).
 
-Both `runner.transports.microvm` and `agent.vm` import from here
-and compose their own mount tables out of these constructors, since which
-paths get mounted, and under what guest path, is caller-specific. `microsandbox`
-is imported eagerly here, as in `transports/microvm.py`, because both of this
-module's importers already depend on the `microvm` extra, unlike `vmimage.py`,
+The shared workdir triple (`isolated_workdir_mounts`) and the download-cache
+bind (`download_cache_mounts`) live here; shape-specific mount entries stay
+with each shape (`runner.transports.microvm`, `runner.percall.vm`).
+`microsandbox` is imported eagerly here, as in `transports/microvm.py`,
+because its importers already depend on the `microvm`
+extra, unlike `vmimage.py`,
 which stays import-light for settings and runner modules loaded in every
 install. `Sandbox.create` itself, and the boot probe built on it, live in
 `vmlaunch.py`, the one module that calls it.
@@ -17,6 +18,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from microsandbox import HostPermissions, MountConfig, MountKind
+
+from runner.control import APP_DIR
 
 GUEST_HOME = "/home/appuser"
 
@@ -130,3 +133,31 @@ def cache_mount(
         readonly=readonly,
         host_permissions=HostPermissions.MIRROR,
     )
+
+
+def isolated_workdir_mounts(
+    workdir: str,
+    shadow_dir: Path,
+    git_dir: str,
+    quota_mib: int,
+    *,
+    readonly: bool = False,
+) -> dict[str, MountConfig]:
+    """The workdir, `.pypsa-app` shadowed by `shadow_dir` and `.git` read-only
+    from `git_dir`, so the guest can never plant a hook host-side git runs."""
+    return {
+        workdir: workdir_mount(workdir, quota_mib, readonly=readonly),
+        f"{workdir}/{APP_DIR}": app_dir_shadow_mount(shadow_dir),
+        f"{workdir}/{GIT_DIR}": readonly_mount(git_dir),
+    }
+
+
+def download_cache_mounts(
+    download_cache_dir: str | None, quota_mib: int
+) -> dict[str, MountConfig]:
+    """The shared download cache mount, empty when the cache is unset."""
+    if download_cache_dir is None:
+        return {}
+    return {
+        f"{GUEST_HOME}/.cache": cache_mount(download_cache_dir, quota_mib),
+    }

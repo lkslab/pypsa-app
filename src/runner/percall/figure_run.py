@@ -1,6 +1,6 @@
 """run_figure_script: a thin mapping wrapper over the generic script-running
-seam (`agent.script_run.run_script`), shared by the `create_figure`/`regenerate_figure`
-tools and the human pill's regenerate flow.
+seam (`runner.percall.script_run.run_script`), shared by the
+`create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 
 The script convention is fixed: it receives the output path as `sys.argv[1]`
 and writes a figure spec (following the figure guide) there as JSON.
@@ -8,9 +8,9 @@ and writes a figure spec (following the figure guide) there as JSON.
 
 from pydantic import BaseModel
 
-from agent.executor import Executor
-from agent.schemas import ExecConfig, ProjectDirInfo
-from agent.script_run import oversized_output_error, run_script
+from runner.percall.executor import Executor
+from runner.percall.models import ExecConfig, ExecProject
+from runner.percall.script_run import oversized_output_error, run_script
 
 # The figure guide caps a chart's own data. This is a hard ceiling on the
 # whole output file so a runaway script can't hand the model (or the API,
@@ -24,7 +24,7 @@ class FigureRunRequest(BaseModel):
     user_id: str
     script: str
     exec: ExecConfig
-    project: ProjectDirInfo
+    project: ExecProject
 
 
 class FigureRunResult(BaseModel):
@@ -42,7 +42,7 @@ async def run_figure_script(
     *,
     script: str,
     exec_config: ExecConfig,
-    project: ProjectDirInfo,
+    project: ExecProject,
     workdir_readonly: bool = False,
 ) -> FigureRunResult:
     """Run `script` against the project's records and read back its figure

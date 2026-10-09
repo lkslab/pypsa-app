@@ -36,7 +36,6 @@ from agent.events import (
     stream_nodes,
     usage_event,
 )
-from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
 from agent.schemas import (
     HistoryEntry,
@@ -46,6 +45,7 @@ from agent.schemas import (
     role_config,
 )
 from agent.tools import TOOL_CALL_BUDGET, agent
+from runner.percall.executor import Executor, LocalExecutor
 
 logger = logging.getLogger(__name__)
 
