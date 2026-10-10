@@ -2204,28 +2204,6 @@
     "title": "Body_create_agent_figure_api_v1_agent_figures_post",
     "type": "object"
    },
-   "Body_create_network_from_url_api_v1_networks_from_url_post": {
-    "properties": {
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     },
-     "url": {
-      "format": "uri",
-      "maxLength": 2083,
-      "minLength": 1,
-      "title": "Url",
-      "type": "string"
-     }
-    },
-    "required": [
-     "url",
-     "project_id"
-    ],
-    "title": "Body_create_network_from_url_api_v1_networks_from_url_post",
-    "type": "object"
-   },
    "Body_create_project_figure_bundle_api_v1_agent_project_figures_post": {
     "properties": {
      "file": {
@@ -2265,24 +2243,18 @@
     "title": "Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put",
     "type": "object"
    },
-   "Body_upload_network_api_v1_networks__post": {
+   "Body_upload_network_api_v1_projects__project_id__networks_upload_post": {
     "properties": {
      "file": {
       "contentMediaType": "application/octet-stream",
       "title": "File",
       "type": "string"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
      }
     },
     "required": [
-     "file",
-     "project_id"
+     "file"
     ],
-    "title": "Body_upload_network_api_v1_networks__post",
+    "title": "Body_upload_network_api_v1_projects__project_id__networks_upload_post",
     "type": "object"
    },
    "Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post": {
@@ -4569,183 +4541,21 @@
     "title": "NetworkEntry",
     "type": "object"
    },
-   "NetworkResponse": {
-    "description": "Network API response",
+   "NetworkUploadUrlRequest": {
+    "description": "Add the network file at `url` to the project's `networks/` folder.",
     "properties": {
-     "components_count": {
-      "anyOf": [
-       {
-        "additionalProperties": {
-         "type": "integer"
-        },
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Components Count"
-     },
-     "created_at": {
-      "format": "date-time",
-      "title": "Created At",
+     "url": {
+      "format": "uri",
+      "maxLength": 2083,
+      "minLength": 1,
+      "title": "Url",
       "type": "string"
-     },
-     "dimensions": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/DimensionsInfo"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "effective_role": {
-      "$ref": "#/components/schemas/ProjectRole"
-     },
-     "facets": {
-      "anyOf": [
-       {
-        "additionalProperties": true,
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Facets"
-     },
-     "filename": {
-      "title": "Filename",
-      "type": "string"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "meta": {
-      "anyOf": [
-       {
-        "additionalProperties": true,
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Meta"
-     },
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Name"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     },
-     "record_missing": {
-      "default": false,
-      "title": "Record Missing",
-      "type": "boolean"
-     },
-     "record_path": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Record Path"
-     },
-     "record_size": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Record Size"
-     },
-     "rename_note": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Rename Note"
-     },
-     "source_run_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Source Run Id"
-     },
-     "tags": {
-      "anyOf": [
-       {
-        "items": {
-         "anyOf": [
-          {
-           "type": "string"
-          },
-          {
-           "additionalProperties": true,
-           "type": "object"
-          }
-         ]
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Tags"
-     },
-     "update_history": {
-      "anyOf": [
-       {
-        "items": {},
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Update History"
      }
     },
     "required": [
-     "id",
-     "created_at",
-     "filename",
-     "project_id",
-     "effective_role"
+     "url"
     ],
-    "title": "NetworkResponse",
+    "title": "NetworkUploadUrlRequest",
     "type": "object"
    },
    "PasswordChangeRequest": {
@@ -5579,6 +5389,21 @@
     "title": "ProjectNetworkRef",
     "type": "object"
    },
+   "ProjectOpenFileRequest": {
+    "description": "Open the network file at ``path`` as a new project. Synchronous, the\nfile must be an existing `.nc`, `.h5` or `.xlsx`.",
+    "properties": {
+     "path": {
+      "minLength": 1,
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "title": "ProjectOpenFileRequest",
+    "type": "object"
+   },
    "ProjectRegisterRequest": {
     "description": "Adopt the checkout at ``path`` as a project. Synchronous, the\ndirectory must already be a git checkout.",
     "properties": {
@@ -5843,32 +5668,6 @@
      }
     },
     "title": "ProjectUpdate",
-    "type": "object"
-   },
-   "PromoteRequest": {
-    "description": "Promote a produced workdir file into a project-owned network.",
-    "properties": {
-     "path": {
-      "title": "Path",
-      "type": "string"
-     },
-     "run_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Run Id"
-     }
-    },
-    "required": [
-     "path"
-    ],
-    "title": "PromoteRequest",
     "type": "object"
    },
    "RatingRequest": {
@@ -12209,90 +12008,6 @@
     ]
    }
   },
-  "/api/v1/networks/": {
-   "post": {
-    "description": "Accept a network file upload and enqueue import as a background task.\n\n``project_id`` must name a project the caller can edit.",
-    "operationId": "upload_network_api_v1_networks__post",
-    "requestBody": {
-     "content": {
-      "multipart/form-data": {
-       "schema": {
-        "$ref": "#/components/schemas/Body_upload_network_api_v1_networks__post"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "202": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Upload Network",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
-  "/api/v1/networks/from-url": {
-   "post": {
-    "description": "Enqueue a task to download ``url`` and import it as a network.\n\n``project_id`` must name a project the caller can edit.",
-    "operationId": "create_network_from_url_api_v1_networks_from_url_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/Body_create_network_from_url_api_v1_networks_from_url_post"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "202": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Network From Url",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
   "/api/v1/plots/batch": {
    "post": {
     "description": "Render every spec in one request, each spec's failure kept to itself.",
@@ -12603,9 +12318,51 @@
     ]
    }
   },
+  "/api/v1/projects/open-file": {
+   "post": {
+    "description": "Open one network file from disk as a new project holding it, converted\ninto its `networks/` folder. Synchronous, and the file is never written to.",
+    "operationId": "open_project_file_api_v1_projects_open_file_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProjectOpenFileRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Open Project File",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
   "/api/v1/projects/register": {
    "post": {
-    "description": "Adopt a local directory as a project. Synchronous, the directory must\nalready be a checkout. The caller ends up an owner, so the response's\naccess can be a plain OWNER role.",
+    "description": "Adopt a local directory as a project. Synchronous, the directory must\nalready be a checkout. The caller ends up an owner, so the response's\naccess can be a plain OWNER role. The directory's network files are\nconverted in the background once the response is sent.",
     "operationId": "register_project_api_v1_projects_register_post",
     "requestBody": {
      "content": {
@@ -14208,10 +13965,66 @@
     ]
    }
   },
-  "/api/v1/projects/{project_id}/promote": {
+  "/api/v1/projects/{project_id}/networks/upload": {
    "post": {
-    "description": "Promote a produced network file into a project network, linking its run.",
-    "operationId": "promote_project_network_api_v1_projects__project_id__promote_post",
+    "description": "Accept a network file (`.nc`, `.h5`, `.xlsx`) and convert it into a record\nin the project's `networks/` folder in the background.",
+    "operationId": "upload_network_api_v1_projects__project_id__networks_upload_post",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_upload_network_api_v1_projects__project_id__networks_upload_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TaskQueuedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Upload Network",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/upload-url": {
+   "post": {
+    "description": "Download a network file from a URL and convert it into a record in the\nproject's `networks/` folder in the background.",
+    "operationId": "upload_network_from_url_api_v1_projects__project_id__networks_upload_url_post",
     "parameters": [
      {
       "description": "Project UUID",
@@ -14230,18 +14043,18 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/PromoteRequest"
+        "$ref": "#/components/schemas/NetworkUploadUrlRequest"
        }
       }
      },
      "required": true
     },
     "responses": {
-     "201": {
+     "202": {
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/NetworkResponse"
+         "$ref": "#/components/schemas/TaskQueuedResponse"
         }
        }
       },
@@ -14258,11 +14071,10 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Promote Project Network",
+    "summary": "Upload Network From Url",
     "tags": [
      "projects"
-    ],
-    "x-scoped-credential": true
+    ]
    }
   },
   "/api/v1/projects/{project_id}/workdir": {

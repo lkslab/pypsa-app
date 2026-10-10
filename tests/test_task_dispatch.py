@@ -28,13 +28,13 @@ from prefect.settings import (
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.routes.network_ingest import router as ingest_router
+from pypsa_app.backend.api.routes.project_networks import router as networks_router
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import TaskOwner, User
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import dispatch
-from pypsa_app.backend.tasks.flows import import_network_from_file_flow
+from pypsa_app.backend.tasks.flows import upload_network_flow
 from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME, LocalPrefect
 from tests.helpers.networks import upload
 from tests.helpers.users import add_project, admin_user
@@ -45,7 +45,7 @@ pytestmark = pytest.mark.prefect
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory(
-        (ingest_router, "/networks"),
+        (networks_router, "/projects"),
         (tasks_router, "/tasks"),
     )
 
@@ -157,14 +157,12 @@ async def test_queue_task_records_ownership_and_prunes_expired_rows(
         stale_id = stale.task_id
 
         queued = await dispatch.queue_task(
-            import_network_from_file_flow,
+            upload_network_flow,
             owner=owner,
             db=db,
-            label="Network import: grid.nc",
-            tmp_path="/nowhere.nc",
-            original_filename="grid.nc",
-            user_id=str(owner.id),
+            label="Upload network",
             project_id=str(uuid.uuid4()),
+            upload_id=uuid.uuid4().hex,
         )
 
         owners = db.scalars(select(TaskOwner)).all()
@@ -172,7 +170,7 @@ async def test_queue_task_records_ownership_and_prunes_expired_rows(
         assert stale_id not in {o.task_id for o in owners}
         assert queued.status_url.endswith(f"/tasks/status/{queued.task_id}")
         queued_owner = db.get(TaskOwner, queued.task_id)
-        assert queued_owner.label == "Network import: grid.nc"
+        assert queued_owner.label == "Upload network"
 
 
 async def test_queue_task_truncates_an_overlong_label(app: FastAPI) -> None:
@@ -184,14 +182,12 @@ async def test_queue_task_truncates_an_overlong_label(app: FastAPI) -> None:
         owner = db.scalar(select(User).where(User.username == "system"))
 
         queued = await dispatch.queue_task(
-            import_network_from_file_flow,
+            upload_network_flow,
             owner=owner,
             db=db,
             label=overlong,
-            tmp_path="/nowhere.nc",
-            original_filename="grid.nc",
-            user_id=str(owner.id),
             project_id=str(uuid.uuid4()),
+            upload_id=uuid.uuid4().hex,
         )
 
         queued_owner = db.get(TaskOwner, queued.task_id)
@@ -217,14 +213,12 @@ async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
         owner = db.scalar(select(User).where(User.username == "system"))
         with pytest.raises(TaskBackendUnavailableError) as excinfo:
             await dispatch.queue_task(
-                import_network_from_file_flow,
+                upload_network_flow,
                 owner=owner,
                 db=db,
-                label="Network import: grid.nc",
-                tmp_path="/nowhere.nc",
-                original_filename="grid.nc",
-                user_id=str(owner.id),
+                label="Upload network",
                 project_id=str(uuid.uuid4()),
+                upload_id=uuid.uuid4().hex,
             )
 
     assert excinfo.value.status_code == 503
@@ -250,7 +244,7 @@ def _wait_for_deployment(name: str, timeout: float = 60) -> None:
 
 
 @pytest.mark.prefect_serve
-def test_network_import_task_end_to_end_through_the_serve_loop(
+def test_network_upload_task_end_to_end_through_the_serve_loop(
     app: FastAPI,
     sample_network: pypsa.Network,
     tmp_path: Path,
@@ -271,7 +265,7 @@ def test_network_import_task_end_to_end_through_the_serve_loop(
     monkeypatch.setenv("DATA_DIR", settings.data_dir)
 
     LocalPrefect().start()
-    _wait_for_deployment(f"import-network-from-file-flow/{DEPLOYMENT_NAME}")
+    _wait_for_deployment(f"upload-network-flow/{DEPLOYMENT_NAME}")
 
     grid = tmp_path / "grid.nc"
     sample_network.export_to_netcdf(grid)
@@ -296,7 +290,7 @@ def test_network_import_task_end_to_end_through_the_serve_loop(
             )
             if body["state"] == "SUCCESS":
                 assert body["result"]["status"] == "success"
-                assert body["result"]["data"]["filename"] == "grid.nc"
+                assert body["result"]["data"]["path"] == "networks/grid.record"
                 return
             time.sleep(1)
         raise AssertionError("network import task never reached SUCCESS")

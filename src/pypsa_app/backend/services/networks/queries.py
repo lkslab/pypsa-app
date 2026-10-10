@@ -1,91 +1,30 @@
-"""Network rows: the delete that also takes down an app-owned record, and the
-project-scoped lookups still keyed on a row.
-"""
+"""Network rows: the row delete, and the project-scoped lookups still keyed on a row."""
 
 from __future__ import annotations
 
-import logging
-import shutil
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.kernel.workdir import under_projects_root
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.schemas.network import NetworkResponse
-from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.policy import Access
-
-logger = logging.getLogger(__name__)
-
 
 def delete_network_and_record(network: Network, db: Session) -> str:
-    """Delete a network from the DB and its record. Returns a status message.
+    """Delete a network's row. Returns a status message.
 
-    Only a record the app owns is removed, one written under networks_path or
-    into a provisioned project workdir. A record inside a directory the user
-    registered is left alone and the row goes.
+    The records live in the project's workdir, which a project delete removes
+    as a whole and an unregister leaves alone, so nothing on disk goes here.
     """
     filename = network.filename
-    record_path = Path(network.record_path)
-    resolved = record_path.resolve()
-    owned = resolved.is_relative_to(
-        settings.networks_path.resolve()
-    ) or under_projects_root(record_path)
-
     db.delete(network)
     db.commit()
-
-    if not owned:
-        return f"Network {filename} removed from database"
-
-    if record_path.exists():
-        try:
-            shutil.rmtree(record_path)
-        except OSError as e:  # PermissionError is one
-            logger.warning("DB deleted but record remains for %s: %s", filename, e)
-        else:
-            logger.info("Deleted network record: %s", record_path)
-            return f"Network {filename} deleted successfully"
-
-    return f"Network {filename} removed from database (file cleanup may be needed)"
-
-
-def network_response(network: Network, access: Access) -> NetworkResponse:
-    """A network's response, stamped with the access it was resolved under.
-
-    The role is always resolved by the caller. The check below is defensive.
-    """
-    role = access.role
-    if role is None:  # pragma: no cover - defensive
-        msg = "network_response called without a resolved role"
-        raise AssertionError(msg)
-    return NetworkResponse(
-        id=network.id,
-        created_at=network.created_at,
-        update_history=network.update_history,
-        filename=network.filename,
-        record_size=network.record_size,
-        record_missing=network.record_missing,
-        name=network.name,
-        dimensions=network.dimensions,
-        components_count=network.components_count,
-        meta=network.meta,
-        facets=network.facets,
-        rename_note=network.rename_note,
-        source_run_id=network.source_run_id,
-        project_id=network.project_id,
-        effective_role=role,
-        tags=network.tags,
-    )
+    return f"Network {filename} removed from database"
 
 
 def list_project_networks(db: Session, project_id: uuid.UUID) -> list[Network]:

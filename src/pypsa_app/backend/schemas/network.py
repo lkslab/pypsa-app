@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from pypsa_app.backend.models import ProjectRole
+from pypsa_app.backend.utils.validation import ExternalHttpUrl
 
 
 class DimensionInfo(BaseModel):
@@ -287,3 +288,9 @@ class NetworkDetail(NetworkEntry):
     facets: dict[str, Any] | None = None
     tags: list[str | dict[str, Any]] | None = None
     effective_role: ProjectRole
+
+
+class NetworkUploadUrlRequest(BaseModel):
+    """Add the network file at `url` to the project's `networks/` folder."""
+
+    url: ExternalHttpUrl

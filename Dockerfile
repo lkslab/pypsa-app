@@ -76,7 +76,7 @@ RUN apt-get update && apt-get install -y \
 # Create non-root user for running the application
 RUN groupadd -r appuser -g 1000 && \
     useradd -r -u 1000 -g appuser -m -s /bin/bash appuser && \
-    mkdir -p /data/networks && \
+    mkdir -p /data && \
     chown -R appuser:appuser /data
 
 # Copy from builder stage with correct ownership

@@ -131,13 +131,6 @@ class WorkdirListingResponse(BaseModel):
     entries: list[WorkdirEntryResponse]
 
 
-class PromoteRequest(BaseModel):
-    """Promote a produced workdir file into a project-owned network."""
-
-    path: str
-    run_id: UUID | None = None
-
-
 class WorkflowCloneRequest(BaseModel):
     """Clone ``workflow`` at ``ref`` into a project's workdir.
 
@@ -163,6 +156,13 @@ class WorkflowStatusResponse(BaseModel):
     workflow_url: str | None = None
     workflow_sha: str | None = None
     branch: str | None = None
+
+
+class ProjectOpenFileRequest(BaseModel):
+    """Open the network file at ``path`` as a new project. Synchronous, the
+    file must be an existing `.nc`, `.h5` or `.xlsx`."""
+
+    path: str = Field(min_length=1)
 
 
 class ProjectRegisterRequest(BaseModel):

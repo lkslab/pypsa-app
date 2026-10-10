@@ -42,7 +42,7 @@ from pypsa_app.backend.settings import settings
 from runner.settings import VmSettings
 from runner.vmhost import kvm_available
 
-# Shared workdir-store fixtures (workdir and promotion tests).
+# Shared workdir-store fixtures (workdir tests).
 pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
 
 # Repo root, used to resolve the default guest test image path below.

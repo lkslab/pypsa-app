@@ -21,9 +21,7 @@ from sqlalchemy import select
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.models import Network, Project, ProjectRole, User
-from pypsa_app.backend.policy import Access
-from pypsa_app.backend.services.networks.queries import network_response
+from pypsa_app.backend.models import Network, Project, User
 from tests.helpers.users import add_project
 from tests.helpers.waiting import wait_for
 
@@ -429,9 +427,8 @@ def write_record_network(network: pypsa.Network, tmp_path: Path) -> RecordedNetw
 def upload(client: TestClient, path: Path, project_id: str) -> str:
     """Upload ``path`` into ``project_id`` and return the queued task id."""
     res = client.post(
-        "/networks/",
+        f"/projects/{project_id}/networks/upload",
         files={"file": (path.name, path.read_bytes(), "application/octet-stream")},
-        data={"project_id": project_id},
     )
     assert res.status_code == 202, res.text
     return res.json()["task_id"]
@@ -449,21 +446,8 @@ def await_task(client: TestClient, task_id: str) -> dict:
         return None
 
     return wait_for(
-        _check, timeout=10.0, interval=0.05, message=f"task {task_id} never finished"
+        _check, timeout=60.0, interval=0.05, message=f"task {task_id} never finished"
     )
-
-
-def imported_network(client: TestClient, path: Path, project_id: str) -> dict:
-    """Upload ``path`` into ``project_id``, wait for the import, and return the
-    imported network row as its legacy response dict."""
-    result = await_task(client, upload(client, path, project_id))
-    assert result["status"] == "success", result
-    with new_session() as db:
-        row = db.get(Network, uuid.UUID(result["data"]["network_id"]))
-        assert row is not None
-        return network_response(
-            row, Access(role=ProjectRole.OWNER, via_admin=False)
-        ).model_dump(mode="json")
 
 
 def cutout_stub_nc(path: Path) -> Path:

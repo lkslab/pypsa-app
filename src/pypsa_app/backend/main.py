@@ -29,7 +29,6 @@ from pypsa_app.backend.api.routes import (
     auth,
     auth_oidc,
     feedback,
-    network_ingest,
     plots,
     project_members,
     project_networks,
@@ -119,7 +118,8 @@ _SPA_EXCLUDED_PREFIXES = (
 
 def _prepare_database(settings: Settings) -> None:
     """Migrate, verify the connection, and seed the implicit user if there is one."""
-    settings.networks_path.mkdir(parents=True, exist_ok=True)
+    # The default SQLite file lives here, so the directory must exist first.
+    settings.data_dir_path.mkdir(parents=True, exist_ok=True)
     run_migrations()
     # Refuse to serve against a schema this build does not describe, before
     # Prefect, the reconcile loop, or auth start.
@@ -322,11 +322,6 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
         api.include_router(
             admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"]
         )
-    api.include_router(
-        network_ingest.router,
-        prefix=f"{API_V1_PREFIX}/networks",
-        tags=["networks"],
-    )
     # Before the main projects router, whose /{project_id} would otherwise claim
     # /browse and answer a bad-UUID error.
     if settings.is_local:

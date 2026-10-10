@@ -7,14 +7,14 @@ directory the user handed us, carried on `Project.path`. Callers hand in a
 project plus a workdir-relative key and get resolution, listing and writes.
 The network scan (`scan_networks`), the conversion state file and the
 placement of records next to their sources live here too, since they are all
-workdir paths. Promotion of run outputs into Network rows lives in
-`services.networks.promote`, which this module hands resolved paths. Nothing
+workdir paths, as is the staging of an upload before its conversion. Nothing
 else in pypsa-app may touch workdir paths.
 """
 
 from __future__ import annotations
 
 import fcntl
+import itertools
 import json
 import logging
 import os
@@ -218,17 +218,26 @@ def _is_empty_dir(path: Path) -> bool:
     return path.is_dir() and not any(path.iterdir())
 
 
+def _holds_only_records(path: Path) -> bool:
+    return path.is_dir() and all(
+        child.is_dir() and is_record_dir(child) for child in path.iterdir()
+    )
+
+
 def dir_holds_only_app_dir(path: Path) -> bool:
     """True when `path` is absent or holds nothing but the app-owned dir.
 
     A provisioned project's `.pypsa-app/` container exists before its first
     clone, and an empty `.git` is a VM mountpoint (`is_checkout`) that `git
-    init` fills in place, so both count as empty for cloning purposes.
+    init` fills in place, so both count as empty for cloning purposes. So does
+    an upload folder holding only records, which a clone lands beside.
     """
     if not path.is_dir():
         return True
     return all(
-        child.name == APP_DIR or (child.name == ".git" and _is_empty_dir(child))
+        child.name == APP_DIR
+        or (child.name == ".git" and _is_empty_dir(child))
+        or (child.name == UPLOADS_DIR and _holds_only_records(child))
         for child in path.iterdir()
     )
 
@@ -896,6 +905,102 @@ def network_record_dir(project: Project, rel: str) -> Path:
 def delete_network_record(project: Project, rel: str) -> None:
     """Remove the record directory at project path `rel`, or `NetworkNotFoundError`."""
     shutil.rmtree(network_record_dir(project, rel))
+
+
+UPLOADS_DIR = "networks"
+_STAGED_UPLOADS_DIR = "uploads"
+_STAGED_UPLOAD_META = "upload.json"
+
+
+@dataclass(frozen=True)
+class StagedUpload:
+    """An upload received and waiting for its conversion flow to finish."""
+
+    upload_id: str
+    filename: str
+    flow_run_id: str | None
+
+
+def upload_record_rel(project: Project, filename: str) -> str:
+    """The first free `networks/<stem>.record`, then `<stem>-2.record`, and so on."""
+    stem = PurePosixPath(filename).stem
+    root = project_dir(project)
+    for index in itertools.count(1):
+        name = stem if index == 1 else f"{stem}-{index}"
+        rel = f"{UPLOADS_DIR}/{name}{RECORD_SUFFIX}"
+        if not os.path.lexists(root / rel):
+            return rel
+    raise AssertionError  # pragma: no cover - the count is unbounded
+
+
+def upload_record_dest(project: Project, rel: str) -> Path:
+    """Where the upload record `rel` (from `upload_record_rel`) is published."""
+    return _resolve_visible(project_dir(project), rel, must_exist=False)
+
+
+def _staged_dir(project: Project, upload_id: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{32}", upload_id):
+        raise NetworkNotFoundError
+    return app_dir(project) / _STAGED_UPLOADS_DIR / upload_id
+
+
+def stage_upload(project: Project, filename: str) -> tuple[str, Path]:
+    """Make a staging dir for an incoming file and return its id and file path.
+
+    The file keeps its own name, since pypsa reads by suffix. The dir sits under
+    `.pypsa-app/`, which a scan never lists.
+    """
+    name = PurePosixPath(filename).name
+    upload_id = uuid.uuid4().hex
+    directory = _staged_dir(project, upload_id)
+    directory.mkdir(parents=True)
+    (directory / _STAGED_UPLOAD_META).write_text(
+        json.dumps({"filename": name, "flow_run_id": None})
+    )
+    return upload_id, directory / name
+
+
+def staged_upload_path(project: Project, upload_id: str) -> Path:
+    """The staged file of upload `upload_id`, or `NetworkNotFoundError`."""
+    directory = _staged_dir(project, upload_id)
+    try:
+        meta = json.loads((directory / _STAGED_UPLOAD_META).read_text())
+    except (OSError, ValueError) as exc:
+        raise NetworkNotFoundError from exc
+    return directory / PurePosixPath(meta["filename"]).name
+
+
+def _read_staged(directory: Path) -> StagedUpload | None:
+    try:
+        meta = json.loads((directory / _STAGED_UPLOAD_META).read_text())
+        return StagedUpload(directory.name, str(meta["filename"]), meta["flow_run_id"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def list_staged_uploads(project: Project) -> list[StagedUpload]:
+    """Every upload staged on the project, oldest ids first."""
+    root = app_dir(project) / _STAGED_UPLOADS_DIR
+    if not root.is_dir():
+        return []
+    found = (_read_staged(child) for child in sorted(root.iterdir()))
+    return [upload for upload in found if upload is not None]
+
+
+def set_staged_upload_flow(project: Project, upload_id: str, flow_run_id: str) -> None:
+    """Record the flow run converting a staged upload, for the listing to watch."""
+    directory = _staged_dir(project, upload_id)
+    staged = _read_staged(directory)
+    if staged is None:
+        return
+    (directory / _STAGED_UPLOAD_META).write_text(
+        json.dumps({"filename": staged.filename, "flow_run_id": flow_run_id})
+    )
+
+
+def drop_staged_upload(project: Project, upload_id: str) -> None:
+    """Remove an upload's staging, tolerating one already gone."""
+    shutil.rmtree(_staged_dir(project, upload_id), ignore_errors=True)
 
 
 def conversion_staging_root(project: Project) -> Path:

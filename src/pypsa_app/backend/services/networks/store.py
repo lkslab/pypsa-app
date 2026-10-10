@@ -17,9 +17,13 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
-from pypsa_app.backend.errors import DomainError, NotFoundError
+import httpx
+
+from pypsa_app.backend.errors import DomainError, NotFoundError, UnsupportedSourceError
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.kernel.record import (
+    ACCEPTED_SOURCE_SUFFIXES,
+    SUPPORTED_SOURCE_SUFFIXES,
     RecordError,
     convert_to_record,
     is_network_source,
@@ -34,8 +38,15 @@ from pypsa_app.backend.kernel.workdir import (
     set_source_verdict,
 )
 from pypsa_app.backend.schemas.network import NetworkDetail, NetworkEntry
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
+from pypsa_app.backend.utils.validation import validate_external_url
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from sqlalchemy.orm import Session
+
     from pypsa_app.backend.models import Project, ProjectRole, Run
 
 logger = logging.getLogger(__name__)
@@ -308,3 +319,115 @@ def delete_network(project: Project, path: str) -> str:
         raise NetworkNotDeletableError
     workdir.delete_network_record(project, path)
     return PurePosixPath(path).stem
+
+
+def check_source_suffix(filename: str) -> str:
+    """The ingest suffix of `filename`, lowercased, or an `UnsupportedSourceError`.
+
+    pypsa picks its reader off the file name, so the suffix has to survive the
+    trip through a staged path, and it matches it case-sensitively, hence the
+    lowercasing here rather than at the comparison.
+    """
+    suffix = PurePosixPath(filename).suffix.lower()
+    if suffix not in SUPPORTED_SOURCE_SUFFIXES:
+        msg = f"Only {ACCEPTED_SOURCE_SUFFIXES} files are accepted"
+        raise UnsupportedSourceError(msg)
+    return suffix
+
+
+def check_source_url(scheme: str, path: str | None) -> str:
+    """Refuse a non-http(s) scheme, then a path whose suffix is no source format.
+
+    Returns the file name the URL's path ends in.
+    """
+    if scheme not in {"http", "https"}:
+        msg = "URL must use http or https"
+        raise DomainError(msg)
+    name = PurePosixPath(path or "").name
+    check_source_suffix(name)
+    return name
+
+
+def _max_upload_bytes() -> int:
+    return settings.max_upload_size_mb * 1024 * 1024
+
+
+def stage_upload_file(
+    db: Session,
+    project: Project,
+    filename: str,
+    chunks: Iterable[bytes],
+    max_bytes: int,
+) -> str:
+    """Receive an uploaded file into the project's staging and return its upload id.
+
+    The suffix is checked and a live run refuses the upload before any byte is
+    written. A failed receive takes the staging back down.
+    """
+    name = PurePosixPath(filename).name[:255]
+    check_source_suffix(name)
+    workdir.require_workdir_writable(db, project)
+    upload_id, path = workdir.stage_upload(project, name)
+    try:
+        stream_to_file_with_limit(chunks, path, max_bytes)
+    except Exception:
+        workdir.drop_staged_upload(project, upload_id)
+        raise
+    return upload_id
+
+
+def stage_upload_url(db: Session, project: Project, url: str) -> str:
+    """Open an empty staging for the file `url` names and return its upload id."""
+    parsed = httpx.URL(url)
+    name = check_source_url(parsed.scheme, parsed.path)
+    workdir.require_workdir_writable(db, project)
+    upload_id, _path = workdir.stage_upload(project, name[:255])
+    return upload_id
+
+
+def download_upload(project: Project, upload_id: str, url: str) -> None:
+    """Download `url` into the staged upload, refusing redirects and oversize bodies."""
+    validate_external_url(url)
+    max_bytes = _max_upload_bytes()
+    path = workdir.staged_upload_path(project, upload_id)
+    timeout = httpx.Timeout(connect=10, read=30, write=None, pool=5)
+    with httpx.stream("GET", url, follow_redirects=False, timeout=timeout) as resp:
+        if resp.is_redirect:
+            msg = "URL returned a redirect. Provide a direct download link."
+            raise DomainError(msg)
+        resp.raise_for_status()
+        content_length = resp.headers.get("content-length")
+        if content_length and int(content_length) > max_bytes:
+            msg = f"Remote file too large. Maximum: {settings.max_upload_size_mb} MB"
+            raise DomainError(msg)
+        stream_to_file_with_limit(resp.iter_bytes(), path, max_bytes)
+
+
+def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
+    """Convert the staged upload into the next free `networks/<stem>.record`.
+
+    Never replaces a record: a name taken meanwhile moves on to the next free
+    one. Only the record is kept, the staging goes whether this succeeds or not.
+    """
+    source = workdir.staged_upload_path(project, upload_id)
+    filename = source.name
+    workdir.exclude_records(project)
+    try:
+        while True:
+            rel = workdir.upload_record_rel(project, filename)
+            try:
+                stamp = convert_to_record(
+                    source,
+                    workdir.upload_record_dest(project, rel),
+                    staging_root=workdir.conversion_staging_root(project),
+                    origin="upload",
+                    source_path=None,
+                    run_id=None,
+                    display_name=filename,
+                    replace=False,
+                )
+            except FileExistsError:
+                continue
+            return {"path": rel, "rename_note": stamp.rename_note}
+    finally:
+        workdir.drop_staged_upload(project, upload_id)

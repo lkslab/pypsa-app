@@ -10,7 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Form, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import (
     FileResponse,
@@ -44,16 +44,15 @@ from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import Access
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.figures import FigureListItemResponse
-from pypsa_app.backend.schemas.network import NetworkResponse
 from pypsa_app.backend.schemas.project import (
     DirectoryListingResponse,
     ProjectContentsResponse,
     ProjectCreate,
     ProjectListResponse,
+    ProjectOpenFileRequest,
     ProjectRegisterRequest,
     ProjectResponse,
     ProjectUpdate,
-    PromoteRequest,
     WorkdirEntryResponse,
     WorkdirListingResponse,
     WorkflowCloneRequest,
@@ -66,10 +65,7 @@ from pypsa_app.backend.services.figures.bundles import (
     list_bundles,
     read_bundle,
 )
-from pypsa_app.backend.services.networks.promote import (
-    promote_project_network as promote_into_project,
-)
-from pypsa_app.backend.services.networks.queries import network_response
+from pypsa_app.backend.services.projects.open_file import open_network_file
 from pypsa_app.backend.services.projects.project import (
     create_project,
     delete_project_cascade,
@@ -96,6 +92,7 @@ from pypsa_app.backend.tasks import (
     queue_task,
     regenerate_figure_flow,
 )
+from pypsa_app.backend.tasks.conversions import queue_due_conversions
 
 router = APIRouter()
 local_router = APIRouter()
@@ -195,14 +192,34 @@ async def delete_project(
 @local_router.post("/register", status_code=201)
 async def register_project(
     body: ProjectRegisterRequest,
+    background: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> ProjectResponse:
     """Adopt a local directory as a project. Synchronous, the directory must
     already be a checkout. The caller ends up an owner, so the response's
-    access can be a plain OWNER role.
+    access can be a plain OWNER role. The directory's network files are
+    converted in the background once the response is sent.
     """
     project = await run_in_threadpool(register_project_dir, db, Path(body.path), user)
+    background.add_task(queue_due_conversions, project.id)
+    return project_response(
+        project,
+        Access(role=ProjectRole.OWNER, via_admin=False),
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
+
+
+@local_router.post("/open-file", status_code=201)
+async def open_project_file(
+    body: ProjectOpenFileRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> ProjectResponse:
+    """Open one network file from disk as a new project holding it, converted
+    into its `networks/` folder. Synchronous, and the file is never written to.
+    """
+    project = await run_in_threadpool(open_network_file, db, Path(body.path), user)
     return project_response(
         project,
         Access(role=ProjectRole.OWNER, via_admin=False),
@@ -385,16 +402,3 @@ async def regenerate_project_figure(
         figure_id=figure_id,
         user_id=str(auth.user.id),
     )
-
-
-@router.post(
-    "/{project_id}/promote", status_code=201, openapi_extra=SCOPED_CREDENTIAL_ROUTE
-)
-def promote_project_network(
-    body: PromoteRequest,
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
-    db: Annotated[Session, Depends(get_db)],
-) -> NetworkResponse:
-    """Promote a produced network file into a project network, linking its run."""
-    network = promote_into_project(db, auth.model, body.path, body.run_id, auth.user.id)
-    return network_response(network, auth.access)

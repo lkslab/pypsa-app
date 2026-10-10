@@ -17,12 +17,14 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from httpx import Response
 from sqlalchemy import text
 from sqlalchemy.orm import Session, object_session
 
 import pypsa_app.backend.api.routes.projects as projects_module
 from agent_contract.errors import ErrorCode
+from pypsa_app.backend.api.routes.project_networks import (
+    router as project_networks_router,
+)
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
@@ -39,7 +41,6 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Report,
     Run,
-    RunStatus,
     User,
     UserStatus,
     utcnow,
@@ -61,7 +62,6 @@ from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.workflow_catalog import CATALOG
 from tests.helpers.git import git, mark_checkout
 from tests.helpers.networks import add_network as _add_network_row
-from tests.helpers.networks import clashing_network_file
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -80,15 +80,17 @@ def app(app_factory) -> FastAPI:
     # Local router first, matching main._include_routers, so /browse isn't
     # swallowed by GET /{project_id}.
     return app_factory(
-        (projects_local_router, "/projects"), (projects_router, "/projects")
+        (projects_local_router, "/projects"),
+        (projects_router, "/projects"),
+        (project_networks_router, "/projects"),
     )
 
 
 def add_network(db: Session, project: Project, name: str = "net") -> Network:
-    """Like the shared factory, but with a real on-disk record (under
-    networks_path, which delete treats as owned) since this file's cascade
-    tests check that the file, not just the row, is cleaned up."""
-    path = settings.networks_path / str(uuid.uuid4())
+    """Like the shared factory, but with a real on-disk record (inside the
+    project's workdir, which delete removes) since this file's cascade tests
+    check that the file, not just the row, is cleaned up."""
+    path = project_dir(project) / "networks" / f"{uuid.uuid4().hex}.record"
     path.mkdir(parents=True, exist_ok=True)
     (path / "record.parquet").write_bytes(b"parquet-ish")
     return _add_network_row(db, project, name=name, record_path=str(path))
@@ -1001,20 +1003,6 @@ def test_read_only_user_cannot_upload_to_public_project(
     assert res.status_code == 403
 
 
-def test_read_only_user_cannot_promote_in_public_project(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, add_user(db), instance_visible=True)
-    authenticate_as(app, add_user(db))
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/net.nc"},
-    )
-
-    assert res.status_code == 403
-
-
 def test_upload_over_the_limit_is_a_413(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1039,177 +1027,6 @@ def test_upload_over_the_limit_is_a_413(
 
     assert res.status_code == 413, res.text
     assert not (project_dir(project) / "big.bin").exists()
-
-
-def test_promote_route_appends_the_path_to_an_unsupported_suffix(
-    app: FastAPI, db: Session
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    dest = project_dir(project) / "results" / "notes.txt"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text("not a network")
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote", json={"path": "results/notes.txt"}
-    )
-
-    assert res.status_code == 422, res.text
-    assert "got: results/notes.txt" in res.json()["detail"]
-
-
-def _promote_run(
-    app: FastAPI, db: Session, nc_file: Path, *, kind: str, foreign: bool = False
-) -> tuple[AgentSession, Response]:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    session = add_session(db, owner, project)
-    session.skills = ["study"]
-    run = add_run(db, add_project(db, owner) if foreign else project)
-    run.kind = kind
-    run.status = RunStatus.COMPLETED
-    run.agent_session_id = session.id
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/net.nc", "run_id": str(run.id)},
-    )
-
-    db.expire_all()
-    return db.get(AgentSession, session.id), res
-
-
-def test_promote_of_a_bundle_run_closes_the_study(
-    app: FastAPI, db: Session, nc_file: Path
-) -> None:
-    session, res = _promote_run(app, db, nc_file, kind="bundle")
-
-    assert res.status_code == 201
-    assert session.skills == []
-
-
-def test_promote_of_a_plain_run_keeps_the_study(
-    app: FastAPI, db: Session, nc_file: Path
-) -> None:
-    session, res = _promote_run(app, db, nc_file, kind="study")
-
-    assert res.status_code == 201
-    assert session.skills == ["study"]
-
-
-def test_promote_with_a_run_from_another_project_is_422(
-    app: FastAPI, db: Session, nc_file: Path
-) -> None:
-    session, res = _promote_run(app, db, nc_file, kind="bundle", foreign=True)
-
-    assert res.status_code == 422
-    assert "run does not belong to this project" in res.json()["detail"]
-    assert session.skills == ["study"]
-
-
-def test_promote_under_a_credential_creates_a_network_with_provenance(
-    app: FastAPI, db: Session, nc_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    run = add_run(db, project)
-    run.status = RunStatus.COMPLETED
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-    bearer_identity(app, monkeypatch)
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/net.nc", "run_id": str(run.id)},
-        headers=credential_headers(owner, project),
-    )
-
-    assert res.status_code == 201, res.text
-    body = res.json()
-    network = db.get(Network, uuid.UUID(body["id"]))
-    assert network is not None
-    assert network.project_id == project.id
-    assert network.source_run_id == run.id
-    assert body["rename_note"] is None
-
-
-def test_promote_under_a_credential_reports_the_suffixed_names(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    clashing_network_file(project_dir(project) / "results" / "eur.nc")
-    bearer_identity(app, monkeypatch)
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/eur.nc"},
-        headers=credential_headers(owner, project),
-    )
-
-    assert res.status_code == 201, res.text
-    assert res.json()["rename_note"] == (
-        "3 clashing names were suffixed with their component type: "
-        "Link 1, Load 1, Store 1."
-    )
-
-
-def test_promote_under_a_credential_is_409_while_a_run_is_live(
-    app: FastAPI, db: Session, nc_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    run = add_run(db, project)
-    run.status = RunStatus.RUNNING
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-    bearer_identity(app, monkeypatch)
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/net.nc"},
-        headers=credential_headers(owner, project),
-    )
-
-    assert res.status_code == 409, res.text
-    assert res.json()["code"] == "run_in_progress"
-    assert res.json()["run_id"] == str(run.id)
-
-
-def test_promote_of_a_bundle_run_under_a_credential_closes_the_study(
-    app: FastAPI, db: Session, nc_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    session = add_session(db, owner, project)
-    session.skills = ["study"]
-    run = add_run(db, project)
-    run.kind = "bundle"
-    run.status = RunStatus.COMPLETED
-    run.agent_session_id = session.id
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-    bearer_identity(app, monkeypatch)
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/net.nc", "run_id": str(run.id)},
-        headers=credential_headers(owner, project),
-    )
-
-    assert res.status_code == 201, res.text
-    db.expire_all()
-    assert db.get(AgentSession, session.id).skills == []
 
 
 def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
@@ -1574,9 +1391,11 @@ def test_response_reports_instance_visible_false_when_disabled_even_if_the_row_i
 # --- scoped credential --------------------------------------------------------
 
 
-def test_promote_is_marked_for_scoped_credentials(app: FastAPI, db: Session) -> None:
-    """A credential reaches promote; the marked route then fails on its own
-    validation (422), not on the credential gate (403)."""
+def test_network_listing_is_marked_for_scoped_credentials(
+    app: FastAPI, db: Session
+) -> None:
+    """A credential reaches the listing: the marked route answers 200, not the
+    credential gate's 403."""
     owner = add_user(db)
     project = add_project(db, owner)
 
@@ -1584,15 +1403,14 @@ def test_promote_is_marked_for_scoped_credentials(app: FastAPI, db: Session) -> 
     mp = pytest.MonkeyPatch()
     try:
         bearer_identity(app, mp)
-        res = TestClient(app).post(
-            f"/projects/{project.id}/promote",
-            json={},
+        res = TestClient(app).get(
+            f"/projects/{project.id}/networks",
             headers=credential_headers(owner, project),
         )
     finally:
         mp.undo()
 
-    assert res.status_code == 422, res.text
+    assert res.status_code == 200, res.text
 
 
 def test_a_credential_for_another_project_cannot_read_workflow(

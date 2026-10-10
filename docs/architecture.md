@@ -75,6 +75,8 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `projects | map`
   2. `runs | networks | statistics`
+- Ignored imports:
+  - `pypsa_app.backend.tasks.run_flow -> pypsa_app.backend.services.networks.store`
 
 ## src/pypsa_app
 
@@ -115,7 +117,6 @@ PyPSA App
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
-- `network_ingest.py`: Network import routes (upload, from-url).
 - `plots.py`: The plot registry's two synchronous routes: discovery and render.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
 - `project_networks.py`: A project's networks: the listing, and every read keyed by record path.
@@ -311,12 +312,9 @@ The map lens: what is lens-specific and nothing shared.
 Network import, loading, promotion and the read-only query door.
 
 - `export.py`: Exporting a network record back to a netCDF file on demand.
-- `importer.py`: Converting a source file into a record and filing the row for it.
-- `promote.py`: Promoting a produced workdir network file, shared by both promote routes.
-- `queries.py`: Network rows: the delete that also takes down an app-owned record, and the project-scoped lookups still keyed on a row.
+- `queries.py`: Network rows: the row delete, and the project-scoped lookups still keyed on a row.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `store.py`: A project's networks, as the records its workdir holds.
-- `uploads.py`: Temp paths for an incoming network file before it is imported.
 
 ### src/pypsa_app/backend/services/plots
 
@@ -337,9 +335,9 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 Project lifecycle: creation, membership, registry, git and workflow.
 
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
-- `file_registration.py`: Registering a network file that already lives on the user's own disk.
 - `git.py`: Read-only git access to a project's workflow clone.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
+- `open_file.py`: Opening one network file from the user's own disk as a new project.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.

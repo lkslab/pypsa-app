@@ -2,13 +2,16 @@
 
 A project's network listing queues one conversion flow per due source, keyed by
 the source's stat, so the same file in the same state is converted once however
-often it is listed.
+often it is listed. An upload is queued once its file is staged, and lists as
+converting until its flow run is final.
 """
 
 from __future__ import annotations
 
 import logging
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from starlette.concurrency import run_in_threadpool
 
@@ -16,20 +19,28 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.models import Project
+from pypsa_app.backend.schemas.network import NetworkEntry
 from pypsa_app.backend.services.networks.store import (
     mark_interrupted,
     scan_project_networks,
 )
-from pypsa_app.backend.tasks.dispatch import queue_flow
-from pypsa_app.backend.tasks.flows import convert_network_flow
+from pypsa_app.backend.tasks.dispatch import (
+    queue_flow,
+    queue_task,
+    read_flow_runs_by_ids,
+)
+from pypsa_app.backend.tasks.flows import (
+    convert_network_flow,
+    upload_network_flow,
+    upload_network_from_url_flow,
+)
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.kernel.workdir import ScannedSource
-    from pypsa_app.backend.schemas.network import NetworkEntry
+    from pypsa_app.backend.models import User
+    from pypsa_app.backend.schemas.task import TaskQueuedResponse
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +82,79 @@ async def list_networks(db: Session, project: Project) -> list[NetworkEntry]:
 
     entries, to_queue = await run_in_threadpool(_scan)
     await _queue(project, to_queue)
+    uploading = await _uploading(project)
+    return sorted([*entries, *uploading], key=lambda entry: entry.path)
+
+
+async def _uploading(project: Project) -> list[NetworkEntry]:
+    """Entries for the uploads still converting, dropping any whose flow run ended.
+
+    A flow run that ended without cleaning up (a crash) leaves its staging
+    behind, and this is where it is collected.
+    """
+    staged = await run_in_threadpool(workdir.list_staged_uploads, project)
+    flow_run_ids = [UUID(upload.flow_run_id) for upload in staged if upload.flow_run_id]
+    flow_runs = await read_flow_runs_by_ids(flow_run_ids) if flow_run_ids else {}
+    entries: list[NetworkEntry] = []
+    for upload in staged:
+        flow_run = (
+            flow_runs.get(UUID(upload.flow_run_id)) if upload.flow_run_id else None
+        )
+        if flow_run is not None and flow_run.state and flow_run.state.is_final():
+            await run_in_threadpool(
+                workdir.drop_staged_upload, project, upload.upload_id
+            )
+            continue
+        entries.append(
+            NetworkEntry(
+                path=f"{workdir.UPLOADS_DIR}/{upload.filename}",
+                state="converting",
+                name=PurePosixPath(upload.filename).stem,
+                origin="upload",
+            )
+        )
     return entries
+
+
+async def queue_upload(
+    db: Session,
+    owner: User,
+    project: Project,
+    upload_id: str,
+    *,
+    url: str | None = None,
+) -> TaskQueuedResponse:
+    """Queue the conversion of a staged upload, from the file or from `url`.
+
+    A flow that cannot be queued takes the staging down with it.
+    """
+    try:
+        if url is None:
+            queued = await queue_task(
+                upload_network_flow,
+                owner=owner,
+                db=db,
+                label="Upload network",
+                project_id=str(project.id),
+                upload_id=upload_id,
+            )
+        else:
+            queued = await queue_task(
+                upload_network_from_url_flow,
+                owner=owner,
+                db=db,
+                label="Upload network from URL",
+                project_id=str(project.id),
+                upload_id=upload_id,
+                url=url,
+            )
+    except Exception:
+        await run_in_threadpool(workdir.drop_staged_upload, project, upload_id)
+        raise
+    await run_in_threadpool(
+        workdir.set_staged_upload_flow, project, upload_id, queued.task_id
+    )
+    return queued
 
 
 async def queue_due_conversions(project_id: UUID) -> None:

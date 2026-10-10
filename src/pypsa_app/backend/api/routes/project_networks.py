@@ -7,12 +7,14 @@ a path with slashes needs no encoding into the URL.
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import Authorized, get_db, require_project
+from pypsa_app.backend.api.utils.streaming import iter_upload_file
 from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.kernel.record_views import component_page
 from pypsa_app.backend.models import Project, ProjectRole
@@ -27,9 +29,11 @@ from pypsa_app.backend.schemas.network import (
     MapSnapshotsResponse,
     MapSourcesResponse,
     NetworkDetail,
+    NetworkUploadUrlRequest,
     ProjectNetworkListResponse,
     SourceValuesResponse,
 )
+from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.map.catalog import (
     network_map_sources,
     network_source_values,
@@ -44,10 +48,13 @@ from pypsa_app.backend.services.networks.store import (
     delete_network,
     network_detail,
     require_network,
+    stage_upload_file,
+    stage_upload_url,
 )
 from pypsa_app.backend.services.statistics.geo import network_map
 from pypsa_app.backend.services.statistics.time import Step, network_map_snapshots
-from pypsa_app.backend.tasks.conversions import list_networks
+from pypsa_app.backend.settings import settings
+from pypsa_app.backend.tasks.conversions import list_networks, queue_upload
 
 router = APIRouter()
 
@@ -63,6 +70,41 @@ async def list_project_networks(
 ) -> ProjectNetworkListResponse:
     """List the project's networks, converting any new or changed network file."""
     return ProjectNetworkListResponse(data=await list_networks(db, auth.model))
+
+
+@router.post("/{project_id}/networks/upload", status_code=202)
+async def upload_network(
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    db: Annotated[Session, Depends(get_db)],
+    file: UploadFile,
+) -> TaskQueuedResponse:
+    """Accept a network file (`.nc`, `.h5`, `.xlsx`) and convert it into a record
+    in the project's `networks/` folder in the background.
+    """
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    upload_id = await run_in_threadpool(
+        stage_upload_file,
+        db,
+        auth.model,
+        file.filename or "",
+        iter_upload_file(file),
+        max_bytes,
+    )
+    return await queue_upload(db, auth.user, auth.model, upload_id)
+
+
+@router.post("/{project_id}/networks/upload-url", status_code=202)
+async def upload_network_from_url(
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    db: Annotated[Session, Depends(get_db)],
+    body: NetworkUploadUrlRequest,
+) -> TaskQueuedResponse:
+    """Download a network file from a URL and convert it into a record in the
+    project's `networks/` folder in the background.
+    """
+    url = str(body.url)
+    upload_id = await run_in_threadpool(stage_upload_url, db, auth.model, url)
+    return await queue_upload(db, auth.user, auth.model, upload_id, url=url)
 
 
 @router.get("/{project_id}/networks/detail")
