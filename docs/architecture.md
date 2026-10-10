@@ -288,6 +288,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its specs and bundle runs.
 - `status.py`: The one writer moving an agent message off ``streaming``.
+- `turn_log.py`: Per-turn event log with memory and Redis stream implementations.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.

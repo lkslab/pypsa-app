@@ -34,7 +34,7 @@ uv run ruff check src/               # Lint Python
 uv run ruff format src/              # Format Python
 ```
 
-Migration tests also run against Postgres when `TEST_POSTGRES_URL` is set.
+Migration tests also run against Postgres when `TEST_POSTGRES_URL` is set, and the turn-log contract test against Redis when `TEST_REDIS_URL` is set.
 
 ### Frontend (from `frontend/app/`)
 ```bash
@@ -157,7 +157,7 @@ Four suites, only the first two of which `make check` runs:
 
 | Suite | Where | Needs |
 |---|---|---|
-| Backend unit/in-process | `tests/` | nothing (sqlite; postgres too when `TEST_POSTGRES_URL` is set) |
+| Backend unit/in-process | `tests/` | nothing (sqlite; postgres too when `TEST_POSTGRES_URL` is set, redis when `TEST_REDIS_URL` is set) |
 | Frontend component | `frontend/app/src/**/*.test.tsx` | nothing |
 | Black-box integration | `tests/integration/` | the compose stack (`make test-stack-up`); sandboxed on a KVM host, `unsafe-process` otherwise |
 | Browser e2e | `e2e/` (Playwright, top-level: it tests the stack, not the frontend package) | the same stack |
