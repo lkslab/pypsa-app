@@ -212,12 +212,17 @@ def _convert_network(*, project_id: str, source_path: str) -> dict[str, Any]:
 @flow(persist_result=True)
 def convert_network_flow(*, project_id: str, source_path: str) -> TaskResult:
     """Convert a project's network file into a record next to it, in the background."""
-    return _execute(
+    result = _execute(
         "Network conversion",
         _convert_network,
         project_id=project_id,
         source_path=source_path,
     )
+    if result["status"] != "success":
+        # Fail the run so the queueing side sees a conversion that never
+        # reached a record or a verdict, instead of a completed one.
+        raise RuntimeError(result.get("error") or "Network conversion failed")
+    return result
 
 
 def _regenerate_figure(

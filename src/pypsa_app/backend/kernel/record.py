@@ -30,6 +30,7 @@ lock the read path does not otherwise want.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import shutil
@@ -264,7 +265,8 @@ def read_stamp(record_dir: Path) -> ConversionStamp | None:
     """The record's `ConversionStamp`, `None` for a record the app did not convert.
 
     A stamp that no longer validates is an app conversion by an older format:
-    it reads as one with no source stat, so any source for it is due again.
+    it keeps the origin and name that still parse and has no source stat, so
+    any source for it is due again.
     """
     manifest = _read_manifest(record_dir)
     meta = manifest.get("meta") if manifest else None
@@ -274,7 +276,14 @@ def read_stamp(record_dir: Path) -> ConversionStamp | None:
     try:
         return ConversionStamp.model_validate(raw)
     except ValidationError:
-        return ConversionStamp(name="", origin="converted")
+        if not isinstance(raw, dict):
+            return ConversionStamp(name="", origin="converted")
+        name = raw.get("name")
+        origin = raw.get("origin")
+        return ConversionStamp(
+            name=name if isinstance(name, str) else "",
+            origin="upload" if origin == "upload" else "converted",
+        )
 
 
 def record_version(record_dir: Path) -> str:
@@ -350,7 +359,9 @@ def convert_to_record(  # noqa: PLR0913
             if dest.exists():
                 if not replace:
                     raise FileExistsError(dest)
-                dest.rename(aside)
+                # Another process may have moved dest first: nothing to set aside.
+                with contextlib.suppress(FileNotFoundError):
+                    dest.rename(aside)
             try:
                 staged.rename(dest)
             except OSError:

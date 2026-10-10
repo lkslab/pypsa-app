@@ -281,3 +281,83 @@ def test_losing_a_publish_race_keeps_the_winners_record(
     )
 
     assert (dest / "winner").read_text() == "won"
+
+
+def test_a_conversion_that_dies_without_a_verdict_does_not_requeue_forever(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, project, root = env
+    from pypsa_app.backend.tasks import flows
+
+    def boom(*_args, **_kwargs) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(flows, "convert_project_source", boom)
+    queued: list[str] = []
+    real = conversions.queue_flow
+
+    async def spy(flow, **kwargs):
+        queued.append(kwargs["idempotency_key"])
+        return await real(flow, **kwargs)
+
+    monkeypatch.setattr(conversions, "queue_flow", spy)
+    write_nc(tiny(), root / "study.nc")
+    client = TestClient(app)
+
+    failed = settled(client, project, "study.nc", "failed")
+    assert failed["error"] == "conversion did not complete"
+    settled_count = len(queued)
+    for _ in range(3):
+        assert listing(client, project)["study.nc"]["state"] == "failed"
+    assert len(queued) == settled_count
+
+
+def test_losing_the_aside_step_of_a_publish_race_keeps_the_winners_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = write_nc(tiny(), tmp_path / "study.nc")
+    dest = tmp_path / "study.record"
+    dest.mkdir()
+    (dest / "old").write_text("old")
+    real_rename = Path.rename
+
+    def racing(self: Path, target: Path) -> Path:
+        if self == dest:
+            shutil.rmtree(dest)
+            dest.mkdir()
+            (dest / "winner").write_text("won")
+            raise FileNotFoundError(dest)
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", racing)
+    convert_to_record(
+        source,
+        dest,
+        staging_root=tmp_path / "staging",
+        origin="converted",
+        source_path="study.nc",
+        run_id=None,
+        display_name="study.nc",
+        replace=True,
+    )
+
+    assert (dest / "winner").read_text() == "won"
+
+
+def test_an_invalid_stamp_keeps_its_parsed_fields_and_lists_with_a_name(
+    env,
+) -> None:
+    app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    client = TestClient(app)
+    settled(client, project, "study.record", "ready")
+    (root / "study.nc").unlink()
+
+    manifest = root / "study.record" / "manifest.json"
+    data = json.loads(manifest.read_text())
+    data["meta"][_STAMP_KEY] = {"origin": "upload", "source_size": "bad"}
+    manifest.write_text(json.dumps(data))
+
+    entry = listing(client, project)["study.record"]
+    assert entry["name"] == "study"
+    assert entry["origin"] == "upload"

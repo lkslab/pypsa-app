@@ -55,7 +55,7 @@ def _ready_entry(record: ScannedRecord) -> NetworkEntry:
     return NetworkEntry(
         path=record.path,
         state="ready",
-        name=stamp.name if stamp else PurePosixPath(record.path).stem,
+        name=(stamp.name if stamp else "") or PurePosixPath(record.path).stem,
         run_id=UUID(stamp.run_id) if stamp and stamp.run_id else None,
         source_path=stamp.source_path if stamp else None,
         version=record.version,
