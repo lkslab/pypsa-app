@@ -551,7 +551,10 @@ async def start_run(
         }
         owner = current_instance_id()
         # Stamp (and commit) the owner before the sidecar write, so a `running`
-        # sidecar is never left behind a NULL owner no reaper selects.
+        # sidecar is never left behind a NULL owner no reaper selects. Accepted
+        # edge: if the sidecar write fails right after this commit, a previous
+        # stale owner's `running` sidecar sits behind this live owner until this
+        # instance goes stale; the next successful run self-heals it.
         db.execute(
             update(Report)
             .where(Report.id == report.id)

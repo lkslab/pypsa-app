@@ -34,7 +34,7 @@ from tests.helpers.users import add_project, add_user
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from sqlalchemy.orm import Session
+    from sqlalchemy.orm import ORMExecuteState, Session
 
 _RUNNING = {
     "run": {
@@ -236,8 +236,10 @@ def test_owner_restamped_before_the_locked_recheck_is_left_alone(
     live = _live()
     fired: list[bool] = []
 
-    def _restamp(*_a: object, **_k: object) -> None:
-        if fired:
+    def _restamp(state: ORMExecuteState) -> None:
+        # Only the locked re-check carries FOR UPDATE, so the re-stamp lands
+        # after the candidate select and before the guarded one.
+        if fired or state.statement._for_update_arg is None:  # type: ignore[union-attr]
             return
         fired.append(True)
         with new_session() as other:
@@ -257,6 +259,26 @@ def test_owner_restamped_before_the_locked_recheck_is_left_alone(
 
     assert fired
     assert rows.state(engine_db)[2:] == (live, "running")
+
+
+def test_failing_deregister_does_not_mask_the_boot_error(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_factory()
+    from pypsa_app.backend import main
+
+    def _boom(*_a: object, **_k: object) -> None:
+        raise RuntimeError("late boot step failed")
+
+    def _deregister_boom() -> None:
+        raise OSError("deregister down")
+
+    monkeypatch.setattr(main, "verify_agent_runtime", _boom)
+    monkeypatch.setattr(liveness, "deregister", _deregister_boom)
+
+    with pytest.raises(RuntimeError, match="late boot step failed"):
+        with TestClient(create_app(settings_module.settings)):
+            pass
 
 
 def test_concurrent_reap_returns_zeros_while_the_lock_is_held(

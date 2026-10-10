@@ -196,7 +196,9 @@ async def _stop_liveness(task: asyncio.Task[None]) -> None:
         liveness.deregister()
     except Exception:
         logger.warning(
-            "Instance deregister failed, the reaper will settle it", exc_info=True
+            "Instance deregister failed, the reaper will settle it",
+            exc_info=True,
+            extra={"instance_id": str(liveness.current_instance_id())},
         )
 
 
