@@ -49,9 +49,15 @@ def app(app_factory) -> FastAPI:
     return app_factory(mode="server", agent_service_secret="test-secret")
 
 
-def _session(db: Session) -> tuple[User, Project, AgentSession]:
+EUR_URL = "https://github.com/lkslab/pypsa-eur"
+FIXTURE_URL = "http://gitserver/workflow.git"
+
+
+def _session(
+    db: Session, workflow_url: str | None = EUR_URL
+) -> tuple[User, Project, AgentSession]:
     user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.MEMBER)
-    project = Project(name="p")
+    project = Project(name="p", workflow_url=workflow_url)
     project.members.append(ProjectMember(user=user, role=ProjectRole.OWNER))
     db.add_all([user, project])
     db.commit()
@@ -104,6 +110,43 @@ def test_failing_specs_is_scoping(db: Session) -> None:
 def test_valid_specs_missing_a_pre_bundle_key_is_scoping(db: Session) -> None:
     _, project, session = _session(db)
     _write_specs(project, session, _SPECS_WITHOUT_EMISSIONS)
+    assert session_stage(db, session) == "scoping"
+
+
+_CORE_SPECS = """
+schema_version: "1"
+keys:
+  question:
+    value: "How much does the workflow's baseline cost?"
+    why: "the user's framing, kept verbatim"
+  model:
+    value: workflow
+    why: "the project's own workflow"
+  extraction:
+    value: "system cost"
+    why: "the number that answers the question"
+  scenarios:
+    value: null
+    why: "one case: the question asks for a level"
+  policy:
+    value: "no policy in scope"
+    why: "the question is about a baseline"
+"""
+
+
+def test_unprofiled_project_reaches_pre_bundle_on_core_keys_alone(
+    db: Session,
+) -> None:
+    _, project, session = _session(db, FIXTURE_URL)
+    _write_specs(project, session, _CORE_SPECS)
+    assert session_stage(db, session) == "pre-bundle"
+
+
+def test_profiled_project_needs_the_profiled_keys_for_pre_bundle(
+    db: Session,
+) -> None:
+    _, project, session = _session(db)
+    _write_specs(project, session, _CORE_SPECS)
     assert session_stage(db, session) == "scoping"
 
 

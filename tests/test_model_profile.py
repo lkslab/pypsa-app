@@ -7,41 +7,28 @@ import yaml
 
 from pypsa_app.backend.referee.bundle import Invocation, VerifyNetwork
 from pypsa_app.backend.services.agent.model_profile import (
-    PROFILES,
-    ModelProfile,
     ProfileError,
     deep_merge,
     deep_set,
     effective_config,
-    profile_for,
     render_templates,
     run_targets,
     verify_pairs,
+)
+from pypsa_app.backend.workflows.profile import (
+    GENERIC_CONFIG,
+    RunTemplates,
+    WorkflowProfile,
+    get_profile,
 )
 
 MODEL = "pypsa-eur"
 
 
-def test_pypsa_eur_profile_targets_composed_and_solved() -> None:
-    profile = profile_for(MODEL)
-
-    assert profile is PROFILES[MODEL]
-    assert profile.targets == [
-        "resources/{run_dir}networks/composed_{planning_horizons}.nc",
-        "results/{run_dir}networks/solved_{planning_horizons}.nc",
-    ]
-    assert profile.verify == {
-        "prepared": profile.targets[0],
-        "solved": profile.targets[1],
-    }
-    assert profile.base_config == {
-        "solving": {"solver": {"name": "highs", "options": "highs-default"}}
-    }
-
-
-def test_profile_for_other_model_raises() -> None:
-    with pytest.raises(ProfileError, match="pypsa-eur only"):
-        profile_for("pypsa-earth")
+def _eur() -> WorkflowProfile:
+    profile = get_profile(MODEL)
+    assert profile is not None
+    return profile
 
 
 def test_profile_renders_against_the_workdir_config(tmp_path: Path) -> None:
@@ -49,12 +36,14 @@ def test_profile_renders_against_the_workdir_config(tmp_path: Path) -> None:
     (tmp_path / "config" / "config.default.yaml").write_text(
         yaml.safe_dump({"run": {"name": "r"}, "planning_horizons": [2030, 2050]})
     )
-    profile = profile_for(MODEL)
+    profile = _eur()
 
-    cfg = effective_config(tmp_path, yaml.safe_dump(profile.base_config))
+    cfg = effective_config(
+        tmp_path, yaml.safe_dump(profile.run.base_config), profile.config
+    )
 
     assert cfg["solving"]["solver"]["name"] == "highs"
-    assert render_templates(profile.targets, cfg) == [
+    assert render_templates(profile.run.targets, cfg, profile.run.run_dir) == [
         "resources/r/networks/composed_2030.nc",
         "resources/r/networks/composed_2050.nc",
         "results/r/networks/solved_2030.nc",
@@ -81,7 +70,7 @@ def test_effective_config_layers_default_installed_and_overlay(tmp_path: Path) -
     )
     overlay_text = yaml.safe_dump({"run": {"name": "overlay"}})
 
-    cfg = effective_config(tmp_path, overlay_text)
+    cfg = effective_config(tmp_path, overlay_text, GENERIC_CONFIG)
 
     assert cfg["run"]["name"] == "overlay"
     assert cfg["countries"] == ["GB"]
@@ -142,15 +131,18 @@ def test_deep_set_replaces_an_existing_leaf() -> None:
 # --- run_targets / verify_pairs ----------------------------------------------
 
 
-def _profile(**overrides: object) -> ModelProfile:
-    defaults: dict = {
-        "model": MODEL,
-        "targets": ["all"],
-        "verify": {"prepared": "resources/base.nc", "solved": "results/base.nc"},
-        "base_config": {},
-    }
-    defaults.update(overrides)
-    return ModelProfile(**defaults)
+def _profile() -> WorkflowProfile:
+    return WorkflowProfile(
+        id=MODEL,
+        display_name="X",
+        repo_url="https://example.org/x",
+        pinned_ref="abc",
+        run=RunTemplates(
+            targets=("all",),
+            verify={"prepared": "resources/base.nc", "solved": "results/base.nc"},
+        ),
+        specs={"keys": ()},
+    )
 
 
 def test_run_targets_extends_by_default_with_no_invocation() -> None:
@@ -222,4 +214,39 @@ def test_profile_renders_the_run_dir_like_pypsa_eur(
 ) -> None:
     cfg = {"run": run, "planning_horizons": [2030]}
 
-    assert expected in render_templates(profile_for(MODEL).targets, cfg)
+    profile = _eur()
+
+    assert expected in render_templates(profile.run.targets, cfg, profile.run.run_dir)
+
+
+def test_pypsa_eur_profile_derives_composed_and_solved_targets() -> None:
+    profile = _eur()
+
+    assert profile.run.base_config == {
+        "solving": {"solver": {"name": "highs", "options": "highs-default"}}
+    }
+    assert render_templates(
+        profile.run.targets,
+        {"run": {"name": "r"}, "planning_horizons": [2030]},
+        profile.run.run_dir,
+    ) == [
+        "resources/r/networks/composed_2030.nc",
+        "results/r/networks/solved_2030.nc",
+    ]
+
+
+def test_run_dir_is_not_derived_without_run_dir_keys() -> None:
+    with pytest.raises(ProfileError, match="run_dir"):
+        render_templates(["x/{run_dir}y"], {"run": {"name": "r"}})
+
+
+def test_no_profile_leaves_only_the_invocations_entries() -> None:
+    invocation = Invocation(
+        extra_targets=["t.nc"],
+        verify_networks=[VerifyNetwork(stage="solved", path="results/n.nc")],
+    )
+
+    assert run_targets(None, None) == []
+    assert verify_pairs(None, None) == []
+    assert run_targets(None, invocation) == ["t.nc"]
+    assert verify_pairs(None, invocation) == [("solved", "results/n.nc")]

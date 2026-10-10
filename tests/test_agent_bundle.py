@@ -48,7 +48,6 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.bundle import (
     BundleError,
@@ -59,7 +58,6 @@ from pypsa_app.backend.services.agent.bundle import (
     settle_bundle_run,
     submit_bundle,
 )
-from pypsa_app.backend.services.agent.model_profile import ProfileError
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 
@@ -274,8 +272,14 @@ def _add_backend(
     return backend
 
 
-def _registered_project(db: Session, user: User, repo: Path) -> Project:
-    project = Project(name="p", path=str(repo))
+EUR_URL = "https://github.com/lkslab/pypsa-eur"
+FIXTURE_URL = "http://gitserver/workflow.git"
+
+
+def _registered_project(
+    db: Session, user: User, repo: Path, workflow_url: str = EUR_URL
+) -> Project:
+    project = Project(name="p", path=str(repo), workflow_url=workflow_url)
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
@@ -544,28 +548,110 @@ def test_build_run_spec_config_change_wins_over_the_base_solver(
     assert overlay["renewable"]["onwind"]["capacity_per_sqkm"] == 4.0
 
 
-def test_build_run_spec_pypsa_earth_bundle_raises_profile_error(
-    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _unprofiled_bundle_text(*, invocation: dict | None = None) -> str:
+    doc = _bundle_doc(invocation=invocation)
+    doc["model"] = "workflow"
+    doc["iterations"][0]["changes"][0]["justified_by"] = {
+        "book": "specs",
+        "card": "emissions_target",
+        "rung": "L0",
+    }
+    return yaml.safe_dump(doc, sort_keys=False)
+
+
+def _unprofiled_session(
+    db: Session, tmp_path: Path, *, invocation: dict | None = None
+) -> tuple[Project, AgentSession]:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo, workflow_url=FIXTURE_URL)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    create_session_dir(project, session.id)
+    _write_passing_session(
+        db, project, session, _unprofiled_bundle_text(invocation=invocation)
+    )
+    return project, session
+
+
+def test_build_run_spec_unprofiled_project_has_no_targets_or_verify(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _project, session = _unprofiled_session(db, tmp_path)
+
+    spec = build_run_spec(session)
+
+    assert spec.model == "workflow"
+    assert spec.targets == []
+    assert spec.verify == []
+    assert yaml.safe_load(spec.config_text) == {
+        "renewable": {"onwind": {"capacity_per_sqkm": 4.0}}
+    }
+
+
+def test_build_run_spec_unprofiled_project_renders_invocation_entries(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    invocation = {
+        "extra_targets": ["results/extra_{scenario.clusters}.nc"],
+        "verify_networks": [
+            {"stage": "solved", "path": "results/n_{scenario.clusters}.nc"}
+        ],
+    }
+    _project, session = _unprofiled_session(db, tmp_path, invocation=invocation)
+
+    spec = build_run_spec(session)
+
+    assert spec.targets == ["results/extra_5.nc"]
+    assert spec.verify == [("solved", "results/n_5.nc")]
+
+
+def test_gate_bundle_model_differing_from_the_workflow_fails(
+    app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    project = _registered_project(db, user, repo, workflow_url=FIXTURE_URL)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
-    # The gate would already refuse a pypsa-earth bundle's citations, so hand
-    # build_run_spec the parsed bundle directly.
-    bundle, _ = check_bundle(_bundle_text())
-    assert bundle is not None
-    monkeypatch.setattr(
-        "pypsa_app.backend.services.agent.bundle.gate_bundle",
-        lambda *_: bundle.model_copy(update={"model": "pypsa-earth"}),
+
+    with pytest.raises(BundleError) as exc:
+        gate_bundle(session)
+
+    assert "model-mismatch" in exc.value.detail
+    assert "bundle model 'pypsa-eur' but the project's workflow is 'workflow'" in (
+        exc.value.detail
     )
 
-    with pytest.raises(ProfileError, match="pypsa-eur only"):
-        build_run_spec(session)
+
+def test_settle_bundle_run_unprofiled_run_passes_with_no_network_declared(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo, workflow_url=FIXTURE_URL)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = create_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_unprofiled_bundle_text())
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(project, session.id, 1, run, verify=[])
+
+    text = settle_bundle_run(db, run)
+
+    assert "Bundle verdict: pass" in text
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "pass"
+    assert {
+        "level": "skip",
+        "code": "no-network-declared",
+        "msg": "no verify network declared -- post-run network checks skipped",
+    } in manifest["findings"]
 
 
 def test_build_run_spec_renders_invocation_extra_targets(

@@ -31,7 +31,7 @@ from pypsa_app.backend.services.agent.stage import (
     session_stage,
 )
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workflows.profile import get_profile
+from pypsa_app.backend.workflows.profile import profile_for_url
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -73,7 +73,7 @@ def read_artifact(session: AgentSession, name: str) -> str:
     if name == "bundle.yaml":
         msg = "bundle.yaml does not exist yet"
         raise ArtifactError(msg)
-    scaffold = specs_scaffold(get_profile("pypsa-eur"))
+    scaffold = specs_scaffold(profile_for_url(session.project.workflow_url))
     path.write_text(scaffold)
     return scaffold
 
@@ -106,7 +106,7 @@ def _check_bundle(session: AgentSession, text: str) -> Verdict:
                 settings.knowledge_path,
                 specs=settled_entries(read_artifact(session, "specs.yaml")),
                 workflow_sha=session.project.workflow_sha,
-                profile=get_profile("pypsa-eur"),
+                profile=profile_for_url(session.project.workflow_url),
             )
         )
     return verdict
@@ -130,7 +130,7 @@ def write_artifact(
         if refusal is not None:
             raise ArtifactError(refusal)
         (sdir / name).write_text(content)
-        return check_specs(sdir, stage, get_profile("pypsa-eur"))
+        return check_specs(sdir, stage, profile_for_url(session.project.workflow_url))
     (sdir / name).write_text(content)
     return _check_bundle(session, content)
 
@@ -169,7 +169,9 @@ def check_artifacts(db: Session, session: AgentSession) -> AgentArtifactCheckRes
     read_artifact(session, "specs.yaml")
     stage = session_stage(db, session)
     specs = check_specs(
-        session_dir(session.project, session.id), stage, get_profile("pypsa-eur")
+        session_dir(session.project, session.id),
+        stage,
+        profile_for_url(session.project.workflow_url),
     )
     run_prefix = (
         latest_bundle_run_id(db, session.id, (RunStatus.COMPLETED,))

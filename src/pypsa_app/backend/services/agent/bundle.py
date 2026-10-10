@@ -51,7 +51,6 @@ from pypsa_app.backend.services.agent.artifacts import read_artifact
 from pypsa_app.backend.services.agent.model_profile import (
     deep_set,
     effective_config,
-    profile_for,
     render_templates,
     run_targets,
     verify_pairs,
@@ -59,7 +58,11 @@ from pypsa_app.backend.services.agent.model_profile import (
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.workflows.profile import get_profile
+from pypsa_app.backend.workflows.profile import (
+    GENERIC_CONFIG,
+    profile_for_url,
+    resolve_workflow,
+)
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
@@ -128,6 +131,13 @@ def gate_bundle(session: AgentSession) -> Bundle:
     if bundle is None:
         raise BundleError(verdict.fail_lines())
 
+    model_id, profile = resolve_workflow(project.workflow_url)
+    if model_id is not None and model_id != bundle.model:
+        verdict.fail(
+            "model-mismatch",
+            f"bundle model '{bundle.model}' but the project's workflow is '{model_id}'",
+        )
+
     verdict.merge(
         check_config_static(
             bundle,
@@ -135,7 +145,7 @@ def gate_bundle(session: AgentSession) -> Bundle:
             settings.knowledge_path,
             specs=settled_entries(read_artifact(session, "specs.yaml")),
             workflow_sha=project.workflow_sha,
-            profile=get_profile("pypsa-eur"),
+            profile=profile,
         )
     )
 
@@ -155,7 +165,7 @@ def gate_bundle(session: AgentSession) -> Bundle:
         )
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
-    verdict.merge(check_specs(sdir, "pre-bundle", get_profile("pypsa-eur")))
+    verdict.merge(check_specs(sdir, "pre-bundle", profile))
 
     if verdict.failed:
         raise BundleError(verdict.fail_lines())
@@ -172,19 +182,23 @@ def build_run_spec(session: AgentSession) -> BundleRunSpec:
     """
     bundle = gate_bundle(session)
     project = session.project
-    profile = profile_for(bundle.model)
-    overlay = deepcopy(profile.base_config)
+    profile = profile_for_url(project.workflow_url)
+    overlay = deepcopy(profile.run.base_config) if profile is not None else {}
     for _addr, change in fold(bundle):
         if isinstance(change, ConfigChange):
             deep_set(overlay, change.payload.key, change.payload.value)
     config_text = yaml.safe_dump(overlay)
 
-    cfg = effective_config(project_dir(project), config_text)
-    targets = render_templates(run_targets(profile, bundle.invocation), cfg)
+    layout = profile.config if profile is not None else GENERIC_CONFIG
+    run_dir_keys = profile.run.run_dir if profile is not None else ()
+    cfg = effective_config(project_dir(project), config_text, layout)
+    targets = render_templates(
+        run_targets(profile, bundle.invocation), cfg, run_dir_keys
+    )
     verify = [
         (stage, rendered)
         for stage, template in verify_pairs(profile, bundle.invocation)
-        for rendered in render_templates([template], cfg)
+        for rendered in render_templates([template], cfg, run_dir_keys)
     ]
     return BundleRunSpec(
         bundle=bundle,
@@ -306,9 +320,16 @@ def _pick_network(
 
     Every declared path missing on disk earns a warn. A `collected` path is
     never picked, but still counts, so `no-network` means no verify path
-    exists at all, not just no solved or prepared one.
+    exists at all, not just no solved or prepared one. An empty declaration
+    skips the post-run network checks instead.
     """
     checks = Verdict(checker="bundle-settlement")
+    if not verify:
+        checks.skip(
+            "no-network-declared",
+            "no verify network declared -- post-run network checks skipped",
+        )
+        return checks, None
     existing: dict[NetworkStage, list[str]] = {"solved": [], "prepared": []}
     any_existing = False
     for entry in verify:
@@ -349,14 +370,14 @@ def _settle_completed(
     if picked is not None:
         stage, relpath = picked
         network_path = workdir / relpath
-        eur = get_profile("pypsa-eur")
+        profile = profile_for_url(project.workflow_url)
         checks.merge(
             check_network_asserts(
                 bundle,
                 network_path,
                 stage,
                 settings.knowledge_path,
-                eur.knowledge_model if eur else None,
+                profile.knowledge_model if profile else None,
             )
         )
         if _extraction_declared(bundle):
