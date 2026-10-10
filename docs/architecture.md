@@ -445,6 +445,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
+- `jobs.py`: Detached turn jobs: a turn runs on the agent, not on the request that began it.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
@@ -453,6 +454,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `policy_tools.py`: Policy registry tools over `agent.projections`.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
+- `push.py`: Push a turn's events to the api: numbered, batched and retried.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runs_tools.py`: The `runs` toolset: `diagnose_run` over the diagnostician, and `add_backend`.
 - `settings.py`: The agent service's own environment configuration.

@@ -13,7 +13,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from agent.context import TREE
-from agent.loop import turn_events, turn_sse
+from agent.loop import turn_events
 from agent.tools import agent
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import (
@@ -117,55 +117,6 @@ def _exec_request(
             stage="pre-bundle",
         ),
     )
-
-
-def _parse(events: list[str]) -> list[tuple[str, dict]]:
-    """Decode the SSE frames `turn_sse` emits for the HTTP service."""
-    parsed = []
-    for chunk in events:
-        lines = chunk.strip().splitlines()
-        name = lines[0].removeprefix("event: ")
-        data = json.loads(lines[1].removeprefix("data: "))
-        parsed.append((name, data))
-    return parsed
-
-
-# Per-run identifiers the `history` event carries from PydanticAI: they are
-# freshly minted on every run, so two independent runs never match on them.
-_VOLATILE_KEYS = frozenset({"timestamp", "run_id", "conversation_id"})
-
-
-def _stable(value: object) -> object:
-    """Drop the per-run identifier keys so two independent runs compare equal.
-
-    Everything else in the stream (event order, parts, tool ids, usage,
-    instructions) stays in the comparison; only the freshly minted per-run
-    identifiers are removed.
-    """
-    if isinstance(value, dict):
-        return {k: _stable(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
-    if isinstance(value, tuple):
-        return tuple(_stable(v) for v in value)
-    if isinstance(value, list):
-        return [_stable(v) for v in value]
-    return value
-
-
-@respx.mock
-async def test_turn_sse_frames_the_same_events() -> None:
-    # Pin TestModel to a single tool and mock its back channel: calling every
-    # exposed tool runs them concurrently, so their tool-result events arrive in
-    # a nondeterministic order that diverges between the two independent runs.
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
-    with agent.override(
-        model=TestModel(call_tools=["list_networks"], custom_output_text="hello")
-    ):
-        framed = [e async for e in turn_sse(_request())]
-        plain = [e async for e in turn_events(_request())]
-    assert all(chunk.endswith("\n\n") for chunk in framed)
-    assert _stable(_parse(framed)) == _stable(plain)
 
 
 @respx.mock
@@ -1108,34 +1059,6 @@ async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         [e async for e in turn_events(_exec_request(project), executor=executor)]
-
-    assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
-
-
-@respx.mock
-async def test_turn_sse_forwards_the_injected_executor(tmp_path: Path) -> None:
-    respx.get("http://app:8000/api/v1/agent/workdir/live-run").mock(
-        return_value=httpx.Response(
-            200,
-            json={"run_id": None, "status": None, "name": None, "cancellable": False},
-        )
-    )
-    project = ProjectDirInfo(
-        project_id="dead0000-0000-0000-0000-000000000000",
-        workflow_url="http://repo",
-        workdir=str(tmp_path),
-    )
-    executor = _RecordingExecutor()
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            args = json.dumps({"command": "echo hi"})
-            yield {0: DeltaToolCall(name="run_shell", json_args=args)}
-        else:
-            yield "done"
-
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_sse(_exec_request(project), executor=executor)]
 
     assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
 

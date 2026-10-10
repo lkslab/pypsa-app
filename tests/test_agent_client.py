@@ -1,5 +1,6 @@
 """Agent service SSE client."""
 
+import asyncio
 import json
 
 import httpx
@@ -8,9 +9,13 @@ import respx
 from pydantic_ai.models.test import TestModel
 
 import pypsa_app.backend.settings as settings_module
-from agent.title import title_agent
+from agent.tools import agent
 from agent_contract.schemas import TurnRequest
-from pypsa_app.backend.services.agent.client import request_title, stream_turn
+from pypsa_app.backend.services.agent.client import (
+    request_title,
+    start_agent_turn,
+    stream_turn,
+)
 from pypsa_app.backend.services.agent.errors import AgentServiceError
 
 SSE_BODY = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n\n'
@@ -108,12 +113,62 @@ def _title_payload() -> dict:
     }
 
 
-@pytest.mark.usefixtures("agent_asgi")
-async def test_request_title_runs_through_the_agent_titles_route() -> None:
-    with title_agent.override(model=TestModel(custom_output_text='"Storage Needs."')):
-        title = await request_title(_title_payload())
+@respx.mock
+async def test_start_agent_turn_posts_the_request_and_accepts_202() -> None:
+    route = respx.post("http://agent:8000/turns").mock(
+        return_value=httpx.Response(202, json={"accepted": True})
+    )
+    request = _turn_request()
+    await start_agent_turn(request)
+    assert json.loads(route.calls[0].request.content) == request.model_dump(mode="json")
 
-    assert title == "Storage Needs"
+
+@respx.mock
+async def test_start_agent_turn_unreachable_maps_to_503() -> None:
+    respx.post("http://agent:8000/turns").mock(side_effect=httpx.ConnectError("boom"))
+    with pytest.raises(AgentServiceError) as err:
+        await start_agent_turn(_turn_request())
+    assert err.value.status_code == 503
+
+
+@respx.mock
+async def test_start_agent_turn_timeout_maps_to_504() -> None:
+    respx.post("http://agent:8000/turns").mock(side_effect=httpx.ReadTimeout("slow"))
+    with pytest.raises(AgentServiceError) as err:
+        await start_agent_turn(_turn_request())
+    assert err.value.status_code == 504
+
+
+@pytest.mark.parametrize("status", [200, 500, 503], ids=["ok", "boom", "draining"])
+@respx.mock
+async def test_start_agent_turn_non_202_maps_to_502(status: int) -> None:
+    respx.post("http://agent:8000/turns").mock(
+        return_value=httpx.Response(status, text="nope")
+    )
+    with pytest.raises(AgentServiceError) as err:
+        await start_agent_turn(_turn_request())
+    assert err.value.status_code == 502
+
+
+@respx.mock
+@pytest.mark.usefixtures("agent_asgi")
+async def test_start_agent_turn_runs_through_the_asgi_agent() -> None:
+    """The real agent accepts the turn with 202 and the job pushes to the api."""
+    pushed = asyncio.Event()
+
+    def ack(request: httpx.Request) -> httpx.Response:
+        batch = json.loads(request.content)
+        if batch["final"]:
+            pushed.set()
+        top = batch["events"][-1]["seq"] if batch["events"] else 0
+        return httpx.Response(200, json={"acked_seq": top, "cancel": False})
+
+    route = respx.post("http://app/api/v1/agent/turns/m/push").mock(side_effect=ack)
+    with agent.override(model=TestModel(call_tools=[], custom_output_text="Hi")):
+        await start_agent_turn(_turn_request())
+        await asyncio.wait_for(pushed.wait(), 10)
+
+    assert route.calls.last.request.headers["authorization"] == "Bearer t"
 
 
 @respx.mock

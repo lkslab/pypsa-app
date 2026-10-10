@@ -98,6 +98,18 @@ class MonitorContext(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class TitlePlan(BaseModel):
+    """What the agent titles after a turn: a first title or a drift check."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["first", "drift"]
+    user_text: str
+    name_project: bool = False
+    # The drift check's input: the current title and the recent exchanges.
+    state: str | None = None
+
+
 class TurnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -118,6 +130,9 @@ class TurnRequest(BaseModel):
     backends: list[BackendInfo] = Field(default_factory=list)
     # True in local mode, where the user may register backends from chat.
     local_mode: bool = False
+    # The api's `agent_turn_timeout`, which the agent's job enforces.
+    timeout: float = 300.0
+    title: TitlePlan | None = None
 
     @model_validator(mode="after")
     def _check_roles(self) -> Self:

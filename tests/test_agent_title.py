@@ -1,13 +1,15 @@
 """clean_title's normalization rules, generate_title's truncation seam, and
-the POST /titles route."""
+title_turn's plans."""
+
+import logging
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-import agent.main as agent_main
+import agent.title as title_module
+from agent.decide import DecisionRequest, DecisionResponse, NoulAnswer
 from agent.title import (
     TITLE_INPUT_BUDGET,
     TitleRequest,
@@ -16,8 +18,9 @@ from agent.title import (
     generate_title,
     project_title_agent,
     title_agent,
+    title_turn,
 )
-from agent_contract.schemas import ModelConfig
+from agent_contract.schemas import ModelConfig, TitlePlan
 
 
 def _model_config() -> ModelConfig:
@@ -156,36 +159,85 @@ async def test_long_inputs_are_truncated_before_reaching_the_model() -> None:
     assert "a" * (TITLE_INPUT_BUDGET + 1) not in prompt
 
 
-def _title_body() -> dict[str, object]:
-    return {
-        "model": _model_config().model_dump(),
-        "user_text": "How much storage do we need?",
-        "assistant_text": "It depends on the resolution.",
+def _roles() -> dict[str, ModelConfig]:
+    return {"chat": _model_config()}
+
+
+def _failing_model() -> FunctionModel:
+    def boom(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        msg = "model down"
+        raise RuntimeError(msg)
+
+    return FunctionModel(boom)
+
+
+async def test_title_turn_first_names_the_session() -> None:
+    plan = TitlePlan(kind="first", user_text="How much storage do we need?")
+    with (
+        title_agent.override(model=TestModel(custom_output_text='"Storage Needs."')),
+        project_title_agent.override(model=_failing_model()),
+    ):
+        proposals = await title_turn(plan, _roles(), "It depends.")
+
+    assert proposals == {"session_title": "Storage Needs", "project_name": None}
+
+
+async def test_title_turn_first_with_project_names_both() -> None:
+    plan = TitlePlan(kind="first", user_text="Storage?", name_project=True)
+    with (
+        title_agent.override(model=TestModel(custom_output_text="Storage Needs")),
+        project_title_agent.override(
+            model=TestModel(custom_output_text="Storage Study")
+        ),
+    ):
+        proposals = await title_turn(plan, _roles(), "It depends.")
+
+    assert proposals == {
+        "session_title": "Storage Needs",
+        "project_name": "Storage Study",
     }
 
 
-def test_post_titles_returns_the_cleaned_title(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("p_yes", "retitled"), [(0.9, False), (0.95, True)], ids=["at-threshold", "above"]
+)
+async def test_title_turn_drift_retitles_only_above_the_threshold(
+    monkeypatch: pytest.MonkeyPatch, *, p_yes: float, retitled: bool
 ) -> None:
-    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
-    model = TestModel(custom_output_text='"Grid Expansion Costs."')
+    seen: list[DecisionRequest] = []
+
+    async def fake_decide(request: DecisionRequest) -> DecisionResponse:
+        seen.append(request)
+        return DecisionResponse(
+            answers={"drifted": NoulAnswer(type="noul", p_yes=p_yes, confidence=1.0)}
+        )
+
+    monkeypatch.setattr(title_module, "decide", fake_decide)
+    plan = TitlePlan(
+        kind="drift", user_text="Now wind?", state="Title: Solar\nuser: hi"
+    )
+    with title_agent.override(model=TestModel(custom_output_text="Wind Study")):
+        proposals = await title_turn(plan, _roles(), "x" * 3000)
+
+    assert (proposals is not None) is retitled
+    if proposals is not None:
+        assert proposals == {"session_title": "Wind Study", "project_name": None}
+    (request,) = seen
+    assert request.state.startswith("Title: Solar\nuser: hi\nassistant: xxx")
+    assert request.state.endswith("x" * 1500)
+    assert "x" * 1501 not in request.state
+
+
+async def test_title_turn_failure_returns_none_and_warns(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    plan = TitlePlan(kind="first", user_text="Storage?")
     with (
-        title_agent.override(model=model),
-        TestClient(agent_main.create_app()) as client,
+        title_agent.override(model=_failing_model()),
+        caplog.at_level(logging.WARNING, logger="agent.title"),
     ):
-        response = client.post("/titles", json=_title_body())
+        proposals = await title_turn(plan, _roles(), "x", session_id="sess-1")
 
-    assert response.status_code == 200
-    assert response.json() == {"title": "Grid Expansion Costs"}
-
-
-def test_post_titles_missing_assistant_text_is_422(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
-    body = _title_body()
-    del body["assistant_text"]
-    with TestClient(agent_main.create_app()) as client:
-        response = client.post("/titles", json=body)
-
-    assert response.status_code == 422
+    assert proposals is None
+    (record,) = [r for r in caplog.records if r.name == "agent.title"]
+    assert record.session_id == "sess-1"

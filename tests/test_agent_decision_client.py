@@ -1,15 +1,11 @@
-"""request_decision: against the real agent app (ASGI) and a mocked server URL."""
+"""request_decision against a mocked server URL."""
 
 from typing import Any
 
 import httpx
 import pytest
 import respx
-from pydantic_ai.messages import ModelMessage
-from pydantic_ai.models.function import AgentInfo, FunctionModel
-from pydantic_ai.models.test import TestModel
 
-from agent.decide import decision_agent
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.services.agent.client import request_decision
 from pypsa_app.backend.services.agent.errors import DecisionError
@@ -32,33 +28,6 @@ def _server(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         settings_module.settings, "agent_service_url", "http://agent:8000"
     )
-
-
-@pytest.mark.usefixtures("agent_asgi")
-async def test_returns_parsed_answers_over_the_agent() -> None:
-    with decision_agent.override(model=TestModel()):
-        out = await request_decision(_payload())
-    assert out["answers"]["stale"]["type"] == "noul"
-    assert out["cost"] is None
-
-
-@pytest.mark.usefixtures("agent_asgi")
-async def test_emulation_failure_maps_to_backend_error() -> None:
-
-    def boom(messages: list[ModelMessage], info: AgentInfo) -> Any:
-        msg = "model down"
-        raise RuntimeError(msg)
-
-    with decision_agent.override(model=FunctionModel(boom)):
-        with pytest.raises(DecisionError) as err:
-            await request_decision(_payload())
-    assert err.value.status_code == 502
-
-
-@pytest.mark.usefixtures("agent_asgi")
-async def test_invalid_payload_maps_to_backend_error() -> None:
-    with pytest.raises(DecisionError):
-        await request_decision({"state": "s"})
 
 
 @respx.mock
@@ -113,13 +82,4 @@ async def test_server_422_detail_does_not_echo_the_api_key() -> None:
     )
     with pytest.raises(DecisionError) as err:
         await request_decision(_payload())
-    assert "sk-secret" not in str(err.value)
-
-
-@pytest.mark.usefixtures("agent_asgi")
-async def test_invalid_payload_does_not_echo_the_api_key() -> None:
-    payload = _payload()
-    payload["model"] = {"kind": "bogus", "model": "m", "api_key": "sk-secret"}
-    with pytest.raises(DecisionError) as err:
-        await request_decision(payload)
     assert "sk-secret" not in str(err.value)

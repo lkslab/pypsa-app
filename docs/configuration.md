@@ -159,3 +159,4 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_VM_MAX_VMS_PER_USER` | Per-user cap on concurrently running tool-call VMs. | `2` | agent |
 | `AGENT_VM_ADMISSION_WAIT` | Seconds a tool call waits for a free VM admission slot before failing. | `30.0` | agent |
 | `AGENT_PARENT_PID` | Pid of the process that spawned the agent. Once set, the agent exits when its parent changes, so it never outlives the api. | - | agent |
+| `AGENT_DRAIN_GRACE` | Seconds a shutting-down agent waits for in-flight turns to finish before cancelling them, which must fit inside the container's stop grace period. | `25.0` | agent |
