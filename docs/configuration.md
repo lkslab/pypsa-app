@@ -14,8 +14,8 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | server |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
-| `DEFAULT_WORKFLOW` | Workflow the agent clones when a project has none: a catalog model id or an http(s) git URL. | `pypsa-eur` | both |
-| `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a catalog id always uses the catalog's pinned ref. | - | both |
+| `DEFAULT_WORKFLOW` | Workflow the agent clones when a project has none: a profiled model id or an http(s) git URL. | `pypsa-eur` | both |
+| `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a profiled id always uses the profile's pinned ref. | - | both |
 | `KNOWLEDGE_DIR` | Directory to read the assistant's knowledge base from instead of the bundled tree, e.g. a local zygon-knowledge checkout. Read in place, cards are re-read on every call. | - | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
 
@@ -75,7 +75,6 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RUN_RUNTIME` | The confinement a run executes under on the worker: 'disabled' refuses to launch runs at all, 'unsafe-process' runs them unconfined on the worker's host, 'microvm' runs them in an ephemeral microVM. Local mode always resolves to 'unsafe-process' (see resolved_run_runtime). | `disabled` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `BACKENDS_FILE` | Path to a YAML file declaring compute backends. Defaults to backends.yaml under data_dir. | - | both |
-| `WORKFLOW_DEFAULT_CONFIG` | Workflow-relative path of the stock default config used for semantic config diffs. | `config/config.default.yaml` | server |
 
 ## Agent
 

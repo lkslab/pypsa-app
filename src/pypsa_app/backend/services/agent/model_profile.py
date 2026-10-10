@@ -1,10 +1,8 @@
-"""The app-owned execution profile a bundle run uses to invoke a model.
+"""Generic mechanics of a bundle run's targets, verify networks and config.
 
-A profile names the snakemake targets a bundle run builds, the networks the
-post-run checks verify, and the base config overlay every bundle run starts
-from. Only pypsa-eur has one. Target and verify entries are `{dotted.key}`
-templates rendered against the effective config, the config the workflow will
-actually see once the workdir's own files and the overlay are layered.
+Target and verify entries are `{dotted.key}` templates rendered against the
+effective config (workdir files plus overlay). Without a profile the base
+lists are empty, so only an invocation's own entries count.
 """
 
 from __future__ import annotations
@@ -13,73 +11,28 @@ import re
 from typing import TYPE_CHECKING, Any
 
 import yaml
-from pydantic import BaseModel
 
 from pypsa_app.backend.errors import DomainError
-
-# Eager, not under TYPE_CHECKING: ModelProfile is a pydantic model that
-# resolves its field annotations at class-definition time.
-from pypsa_app.backend.referee.bundle import ModelName, VerifyStage  # noqa: TC001
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from pypsa_app.backend.referee.bundle import Invocation
+    from pypsa_app.backend.workflows.profile import (
+        ConfigLayout,
+        VerifyStage,
+        WorkflowProfile,
+    )
 
 _PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_.]+)\}")
 _MISSING = object()
 
-COMPOSED = "resources/{run_dir}networks/composed_{planning_horizons}.nc"
-SOLVED = "results/{run_dir}networks/solved_{planning_horizons}.nc"
-
-
-def run_dir(run: Mapping[str, Any]) -> str:
-    """The run directory segment pypsa-eur's `get_rdir` builds: the optional
-    `prefix/` then the optional `name/`, so empty parts leave no empty segment.
-    (A scenario-enabled run's `{run}` wildcard is not resolvable here, so its
-    name stands in.)
-    """
-    name = run.get("name") or ""
-    rdir = f"{name}/" if name else ""
-    prefix = run.get("prefix") or ""
-    return f"{prefix}/{rdir}" if prefix else rdir
-
 
 class ProfileError(DomainError):
-    """A model profile could not be found or rendered."""
+    """A target or verify template could not be rendered."""
 
     status_code = 422
-
-
-class ModelProfile(BaseModel):
-    """One model's execution profile."""
-
-    model: ModelName
-    targets: list[str]
-    verify: dict[VerifyStage, str]
-    base_config: dict[str, Any]
-
-
-PROFILES: dict[ModelName, ModelProfile] = {
-    "pypsa-eur": ModelProfile(
-        model="pypsa-eur",
-        targets=[COMPOSED, SOLVED],
-        verify={"prepared": COMPOSED, "solved": SOLVED},
-        base_config={
-            "solving": {"solver": {"name": "highs", "options": "highs-default"}}
-        },
-    ),
-}
-
-
-def profile_for(model: ModelName) -> ModelProfile:
-    """The model's profile, `ProfileError` for a model without one."""
-    profile = PROFILES.get(model)
-    if profile is None:
-        msg = "Bundle runs support pypsa-eur only"
-        raise ProfileError(msg)
-    return profile
 
 
 def deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
@@ -93,28 +46,22 @@ def deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str,
     return out
 
 
-def effective_config(workdir: Path, overlay_text: str) -> dict[str, Any]:
+def _first_present(workdir: Path, candidates: Sequence[str]) -> Path | None:
+    return next((p for c in candidates if (p := workdir / c).is_file()), None)
+
+
+def effective_config(
+    workdir: Path, overlay_text: str, layout: ConfigLayout
+) -> dict[str, Any]:
     """The config a workflow run in `workdir` will actually see, layered the
-    way snakemake layers it: `config.default.yaml` (fallback root-level),
-    then the installed `config.yaml` (fallback root-level) when present,
-    then the overlay.
+    way snakemake layers it: the first present default, then the first
+    present installed config, then the overlay.
     """
     cfg: dict[str, Any] = {}
-    for candidate in (
-        workdir / "config" / "config.default.yaml",
-        workdir / "config.default.yaml",
-    ):
-        if candidate.is_file():
-            cfg = yaml.safe_load(candidate.read_text()) or {}
-            break
-    installed = next(
-        (
-            p
-            for p in (workdir / "config" / "config.yaml", workdir / "config.yaml")
-            if p.is_file()
-        ),
-        None,
-    )
+    default = _first_present(workdir, layout.defaults)
+    if default is not None:
+        cfg = yaml.safe_load(default.read_text()) or {}
+    installed = _first_present(workdir, layout.installed)
     if installed is not None:
         cfg = deep_merge(cfg, yaml.safe_load(installed.read_text()) or {})
     return deep_merge(cfg, yaml.safe_load(overlay_text) or {})
@@ -129,17 +76,27 @@ def _deep_get(cfg: Mapping[str, Any], dotted: str) -> Any:
     return node
 
 
-def render_templates(templates: Sequence[str], cfg: Mapping[str, Any]) -> list[str]:
+def _run_dir(cfg: Mapping[str, Any], keys: Sequence[str]) -> str:
+    """Each non-empty value at `keys`, joined with a trailing `/`."""
+    parts = (_deep_get(cfg, key) for key in keys)
+    return "".join(f"{part}/" for part in parts if part not in (_MISSING, None, ""))
+
+
+def render_templates(
+    templates: Sequence[str],
+    cfg: Mapping[str, Any],
+    run_dir_keys: Sequence[str] = (),
+) -> list[str]:
     """Expand `{dotted.key}` placeholders against `cfg`, plus the derived
-    `{run_dir}` (see `run_dir`).
+    `{run_dir}` (see `_run_dir`) when `run_dir_keys` is non-empty.
 
     A single-element list collapses to its element, a multi-element list fans
     out one rendered path per element, cross-producting when several
     placeholders in one template are lists. Order is template order, then
     list order per placeholder. A missing key raises `ProfileError` naming it.
     """
-    run = cfg.get("run")
-    cfg = {**cfg, "run_dir": run_dir(run if isinstance(run, dict) else {})}
+    if run_dir_keys:
+        cfg = {**cfg, "run_dir": _run_dir(cfg, run_dir_keys)}
     out: list[str] = []
     for template in templates:
         out.extend(_render_one(template, cfg))
@@ -186,18 +143,22 @@ def deep_set(mapping: dict[str, Any], dotted_key: str, value: Any) -> None:
 _VERIFY_STAGE_ORDER: tuple[VerifyStage, ...] = ("prepared", "solved")
 
 
-def run_targets(profile: ModelProfile, invocation: Invocation | None) -> list[str]:
+def run_targets(
+    profile: WorkflowProfile | None, invocation: Invocation | None
+) -> list[str]:
     """Target templates, the invocation's when it overrides them, else the
-    profile's own extended by `extra_targets`. Extending is the default.
+    profile's own (none without a profile) extended by `extra_targets`.
+    Extending is the default.
     """
     if invocation is not None and invocation.targets is not None:
         return list(invocation.targets)
     extra = list(invocation.extra_targets) if invocation is not None else []
-    return list(profile.targets) + extra
+    base = list(profile.run.targets) if profile is not None else []
+    return base + extra
 
 
 def verify_pairs(
-    profile: ModelProfile, invocation: Invocation | None
+    profile: WorkflowProfile | None, invocation: Invocation | None
 ) -> list[tuple[str, str]]:
     """(stage, template) pairs to verify, the profile's verify networks in
     `("prepared", "solved")` order by default, replaced wholesale by the
@@ -209,10 +170,9 @@ def verify_pairs(
     if invocation is not None and invocation.replace_verify_networks is not None:
         base = [(vn.stage, vn.path) for vn in invocation.replace_verify_networks]
     else:
+        verify = profile.run.verify if profile is not None else {}
         base = [
-            (stage, profile.verify[stage])
-            for stage in _VERIFY_STAGE_ORDER
-            if stage in profile.verify
+            (stage, verify[stage]) for stage in _VERIFY_STAGE_ORDER if stage in verify
         ]
     extra = (
         [(vn.stage, vn.path) for vn in invocation.verify_networks]
@@ -223,15 +183,11 @@ def verify_pairs(
 
 
 __all__ = [
-    "PROFILES",
-    "ModelProfile",
     "ProfileError",
     "deep_merge",
     "deep_set",
     "effective_config",
-    "profile_for",
     "render_templates",
-    "run_dir",
     "run_targets",
     "verify_pairs",
 ]

@@ -488,7 +488,12 @@ _GLPK_DEVIATION = {
 }
 
 
-def _make_config_repo(tmp_path, *, with_default: bool = True) -> str:
+def _make_config_repo(
+    tmp_path,
+    *,
+    with_default: bool = True,
+    default_path: str = "config/config.default.yaml",
+) -> str:
     """A local repo whose committed tree carries a stock default config."""
     repo = tmp_path / "cfg-origin"
     repo.mkdir()
@@ -504,20 +509,29 @@ def _make_config_repo(tmp_path, *, with_default: bool = True) -> str:
     g("init", "-b", "master")
     (repo / "Snakefile").write_text("rule all:\n    input: []\n")
     if with_default:
-        (repo / "config").mkdir()
-        (repo / "config" / "config.default.yaml").write_text(_STOCK_DEFAULT)
+        target = repo / default_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(_STOCK_DEFAULT)
     g("add", "-A")
     g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "init")
     return str(repo)
 
 
-def _cloned_config_project(db, tmp_path, *, with_default: bool = True) -> uuid.UUID:
+def _cloned_config_project(
+    db,
+    tmp_path,
+    *,
+    with_default: bool = True,
+    default_path: str = "config/config.default.yaml",
+) -> uuid.UUID:
     """A project cloned from a repo whose pin carries the stock default config."""
     project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
-    repo = _make_config_repo(tmp_path, with_default=with_default)
+    repo = _make_config_repo(
+        tmp_path, with_default=with_default, default_path=default_path
+    )
     clone_workflow(project_id, repo, "master")
     return project_id
 
@@ -557,6 +571,18 @@ def test_run_deviations_returns_only_changed_keys(app: FastAPI, db, tmp_path) ->
     assert re.fullmatch(r"[0-9a-f]{40}", body["base_sha"])
     assert body["configfile"] == "config/mine.yaml"
     assert body["default_config_path"] == "config/config.default.yaml"
+    assert body["deviations"] == [_GLPK_DEVIATION]
+
+
+def test_run_deviations_find_a_root_level_default(app: FastAPI, db, tmp_path) -> None:
+    project_id = _cloned_config_project(
+        db, tmp_path, default_path="config.default.yaml"
+    )
+    run_id = _add_run(project_id, config_snapshot=_GLPK_SNAPSHOT)
+    client = TestClient(app)
+
+    body = client.get(f"/runs/{run_id}/config/deviations").json()
+    assert body["default_config_path"] == "config.default.yaml"
     assert body["deviations"] == [_GLPK_DEVIATION]
 
 
