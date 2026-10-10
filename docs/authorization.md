@@ -74,8 +74,8 @@ zero projects, same as any other action that doesn't itself create one.
 
 The assistant calls the API with a bearer credential minted per turn: one user, one
 project, one turn. It resolves to that user's role on that project and is honored
-only by public routes marked `SCOPED_CREDENTIAL_ROUTE`; every other route refuses it
-with 403, and an invalid bearer never falls back to a cookie. The full model,
+only by public routes marked `SCOPED_CREDENTIAL_ROUTE`; every other public route that
+resolves a user refuses it with 403, and an invalid bearer never falls back to a cookie. The full model,
 including the private backchannel routes, is in [threat-model.md](threat-model.md).
 
 ## Deleting a user

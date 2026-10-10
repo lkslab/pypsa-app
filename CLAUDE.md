@@ -397,6 +397,7 @@ In local mode auth is off and no auth header is needed; in server mode log in th
 
 ```bash
 # Example: validation run on the local backend, after cloning the project's workflow
+# (server mode: log in first, `curl -c cookies.txt -X POST .../api/v1/auth/login ...`)
 curl -X POST http://localhost:8000/api/v1/projects/<project-uuid>/workflow \
   -H "Accept: application/json" \
   -b cookies.txt \
@@ -405,6 +406,7 @@ curl -X POST http://localhost:8000/api/v1/projects/<project-uuid>/workflow \
 # poll GET /api/v1/projects/<project-uuid>/workflow until status is "ready"
 curl -X POST http://localhost:8000/api/v1/runs/ \
   -H "Accept: application/json" \
+  -b cookies.txt \
   -H "Content-Type: application/json" \
   -d '{"project_id": "<project-uuid>", "configfile": "config/test/config.validator.yaml", "backend_id": "<backend-uuid>"}'
 ```

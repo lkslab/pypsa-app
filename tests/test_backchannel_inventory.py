@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import iter_route_contexts
 
-from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.settings import Settings
 
@@ -44,26 +44,20 @@ def server_app() -> FastAPI:
             backends_file=str(backends),
             agent_service_url="http://agent:8000",
             agent_app_url="http://api:8000",
-            agent_service_secret="dummy-inventory-secret",  # noqa: S106
-            session_secret_key="dummy-inventory-secret",  # noqa: S106
+            agent_service_secret="dummy-inventory-secret",
+            session_secret_key="dummy-inventory-secret",
         )
         return create_app(settings)
 
 
 def _mounted_backchannel(app: FastAPI) -> list:
     """Effective route contexts whose endpoint lives in the backchannel package."""
-    found = []
-    for route in app.routes:
-        contexts = getattr(route, "effective_route_contexts", None)
-        if contexts is None:
-            continue
-        found.extend(
-            c
-            for c in contexts()
-            if c.endpoint is not None
-            and c.endpoint.__module__.startswith(BACKCHANNEL_MODULE)
-        )
-    return found
+    return [
+        c
+        for c in iter_route_contexts(app.routes)
+        if c.endpoint is not None
+        and c.endpoint.__module__.startswith(BACKCHANNEL_MODULE)
+    ]
 
 
 def _documented_routes() -> set[tuple[str, str]]:
@@ -106,7 +100,6 @@ def test_no_backchannel_route_is_scoped_credential_marked(
         c.path
         for c in _mounted_backchannel(server_app)
         if (c.openapi_extra or {}).get("x-scoped-credential")
-        == SCOPED_CREDENTIAL_ROUTE["x-scoped-credential"]
     ]
     assert not marked, (
         f"Backchannel routes carry the scoped-credential marker: {marked}. "
