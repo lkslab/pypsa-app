@@ -604,7 +604,7 @@ def _check_cross_keys(
         return
     if is_all(countries):
         floor = profile.specs.min_nodes_all_countries if profile else None
-        if profile is not None and floor is not None and nodes < floor:
+        if profile and floor is not None and nodes < floor:
             verdict.fail(
                 "nodes-below-countries",
                 f"spatial_resolution = {nodes} but countries = all: "

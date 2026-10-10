@@ -134,6 +134,11 @@ def gate_bundle(session: AgentSession) -> Bundle:
     Raises `BundleError` joining every failing check's fail lines. Nothing is
     written or dispatched here.
     """
+    return _gate(session)[0]
+
+
+def _gate(session: AgentSession) -> tuple[Bundle, WorkflowProfile | None]:
+    """`gate_bundle`, plus the profile it resolved from the project's workflow."""
     project = session.project
     sdir = session_dir(project, session.id)
     text = read_artifact(session, "bundle.yaml")
@@ -194,7 +199,7 @@ def gate_bundle(session: AgentSession) -> Bundle:
     if verdict.failed:
         raise BundleError(verdict.fail_lines())
 
-    return bundle
+    return bundle, profile
 
 
 def build_run_spec(session: AgentSession) -> BundleRunSpec:
@@ -204,17 +209,20 @@ def build_run_spec(session: AgentSession) -> BundleRunSpec:
     means a target or verify template names a key absent from the effective
     config, not a bundle-gate failure.
     """
-    bundle = gate_bundle(session)
+    bundle, profile = _gate(session)
     project = session.project
-    profile = profile_for_url(project.workflow_url)
-    overlay = deepcopy(profile.run.base_config) if profile is not None else {}
+    overlay: dict[str, Any] = {}
+    layout = GENERIC_CONFIG
+    run_dir_keys: tuple[str, ...] = ()
+    if profile is not None:
+        overlay = deepcopy(profile.run.base_config)
+        layout = profile.config
+        run_dir_keys = profile.run.run_dir
     for _addr, change in fold(bundle):
         if isinstance(change, ConfigChange):
             deep_set(overlay, change.payload.key, change.payload.value)
     config_text = yaml.safe_dump(overlay)
 
-    layout = profile.config if profile is not None else GENERIC_CONFIG
-    run_dir_keys = profile.run.run_dir if profile is not None else ()
     cfg = effective_config(project_dir(project), config_text, layout)
     targets = render_templates(
         run_targets(profile, bundle.invocation), cfg, run_dir_keys

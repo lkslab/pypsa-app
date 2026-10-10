@@ -184,8 +184,9 @@ hub.
 ### Retrieved inputs stay on the cluster
 
 A workflow's profile (`backend/workflows/profiles/<id>.yaml`) declares the directories it
-retrieves into rather than versions (`data/` and `cutouts/` for pypsa-eur), and the cluster owns what lands there. The workflow
-is found by matching the basename of the workdir's `origin` remote against the profiles,
+retrieves into rather than versions (`data/` and `cutouts/` for pypsa-eur), and the
+cluster owns what lands there. The workflow is found by matching the basename of the
+workdir's `origin` remote against the profiles,
 so upstream and a fork both match.
 
 - The pull excludes those roots outright, ahead of any `pull` allowlist, so a requested

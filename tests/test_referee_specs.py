@@ -616,9 +616,9 @@ def test_a_profiled_key_still_type_checks_without_a_profile(tmp_path: Path) -> N
 
 def test_cross_key_rules_stay_quiet_unprofiled(tmp_path: Path) -> None:
     text = GOOD_SPECS.replace("value: [2040]", "value: [2030, 2040]").replace(
-        "value: all", "value: all"
+        "value: [DE]", "value: all"
     )
-    _write(tmp_path, text.replace("value: [DE]", "value: all"))
+    _write(tmp_path, text)
 
     codes = _fail_codes(check_specs(tmp_path, "pre-bundle", None))
 

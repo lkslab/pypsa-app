@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     default_workflow: str = Field(
         default="pypsa-eur",
         description=(
-            "Workflow the agent clones when a project has none: a catalog "
+            "Workflow the agent clones when a project has none: a profiled "
             "model id or an http(s) git URL."
         ),
         json_schema_extra={"category": "Application"},
@@ -93,8 +93,8 @@ class Settings(BaseSettings):
     default_workflow_ref: str | None = Field(
         default=None,
         description=(
-            "Ref used only when default_workflow is a raw URL; a catalog id "
-            "always uses the catalog's pinned ref."
+            "Ref used only when default_workflow is a raw URL; a profiled id "
+            "always uses the profile's pinned ref."
         ),
         json_schema_extra={"category": "Application"},
     )

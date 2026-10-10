@@ -310,8 +310,8 @@ coverage checked before any table query, so a study's Policy Context section cit
 rules instead of the model's memory.
 
 Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per model. That file
-is the catalog entry plus the result-path templates and specs rules. Adding a profiled model is a
-new YAML file. A workflow without one runs with generic bundle and referee behavior.
+is the repo pin and retrieved inputs plus the result-path templates and specs rules.
+Adding a profiled model is a new YAML file. A workflow without one runs with generic bundle and referee behavior.
 
 ### Frontend (`frontend/app/`)
 

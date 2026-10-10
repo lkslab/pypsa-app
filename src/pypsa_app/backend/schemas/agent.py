@@ -424,7 +424,7 @@ class AgentNetworkQueryResponse(BaseModel):
 class AgentWorkflowClone(BaseModel):
     """Clone ``workflow`` at ``ref`` into the session project's workdir.
 
-    ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+    ``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous
     since a URL has a scheme). A null value falls back to the app's default
     workflow.
     """

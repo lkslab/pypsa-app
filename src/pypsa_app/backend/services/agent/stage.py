@@ -14,7 +14,7 @@ from sqlalchemy import select
 from pypsa_app.backend.kernel.workdir import session_dir
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.referee.specs import check_specs
-from pypsa_app.backend.workflows.profile import profile_for_url
+from pypsa_app.backend.services.projects.workflow import effective_profile
 
 if TYPE_CHECKING:
     import uuid
@@ -60,7 +60,7 @@ def session_stage(db: Session, session: AgentSession) -> Stage:
     if not check_specs(
         session_dir(session.project, session.id),
         "pre-bundle",
-        profile_for_url(session.project.workflow_url),
+        effective_profile(session.project),
     ).failed:
         return "pre-bundle"
     return "scoping"

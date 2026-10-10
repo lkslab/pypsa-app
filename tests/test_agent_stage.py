@@ -151,6 +151,14 @@ def test_profiled_project_needs_the_profiled_keys_for_pre_bundle(
     assert session_stage(db, session) == "scoping"
 
 
+def test_a_project_without_a_workflow_needs_the_default_profiles_keys(
+    db: Session,
+) -> None:
+    _, project, session = _session(db, None)
+    _write_specs(project, session, _CORE_SPECS)
+    assert session_stage(db, session) == "scoping"
+
+
 def test_passing_specs_is_pre_bundle(db: Session) -> None:
     _, project, session = _session(db)
     _write_specs(project, session, GOOD_SPECS)

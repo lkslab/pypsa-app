@@ -67,6 +67,12 @@ iterations:
 """
 
 
+def _message_text(message: dict[str, Any]) -> str:
+    return "".join(
+        part["text"] for part in message["parts"]["parts"] if part["type"] == "text"
+    )
+
+
 def test_an_unprofiled_workflow_runs_a_study_to_a_passing_verdict(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
@@ -104,20 +110,31 @@ def test_an_unprofiled_workflow_runs_a_study_to_a_passing_verdict(
 
     deadline = time.monotonic() + RUN_TIMEOUT
     verdict: str | None = None
+    resumed_message: dict[str, Any] | None = None
     while time.monotonic() < deadline:
         listed = api.get(f"/api/v1/agent/sessions/{session_id}/messages")
         assert listed.status_code == 200, listed.text
-        for message in listed.json():
-            text = "".join(
-                part["text"]
-                for part in message["parts"]["parts"]
-                if part["type"] == "text"
+        messages = listed.json()
+        for index, message in enumerate(messages):
+            text = _message_text(message)
+            if "Bundle verdict:" not in text:
+                continue
+            verdict = text
+            resumed_message = next(
+                (m for m in messages[index + 1 :] if m["role"] == "assistant"), None
             )
-            if "Bundle verdict:" in text:
-                verdict = text
-        if verdict is not None:
+            break
+        if (
+            verdict is not None
+            and resumed_message is not None
+            and resumed_message["status"] != "streaming"
+        ):
             break
         time.sleep(POLL_INTERVAL)
 
     assert verdict is not None, f"no bundle verdict in session {session_id}"
+    assert resumed_message is not None, (
+        f"no assistant message followed the verdict in session {session_id}"
+    )
+    assert resumed_message["status"] != "streaming", resumed_message
     assert "Bundle verdict: pass" in verdict, verdict

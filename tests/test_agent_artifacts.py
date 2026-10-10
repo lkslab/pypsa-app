@@ -163,6 +163,22 @@ def test_specs_scaffold_differs_between_profiled_and_unprofiled_projects(
     assert flag not in scaffolds[1].split("countries", 1)[1].splitlines()[0]
 
 
+def test_specs_scaffold_before_the_clone_takes_the_default_profile(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    project.workflow_url = None
+    db.commit()
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    content = _get(agent_client, token, "specs.yaml").json()["content"]
+
+    flag = "REQUIRED before BUNDLE READY"
+    assert flag in content.split("countries", 1)[1].splitlines()[0]
+
+
 def test_get_missing_bundle_is_422(agent_client: TestClient, db: Session) -> None:
     user = add_user(db)
     project = _add_project(db, user)
