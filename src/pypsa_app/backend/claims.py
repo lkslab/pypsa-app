@@ -7,23 +7,24 @@ its serialised writers keep a claim single-winner anyway.
 
 import enum
 import uuid
-from datetime import timedelta
-from typing import ClassVar
+from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import ColumnElement, DateTime, Select, or_, select, text, update
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import InstrumentedAttribute, Session
 from sqlalchemy.sql.expression import FunctionElement
+from sqlalchemy.sql.type_api import TypeEngine
 from sqlalchemy.sql.visitors import InternalTraversal
 
 
-class db_now(FunctionElement[object]):  # noqa: N801 - reads as a SQL function
+class db_now(FunctionElement[datetime]):  # noqa: N801 - reads as a SQL function
     """Naive UTC from the database clock, shifted by ``offset``."""
 
-    type = DateTime()
+    type: TypeEngine[datetime] = DateTime()
     inherit_cache = True
     # Part of the cache key, or a cached statement replays the first offset.
-    _traverse_internals: ClassVar[list[tuple[str, InternalTraversal]]] = [
+    _traverse_internals: list[tuple[str, InternalTraversal]] = [  # noqa: RUF012
         ("seconds", InternalTraversal.dp_plain_obj)
     ]
 
@@ -45,7 +46,7 @@ def _db_now_default(element: db_now, compiler: object, **kw: object) -> str:
     return f"strftime('%Y-%m-%d %H:%M:%f', 'now', '{element.seconds:+f} seconds')"
 
 
-def claim[S: Select](stmt: S) -> S:
+def claim[S: Select[Any]](stmt: S) -> S:
     """Lock the selected rows, skipping those another transaction holds.
 
     On SQLite ``FOR UPDATE`` compiles away: there is a single writer at a time,

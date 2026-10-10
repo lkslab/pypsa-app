@@ -200,6 +200,15 @@ async def _stop_liveness(task: asyncio.Task[None]) -> None:
     liveness.deregister()
 
 
+async def _abort_boot(
+    app: FastAPI, settings: Settings, heartbeat_task: asyncio.Task[None]
+) -> None:
+    """Undo what a failed boot started: the heartbeat, its row, the local agent."""
+    await _stop_liveness(heartbeat_task)
+    if settings.is_local:
+        await stop_local_agent(app)
+
+
 def _make_lifespan(
     settings: Settings,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
@@ -221,7 +230,6 @@ def _make_lifespan(
             )
 
         _prepare_database(settings)
-        heartbeat_task = _start_liveness()
         _start_auth(settings)
 
         # A limiter that cannot count is a limiter that does not limit, so a
@@ -247,6 +255,7 @@ def _make_lifespan(
         if healed_reports:
             logger.info("Healed %d orphaned report run(s) to error", healed_reports)
 
+        heartbeat_task = _start_liveness()
         try:
             await _start_agent_endpoint(app, settings)
             await _sync_backend_registry(app, settings)
@@ -285,8 +294,7 @@ def _make_lifespan(
 
             yield
         except BaseException:
-            if settings.is_local:
-                await stop_local_agent(app)
+            await _abort_boot(app, settings, heartbeat_task)
             raise
 
         logger.info("Shutting down PyPSA Web App API")

@@ -16,8 +16,6 @@ from pypsa_app.backend.claims import (
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Instance
 
-pytestmark = pytest.mark.xdist_group("postgres")
-
 N = 6
 
 

@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import timedelta
 
-from sqlalchemy import ColumnElement, Select, and_, delete, or_, select, update
+from sqlalchemy import ColumnElement, Select, delete, or_, select, update
 
 from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
@@ -123,6 +123,4 @@ def owner_gone(column: ColumnElement[uuid.UUID | None]) -> ColumnElement[bool]:
     NULL is spelled out: ``NOT IN`` is NULL (not true) for a NULL operand, so it
     would drop exactly the unowned rows.
     """
-    return or_(
-        column.is_(None), and_(column.is_not(None), column.not_in(live_instance_ids()))
-    )
+    return or_(column.is_(None), column.not_in(live_instance_ids()))
