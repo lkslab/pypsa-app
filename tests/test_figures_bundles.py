@@ -433,3 +433,21 @@ def test_get_project_figures_of_unknown_id_is_404(
     )
 
     assert r.status_code == 404
+
+
+def test_post_project_figures_stores_the_canonical_path_once(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    network = add_network(project)
+    token, _session = mint_turn(db, user, project)
+
+    r = _create(agent_client, token, networks=[f"./{network}", network])
+
+    assert r.status_code == 201, r.text
+    got = agent_client.get(
+        f"{AGENT_PREFIX}/project-figures/{r.json()['figure_id']}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert got.json()["meta"]["networks"] == [{"path": network, "missing": False}]

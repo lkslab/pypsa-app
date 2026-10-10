@@ -10,7 +10,14 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.kernel.workdir import session_dir
-from pypsa_app.backend.models import AgentSession, Project, Run, RunStatus, User
+from pypsa_app.backend.models import (
+    AgentSession,
+    Project,
+    Run,
+    RunStatus,
+    User,
+    utcnow,
+)
 from pypsa_app.backend.settings import settings
 from tests.helpers.agent import mint_turn
 from tests.helpers.networks import add_network
@@ -172,3 +179,54 @@ def test_close_study_needs_an_editor(app: FastAPI, db: Session) -> None:
     authenticate_as(app, viewer)
 
     assert _close(app, project, run.id).status_code == 403
+
+
+def test_close_study_missing_specs_file_is_refused_without_scaffolding(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    project, session = _study_session(db, owner, add_project(db, owner))
+    run = _bundle_run(db, project, session)
+    authenticate_as(app, owner)
+
+    res = _close(app, project, run.id)
+
+    assert res.status_code == 409
+    assert not (session_dir(project, session.id) / "specs.yaml").exists()
+
+
+def test_a_turn_that_loaded_study_before_a_close_persists_without_it(
+    app: FastAPI, db: Session
+) -> None:
+    from datetime import timedelta
+
+    from pypsa_app.backend.services.agent.skills import record_loads
+
+    owner = add_user(db)
+    project, session = _study_session(db, owner, add_project(db, owner))
+    session.skills = []
+    db.commit()
+    network = add_network(project)
+    _settle(project, session, network)
+    run = _bundle_run(db, project, session)
+    authenticate_as(app, owner)
+    started = utcnow() - timedelta(seconds=5)
+    parts = [
+        {
+            "type": "tool-call",
+            "name": "load_skill",
+            "args": {"skill": "study"},
+            "summary": "{}",
+        }
+    ]
+
+    assert _close(app, project, run.id).status_code == 204
+    record_loads(db, session.id, parts, started)
+    db.commit()
+
+    db.expire_all()
+    assert db.get(AgentSession, session.id).skills == []
+    # A later turn loading it again is not blocked by the earlier close.
+    record_loads(db, session.id, parts, utcnow() + timedelta(seconds=5))
+    db.commit()
+    assert db.get(AgentSession, session.id).skills == ["study"]

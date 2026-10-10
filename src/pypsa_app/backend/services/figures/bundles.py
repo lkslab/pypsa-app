@@ -12,6 +12,7 @@ import re
 import uuid
 from collections.abc import Iterable
 from datetime import datetime
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from uuid import UUID
 
@@ -120,13 +121,15 @@ def resolve_figure_networks(
     """The networks a figure bundle cites, checked against the project.
 
     An empty list is the "custom" sentinel for a figure with no source
-    network; otherwise 404 unless every path names a ready network.
+    network; otherwise 404 unless every path names a ready network. Each path
+    is stored in its canonical project-relative spelling, duplicates dropped.
     """
     if not paths:
         return "custom"
-    for path in paths:
+    canonical = list(dict.fromkeys(PurePosixPath(path).as_posix() for path in paths))
+    for path in canonical:
         require_network(project, path)
-    return paths
+    return canonical
 
 
 def figure_meta_response(project: "Project", meta: FigureMeta) -> FigureMetaResponse:

@@ -1,16 +1,28 @@
 """The session's loaded-skill set: written when a turn persists or a study closes."""
 
 import json
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from agent_contract.skills import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import AgentSession, Project, Run, RunStatus
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentSession,
+    Project,
+    Run,
+    RunStatus,
+    utcnow,
+)
 from pypsa_app.backend.referee.specs import settled_value
-from pypsa_app.backend.services.agent.artifacts import read_artifact
+from pypsa_app.backend.services.agent.artifacts import (
+    ArtifactNotFoundError,
+    peek_artifact,
+)
 from pypsa_app.backend.services.networks.store import optional_network
 
 
@@ -39,8 +51,9 @@ class SolvedNetworkMissingError(DomainError):
 
     def __init__(self) -> None:
         super().__init__(
-            "specs.yaml must settle solved_network to the record path of a ready "
-            "network in this project before the study can close"
+            "specs.yaml must settle solved_network to the project-relative path of "
+            "a ready network, as the networks listing shows it, before the study "
+            "can close"
         )
 
 
@@ -70,20 +83,61 @@ def loaded_skills(parts: list[dict[str, Any]]) -> set[str]:
     return loaded
 
 
-def record_loads(session: AgentSession, parts: list[dict[str, Any]]) -> None:
-    """Union the turn's loads into the row's current skills. Caller commits."""
+def _locked_session(db: Session, session_id: UUID) -> AgentSession | None:
+    """The session row, re-read under a row lock so skill writers serialise."""
+    return db.scalars(
+        select(AgentSession)
+        .where(AgentSession.id == session_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+
+
+def record_loads(
+    db: Session,
+    session_id: UUID,
+    parts: list[dict[str, Any]],
+    turn_started: datetime,
+) -> None:
+    """Union the turn's loads into the session's current skills. Caller commits.
+
+    Re-reads the row under a lock, and leaves `study` out when a close landed
+    after the turn began: the close wins over the turn's earlier load.
+    """
+    session = _locked_session(db, session_id)
+    if session is None:
+        return
     loaded = loaded_skills(parts)
+    if session.study_closed_at is not None and session.study_closed_at >= turn_started:
+        loaded.discard(STUDY_SKILL)
     if loaded - set(session.skills):
         session.skills = sorted(set(session.skills) | loaded)
+
+
+def turn_started_at(db: Session, message_id: UUID) -> datetime | None:
+    """When the turn's message row was created, or None once it is gone."""
+    message = db.get(AgentMessage, message_id)
+    return message.created_at if message is not None else None
 
 
 def close_study(db: Session, run: Run) -> None:
     """Drop the study skill from a bundle run's session. Caller commits."""
     if run.kind != "bundle" or run.agent_session_id is None:
         return
-    session = db.get(AgentSession, run.agent_session_id)
-    if session is not None and STUDY_SKILL in session.skills:
+    session = _locked_session(db, run.agent_session_id)
+    if session is None:
+        return
+    session.study_closed_at = utcnow()
+    if STUDY_SKILL in session.skills:
         session.skills = sorted(set(session.skills) - {STUDY_SKILL})
+
+
+def _specs_text(session: AgentSession) -> str:
+    """specs.yaml as written so far, empty when the session never wrote one."""
+    try:
+        return peek_artifact(session, "specs.yaml")
+    except ArtifactNotFoundError:
+        return ""
 
 
 def close_study_for_run(db: Session, project: Project, run_id: UUID) -> None:
@@ -104,7 +158,7 @@ def close_study_for_run(db: Session, project: Project, run_id: UUID) -> None:
     session = db.get(AgentSession, run.agent_session_id)
     if session is None:
         raise StudyNotClosableError
-    path = settled_value(read_artifact(session, "specs.yaml"), "solved_network")
+    path = settled_value(_specs_text(session), "solved_network")
     if not isinstance(path, str) or optional_network(project, path) is None:
         raise SolvedNetworkMissingError
     close_study(db, run)

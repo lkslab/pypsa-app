@@ -237,8 +237,8 @@ KEYS: tuple[KeySpec, ...] = (
         required_from=None,
         type="str",
         desc=(
-            "the record path of the solved network the study ends on, settled "
-            "before close_study"
+            "the project-relative path of the solved network the study ends on, as "
+            "the networks listing shows it, settled before close_study"
         ),
     ),
     KeySpec(

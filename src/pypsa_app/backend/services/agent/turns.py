@@ -40,7 +40,7 @@ from pypsa_app.backend.services.agent.session import (
     apply_generated_title,
     first_exchange,
 )
-from pypsa_app.backend.services.agent.skills import record_loads
+from pypsa_app.backend.services.agent.skills import record_loads, turn_started_at
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_spec import (
     TurnRequest,
@@ -672,9 +672,9 @@ def _persist(spec: TurnSpec, acc: _PartsAccumulator) -> None:
             )
             return
         if acc.status is MessageStatus.COMPLETE:
-            session = db.get(AgentSession, spec.session_id)
-            if session is not None:
-                record_loads(session, acc.parts)
+            started = turn_started_at(db, spec.message_id)
+            if started is not None:
+                record_loads(db, spec.session_id, acc.parts, started)
         for entry in acc.delegations.values():
             if "finished_at" not in entry:
                 continue

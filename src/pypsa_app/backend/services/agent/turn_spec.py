@@ -31,7 +31,7 @@ from pypsa_app.backend.services.agent.llm import (
 )
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.networks.store import (
-    require_network,
+    optional_network,
     scan_project_networks,
 )
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
@@ -155,15 +155,17 @@ def project_networks_payload(project: Project) -> list[dict[str, str]]:
     need the same list for a script's read-only record mounts. A converting or
     failed source has no record yet and is left out.
     """
-    return [
-        {
-            "path": entry.path,
-            "name": entry.name,
-            "record_path": str(require_network(project, entry.path)),
-        }
-        for entry in scan_project_networks(project, live=True).entries
-        if entry.state == "ready"
-    ]
+    payload: list[dict[str, str]] = []
+    for entry in scan_project_networks(project, live=True).entries:
+        if entry.state != "ready":
+            continue
+        # A record deleted since the scan drops its entry, not the payload.
+        record = optional_network(project, entry.path)
+        if record is not None:
+            payload.append(
+                {"path": entry.path, "name": entry.name, "record_path": str(record)}
+            )
+    return payload
 
 
 def live_run_id(db: Session, project_id: uuid.UUID) -> str | None:

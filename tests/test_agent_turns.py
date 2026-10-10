@@ -42,6 +42,7 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
     UserStatus,
+    utcnow,
 )
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import TurnEvent
@@ -1239,6 +1240,8 @@ async def test_a_load_after_a_bundle_promote_closed_the_study_reopens_it(
         db,
         SimpleNamespace(kind="bundle", agent_session_id=session.id),  # type: ignore[arg-type]
     )
+    # The turn starts after the close, so its load is not undone by it.
+    msg.created_at = utcnow()
     db.commit()
     assert db.get(AgentSession, session.id).skills == []
     _ready_model(db, monkeypatch)

@@ -500,6 +500,7 @@ async def start_run(
             index=0,
             reason=None,
         )
+        networks = await asyncio.to_thread(project_networks_payload, project)
         request = CellRunRequest(
             user_id=user_id,
             cells=[CellSpec.model_validate(c) for c in cells[:total]],
@@ -507,10 +508,7 @@ async def start_run(
             project=ExecProject(
                 project_id=str(project.id),
                 workdir=str(project_dir(project)),
-                networks=[
-                    ProjectNetworkInfo.model_validate(n)
-                    for n in project_networks_payload(project)
-                ],
+                networks=[ProjectNetworkInfo.model_validate(n) for n in networks],
                 live_run_id=live_run_id(db, project.id),
             ),
         )
