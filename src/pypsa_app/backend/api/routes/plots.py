@@ -56,10 +56,9 @@ def post_plot_render(
 ) -> PlotRenderResponse:
     """Render one chart for one network, computed fresh from its record.
 
-    Deliberately does not stat the record's contents before the cache lookup,
-    so a cache hit never opens the record. `render_plot`'s compute closure
-    checks for it instead, so the check only happens on a miss - see
-    `RecordMissingError`.
+    Reads only the record's manifest for its version before the cache lookup,
+    so a cache hit never opens the record's SQL door; a missing record fails
+    there - see `RecordMissingError`.
     """
     project = resolve_body_project(
         db, user, body.project_id, ProjectRole.VIEWER, request=request

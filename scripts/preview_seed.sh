@@ -74,9 +74,10 @@ done
 api POST "/projects/$pid/networks/upload" -F "file=@$SEED_NETWORKS/eur-validation-run.nc;filename=eur-validation-run.nc" -o /dev/null
 api POST "/projects/$pid/networks/upload" -F "file=@$SEED_NETWORKS/scigrid-de.nc;filename=scigrid-de.nc" -o /dev/null
 
-# The uploads convert in the background. Wait until both records list as ready.
+# The uploads convert in the background. Wait until both of their records list
+# as ready; the cloned workflow's own networks must not satisfy the check.
 for _ in $(seq 1 24); do
-  [[ $(api GET "/projects/$pid/networks" | python3 -c 'import json,sys; print(sum(1 for e in json.load(sys.stdin)["data"] if e["state"] == "ready"))') -ge 2 ]] && { echo "seeded project, workflow, and two example networks"; exit 0; }
+  [[ $(api GET "/projects/$pid/networks" | python3 -c 'import json,sys; want={"networks/eur-validation-run.record","networks/scigrid-de.record"}; print(sum(1 for e in json.load(sys.stdin)["data"] if e["state"] == "ready" and e["path"] in want))') -ge 2 ]] && { echo "seeded project, workflow, and two example networks"; exit 0; }
   sleep 5
 done
 echo "network conversions did not all finish" >&2

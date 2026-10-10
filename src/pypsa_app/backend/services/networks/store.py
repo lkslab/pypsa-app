@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
-from urllib.parse import unquote
 from uuid import UUID
 
 import httpx
@@ -292,12 +291,26 @@ def run_networks(project: Project, run_id: UUID) -> list[NetworkEntry]:
 
 
 def network_detail(project: Project, path: str, role: ProjectRole) -> NetworkDetail:
-    """The ready network at `path` with the headline facts its record carries."""
+    """The network at `path` with the headline facts its record carries.
+
+    Its state is the one the listing shows for the path, so a record whose
+    source changed reads as converting and a failed re-conversion as failed.
+    """
     record_dir = require_network(project, path)
     stamp = read_stamp(record_dir)
     entry = _ready_entry(
         ScannedRecord(path, stamp, record_version(record_dir)),
     )
+    listed = next(
+        (
+            item
+            for item in scan_project_networks(project, live=False).entries
+            if item.path == path
+        ),
+        None,
+    )
+    if listed is not None and listed.state != "ready":
+        entry = entry.model_copy(update={"state": listed.state, "error": listed.error})
     info = record_info(record_dir)
     meta = info["meta"]
     tags = meta.get("tags") if meta else None
@@ -345,7 +358,7 @@ def check_source_url(scheme: str, path: str | None) -> str:
     if scheme not in {"http", "https"}:
         msg = "URL must use http or https"
         raise DomainError(msg)
-    name = PurePosixPath(unquote(path or "")).name
+    name = PurePosixPath(path or "").name
     check_source_suffix(name)
     return workdir.check_ingest_name(name)
 

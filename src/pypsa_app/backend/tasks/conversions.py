@@ -72,8 +72,7 @@ async def _queue(project: Project, sources: list[ScannedSource]) -> None:
                 break
             # A completed run (the flow fails on any error) left a record or a
             # verdict, so a due source means the record was removed afterwards:
-            # convert again
-            # under a key that chains off the finished run.
+            # convert again under a key that chains off the finished run.
             key = f"{key}:{flow_run.id}"
 
 

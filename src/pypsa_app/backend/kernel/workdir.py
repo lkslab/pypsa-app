@@ -903,8 +903,18 @@ def network_record_dir(project: Project, rel: str) -> Path:
 
 
 def delete_network_record(project: Project, rel: str) -> None:
-    """Remove the record directory at project path `rel`, or `NetworkNotFoundError`."""
-    shutil.rmtree(network_record_dir(project, rel))
+    """Remove the record directory at project path `rel`, or `NetworkNotFoundError`.
+
+    The directory is renamed aside first, so of two concurrent deletes exactly
+    one wins the rename and the other reads 404 instead of failing mid-rmtree.
+    """
+    record = network_record_dir(project, rel)
+    aside = record.with_name(f".{record.name}.deleting-{uuid.uuid4().hex}")
+    try:
+        record.rename(aside)
+    except FileNotFoundError as exc:
+        raise NetworkNotFoundError from exc
+    shutil.rmtree(aside)
 
 
 UPLOADS_DIR = "networks"

@@ -131,7 +131,7 @@ export function UploadNetworkDialog({
             <Input
               id="nc-url"
               type="url"
-                            placeholder="https://example.org/network.nc"
+              placeholder="https://example.org/network.nc"
               value={url}
               onChange={(e) => {
                 setUrl(e.target.value)

@@ -101,7 +101,7 @@ async function importFixtureNetwork(
         expect(response.status(), await response.text()).toBe(200)
         const { data } = (await response.json()) as { data: NetworkEntry[] }
         entry = data.find((e) => e.path === recordPath)
-        if (entry?.state === "error") {
+        if (entry?.state === "failed") {
           throw new Error(`network conversion failed: ${entry.error ?? "no reason given"}`)
         }
         return entry?.state

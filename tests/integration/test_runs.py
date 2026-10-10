@@ -115,11 +115,11 @@ def test_run_output_network_is_converted_and_stamped_with_the_run(
         entry = next(
             (e for e in networks if e["path"] == "results/network.record"), None
         )
-        if entry is not None and entry["state"] in {"ready", "error"}:
+        if entry is not None and entry["state"] in {"ready", "failed"}:
             break
         time.sleep(1)
     assert entry is not None, "results/network.record never listed"
-    assert entry["state"] == "ready", entry
+    assert entry["state"] == "ready", entry.get("error") or entry
     assert entry["run_id"] == run["id"], entry
     assert entry["source_path"] == "results/network.nc", entry
 

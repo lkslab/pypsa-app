@@ -19,12 +19,12 @@
  * chart the reader is actively looking at, so it resolves through
  * `renderPlot` alone instead.
  */
-import { isNetworkPath } from "@/lib/network-path"
 import { createContext, useContext, useRef } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { errorMessage, type PlotRender } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries/keys"
 import { MAX_BATCH_SPECS, renderPlot, renderPlotBatch } from "@/lib/api/queries/plots"
+import { isNetworkPath } from "@/lib/network-path"
 
 export interface PlotSpecInput {
   kind: string

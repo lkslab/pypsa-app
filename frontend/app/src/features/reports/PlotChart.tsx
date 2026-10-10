@@ -19,6 +19,7 @@ import { useProjectNetwork } from "@/lib/api/queries"
 import { useTabStore } from "@/stores/tabs"
 import { EChart, type ECharts, type EChartsOption } from "@/components/chart"
 import { useCarrierColors } from "@/lib/registry/carriers"
+import { isNetworkPath } from "@/lib/network-path"
 import { cn } from "@/lib/utils"
 import { bindPlotOption } from "./bind-option"
 import { CHART_ASPECT_CLASSES, chartHeight, type WidthClass } from "./chart-heights"
@@ -56,8 +57,10 @@ export function PlotChart({
   onChart?: (chart: ECharts | null, option: EChartsOption | null, data: PlotRender | undefined) => void
 }) {
   const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
-  const entry = useProjectNetwork(projectId, network || undefined)
-  const { colorFor } = useCarrierColors(projectId, network || undefined)
+  // An invalid path would only earn a 4xx, so no request goes out for it.
+  const validNetwork = isNetworkPath(network) ? network : undefined
+  const entry = useProjectNetwork(projectId, validNetwork)
+  const { colorFor } = useCarrierColors(projectId, validNetwork)
   const [chart, setChart] = useState<ECharts | null>(null)
   const height = sizing === "aspect" ? "aspect" : chartHeight(width, stacked)
 

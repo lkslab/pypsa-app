@@ -239,8 +239,8 @@ def export_network(
 ) -> FileResponse:
     """Build the network on demand and hand it back as netCDF.
 
-    Records are immutable, so there is nothing to invalidate, and the route
-    sits behind the expensive rate limit. Generated into a temp file per
+    Nothing is cached, so a reconverted record is never served stale, and the
+    route sits behind the expensive rate limit. Generated into a temp file per
     request and unlinked once the response has streamed; nothing netcdf is
     stored.
     """

@@ -3,7 +3,7 @@
 
 `render_plot` validates and normalizes `params` first, then routes the actual
 compute - which opens the record's SQL door - through `cache.cached_render`,
-so a cache hit never touches the record. `render_batch` fans a list of
+so a cache hit reads only the manifest for the record's version. `render_batch` fans a list of
 resolved specs out to `render_plot`, isolating each spec's `DomainError` into
 its own result entry rather than failing the whole batch. `kind_infos` is the
 discovery payload, deriving each param field's shape straight off the kind's
@@ -101,10 +101,7 @@ def render_plot(
     normalized_params = parsed.model_dump(mode="json")
 
     def _compute() -> RenderResult:
-        # Only reached on a cache miss - a hit must never touch the record,
-        # so this existence check and the door it guards both live here.
-        if not record_path.exists():
-            raise RecordMissingError
+        # Only reached on a cache miss, so a hit never opens the SQL door.
         with record_sql(record_path) as sql:
             require_flat_record(sql)
             if kind.needs_results and not (sql.outputs & RESULT_OUTPUTS):

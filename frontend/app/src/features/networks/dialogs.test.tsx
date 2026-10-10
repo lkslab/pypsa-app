@@ -69,20 +69,28 @@ const stemProject = (name: string) =>
   }) satisfies components["schemas"]["ProjectResponse"]
 
 describe("UploadNetworkDialog", () => {
-  it("closes as soon as a URL import starts, rather than waiting it out", async () => {
-    const { onOpenChange } = setup()
-    await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
-    await userEvent.click(importButton())
+  it.each(["grid.nc", "grid.h5", "grid.xlsx"])(
+    "closes as soon as a URL import of %s starts, rather than waiting it out",
+    async (name) => {
+      const { onOpenChange } = setup()
+      const url = `https://example.org/${name}`
+      await userEvent.type(screen.getByLabelText(/url to network file/i), url)
+      await userEvent.click(importButton())
 
-    // Asserted without waiting: the close cannot be contingent on the import
-    // finishing, which is the whole point of the change.
-    expect(onOpenChange).toHaveBeenCalledWith(false)
-    await waitFor(() =>
-      expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload-url"),
-      ).toBe(true),
-    )
-  })
+      // Asserted without waiting: the close cannot be contingent on the import
+      // finishing, which is the whole point of the change.
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+      await waitFor(() =>
+        expect(
+          http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload-url"),
+        ).toBe(true),
+      )
+      const post = http.requests.find(
+        (r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload-url",
+      )
+      expect(post?.body).toEqual({ url })
+    },
+  )
 
   it("sends a .nc file upload and closes at once", async () => {
     const { onOpenChange } = setup()

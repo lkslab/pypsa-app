@@ -171,7 +171,9 @@ def convert_network_flow(*, project_id: str, source_path: str) -> TaskResult:
     )
     if result["status"] != "success":
         # Fail the run so the queueing side sees a conversion that never
-        # reached a record or a verdict, instead of a completed one.
+        # reached a record or a verdict, instead of a completed one. `_execute`
+        # already logged the traceback with the subject ids, and Prefect's own
+        # state line for the failed run is the accepted second record.
         raise RuntimeError(result.get("error") or "Network conversion failed")
     return result
 

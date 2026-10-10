@@ -149,7 +149,8 @@ async def status_from_flow_run(task_id: str, flow_run: FlowRun) -> TaskStatusRes
         case StateType.FAILED | StateType.CRASHED:
             # Flows catch their own exceptions into an error result, so a
             # FAILED run is infrastructure-level and its message carries no
-            # application internals.
+            # application internals. The exception is `convert_network_flow`,
+            # which raises on an error result so the queueing side sees it.
             return TaskStatusResponse(
                 task_id=task_id,
                 state="FAILURE",

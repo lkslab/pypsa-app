@@ -9,6 +9,7 @@ project HTTP API and read back from the listing and the disk.
 from __future__ import annotations
 
 import os
+import shutil
 import time
 import uuid
 from contextlib import contextmanager
@@ -648,7 +649,7 @@ def test_flagging_an_upload_whose_staging_is_gone_is_not_an_error(
 
     def read_then_vanish(directory: Path):
         found = real(directory)
-        (directory / "upload.json").unlink()
+        shutil.rmtree(directory)
         return found
 
     monkeypatch.setattr(workdir_mod, "_read_staged", read_then_vanish)
