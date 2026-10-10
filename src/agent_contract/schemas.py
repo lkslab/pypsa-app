@@ -133,3 +133,36 @@ class TurnRequest(BaseModel):
                 msg = f"role {name!r} cannot use a decision model"
                 raise ValueError(msg)
         return self
+
+
+class PushEvent(BaseModel):
+    """One numbered turn event the agent pushes to the api."""
+
+    seq: int = Field(ge=1)
+    event: str
+    data: dict[str, Any]
+
+
+class PushBatch(BaseModel):
+    """A contiguous run of events, optionally closing the turn.
+
+    No events and no `final` is a keepalive.
+    """
+
+    events: list[PushEvent]
+    final: Literal["complete", "error", "cancelled"] | None = None
+
+    @model_validator(mode="after")
+    def _contiguous(self) -> Self:
+        for prev, event in zip(self.events, self.events[1:], strict=False):
+            if event.seq != prev.seq + 1:
+                msg = "event seqs must be contiguous"
+                raise ValueError(msg)
+        return self
+
+
+class PushAck(BaseModel):
+    """The api's answer to a push: how far it holds, and whether to stop."""
+
+    acked_seq: int
+    cancel: bool

@@ -1869,21 +1869,17 @@ def _settled_monitor(db: Session) -> tuple[AgentSession, AgentMonitor]:
     return session, monitor
 
 
-def test_open_interactive_turn_stamps_the_opening_instance(
-    app: FastAPI, db: Session
-) -> None:
+def test_open_interactive_turn_stamps_the_heartbeat(app: FastAPI, db: Session) -> None:
     _make_ready(db)
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
-    opener = uuid.uuid4()
 
-    with as_instance(opener):
-        spec = open_interactive_turn(db, session, "hi", uuid.uuid4())
+    spec = open_interactive_turn(db, session, "hi", uuid.uuid4())
 
     row = db.get(AgentMessage, spec.message_id)
     assert row is not None
-    assert row.owner_instance_id == opener
+    assert row.heartbeat_at is not None
 
 
 def test_claim_delivered_stamps_the_claiming_instance(

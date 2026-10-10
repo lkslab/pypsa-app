@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0044
+Revision ID: 0045
 Revises:
-Create Date: 2026-10-10 11:07:16.656316
+Create Date: 2026-10-10 21:30:40.101961
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0044"
+revision: str = "0045"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -319,7 +319,12 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("completed_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("owner_instance_id", sa.Uuid(), nullable=True),
+        sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column(
+            "cancel_requested", sa.Boolean(), server_default=sa.false(), nullable=False
+        ),
+        sa.Column("acked_seq", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("parts_seq", sa.Integer(), server_default="0", nullable=False),
         sa.ForeignKeyConstraint(
             ["prompt_id"], ["agent_messages.id"], ondelete="CASCADE"
         ),
@@ -476,6 +481,7 @@ def upgrade() -> None:
         sa.Column("message_id", sa.Uuid(), nullable=False),
         sa.Column("agent", sa.String(length=255), nullable=False),
         sa.Column("parent_call_id", sa.String(length=255), nullable=True),
+        sa.Column("call_id", sa.String(length=255), nullable=True),
         sa.Column("input", sa.JSON(), nullable=False),
         sa.Column("output", sa.JSON(), nullable=True),
         sa.Column("status", sa.String(length=9), nullable=False),

@@ -148,6 +148,7 @@ Admin routes (users, networks, projects, runs, backends, cache).
 Agent routes (chat sessions and the service back-channel).
 
 - `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes. A project's other members and editors reach a session's project-scoped side effects through the back channel instead, gated by role rather than ownership.
+- `turns.py`: The agent's push route: numbered turn events in, an ack out.
 
 ### src/pypsa_app/backend/api/routes/agent/backchannel
 
@@ -288,9 +289,11 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its specs and bundle runs.
 - `status.py`: The one writer moving an agent message off ``streaming``.
+- `turn_ingest.py`: Push ingestion: the api's half of a turn the agent runs on its own.
 - `turn_log.py`: Per-turn event log with memory and Redis stream implementations.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
+- `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.

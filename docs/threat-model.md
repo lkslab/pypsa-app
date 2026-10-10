@@ -60,6 +60,17 @@ Private backchannel routes (below) additionally bind to the turn's session: they
 resolve the session, its project and the credential's turn from the credential and act
 only on those.
 
+## Turn push
+
+The agent reports a turn by pushing numbered event batches to
+`POST /api/v1/agent/turns/{message_id}/push`. The route is public and marked
+`SCOPED_CREDENTIAL_ROUTE`, not a backchannel module, so the inventory table is
+unchanged. It accepts only the credential minted for the turn in its path
+(`require_turn_credential`): a credential for another turn, a cookie and an
+auth-disabled caller all get 403. It writes only that turn's message row and that
+turn's log; the agent holds no Redis or database credential. A push to a settled row
+is dropped and answered with `cancel`, so a stale agent stops.
+
 ## Convergence rule
 
 A new agent need goes on the public API as a route marked `SCOPED_CREDENTIAL_ROUTE`.

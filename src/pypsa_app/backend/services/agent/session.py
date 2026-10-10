@@ -119,13 +119,16 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
     return FirstExchange(user_text=user_text, assistant_text=assistant_text)
 
 
-def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str | None:
+def apply_generated_title(
+    db: Session, session_id: uuid.UUID, title: str, *, commit: bool = True
+) -> str | None:
     """Write a model-generated title, guarded by a fresh read of the session's
     ``title_source`` so a user rename during the model call wins.
 
     Returns the applied (derived) title on a successful write, or ``None``
     without writing when the session is gone, the session is user-named, or
-    the derived title is empty.
+    the derived title is empty. With ``commit=False`` the caller owns the
+    transaction: a refused write is simply not made, and nothing is rolled back.
     """
     session = db.get(AgentSession, session_id)
     if session is None or session.title_source == TitleSource.USER:
@@ -151,9 +154,11 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> str
         )
     )
     if cast("CursorResult[Any]", result).rowcount != 1:
-        db.rollback()
+        if commit:
+            db.rollback()
         return None
-    db.commit()
+    if commit:
+        db.commit()
     return new_title
 
 

@@ -25,7 +25,6 @@ from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -200,7 +199,6 @@ def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessag
         role="assistant",
         parts={},
         status="streaming",
-        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -241,7 +239,6 @@ def seed_first_exchange_session(
         role="assistant",
         parts={},
         status="streaming",
-        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -733,139 +730,6 @@ def test_turn_request_requires_message_id() -> None:
         TurnRequest.model_validate(payload)
 
 
-def test_accumulator_folds_figure_event_into_figure_part() -> None:
-    acc = turns._PartsAccumulator()
-    acc.take(
-        TurnEvent(
-            "figure",
-            {
-                "figure_id": "1-capacity_mix/figure.png",
-                "name": "Chart",
-                "caption": "a caption",
-                "media_type": "image/png",
-            },
-        )
-    )
-    assert acc.parts == [
-        {
-            "type": "figure",
-            "figure_id": "1-capacity_mix/figure.png",
-            "name": "Chart",
-            "caption": "a caption",
-            "media_type": "image/png",
-        }
-    ]
-
-
-def test_accumulator_replaces_figure_part_with_same_figure_id() -> None:
-    """Re-attaching a chart under the same figure_id updates the part in
-    place instead of appending a second figure chip for the same edit."""
-    acc = turns._PartsAccumulator()
-    acc.take(TurnEvent("text-delta", {"delta": "before"}))
-    acc.take(
-        TurnEvent(
-            "figure",
-            {
-                "figure_id": "1-chart.json",
-                "name": "Chart",
-                "caption": "v1",
-                "media_type": "application/json",
-            },
-        )
-    )
-    acc.take(
-        TurnEvent(
-            "figure",
-            {
-                "figure_id": "1-chart.json",
-                "name": "Chart",
-                "caption": "v2",
-                "media_type": "application/json",
-            },
-        )
-    )
-
-    figure_parts = [p for p in acc.parts if p["type"] == "figure"]
-    assert figure_parts == [
-        {
-            "type": "figure",
-            "figure_id": "1-chart.json",
-            "name": "Chart",
-            "caption": "v2",
-            "media_type": "application/json",
-        }
-    ]
-
-
-def test_accumulator_folds_plot_event_into_plot_part() -> None:
-    acc = turns._PartsAccumulator()
-    acc.take(
-        TurnEvent(
-            "plot",
-            {
-                "kind": "capacity_mix",
-                "network_id": "n1",
-                "chart": "bar",
-                "params": {"step": "2030"},
-                "option": {},
-                "frame": {"columns": [], "rows": []},
-                "frame_defaults": {},
-                "directive": '::plot{kind="capacity_mix" network=n1}',
-            },
-        )
-    )
-
-    assert acc.parts == [
-        {
-            "type": "plot",
-            "kind": "capacity_mix",
-            "network_id": "n1",
-            "params": {"step": "2030"},
-            "directive": '::plot{kind="capacity_mix" network=n1}',
-        }
-    ]
-
-
-def test_accumulator_folds_custom_figure_regenerate_into_one_part() -> None:
-    """`create_figure` then `regenerate_figure` on the same figure_id (the
-    same rule the `figure` part already follows) replaces in place instead
-    of appending a second chip for the same bundle."""
-    acc = turns._PartsAccumulator()
-    acc.take(
-        TurnEvent(
-            "custom-figure",
-            {
-                "figure_id": "deadbeef",
-                "project_id": "p1",
-                "title": "Capacity mix",
-                "directive": '::figure{id="deadbeef"}',
-            },
-        )
-    )
-    acc.take(
-        TurnEvent(
-            "custom-figure",
-            {
-                "figure_id": "deadbeef",
-                "project_id": "p1",
-                "title": "Capacity mix (refreshed)",
-                "directive": '::figure{id="deadbeef"}',
-            },
-        )
-    )
-
-    custom_figure_parts = [p for p in acc.parts if p["type"] == "custom-figure"]
-    assert custom_figure_parts == [
-        {
-            "type": "custom-figure",
-            "figure_id": "deadbeef",
-            "project_id": "p1",
-            "title": "Capacity mix (refreshed)",
-            "directive": '::figure{id="deadbeef"}',
-        }
-    ]
-
-
 async def test_buffer_replays_then_tails() -> None:
     buffer = TurnBuffer()
     await buffer.append(TurnEvent("text-delta", {"delta": "a"}))
@@ -1082,7 +946,6 @@ async def test_run_turn_persists_message(
         role="assistant",
         parts={},
         status="streaming",
-        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -1954,7 +1817,6 @@ async def test_editing_turn_snapshots_tree_and_emits_change_card(
         role="assistant",
         parts={},
         status="streaming",
-        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -1997,7 +1859,6 @@ async def test_no_change_turn_stores_tree_but_no_card(
         role="assistant",
         parts={},
         status="streaming",
-        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -2033,7 +1894,6 @@ async def test_consecutive_edits_chain_from_previous_tree(
             role="assistant",
             parts={},
             status="streaming",
-            owner_instance_id=current_instance_id(),
         )
         db.add(m)
         db.commit()
@@ -2085,7 +1945,6 @@ async def test_regenerated_attempt_diffs_from_the_prompt_base(
             role=role,
             parts={},
             status="streaming" if role == "assistant" else "complete",
-            owner_instance_id=current_instance_id() if role == "assistant" else None,
             prompt_id=prompt.id if prompt is not None else None,
             created_at=t + timedelta(minutes=minute),
             **kw,
@@ -2160,7 +2019,6 @@ async def test_snapshot_failure_never_fails_the_turn(
         role="assistant",
         parts={},
         status="streaming",
-        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -2524,7 +2382,6 @@ async def test_run_turn_failed_project_naming_retries_on_a_later_session(
         role="assistant",
         parts={},
         status="streaming",
-        owner_instance_id=current_instance_id(),
     )
     db.add(second_msg)
     db.commit()
@@ -2678,7 +2535,6 @@ async def test_run_turn_skips_titling_a_session_past_its_first_exchange(
         role="assistant",
         parts={},
         status="streaming",
-        owner_instance_id=current_instance_id(),
     )
     db.add(second_msg)
     db.commit()

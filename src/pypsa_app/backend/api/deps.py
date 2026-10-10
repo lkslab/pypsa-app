@@ -11,7 +11,10 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
-from pypsa_app.backend.auth.credentials import request_credential_scope
+from pypsa_app.backend.auth.credentials import (
+    ScopedCredential,
+    request_credential_scope,
+)
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
@@ -27,6 +30,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
+from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -52,6 +56,12 @@ def get_turn_registry(request: Request) -> TurnRegistry:
     """The process-wide agent turn registry, set on ``app.state`` by ``create_app``."""
     turns: TurnRegistry = request.app.state.turns
     return turns
+
+
+def get_turn_log(request: Request) -> TurnLog:
+    """The turn log, set on ``app.state`` by ``create_app``."""
+    log: TurnLog = request.app.state.turn_log
+    return log
 
 
 def get_report_run_registry(request: Request) -> ReportRunRegistry:
@@ -81,6 +91,21 @@ def credential_scope(
     time it is read, whatever order the route's other dependencies run in.
     """
     return request_credential_scope(request)
+
+
+def require_turn_credential(
+    request: Request,
+    message_id: UUID,
+    _user: Annotated[User | None, Depends(get_current_user_optional)],
+) -> ScopedCredential:
+    """403 unless the caller holds a scoped credential minted for this turn.
+
+    A cookie or auth-disabled caller carries none and is refused too.
+    """
+    credential: ScopedCredential | None = getattr(request.state, "credential", None)
+    if credential is None or credential.turn_id != message_id:
+        raise HTTPException(403, "This route needs the credential of its own turn")
+    return credential
 
 
 def _refuse_unmarked_route(request: Request) -> None:

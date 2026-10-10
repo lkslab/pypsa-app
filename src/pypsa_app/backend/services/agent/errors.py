@@ -82,3 +82,12 @@ class AgentServiceError(DomainError):
 
     def __init__(self, status_code: int, detail: str) -> None:
         super().__init__(detail, status_code=status_code)
+
+
+class TurnGoneError(DomainError):
+    """Refused: the turn's row no longer exists, so the agent stops pushing."""
+
+    status_code = 410
+
+    def __init__(self) -> None:
+        super().__init__("Turn not found")

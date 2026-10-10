@@ -18,10 +18,7 @@ from typing import Any
 
 from agent_contract.schemas import role_config
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.workdir import has_workflow
-from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
-    AgentMessage,
     AgentRun,
     AgentSession,
     MessageStatus,
@@ -43,16 +40,16 @@ from pypsa_app.backend.services.agent.session import (
 )
 from pypsa_app.backend.services.agent.skills import record_loads
 from pypsa_app.backend.services.agent.status import settle_message
+from pypsa_app.backend.services.agent.turn_ingest import (
+    REF_PARTS,
+    fold_parts,
+    snapshot_turn,
+)
+from pypsa_app.backend.services.agent.turn_log import LogEntry
 from pypsa_app.backend.services.agent.turn_spec import (
     TurnRequest,
     TurnSpec,
     build_turn_request,
-)
-from pypsa_app.backend.services.projects.git import (
-    anchor_ref,
-    commit_tree_of,
-    diff_summary,
-    snapshot_tree,
 )
 from pypsa_app.backend.settings import settings
 
@@ -155,24 +152,7 @@ class TurnRegistry:
         return self._tasks.get(message_id)
 
 
-# Event name -> (part type, fields copied from the event data). These events
-# all just wrap a tool's back-channel reference into a display part.
-_REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
-    "plot": ("plot", ("kind", "network_id", "params", "directive")),
-    "custom-figure": (
-        "custom-figure",
-        ("figure_id", "project_id", "title", "directive"),
-    ),
-    "report-ref": ("report-ref", ("report_id", "name")),
-}
-# Event name -> the key identifying the document it points at; a repeat
-# event with the same key replaces the earlier part.
-_REF_KEYS = {
-    "figure": "figure_id",
-    "custom-figure": "figure_id",
-    "report-ref": "report_id",
-}
+_FOLDED_EVENTS = frozenset({"text-delta", "tool-call", "tool-result", *REF_PARTS})
 
 
 class _PartsAccumulator:
@@ -190,21 +170,10 @@ class _PartsAccumulator:
         self.delegations: dict[str, dict[str, Any]] = {}
 
     def take(self, event: TurnEvent) -> None:
-        if event.event == "text-delta":
-            if self.parts and self.parts[-1]["type"] == "text":
-                self.parts[-1]["text"] += event.data.get("delta", "")
-            else:
-                self.parts.append({"type": "text", "text": event.data.get("delta", "")})
-        elif event.event == "tool-call":
-            self._take_tool_call(event)
-        elif event.event == "tool-result":
-            for part in self.parts:
-                if part["type"] == "tool-call" and part["id"] == event.data.get("id"):
-                    part["summary"] = event.data.get("summary", "")
+        if event.event in _FOLDED_EVENTS:
+            self.parts = fold_parts(self.parts, [LogEntry(0, event.event, event.data)])
         elif event.event in ("delegation-start", "delegation-end"):
             self._take_delegation(event)
-        elif event.event in _REF_PARTS:
-            self._take_ref_part(event)
         elif event.event == "usage":
             self.input_tokens = event.data.get("input_tokens")
             self.output_tokens = event.data.get("output_tokens")
@@ -214,19 +183,6 @@ class _PartsAccumulator:
             self.model_messages = event.data.get("messages")
         elif event.event == "error":
             self.status = MessageStatus.ERROR
-
-    def _take_tool_call(self, event: TurnEvent) -> None:
-        part: dict[str, Any] = {
-            "type": "tool-call",
-            "id": event.data.get("id", ""),
-            "name": event.data.get("name", ""),
-            "args": event.data.get("args", {}),
-            "summary": "",
-        }
-        for key in ("agent", "parent_id"):
-            if key in event.data:
-                part[key] = event.data[key]
-        self.parts.append(part)
 
     def _take_delegation(self, event: TurnEvent) -> None:
         call_id = event.data.get("id", "")
@@ -246,20 +202,6 @@ class _PartsAccumulator:
                 "usage": event.data.get("usage") or {},
                 "finished_at": utcnow(),
             }
-
-    def _take_ref_part(self, event: TurnEvent) -> None:
-        """Append a `_REF_PARTS` chip, replacing a `figure`/`custom-figure`
-        part sharing its `figure_id` (or a `report-ref` sharing its
-        `report_id`) instead of appending a second chip for the same edit."""
-        part_type, fields = _REF_PARTS[event.event]
-        part = {"type": part_type} | {f: event.data.get(f, "") for f in fields}
-        key = _REF_KEYS.get(event.event)
-        if key is not None:
-            for i, existing in enumerate(self.parts):
-                if existing["type"] == part_type and existing.get(key) == part.get(key):
-                    self.parts[i] = part
-                    return
-        self.parts.append(part)
 
 
 async def _run_turn(spec: TurnSpec, buffer: TurnBuffer, registry: TurnRegistry) -> None:
@@ -414,7 +356,7 @@ async def _emit_snapshot(
 ) -> None:
     """Snapshot the tree off-thread and emit the change card, never failing the turn."""
     try:
-        card = await asyncio.to_thread(snapshot_turn, session_id, message_id)
+        card = await asyncio.to_thread(_snapshot_committed, session_id, message_id)
         if card is not None:
             acc.parts.append(card)
             await buffer.append(TurnEvent("change-card", card))
@@ -425,81 +367,22 @@ async def _emit_snapshot(
         )
 
 
-def snapshot_turn(
+def _snapshot_committed(
     session_id: uuid.UUID, message_id: uuid.UUID
 ) -> dict[str, Any] | None:
-    """Snapshot the workflow tree at turn end, store its SHA, and diff to a card.
-
-    Opens its own session since it runs in a worker thread. Degrades to a no-op
-    (returns None) when the session has no project or no local workflow clone.
-    Stores the snapshot on the message either way, but only returns a change-card
-    dict when the tree moved from the previous turn's base.
-    """
+    """`snapshot_turn` in its own short session, committed."""
     with new_session() as db:
-        session = db.get(AgentSession, session_id)
-        project = session.project if session is not None else None
-        if project is None or not has_workflow(project):
-            return None
-
-        to_tree = snapshot_tree(project)
-        anchor_ref(project, f"turns/{message_id}", to_tree)
-        message = db.get(AgentMessage, message_id)
-        if message is not None:
-            message.tree_sha = to_tree
-
-        # Base is the latest snapshot from before this turn's prompt (superseded
-        # attempts included: their edits are real disk state), so a regenerated
-        # reply diffs from the base the replaced one used. Else the pin's tree.
-        base_filter = [
-            AgentMessage.session_id == session_id,
-            AgentMessage.id != message_id,
-            AgentMessage.tree_sha.isnot(None),
-        ]
-        prompt = (
-            db.get(AgentMessage, message.prompt_id)
-            if message is not None and message.prompt_id is not None
-            else None
-        )
-        if prompt is not None:
-            base_filter.append(AgentMessage.created_at < prompt.created_at)
-        base = (
-            db.query(AgentMessage)
-            .filter(*base_filter)
-            .order_by(AgentMessage.created_at.desc())
-            .first()
-        )
-        from_tree = base.tree_sha if base is not None else None
-        if from_tree is None and project.workflow_sha:
-            from_tree = commit_tree_of(project, project.workflow_sha)
+        card = snapshot_turn(db, session_id, message_id)
         db.commit()
-
-        if from_tree is None or from_tree == to_tree:
-            return None
-        # Inside the session, since the workdir is resolved off the project row.
-        files = diff_summary(project, from_tree, to_tree)
-
-    return {
-        "type": "change-card",
-        "files": [
-            {
-                "path": f.path,
-                "status": f.status,
-                "additions": f.additions,
-                "deletions": f.deletions,
-            }
-            for f in files
-        ],
-        "from_tree": from_tree,
-        "to_tree": to_tree,
-    }
+        return card
 
 
 def _titling_context(
     session_id: uuid.UUID, project_id: uuid.UUID
 ) -> tuple[FirstExchange | None, bool]:
     """The opening exchange and the project's current default-name flag, read
-    off one session so both reflect the same instant. Mirrors `snapshot_turn`
-    in opening its own session since it runs in a worker thread."""
+    off one session so both reflect the same instant. Opens its own session
+    since it runs in a worker thread."""
     with new_session() as db:
         exchange = first_exchange(db, session_id)
         if exchange is None:
@@ -659,7 +542,6 @@ def _persist(spec: TurnSpec, acc: _PartsAccumulator) -> None:
             db,
             spec.message_id,
             acc.status,
-            owner=current_instance_id(),
             parts={"version": 1, "parts": acc.parts},
             input_tokens=acc.input_tokens,
             output_tokens=acc.output_tokens,

@@ -5708,6 +5708,84 @@
     "title": "PromoteRequest",
     "type": "object"
    },
+   "PushAck": {
+    "description": "The api's answer to a push: how far it holds, and whether to stop.",
+    "properties": {
+     "acked_seq": {
+      "title": "Acked Seq",
+      "type": "integer"
+     },
+     "cancel": {
+      "title": "Cancel",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "acked_seq",
+     "cancel"
+    ],
+    "title": "PushAck",
+    "type": "object"
+   },
+   "PushBatch": {
+    "description": "A contiguous run of events, optionally closing the turn.\n\nNo events and no `final` is a keepalive.",
+    "properties": {
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/PushEvent"
+      },
+      "title": "Events",
+      "type": "array"
+     },
+     "final": {
+      "anyOf": [
+       {
+        "enum": [
+         "complete",
+         "error",
+         "cancelled"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Final"
+     }
+    },
+    "required": [
+     "events"
+    ],
+    "title": "PushBatch",
+    "type": "object"
+   },
+   "PushEvent": {
+    "description": "One numbered turn event the agent pushes to the api.",
+    "properties": {
+     "data": {
+      "additionalProperties": true,
+      "title": "Data",
+      "type": "object"
+     },
+     "event": {
+      "title": "Event",
+      "type": "string"
+     },
+     "seq": {
+      "minimum": 1.0,
+      "title": "Seq",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "seq",
+     "event",
+     "data"
+    ],
+    "title": "PushEvent",
+    "type": "object"
+   },
    "RatingRequest": {
     "additionalProperties": false,
     "description": "A thumbs rating on one assistant message. The message and rater come\nfrom the route path and session, never the body.",
@@ -11736,6 +11814,61 @@
     "tags": [
      "agent"
     ]
+   }
+  },
+  "/api/v1/agent/turns/{message_id}/push": {
+   "post": {
+    "description": "Take a batch of a turn's events from its agent.\n\nOnly the credential minted for this turn may call it.",
+    "operationId": "push_turn_events_api_v1_agent_turns__message_id__push_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "message_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Message Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PushBatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PushAck"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Push Turn Events",
+    "tags": [
+     "agent"
+    ],
+    "x-scoped-credential": true
    }
   },
   "/api/v1/agent/workdir/live-run": {

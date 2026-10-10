@@ -21,10 +21,10 @@ from typing import TYPE_CHECKING, overload
 
 from sqlalchemy.exc import IntegrityError
 
+from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -99,7 +99,7 @@ def open_spec(
         role="assistant",
         parts={},
         status=MessageStatus.STREAMING,
-        owner_instance_id=current_instance_id(),
+        heartbeat_at=db_now(),
     )
     db.add_all([prompt_row, assistant_row])
     return _flush_and_assemble(db, session, prompt_row.id, prompt, message_id)
@@ -191,7 +191,7 @@ def open_regenerate_turn(
             role="assistant",
             parts={},
             status=MessageStatus.STREAMING,
-            owner_instance_id=current_instance_id(),
+            heartbeat_at=db_now(),
         )
     )
     spec = _flush_and_assemble(
@@ -206,9 +206,7 @@ OpenFn = Callable[[uuid.UUID], TurnSpec | None]
 
 def _settle_cancelled(message_id: uuid.UUID) -> None:
     with new_session() as db:
-        settle_message(
-            db, message_id, MessageStatus.CANCELLED, owner=current_instance_id()
-        )
+        settle_message(db, message_id, MessageStatus.CANCELLED)
         db.commit()
 
 
