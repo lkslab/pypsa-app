@@ -198,6 +198,24 @@ describe("FigureChart", () => {
     expect(screen.queryByText(/^Source:/)).not.toBeInTheDocument()
   })
 
+  it("labels the source network missing when the bundle cites a record that is gone", async () => {
+    http.route(figureRoute(), SPEC, 200)
+    http.route(
+      metaRoute(),
+      {
+        title: "Meta title",
+        networks: [{ path: NETWORK_PATH, missing: true }],
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+      200,
+    )
+
+    mount()
+
+    expect(await screen.findByText("Source: network missing")).toBeInTheDocument()
+  })
+
   it("shows the load-failed slot when meta.json fails with a non-404 error, even though figure.json itself loaded fine", async () => {
     http.route(figureRoute(), SPEC, 200)
     http.route(metaRoute(), { detail: "boom" }, 500)

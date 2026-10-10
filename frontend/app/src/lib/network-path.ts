@@ -25,3 +25,7 @@ export const encodeRefId = (path: string): string =>
  */
 export const decodeRefId = (id: string): string =>
   id.replace(/%(25|22|0A)/gi, (_, hex: string) => ({ "25": "%", "22": '"', "0A": "\n" })[hex.toUpperCase()] as string)
+
+/** A usable record path: non-empty, relative, and never climbing out of the project. */
+export const isNetworkPath = (path: string): boolean =>
+  path !== "" && !path.startsWith("/") && !path.split("/").includes("..")

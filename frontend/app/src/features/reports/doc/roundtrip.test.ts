@@ -120,6 +120,11 @@ describe("plot directive", () => {
     expect(roundtrip(md)).toBe(md)
   })
 
+  it("round trips a network path carrying a double quote through the attr escaping", () => {
+    const md = '::plot{kind="capacity" network="results/\\"odd\\".record"}'
+    expect(roundtrip(md)).toBe(md)
+  })
+
   it("round trips with every frame attr and extra params", () => {
     const md =
       '::plot{kind="capacity" network="base" width="1/2" title="Capacity" subtitle="By carrier" caption="Fig. 1" source="pypsa-eur" carrier="AC" year="2030"}'

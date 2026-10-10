@@ -68,7 +68,7 @@ export function UploadNetworkDialog({
   const createProject = useCreateProject()
 
   /**
-   * An import runs for minutes, so the dialog gets out of the way at once. The
+   * An upload runs for minutes, so the dialog gets out of the way at once. The
    * mutation's own callbacks report the outcome, so nothing is lost by
    * unmounting here. Without a `projectId`, a project is created first (the
    * one await in an otherwise fire-and-forget flow) and navigated to, since
@@ -103,40 +103,35 @@ export function UploadNetworkDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>Import network</DialogTitle>
+          <DialogTitle>Upload network</DialogTitle>
           {isLocal && (
             <DialogDescription>
-              Import a network from a URL. For a file on this machine use Open from disk.
+              Uploading copies the file into the project. To work on a file in place use Open from disk.
             </DialogDescription>
           )}
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          {!isLocal && (
-            <>
-              <Field>
-                <Dropzone
-                  accept=".nc, .h5, .xlsx"
-                  onFiles={(files) => {
-                    setFile(files[0] ?? null)
-                    setUrl("")
-                  }}
-                />
-                {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
-              </Field>
-              <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                <Separator className="flex-1" />
-                or
-                <Separator className="flex-1" />
-              </div>
-            </>
-          )}
+          <Field>
+            <Dropzone
+              accept=".nc, .h5, .xlsx"
+              onFiles={(files) => {
+                setFile(files[0] ?? null)
+                setUrl("")
+              }}
+            />
+            {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
+          </Field>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <Separator className="flex-1" />
+            or
+            <Separator className="flex-1" />
+          </div>
           <Field>
             <FieldLabel htmlFor="nc-url">URL to network file</FieldLabel>
             <Input
               id="nc-url"
               type="url"
-              autoFocus={isLocal}
-              placeholder="https://example.org/network.nc"
+                            placeholder="https://example.org/network.nc"
               value={url}
               onChange={(e) => {
                 setUrl(e.target.value)
@@ -146,7 +141,7 @@ export function UploadNetworkDialog({
           </Field>
           {/* Local mode has no sharing to speak of. */}
           {!isLocal && (
-            <p className="text-xs text-muted-foreground">Imported networks are private until you share them.</p>
+            <p className="text-xs text-muted-foreground">Uploaded networks are private until you share them.</p>
           )}
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
@@ -154,7 +149,7 @@ export function UploadNetworkDialog({
                 no-op, which reads as a broken button. */}
             <Button type="submit" className="min-w-24" disabled={!source || createProject.isPending}>
               {createProject.isPending && <Loader2 className="size-4 animate-spin" />}
-              Import network
+              Upload network
             </Button>
           </DialogFooter>
         </form>

@@ -91,6 +91,14 @@ describe("ReferenceChip", () => {
     expect(await screen.findByText("Special")).toBeInTheDocument()
   })
 
+  it("says network missing for a network path the listing no longer holds", async () => {
+    http.route("/api/v1/projects/p1/networks", { data: [] })
+    setup("network", "results/gone.record")
+
+    expect(await screen.findByText("Network missing")).toBeInTheDocument()
+    expect(screen.queryByRole("link")).toBeNull()
+  })
+
   it("renders a resolved report with its name", async () => {
     http.route("/api/v1/reports/rep1", REPORT)
     setup("report", "rep1")

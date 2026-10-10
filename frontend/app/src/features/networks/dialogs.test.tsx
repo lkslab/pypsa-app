@@ -42,7 +42,7 @@ const setup = () => {
   return { onOpenChange }
 }
 
-const importButton = () => screen.getByRole("button", { name: "Import network" })
+const importButton = () => screen.getByRole("button", { name: "Upload network" })
 const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
 
 function LocationProbe() {
@@ -149,7 +149,7 @@ describe("UploadNetworkDialog", () => {
     expect(screen.queryByRole("tab", { name: /local file/i })).not.toBeInTheDocument()
   })
 
-  it("keeps Import disabled until a source is chosen", async () => {
+  it("keeps Upload disabled until a source is chosen", async () => {
     setup()
     expect(importButton()).toBeDisabled()
     await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
@@ -167,7 +167,7 @@ describe("UploadNetworkDialog", () => {
 
 /**
  * With no `projectId` prop (e.g. reached from the palette with no active
- * project), Import stays enabled. The dialog creates a project of its own,
+ * project), Upload stays enabled. The dialog creates a project of its own,
  * named after whatever names the source, and imports into that instead.
  */
 describe("UploadNetworkDialog with no project", () => {
@@ -283,7 +283,7 @@ describe("UploadNetworkDialog with no project", () => {
   })
 })
 
-/** Local mode has no upload or local tab now, Open from disk covers linking a file in place. */
+/** Local mode uploads like a server; Open from disk is the in-place alternative. */
 describe("UploadNetworkDialog in local mode", () => {
   const setupLocal = () => {
     http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
@@ -292,23 +292,24 @@ describe("UploadNetworkDialog in local mode", () => {
     render(
       <Wrapper>
         <AuthProvider>
-          <UploadNetworkDialog open onOpenChange={onOpenChange} />
+          <UploadNetworkDialog open onOpenChange={onOpenChange} projectId={PROJECT_ID} />
         </AuthProvider>
       </Wrapper>,
     )
     return { onOpenChange }
   }
 
-  it("renders no Local file tab, since Open from disk covers that now", async () => {
+  it("posts a picked file to the project upload route", async () => {
     setupLocal()
-    await screen.findByLabelText(/url to network file/i)
-    expect(screen.queryByRole("tab", { name: /local file/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("tab", { name: /upload file/i })).not.toBeInTheDocument()
-  })
-
-  it("points at Open from disk for a file already on this machine", async () => {
-    setupLocal()
-    expect(await screen.findByText(/for a file on this machine use open/i)).toBeInTheDocument()
+    await screen.findByText(/to work on a file in place use open/i)
+    fireEvent.change(fileInput(), { target: { files: [new File(["x"], "grid.nc")] } })
+    await waitFor(() => expect(importButton()).toBeEnabled())
+    await userEvent.click(importButton())
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
+      ).toBe(true),
+    )
   })
 
   it("says nothing about sharing, which local mode has no concept of", async () => {

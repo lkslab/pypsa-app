@@ -593,4 +593,31 @@ describe("PlotNodeView", () => {
     expect(screen.queryByText("This plot names no network")).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === "/api/v1/plots/batch")).toBe(false)
   })
+
+  it("renders a plot whose network is a nested record path", async () => {
+    routeNetwork("results/networks/base.record", "Base case")
+    http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
+      const body = request.body as { specs: { key: string; kind: string; network: string }[] }
+      const results: Record<string, { ok: PlotRender }> = {}
+      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network) }
+      return { results }
+    })
+
+    mount('::plot{kind="capacity" network="results/networks/base.record"}')
+
+    await waitFor(() => expect(init).toHaveBeenCalledTimes(1))
+    const batch = http.requests.find((r) => r.path === "/api/v1/plots/batch")
+    const specs = (batch!.body as { specs: { network: string }[] }).specs
+    expect(specs[0].network).toBe("results/networks/base.record")
+  })
+
+  it.each(["../escape.record", "/abs/base.record", "a/../b.record"])(
+    "refuses a plot whose network path %s climbs or is absolute, without a request",
+    async (path) => {
+      mount(`::plot{kind="capacity" network="${path}"}`)
+
+      expect(await screen.findByText("This plot's network path is invalid")).toBeInTheDocument()
+      expect(http.requests.some((r) => r.path === "/api/v1/plots/batch")).toBe(false)
+    },
+  )
 })

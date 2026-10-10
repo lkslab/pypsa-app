@@ -19,6 +19,7 @@
  * chart the reader is actively looking at, so it resolves through
  * `renderPlot` alone instead.
  */
+import { isNetworkPath } from "@/lib/network-path"
 import { createContext, useContext, useRef } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { errorMessage, type PlotRender } from "@/lib/api/client"
@@ -146,7 +147,8 @@ export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
   const resolvedOnce = useRef(false)
   const missingKind = !spec.kind
   const missingNetwork = !spec.network || !spec.projectId
-  const valid = !missingKind && !missingNetwork
+  const badPath = !missingNetwork && !isNetworkPath(spec.network)
+  const valid = !missingKind && !missingNetwork && !badPath
 
   const query = useQuery({
     queryKey: keys.plot(spec.kind, spec.projectId, spec.network, spec.params),
@@ -163,7 +165,11 @@ export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
     // being authored, and no kind is the more actionable first thing to
     // fix (network alone, with a known kind, can still resolve to something
     // sensible, a kind alone cannot).
-    const error = missingKind ? "This plot names no kind" : "This plot names no network"
+    const error = missingKind
+      ? "This plot names no kind"
+      : badPath
+        ? "This plot's network path is invalid"
+        : "This plot names no network"
     return { status: "error", error }
   }
   if (query.isError) return { status: "error", error: errorMessage(query.error) }

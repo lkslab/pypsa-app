@@ -34,6 +34,8 @@ export type RefQuery<T> = Pick<UseQueryResult<T>, "data" | "isPending">
  */
 export interface RefKindSpec<T> {
   noun: string
+  /** Replaces "<noun> <id> not found" for kinds whose id is no use to a reader (a path). */
+  missingLabel?: string
   useEntity(id: string): RefQuery<T>
   projectId(entity: T): string
   label(entity: T): string
@@ -71,6 +73,7 @@ function useNetworkRef(id: string): RefQuery<NetworkRefEntity> {
 
 const network: RefKindSpec<NetworkRefEntity> = {
   noun: "Network",
+  missingLabel: "Network missing",
   useEntity: useNetworkRef,
   projectId: (n) => n.projectId,
   label: (n) => n.name,
