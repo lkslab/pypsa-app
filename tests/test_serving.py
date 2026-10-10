@@ -21,8 +21,8 @@ _REAL_LOCAL_PREFECT_START = serving.LocalPrefect.start
 EXPECTED_FLOW_NAMES = {
     "clone-workflow-flow",
     "convert-network-flow",
-    "import-network-from-file-flow",
-    "import-network-from-url-flow",
+    "upload-network-flow",
+    "upload-network-from-url-flow",
     "regenerate-figure-flow",
 }
 

@@ -295,22 +295,22 @@ describe("useAgentTurn", () => {
       source.emitOpen()
       source.emit("plot", {
         kind: "capacity",
-        network_id: "n1",
+        network: "results/a.record",
         params: {},
-        directive: "::plot{kind=capacity network=n1}",
+        directive: "::plot{kind=capacity network=results/a.record}",
       })
       source.emit("plot", {
         kind: "capacity",
-        network_id: "n1",
+        network: "results/a.record",
         params: {},
-        directive: "::plot{kind=capacity network=n1}",
+        directive: "::plot{kind=capacity network=results/a.record}",
       })
       vi.advanceTimersByTime(200)
     })
 
     expect(result.current.parts).toEqual([
-      { type: "plot", kind: "capacity", network_id: "n1", params: {}, directive: "::plot{kind=capacity network=n1}" },
-      { type: "plot", kind: "capacity", network_id: "n1", params: {}, directive: "::plot{kind=capacity network=n1}" },
+      { type: "plot", kind: "capacity", network: "results/a.record", params: {}, directive: "::plot{kind=capacity network=results/a.record}" },
+      { type: "plot", kind: "capacity", network: "results/a.record", params: {}, directive: "::plot{kind=capacity network=results/a.record}" },
     ])
   })
 

@@ -132,8 +132,8 @@ holds while `sharing_instance_visible_enabled` is on. With it off,
 `policy.effective_role`), so there is no such thing as "already open to everyone"
 anymore — every admin `GET` on a project they hold no membership on is a genuine
 override on something nobody else can see, and gets audited like any other action.
-The three dedicated admin resource routes (`DELETE /admin/networks/{id}`,
-`DELETE /admin/runs/{id}`, `DELETE /admin/sessions/{id}`) audit on a slightly wider
+The two dedicated admin resource routes (`DELETE /admin/runs/{id}`,
+`DELETE /admin/sessions/{id}`) audit on a slightly wider
 condition: they fire whenever the admin has no membership row at all (`via_admin`)
 *or* holds an explicit membership that ranks below `editor` — the level the
 underlying delete would ordinarily demand — since either way `projects:manage_all`

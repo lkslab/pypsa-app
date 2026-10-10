@@ -2829,7 +2829,7 @@ def test_agent_run_status_requires_a_token(agent_client: TestClient) -> None:
     assert r.status_code == 401
 
 
-# --- back-channel promote --------------------------------------------------
+# --- back-channel live run --------------------------------------------------
 
 
 def _live_run_get(client: TestClient, token: str) -> httpx.Response:

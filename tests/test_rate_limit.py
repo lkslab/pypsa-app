@@ -342,7 +342,12 @@ def test_expensive_route_enforces_the_configured_tier(
         settings_module.settings, storage=MemoryStorage()
     )
 
-    body = {"kind": "installed_capacity", "network_id": str(uuid.uuid4())}
+    body = {
+        "kind": "installed_capacity",
+        "project_id": str(uuid.uuid4()),
+        "network": "networks/x.record",
+        "params": {},
+    }
     client = TestClient(app)
     responses = [client.post("/plots/render", json=body) for _ in range(limit + 1)]
 
