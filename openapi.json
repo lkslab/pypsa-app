@@ -11277,7 +11277,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/events": {
    "get": {
-    "description": "SSE for one turn. Replays the buffer, or a bare done without one.\n\nA live row always has a buffer, reserved before the row commits, so no\nbuffer means a finished turn or a restart orphan the boot heal settles.",
+    "description": "SSE for one turn. Replays the buffer, or a bare done without one.\n\nA live row always has a buffer, reserved before the row commits, so no\nbuffer means a finished turn or a restart orphan the reaper settles once\nits owner instance is gone.",
     "operationId": "stream_events_api_v1_agent_sessions__session_id__events_get",
     "parameters": [
      {

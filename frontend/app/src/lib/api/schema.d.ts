@@ -959,7 +959,8 @@ export interface paths {
          * @description SSE for one turn. Replays the buffer, or a bare done without one.
          *
          *     A live row always has a buffer, reserved before the row commits, so no
-         *     buffer means a finished turn or a restart orphan the boot heal settles.
+         *     buffer means a finished turn or a restart orphan the reaper settles once
+         *     its owner instance is gone.
          */
         get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
         put?: never;

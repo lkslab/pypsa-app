@@ -617,13 +617,22 @@ def reap_stale_report_runs(db: Session) -> int:
     reaped = 0
     for report in reports:
         stale = report.run_owner_instance_id
+        # Lock the row and re-check the owner before touching the sidecar, so a
+        # live instance's start_run cannot have its fresh sidecar overwritten.
+        locked = db.scalar(
+            select(Report.id)
+            .where(Report.id == report.id, Report.run_owner_instance_id == stale)
+            .with_for_update()
+        )
+        if locked is None:
+            continue
         try:
             data = read_report_outputs(report.project, report.id)
             run = data.get("run") if data is not None else None
             if (
                 data is not None
                 and isinstance(run, dict)
-                and (run.get("state") == "running")
+                and run.get("state") == "running"
             ):
                 run["state"] = "error"
                 run["reason"] = _ORPHANED_REASON

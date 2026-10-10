@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from datetime import timedelta
 
 from sqlalchemy import ColumnElement, Select, delete, or_, select, update
+from sqlalchemy.orm import QueryableAttribute
 
 from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
@@ -117,7 +118,9 @@ def live_instance_ids() -> Select[tuple[uuid.UUID]]:
     return select(Instance.id).where(Instance.heartbeat_at >= db_now(-STALE_AFTER))
 
 
-def owner_gone(column: ColumnElement[uuid.UUID | None]) -> ColumnElement[bool]:
+def owner_gone(
+    column: ColumnElement[uuid.UUID | None] | QueryableAttribute[uuid.UUID | None],
+) -> ColumnElement[bool]:
     """True when ``column`` is NULL or names no live instance.
 
     NULL is spelled out: ``NOT IN`` is NULL (not true) for a NULL operand, so it

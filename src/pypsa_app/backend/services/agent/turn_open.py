@@ -226,7 +226,7 @@ async def _start(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | None:
     if registry.cancel_requested(message_id):
         # A lost guard means the row went with its session, nothing to settle.
         # Past the commit, so a failure must not reach the caller's pre-commit
-        # cleanup. The row stays streaming for the boot heal.
+        # cleanup. The row stays streaming for the reaper.
         try:
             await asyncio.to_thread(_settle_cancelled, message_id)
         except Exception:

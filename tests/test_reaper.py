@@ -266,3 +266,8 @@ def test_boot_leaves_stale_rows_for_the_reaper(app_factory, tmp_path: Path) -> N
 
     with new_session() as db:
         assert rows.state(db) == ("streaming", True, owner, "running")
+
+    reaper.reap()
+
+    with new_session() as db:
+        assert rows.state(db) == ("interrupted", False, None, "error")
