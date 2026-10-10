@@ -5,8 +5,7 @@
  * split a cache entry in two.
  *
  * The owner-facing and admin lists show the same runs, so a write to one is a
- * write to both — invalidateRunLists lives here too, rather than at each call
- * site, where the admin one kept being the one left out.
+ * write to both, and `invalidateRunLists` lives here instead of at each call site.
  */
 import type { QueryClient } from "@tanstack/react-query"
 import type { AdminSessionListParams } from "./admin"

@@ -42,13 +42,9 @@ def open_network_file(db: Session, path: Path, user: User) -> Project:
     try:
         _convert_into(project, path)
     except Exception as exc:
-        # Captured before the cleanup try: a failed cleanup commit leaves the
-        # session pending-rollback, which would raise reading project.id back
-        # off the (now expired) instance inside the except below.
+        # Read before cleanup: a failed cleanup commit expires the instance.
         project_id = project.id
-        # The row goes first: if the cleanup commit itself raises, the original
-        # failure must still win, and a project row must never survive pointing
-        # at a directory already removed.
+        # Row first, so a project never outlives its removed directory.
         try:
             db.delete(project)
             db.commit()

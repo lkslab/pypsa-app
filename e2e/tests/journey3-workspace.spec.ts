@@ -42,10 +42,8 @@ interface NetworkEntry {
  * Upload the fixture into `projectId` under a unique file name and wait for it
  * to be a ready record, returning its listing entry.
  *
- * `POST /api/v1/projects/{id}/networks/upload` answers 202 with a task id. The
- * record lands in the workdir's `networks/` folder, so its project-relative
- * path is `networks/<stem>.record`. The unique stem keeps a re-run on a shared
- * stack from colliding with an earlier run's record.
+ * The record lands at `networks/<stem>.record`, and the unique stem keeps re-runs
+ * on a shared stack apart.
  */
 async function importFixtureNetwork(
   request: APIRequestContext,

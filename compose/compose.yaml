@@ -211,9 +211,7 @@ services:
     volumes:
     - ../src:/app/src
     # The agent execs in the project tree, at the absolute path the app hands it per turn.
-    # Network records are directories inside each workdir, so this one mount makes them
-    # visible at their absolute path; under the microvm runtime the exec tools and figure runner bind them read-only
-    # (unsafe-process runs unconfined).
+    # Records live in each workdir, so this one mount exposes them at their absolute path.
     - ../data/projects:/data/projects
     healthcheck:
       test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]

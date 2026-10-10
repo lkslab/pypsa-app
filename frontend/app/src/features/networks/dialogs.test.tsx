@@ -77,8 +77,7 @@ describe("UploadNetworkDialog", () => {
       await userEvent.type(screen.getByLabelText(/url to network file/i), url)
       await userEvent.click(importButton())
 
-      // Asserted without waiting: the close cannot be contingent on the import
-      // finishing, which is the whole point of the change.
+      // Asserted without waiting: the close must not depend on the import finishing.
       expect(onOpenChange).toHaveBeenCalledWith(false)
       await waitFor(() =>
         expect(

@@ -8,9 +8,7 @@ from pathlib import Path, PurePosixPath
 
 from pypsa_app.backend.kernel.record import build_network
 
-# Anything outside printable ASCII (so headers, which starlette encodes as
-# latin-1, never choke on it), plus quotes and slashes that would break out
-# of the quoted filename or a path segment.
+# Non-ASCII (headers are latin-1), plus quotes and slashes that break the filename.
 _UNSAFE_FILENAME_CHARS = re.compile(r'[^\x20-\x7e]|["\\/]')
 
 

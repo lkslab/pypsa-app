@@ -166,8 +166,7 @@ def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
     return f"{TREE.prompt(TREE.default)}\n" + "\n".join(lines)
 
 
-# Percent-escapes matching backend/utils/refs.py's `network_ref`: `"` and newline
-# cannot sit inside the directive's quoted id.
+# Matches `network_ref` in backend/utils/refs.py.
 _REF_ESCAPES = {"%": "%25", '"': "%22", "\n": "%0A"}
 
 

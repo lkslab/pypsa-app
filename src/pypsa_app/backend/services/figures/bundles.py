@@ -315,9 +315,7 @@ async def regenerate_bundle(
         # The host workdir path and each network's record path are
         # filesystem detail a DomainError detail must not carry (see
         # backend/errors.py). A traceback line naming either is relativised
-        # before the tail is kept. Record paths first: a record lives under
-        # the workdir itself, so relativising the workdir first would swallow
-        # its prefix and the record_path replace below would never match.
+        # before the tail is kept, record paths first since they live under the workdir.
         stderr = result.stderr
         for net in networks:
             stderr = stderr.replace(net["record_path"], f"<record {net['path']}>")

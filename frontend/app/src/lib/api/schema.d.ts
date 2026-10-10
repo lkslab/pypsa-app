@@ -1303,10 +1303,9 @@ export interface paths {
          * Post Plot Render
          * @description Render one chart for one network, computed fresh from its record.
          *
-         *     Deliberately does not stat the record's contents before the cache lookup,
-         *     so a cache hit never opens the record. `render_plot`'s compute closure
-         *     checks for it instead, so the check only happens on a miss - see
-         *     `RecordMissingError`.
+         *     Reads only the record's manifest for its version before the cache lookup,
+         *     so a cache hit never opens the record's SQL door; a missing record fails
+         *     there - see `RecordMissingError`.
          */
         post: operations["post_plot_render_api_v1_plots_render_post"];
         delete?: never;
@@ -1716,8 +1715,8 @@ export interface paths {
          * Export Network
          * @description Build the network on demand and hand it back as netCDF.
          *
-         *     Records are immutable, so there is nothing to invalidate, and the route
-         *     sits behind the expensive rate limit. Generated into a temp file per
+         *     Nothing is cached, so a reconverted record is never served stale, and the
+         *     route sits behind the expensive rate limit. Generated into a temp file per
          *     request and unlinked once the response has streamed; nothing netcdf is
          *     stored.
          */

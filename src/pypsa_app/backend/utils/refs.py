@@ -23,9 +23,7 @@ def run_ref(run_id: UUID) -> str:
     return f':run{{id="{run_id}"}}'
 
 
-# `"` and newline cannot sit inside the directive's quoted id, so a path carrying
-# either (or the escape character itself) is percent-encoded on write and decoded
-# on parse.
+# `"` and newline cannot sit in the directive's quoted id, so they and `%` are escaped.
 _ESCAPES = {"%": "%25", '"': "%22", "\n": "%0A"}
 _UNESCAPE_RE = re.compile(r"%(25|22|0A)")
 

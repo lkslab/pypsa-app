@@ -430,8 +430,7 @@ def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
     workdir.exclude_records(project)
     try:
         while True:
-            # The staging-time check can be stale by now (a slow download, a
-            # queued flow), so a run that started since refuses the publish too.
+            # The staging-time check can be stale after a slow download or queued flow.
             with new_session() as db:
                 workdir.require_workdir_writable(db, project)
             rel = workdir.upload_record_rel(project, filename)

@@ -70,9 +70,7 @@ async def _queue(project: Project, sources: list[ScannedSource]) -> None:
                 # The conversion died without a verdict.
                 await run_in_threadpool(mark_interrupted, project, source)
                 break
-            # A completed run (the flow fails on any error) left a record or a
-            # verdict, so a due source means the record was removed afterwards:
-            # convert again under a key that chains off the finished run.
+            # The finished run left a record or verdict, so the record is gone since.
             key = f"{key}:{flow_run.id}"
 
 
@@ -118,8 +116,7 @@ async def _uploading(project: Project) -> list[NetworkEntry]:
             if flow_runs is not None and upload.flow_run_id
             else None
         )
-        # Staging nothing will ever finish: no flow run was queued for it within
-        # the grace period, or Prefect has forgotten the one that was.
+        # No flow run was queued within the grace period, or Prefect forgot it.
         orphaned = flow_runs is not None and (
             (upload.flow_run_id is None and now - upload.staged_at > STAGED_GRACE)
             or (upload.flow_run_id is not None and flow_run is None)

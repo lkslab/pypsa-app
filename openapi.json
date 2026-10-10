@@ -11993,7 +11993,7 @@
   },
   "/api/v1/plots/render": {
    "post": {
-    "description": "Render one chart for one network, computed fresh from its record.\n\nDeliberately does not stat the record's contents before the cache lookup,\nso a cache hit never opens the record. `render_plot`'s compute closure\nchecks for it instead, so the check only happens on a miss - see\n`RecordMissingError`.",
+    "description": "Render one chart for one network, computed fresh from its record.\n\nReads only the record's manifest for its version before the cache lookup,\nso a cache hit never opens the record's SQL door; a missing record fails\nthere - see `RecordMissingError`.",
     "operationId": "post_plot_render_api_v1_plots_render_post",
     "requestBody": {
      "content": {
@@ -13359,7 +13359,7 @@
   },
   "/api/v1/projects/{project_id}/networks/export": {
    "get": {
-    "description": "Build the network on demand and hand it back as netCDF.\n\nRecords are immutable, so there is nothing to invalidate, and the route\nsits behind the expensive rate limit. Generated into a temp file per\nrequest and unlinked once the response has streamed; nothing netcdf is\nstored.",
+    "description": "Build the network on demand and hand it back as netCDF.\n\nNothing is cached, so a reconverted record is never served stale, and the\nroute sits behind the expensive rate limit. Generated into a temp file per\nrequest and unlinked once the response has streamed; nothing netcdf is\nstored.",
     "operationId": "export_network_api_v1_projects__project_id__networks_export_get",
     "parameters": [
      {

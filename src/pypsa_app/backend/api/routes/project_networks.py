@@ -251,9 +251,7 @@ def export_network(
             tmp_path,
             media_type="application/x-netcdf",
             background=BackgroundTask(tmp_path.unlink, missing_ok=True),
-            # Built by hand rather than through FileResponse's `filename=`,
-            # which switches to the RFC 5987 `filename*=` form for names with
-            # spaces instead of the plain quoted form.
+            # Not `filename=`, which emits `filename*=` for names with spaces.
             headers={
                 "Content-Disposition": f'attachment; filename="{export_filename(path)}"'
             },
