@@ -628,6 +628,60 @@ def test_gate_bundle_model_differing_from_the_workflow_fails(
     )
 
 
+def test_gate_bundle_extraction_with_no_verify_network_fails(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    repo = _local_git_repo(tmp_path)
+    (repo / "extract.py").write_text("import argparse\n")
+    user = db.scalar(select(User).where(User.username == "system"))
+    project = _registered_project(db, user, repo, workflow_url=FIXTURE_URL)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    create_session_dir(project, session.id)
+    doc = yaml.safe_load(_unprofiled_bundle_text())
+    doc["iterations"][0]["extraction"] = [
+        {
+            "script": "extract.py",
+            "outputs": [],
+            "justified_by": {"book": "extraction", "metric": "capacity"},
+        }
+    ]
+    _write_passing_session(db, project, session, yaml.safe_dump(doc, sort_keys=False))
+
+    with pytest.raises(BundleError, match="verify-missing"):
+        gate_bundle(session)
+
+
+def test_gate_bundle_network_asserts_with_no_verify_network_fails(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    create_session_dir(project, session.id)
+    _write_passing_session(
+        db,
+        project,
+        session,
+        _bundle_text(invocation={"replace_verify_networks": []}),
+    )
+
+    with pytest.raises(BundleError, match="verify-missing"):
+        gate_bundle(session)
+
+
+def test_gate_bundle_nothing_network_dependent_passes_with_no_verify_network(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _project, session = _unprofiled_session(db, tmp_path)
+
+    assert gate_bundle(session).model == "workflow"
+
+
 def test_settle_bundle_run_unprofiled_run_passes_with_no_network_declared(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:

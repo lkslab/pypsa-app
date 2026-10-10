@@ -36,6 +36,7 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import AgentSession, Project, Run, RunStatus
 from pypsa_app.backend.referee.bundle import Bundle, ConfigChange, check_bundle, fold
+from pypsa_app.backend.referee.citations import CARRIER_BOOKS
 from pypsa_app.backend.referee.config_static import check_config_static
 from pypsa_app.backend.referee.extraction import (
     check_extraction_static,
@@ -72,6 +73,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import ComputeBackendRow, User
+    from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +119,15 @@ def _extraction_declared(bundle: Bundle) -> bool:
     return bool(newest.extraction)
 
 
+def _network_asserts_declared(bundle: Bundle, profile: WorkflowProfile | None) -> bool:
+    """Whether a folded change cites a carrier card, which `check_network_asserts`
+    would evaluate against the run's network. Without a knowledge model it
+    skips every assert, so nothing is declared then."""
+    if profile is None or profile.knowledge_model is None:
+        return False
+    return any(change.justified_by.book in CARRIER_BOOKS for _a, change in fold(bundle))
+
+
 def gate_bundle(session: AgentSession) -> Bundle:
     """Every static check a bundle must pass before it can be submitted.
 
@@ -136,6 +147,15 @@ def gate_bundle(session: AgentSession) -> Bundle:
         verdict.fail(
             "model-mismatch",
             f"bundle model '{bundle.model}' but the project's workflow is '{model_id}'",
+        )
+
+    if (
+        _extraction_declared(bundle) or _network_asserts_declared(bundle, profile)
+    ) and not verify_pairs(profile, bundle.invocation):
+        verdict.fail(
+            "verify-missing",
+            "the bundle declares extraction or network asserts but no verify "
+            "network is declared -- add verify_networks to the invocation",
         )
 
     verdict.merge(
