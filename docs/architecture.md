@@ -91,8 +91,10 @@ PyPSA App
 - `__version__.py`: Package metadata from pyproject.toml
 - `audit.py`: The one logger every client-relevant security event goes through.
 - `cache.py`: Redis cache infrastructure
+- `claims.py`: Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
 - `database.py`: The engine and session factory, built on first use rather than on import.
 - `errors.py`: The one exception type every client-facing refusal is expressed through.
+- `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.
 - `main.py`: The ASGI application and everything that assembles it.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
 - `models.py`: SQLAlchemy database models

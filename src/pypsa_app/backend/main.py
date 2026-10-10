@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.responses import Response
 
+from pypsa_app.backend import liveness
 from pypsa_app.backend.__version__ import __description__, __version__
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes import (
@@ -185,6 +186,20 @@ async def _start_agent_endpoint(app: FastAPI, settings: Settings) -> None:
         endpoint.configure(settings.agent_service_url)
 
 
+def _start_liveness() -> asyncio.Task[None]:
+    """Register this process as an instance and start its own heartbeat task."""
+    liveness.register()
+    return asyncio.create_task(liveness.run_heartbeat_loop())
+
+
+async def _stop_liveness(task: asyncio.Task[None]) -> None:
+    """Stop the heartbeat, then drop the instance row so its rows get reaped."""
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    liveness.deregister()
+
+
 def _make_lifespan(
     settings: Settings,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
@@ -206,6 +221,7 @@ def _make_lifespan(
             )
 
         _prepare_database(settings)
+        heartbeat_task = _start_liveness()
         _start_auth(settings)
 
         # A limiter that cannot count is a limiter that does not limit, so a
@@ -278,6 +294,7 @@ def _make_lifespan(
             app.state.tick_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await app.state.tick_task
+        await _stop_liveness(heartbeat_task)
         if settings.is_local:
             await stop_local_agent(app)
         get_engine().dispose()
