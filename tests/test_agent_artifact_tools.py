@@ -112,7 +112,7 @@ async def test_read_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
 
     result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
-    assert result == {"error": "GET /artifacts/specs.yaml failed: internal error"}
+    assert result == {"error": "GET /agent/artifacts/specs.yaml failed: internal error"}
 
 
 @respx.mock
@@ -125,7 +125,7 @@ async def test_read_artifact_surfaces_transport_error(
 
     result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
-    assert result == {"error": "GET /artifacts/specs.yaml failed: boom"}
+    assert result == {"error": "GET /agent/artifacts/specs.yaml failed: boom"}
 
 
 # --- write -------------------------------------------------------------------
@@ -180,7 +180,7 @@ async def test_write_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
 
     result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "# x")
 
-    assert result == {"error": "PUT /artifacts/specs.yaml failed: internal error"}
+    assert result == {"error": "PUT /agent/artifacts/specs.yaml failed: internal error"}
 
 
 @respx.mock
@@ -238,7 +238,9 @@ async def test_edit_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
 
     result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "a", "b")
 
-    assert result == {"error": "POST /artifacts/specs.yaml/edit failed: internal error"}
+    assert result == {
+        "error": "POST /agent/artifacts/specs.yaml/edit failed: internal error"
+    }
 
 
 # --- instructions ------------------------------------------------------------

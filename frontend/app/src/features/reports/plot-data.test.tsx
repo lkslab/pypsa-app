@@ -8,7 +8,7 @@ import { useEffect, useState } from "react"
 import { render, waitFor } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
-import type { PlotRenderResponse } from "@/lib/api/client"
+import type { PlotRender } from "@/lib/api/client"
 import { stubFetch, testQueryClient, type FetchStub, type RecordedRequest } from "@/test/query-harness"
 import { PlotDataProvider } from "./plot-data"
 import { usePlotRender, type PlotRenderState, type PlotSpecInput } from "./plot-render"
@@ -19,7 +19,7 @@ beforeEach(() => {
   http = stubFetch()
 })
 
-function renderResponse(kind: string, networkId: string): PlotRenderResponse {
+function renderResponse(kind: string, networkId: string): PlotRender {
   return {
     kind,
     network_id: networkId,
@@ -39,7 +39,7 @@ function routeBatchByKind() {
     "/api/v1/plots/batch",
     (request: RecordedRequest) => {
       const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
-      const results: Record<string, { ok: PlotRenderResponse }> = {}
+      const results: Record<string, { ok: PlotRender }> = {}
       for (const spec of body.specs) {
         results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
       }

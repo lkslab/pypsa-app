@@ -74,7 +74,7 @@ async def _dispatch_run(
         response = await send(
             deps,
             "POST",
-            "/runs",
+            "/agent/runs",
             json={
                 "configfile": configfile,
                 "targets": targets,
@@ -142,7 +142,7 @@ TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"
 async def cancel_run_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
     """Cancel a run this session dispatched. Never halts the turn."""
     try:
-        return json_dict(await send(deps, "POST", f"/runs/{run_id}/cancel"))
+        return json_dict(await send(deps, "POST", f"/agent/runs/{run_id}/cancel"))
     except BackChannelError as e:
         return await error_result(deps, e)
 
@@ -162,7 +162,9 @@ async def get_run_status_impl(
     """
     params = {"log_lines": log_lines} if log_lines else None
     try:
-        body = json_dict(await send(deps, "GET", f"/runs/{run_id}", params=params))
+        body = json_dict(
+            await send(deps, "GET", f"/agent/runs/{run_id}", params=params)
+        )
     except BackChannelError as e:
         return await error_result(deps, e)
     if body.get("status") not in TERMINAL_RUN_STATUSES:

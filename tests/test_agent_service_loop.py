@@ -1064,9 +1064,9 @@ async def test_snakemake_dry_run_emits_no_run_created() -> None:
         workflow_url="http://repo",
         workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
     )
-    respx.get("http://app:8000/api/v1/agent/workflow").mock(
-        return_value=httpx.Response(200, json={"status": "absent"})
-    )
+    respx.get(
+        "http://app:8000/api/v1/projects/dead0000-0000-0000-0000-000000000000/workflow"
+    ).mock(return_value=httpx.Response(200, json={"status": "absent"}))
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
@@ -1205,7 +1205,7 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
 async def test_render_plot_emits_plot_event() -> None:
     network_id = "22222222-3333-4444-5555-666666666666"
     directive = f'::plot{{kind="capacity_mix" network={network_id}}}'
-    respx.post("http://app:8000/api/v1/agent/plots/render").mock(
+    respx.post("http://app:8000/api/v1/plots/render").mock(
         return_value=httpx.Response(
             200,
             json={

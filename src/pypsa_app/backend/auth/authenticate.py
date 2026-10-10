@@ -1,4 +1,4 @@
-"""Identity resolution: session lookup and auth-disabled mode."""
+"""Identity resolution: scoped-credential bearer, session and auth-disabled mode."""
 
 import logging
 from functools import lru_cache
@@ -8,6 +8,7 @@ from fastapi import HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.auth.credentials import verify_scoped_credential
 from pypsa_app.backend.auth.session import STORE_TRANSIENT_ERRORS, get_session_store
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import User, UserRole, UserStatus
@@ -90,8 +91,26 @@ def resolve_current_user(request: Request, db: Session) -> User | None:
     return user
 
 
+def _resolve_bearer(request: Request, db: Session, token: str) -> User:
+    credential = verify_scoped_credential(token)
+    user = db.get(User, credential.user_id) if credential is not None else None
+    if credential is None or user is None:
+        raise HTTPException(401, "Invalid credential")
+    request.state.credential = credential
+    return user
+
+
 def _resolve_identity(request: Request, db: Session) -> User | None:
-    """Resolve identity from the auth-disabled user or a session cookie."""
+    """Resolve identity from a bearer credential, the auth-disabled user or a cookie.
+
+    An invalid bearer is a hard 401, never a fall-through to the other two.
+    """
+    authorization = request.headers.get("authorization")
+    if authorization is not None:
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() == "bearer":
+            return _resolve_bearer(request, db, token.strip())
+
     disabled_user = get_auth_disabled_user()
     if disabled_user is not None:
         return disabled_user

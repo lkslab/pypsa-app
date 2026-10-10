@@ -1,4 +1,4 @@
-"""Agent statistics over a turn token, the same table the public route answers."""
+"""Agent statistics over a scoped credential, same table as the public route."""
 
 from typing import Annotated
 

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.workdir import (
     project_dir,
     session_dir,
@@ -24,7 +25,6 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
 from tests.helpers.git import mark_checkout
 from tests.test_referee_specs import GOOD_SPECS
@@ -473,7 +473,7 @@ def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -
     turn = session.messages[0]
 
     stranger = add_user(db)
-    forged_token = mint_turn_token(stranger.id, turn.id)
+    forged_token = mint_scoped_credential(stranger.id, project.id, turn.id)
 
     r = _get(agent_client, forged_token, "specs.yaml")
 

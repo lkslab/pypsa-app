@@ -29,18 +29,18 @@ from runner.percall.executor import (
 from tests.helpers.agent import run_context, tool_names
 from tests.helpers.back_channel import refusal
 
-PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
+PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+PROMOTE_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/promote"
 NOTE = "1 clashing name was suffixed with its component type: Load 1."
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKFLOW_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow"
+WORKFLOW_STATUS_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/workflow"
 WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
 MONITORS_BACKCHANNEL = "http://app:8000/api/v1/agent/monitors"
 
 LIVE_RUN_BACKCHANNEL = "http://app:8000/api/v1/agent/workdir/live-run"
 IDLE = {"run_id": None, "status": None, "name": None, "cancellable": False}
 LIVE_ID = "22222222-2222-2222-2222-222222222222"
-
-PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
 
 @pytest.fixture(autouse=True)
@@ -116,7 +116,7 @@ async def test_exec_tools_refuse_before_the_workflow_exists(
     tools must say so instead of leaking the subprocess errno. `absent` with
     no armed clone monitor is the ordinary case, nothing has ever tried to
     clone it, so this just points at clone_workflow."""
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "absent"})
     )
     deps = _missing_project_deps(exec_config, tmp_path)
@@ -132,7 +132,7 @@ async def test_exec_tools_refuse_before_the_workflow_exists(
 async def test_exec_tools_refuse_when_the_clone_failed(
     exec_config: ExecConfig, tmp_path: Path
 ) -> None:
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "failed", "error": "git clone timed out"}
         )
@@ -157,7 +157,7 @@ async def test_exec_tools_refuse_and_halt_when_the_clone_is_armed(
     """`cloning` with an armed clone-task monitor names it and halts, the
     session resumes on its own once the clone lands, so the exec tool must
     not offer the model anything else to try this turn."""
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
     )
     deps = _missing_project_deps(exec_config, tmp_path)
@@ -191,7 +191,7 @@ async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
     """An armed task monitor that is not the clone (e.g. a bundle-run task
     the model itself armed) must not be mistaken for the clone monitor, the
     workflow is still just cloning and unwatched from this tool's view."""
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
     )
     deps = _missing_project_deps(exec_config, tmp_path)
@@ -216,17 +216,20 @@ async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
 async def test_workflow_not_ready_surfaces_non_2xx_as_error_dict(
     exec_config: ExecConfig, tmp_path: Path
 ) -> None:
-    """A GET /agent/workflow failure must come back refusal-shaped, not
+    """A GET /projects/{id}/workflow failure must come back refusal-shaped, not
     raise, since callers (including _require_project_dir) treat this as a
     regular tool result."""
-    respx.get(WORKFLOW_BACKCHANNEL).mock(return_value=refusal(500, "internal error"))
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
+        return_value=refusal(500, "internal error")
+    )
     deps = _missing_project_deps(exec_config, tmp_path)
     async with deps.http:
         result = await workflow_not_ready(deps)
 
     assert result == {
         "error": (
-            "Could not read the workflow status: GET /workflow failed: internal error"
+            "Could not read the workflow status: "
+            f"GET /projects/{PROJECT_ID}/workflow failed: internal error"
         )
     }
     assert deps.halt is None
@@ -726,7 +729,7 @@ async def test_promote_network_dispatches_and_returns_reference(
     network_id = "22222222-3333-4444-5555-666666666666"
     route = respx.post(PROMOTE_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            201, json={"network_id": network_id, "name": "net", "rename_note": NOTE}
+            201, json={"id": network_id, "name": "net", "rename_note": NOTE}
         )
     )
 
@@ -735,7 +738,24 @@ async def test_promote_network_dispatches_and_returns_reference(
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"path": "data/net.nc", "run_id": "r1"}
-    assert result == {"network_id": network_id, "name": "net", "rename_note": NOTE}
+    assert result == {
+        "network_id": network_id,
+        "ref": f':network{{id="{network_id}"}}',
+        "name": "net",
+        "rename_note": NOTE,
+    }
+
+
+async def test_project_scoped_tools_without_a_project_return_an_error(
+    deps: TurnDeps,
+) -> None:
+    deps.project = None
+
+    promoted = await tools.promote_network_impl(deps, "data/net.nc")
+    not_ready = await workflow_not_ready(deps)
+
+    assert "no project on this turn" in promoted["error"]
+    assert "no project on this turn" in not_ready["error"]
 
 
 @respx.mock
@@ -1089,7 +1109,7 @@ async def test_clone_dispatch_arms_the_checkout_gate_same_turn(deps: TurnDeps) -
             200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
         )
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
     )
 
@@ -1146,7 +1166,7 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
     respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
     )
 
@@ -1167,7 +1187,7 @@ async def test_clone_workflow_already_in_progress_then_landed_says_retry(
     respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "ready"})
     )
 
@@ -1294,7 +1314,7 @@ async def test_list_workflow_configs_409_names_the_armed_clone_monitor(
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
         return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
     )
 
@@ -1317,7 +1337,7 @@ async def test_list_workflow_configs_reports_the_failed_clones_error(
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
         return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "failed", "error": "git clone timed out"}
         )
@@ -1341,7 +1361,7 @@ async def test_list_workflow_configs_suggests_clone_workflow_when_absent(
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
         return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "absent"})
     )
 
@@ -1437,7 +1457,7 @@ async def test_query_network_transport_error_is_error_result(deps: TurnDeps) -> 
         run_context(deps), network_id, "SELECT 1 FROM static_generators"
     )
 
-    assert result["error"].startswith(f"POST /networks/{network_id}/query failed")
+    assert result["error"].startswith(f"POST /agent/networks/{network_id}/query failed")
 
 
 async def test_query_network_visible_with_project_regardless_of_exec(

@@ -61,6 +61,7 @@ from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.workflow_catalog import CATALOG
 from tests.helpers.git import git, mark_checkout
 from tests.helpers.networks import add_network as _add_network_row
+from tests.helpers.networks import clashing_network_file
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -68,6 +69,8 @@ from tests.helpers.users import (
     admin_user,
     anonymous,
     authenticate_as,
+    bearer_identity,
+    credential_headers,
 )
 from tests.helpers.waiting import wait_for
 
@@ -1108,6 +1111,107 @@ def test_promote_with_a_run_from_another_project_is_422(
     assert session.skills == ["study"]
 
 
+def test_promote_under_a_credential_creates_a_network_with_provenance(
+    app: FastAPI, db: Session, nc_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project)
+    run.status = RunStatus.COMPLETED
+    db.commit()
+    dest = project_dir(project) / "results" / "net.nc"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(nc_file.read_bytes())
+    bearer_identity(app, monkeypatch)
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/promote",
+        json={"path": "results/net.nc", "run_id": str(run.id)},
+        headers=credential_headers(owner, project),
+    )
+
+    assert res.status_code == 201, res.text
+    body = res.json()
+    network = db.get(Network, uuid.UUID(body["id"]))
+    assert network is not None
+    assert network.project_id == project.id
+    assert network.source_run_id == run.id
+    assert body["rename_note"] is None
+
+
+def test_promote_under_a_credential_reports_the_suffixed_names(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    clashing_network_file(project_dir(project) / "results" / "eur.nc")
+    bearer_identity(app, monkeypatch)
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/promote",
+        json={"path": "results/eur.nc"},
+        headers=credential_headers(owner, project),
+    )
+
+    assert res.status_code == 201, res.text
+    assert res.json()["rename_note"] == (
+        "3 clashing names were suffixed with their component type: "
+        "Link 1, Load 1, Store 1."
+    )
+
+
+def test_promote_under_a_credential_is_409_while_a_run_is_live(
+    app: FastAPI, db: Session, nc_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project)
+    run.status = RunStatus.RUNNING
+    db.commit()
+    dest = project_dir(project) / "results" / "net.nc"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(nc_file.read_bytes())
+    bearer_identity(app, monkeypatch)
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/promote",
+        json={"path": "results/net.nc"},
+        headers=credential_headers(owner, project),
+    )
+
+    assert res.status_code == 409, res.text
+    assert res.json()["code"] == "run_in_progress"
+    assert res.json()["run_id"] == str(run.id)
+
+
+def test_promote_of_a_bundle_run_under_a_credential_closes_the_study(
+    app: FastAPI, db: Session, nc_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    session = add_session(db, owner, project)
+    session.skills = ["study"]
+    run = add_run(db, project)
+    run.kind = "bundle"
+    run.status = RunStatus.COMPLETED
+    run.agent_session_id = session.id
+    db.commit()
+    dest = project_dir(project) / "results" / "net.nc"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(nc_file.read_bytes())
+    bearer_identity(app, monkeypatch)
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/promote",
+        json={"path": "results/net.nc", "run_id": str(run.id)},
+        headers=credential_headers(owner, project),
+    )
+
+    assert res.status_code == 201, res.text
+    db.expire_all()
+    assert db.get(AgentSession, session.id).skills == []
+
+
 def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1465,3 +1569,47 @@ def test_response_reports_instance_visible_false_when_disabled_even_if_the_row_i
     assert res.json()["instance_visible"] is False
     db.refresh(project)
     assert project.instance_visible is True
+
+
+# --- scoped credential --------------------------------------------------------
+
+
+def test_promote_is_marked_for_scoped_credentials(app: FastAPI, db: Session) -> None:
+    """A credential reaches promote; the marked route then fails on its own
+    validation (422), not on the credential gate (403)."""
+    owner = add_user(db)
+    project = add_project(db, owner)
+
+    # Same app instance, real bearer resolution.
+    mp = pytest.MonkeyPatch()
+    try:
+        bearer_identity(app, mp)
+        res = TestClient(app).post(
+            f"/projects/{project.id}/promote",
+            json={},
+            headers=credential_headers(owner, project),
+        )
+    finally:
+        mp.undo()
+
+    assert res.status_code == 422, res.text
+
+
+def test_a_credential_for_another_project_cannot_read_workflow(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    mine = add_project(db, owner)
+    other = add_project(db, owner)
+
+    mp = pytest.MonkeyPatch()
+    try:
+        bearer_identity(app, mp)
+        res = TestClient(app).get(
+            f"/projects/{other.id}/workflow",
+            headers=credential_headers(owner, mine),
+        )
+    finally:
+        mp.undo()
+
+    assert res.status_code == 404

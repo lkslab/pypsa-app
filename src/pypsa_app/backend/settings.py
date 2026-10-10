@@ -477,7 +477,10 @@ class Settings(BaseSettings):
     )
     agent_service_secret: str | None = Field(
         default=None,
-        description="Shared secret signing turn tokens for the agent back-channel.",
+        description=(
+            "Shared secret signing scoped agent credentials, honored on the "
+            "back-channel and on marked public routes."
+        ),
         json_schema_extra={
             "server_only": True,
             "category": "Agent",

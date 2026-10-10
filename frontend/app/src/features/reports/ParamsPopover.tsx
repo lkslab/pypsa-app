@@ -17,7 +17,7 @@
  * field's own `choices`, a param's Literal happens to list the same values
  * today, but `chart_types` is the contract `PlotKindInfo` actually makes for
  * what the kind can draw. Its own displayed default is `effectiveChart` (the
- * last render's actual `PlotRenderResponse.chart`) rather than the field's
+ * last render's actual `PlotRender.chart`) rather than the field's
  * static discovery default, since the backend derives the effective chart
  * from other params (e.g. `per`) and the two can disagree.
  *
@@ -207,7 +207,7 @@ export function ParamsPopover({
   network: string | null
   networks: { id: string; name?: string | null }[]
   values: Record<string, string>
-  /** The last render's actual chart (`PlotRenderResponse.chart`), backing
+  /** The last render's actual chart (`PlotRender.chart`), backing
    * the chart field's displayed default. Null before anything has rendered. */
   effectiveChart: string | null
   onChange: (name: string, value: string) => void

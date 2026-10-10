@@ -1,5 +1,5 @@
 /**
- * Binds a plot registry option (`PlotRenderResponse.option`) into a concrete
+ * Binds a plot registry option (`PlotRender.option`) into a concrete
  * ECharts option. Every series whose `name` resolves through `colorFor` and
  * carries no colour of its own gets one, through the same `colorSeriesByName`
  * helper `bindFigure` (`@/components/chart`) uses for an assistant-authored

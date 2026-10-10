@@ -35,6 +35,7 @@ from agent.deps import TurnDeps
 from agent.policy_tools import get_policy_coverage_impl, query_policy_impl
 from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
@@ -53,7 +54,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -232,7 +232,7 @@ def _mint_turn_with_registered_project(
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_turn_token(user.id, turn.id), project, session
+    return mint_scoped_credential(user.id, project.id, turn.id), project, session
 
 
 def _wait_for_terminal(run_id: uuid.UUID, timeout: float = 20.0) -> Run:

@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts, EChartsOption } from "@/components/chart"
-import type { PlotRenderResponse } from "@/lib/api/client"
+import type { PlotRender } from "@/lib/api/client"
 import { usePlotKinds, useProjectContents } from "@/lib/api/queries"
 import { useTabStore } from "@/stores/tabs"
 import { PlotChart } from "./PlotChart"
@@ -60,7 +60,7 @@ export function PlotNodeView({
   const stacked = useStacked()
   const [chart, setChart] = useState<ECharts | null>(null)
   const [option, setOption] = useState<EChartsOption | null>(null)
-  const [lastData, setLastData] = useState<PlotRenderResponse | undefined>(undefined)
+  const [lastData, setLastData] = useState<PlotRender | undefined>(undefined)
 
   // The params popover's chart field wants the last render's actual chart,
   // not a flash back to the static discovery default while a param edit's
@@ -70,7 +70,7 @@ export function PlotNodeView({
   // re-render.
   const lastChartRef = useRef<string | null>(null)
   const onChart = useCallback(
-    (c: ECharts | null, opt: EChartsOption | null, data: PlotRenderResponse | undefined) => {
+    (c: ECharts | null, opt: EChartsOption | null, data: PlotRender | undefined) => {
       setChart(c)
       setOption(opt)
       if (data?.chart) lastChartRef.current = data.chart

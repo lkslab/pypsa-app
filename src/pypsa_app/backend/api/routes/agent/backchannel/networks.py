@@ -1,6 +1,5 @@
-"""Agent network listing, ad hoc SQL query, and promotion."""
+"""Agent network listing and ad hoc SQL query."""
 
-import logging
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -11,24 +10,18 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
-    require_editor,
 )
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.agent import (
     AgentNetworkListItem,
-    AgentNetworkPromotedResponse,
     AgentNetworkQuery,
     AgentNetworkQueryResponse,
 )
-from pypsa_app.backend.schemas.project import PromoteRequest
-from pypsa_app.backend.services.networks.promote import promote_project_network
 from pypsa_app.backend.services.networks.queries import (
     get_project_network,
     list_project_networks,
 )
 from pypsa_app.backend.services.networks.sql import query_record
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -66,25 +59,3 @@ def query_agent_network(
     network = get_project_network(db, context.project.id, network_id)
     result = query_record(Path(network.record_path), body.sql)
     return AgentNetworkQueryResponse(**result)
-
-
-@router.post("/networks/promote", status_code=201)
-def promote_agent_network(
-    body: PromoteRequest,
-    db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(require_editor)],
-) -> AgentNetworkPromotedResponse:
-    """Promote a produced network file in the session's project into a network."""
-    network = promote_project_network(db, context.project, body.path, body.run_id)
-    logger.info(
-        "Agent network promoted",
-        extra={
-            "network_id": str(network.id),
-            "created_by": context.user.username,
-        },
-    )
-    return AgentNetworkPromotedResponse(
-        network_id=network.id,
-        name=network.name or "",
-        rename_note=network.rename_note,
-    )
