@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent_contract.knowledge import Model
 from runner.percall.models import ExecConfig, ExecProject
 
 ModelKind = Literal["chat", "decision"]
@@ -55,6 +56,10 @@ Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 
 class ProjectDirInfo(ExecProject):
     workflow_url: str | None = None
+    # The repo basename the workflow url names, profiled or not.
+    workflow_model: str | None = None
+    # True when the app holds a curated profile for the workflow.
+    profiled: bool = False
     # The study stage at turn open (a snapshot); None where no session backs
     # the payload (figure and report jobs).
     stage: Stage | None = None
@@ -75,6 +80,7 @@ class KnowledgeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     root: str
+    model: Model
 
 
 class ArmedMonitor(BaseModel):

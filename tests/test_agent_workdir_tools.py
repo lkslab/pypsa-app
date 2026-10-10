@@ -1834,3 +1834,17 @@ class RecordingWriteExecutor:
 
     async def write_text(self, rel: str, content: str, root: Path) -> None:
         self.writes.append((rel, content))
+
+
+@respx.mock
+async def test_clone_workflow_forwards_an_arbitrary_model_id(deps: TurnDeps) -> None:
+    route = respx.post(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+        )
+    )
+
+    await tools.clone_workflow_impl(deps, model="pypsa-brand-new")
+
+    body = json.loads(route.calls[0].request.content)
+    assert body == {"workflow": "pypsa-brand-new", "ref": None}

@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
+from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.tools import project_instructions
 from agent_contract.schemas import TurnRequest
@@ -310,3 +311,77 @@ async def test_a_study_session_walks_through_its_stages(
     stage, names, text = await next_turn(study=False)
     assert results_tools <= names
     assert "study is at the" not in text
+
+
+def _turn_for(
+    db: Session, monkeypatch: pytest.MonkeyPatch, workflow_url: str | None
+) -> TurnRequest:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turns.settings, "agent_app_url", "http://app:8000")
+    llm._discovery_cache.clear()
+    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
+    seed_agent_models(db, "default-model")
+    user, project, session = _session(db, workflow_url)
+    return build_turn_request(
+        db,
+        make_turn_spec(
+            session_id=session.id,
+            user_id=user.id,
+            project_id=project.id,
+            workflow_url=workflow_url,
+            workdir=Path("/data/projects/x"),
+        ),
+    )
+
+
+async def _project_text(request: TurnRequest) -> str:
+    assert request.project is not None
+    async with httpx.AsyncClient() as http:
+        deps = TurnDeps(
+            app_base_url="http://app:8000",
+            turn_token="tok",
+            http=http,
+            project=request.project,
+        )
+        return project_instructions(run_context(deps))
+
+
+async def test_a_profiled_project_turn_carries_its_knowledge_model(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = _turn_for(db, monkeypatch, EUR_URL)
+
+    assert request.knowledge is not None
+    assert request.knowledge.model == "pypsa-eur"
+    assert request.project is not None
+    assert request.project.profiled
+    assert request.project.workflow_model == "pypsa-eur"
+    text = await _project_text(request)
+    assert f"a checkout of {EUR_URL} (pypsa-eur)" in text
+    assert "no profile" not in text
+
+
+async def test_an_unprofiled_project_turn_has_no_knowledge(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request = _turn_for(db, monkeypatch, FIXTURE_URL)
+
+    assert request.knowledge is None
+    assert request.project is not None
+    assert not request.project.profiled
+    assert request.project.workflow_model == "workflow"
+    text = await _project_text(request)
+    assert TREE.render("unprofiled", model="workflow") in text
+
+
+def test_a_project_without_a_workflow_takes_the_default_profile(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(turns.settings, "default_workflow", "pypsa-eur")
+    request = _turn_for(db, monkeypatch, None)
+
+    assert request.knowledge is not None
+    assert request.knowledge.model == "pypsa-eur"
+    assert request.project is not None
+    assert request.project.workflow_model is None

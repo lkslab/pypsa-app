@@ -437,6 +437,8 @@ def test_build_turn_request_project_maps_fields(
     assert request.project.model_dump() == {
         "project_id": str(project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
+        "workflow_model": "pypsa-eur",
+        "profiled": True,
         "workdir": "/data/projects/x",
         "networks": [],
         "live_run_id": None,
@@ -920,6 +922,8 @@ async def test_start_turn_passes_session_project_into_payload(
     assert captured["project"] == {
         "project_id": str(project.id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
+        "workflow_model": "pypsa-eur",
+        "profiled": True,
         "workdir": str(project_dir(project)),
         "networks": [],
         "live_run_id": None,
