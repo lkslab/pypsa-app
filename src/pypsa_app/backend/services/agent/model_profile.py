@@ -19,7 +19,8 @@ from pypsa_app.backend.errors import DomainError
 
 # Eager, not under TYPE_CHECKING: ModelProfile is a pydantic model that
 # resolves its field annotations at class-definition time.
-from pypsa_app.backend.referee.bundle import ModelName, VerifyStage  # noqa: TC001
+from pypsa_app.backend.referee.bundle import ModelName  # noqa: TC001
+from pypsa_app.backend.workflows.profile import VerifyStage  # noqa: TC001
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence

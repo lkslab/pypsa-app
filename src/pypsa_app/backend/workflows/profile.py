@@ -93,15 +93,16 @@ def load_profiles(directory: Path) -> dict[str, WorkflowProfile]:
             msg = f"invalid workflow profile {path.name}: {exc}"
             raise ValueError(msg) from exc
         if profile.id != path.stem:
-            msg = f"workflow profile {path.name} has id {profile.id!r}, expected {path.stem!r}"
+            msg = (
+                f"workflow profile {path.name} has id {profile.id!r}, "
+                f"expected {path.stem!r}"
+            )
             raise ValueError(msg)
         profiles[profile.id] = profile
     return profiles
 
 
-PROFILES: dict[str, WorkflowProfile] = load_profiles(
-    Path(__file__).parent / "profiles"
-)
+PROFILES: dict[str, WorkflowProfile] = load_profiles(Path(__file__).parent / "profiles")
 
 
 def get_profile(model_id: str) -> WorkflowProfile | None:

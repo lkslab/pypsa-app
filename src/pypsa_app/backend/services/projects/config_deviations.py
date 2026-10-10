@@ -118,8 +118,8 @@ def run_config_deviations(run: Run) -> ConfigDeviationsResponse:
     if pin is None or not has_workflow(run.project):
         msg = "Project has no workflow"
         raise NotFoundError(msg)
-    layout = resolve_workflow(run.project.workflow_url).profile
-    candidates = (layout.config if layout else GENERIC_CONFIG).defaults
+    profile = resolve_workflow(run.project.workflow_url).profile
+    candidates = (profile.config if profile else GENERIC_CONFIG).defaults
     found = (
         (path, text)
         for path in candidates
