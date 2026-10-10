@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from agent_contract.schemas import PushBatch, PushEvent
+from agent_contract.skills import LOAD_TOOL_NAME
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.claims import db_now
@@ -253,6 +254,31 @@ async def test_a_final_batch_settles_the_row_with_everything(
     ]
     events = await _events(log, turn)
     assert events[-1] == (9, "done")
+
+
+@pytest.mark.parametrize(
+    ("final", "recorded"),
+    [("complete", ["study"]), ("error", [])],
+    ids=["complete", "error"],
+)
+async def test_only_a_complete_turn_records_its_skill_load(
+    turn: _Turn,
+    log: MemoryTurnLog,
+    engine_db: Session,
+    final: str,
+    recorded: list[str],
+) -> None:
+    load = (
+        1,
+        "tool-call",
+        {"id": "l1", "name": LOAD_TOOL_NAME, "args": {"skill": "study"}},
+    )
+    await ingest_push(log, turn.id, _batch(load, _delta(2, "ok"), final=final))
+
+    engine_db.expire_all()
+    session = engine_db.get(AgentSession, turn.session.id)
+    assert session is not None
+    assert session.skills == recorded
 
 
 async def test_a_final_batch_carries_a_change_card_before_done(

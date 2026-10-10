@@ -34,7 +34,7 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.agent.status import TURN_STALE_AFTER
-from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog, TurnLog
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.status import REASON_TIMED_OUT
 from pypsa_app.backend.tasks import tick
@@ -78,7 +78,7 @@ class _Recorder:
         async def _send(pending: PendingCallback) -> None:
             self.callbacks.append(pending)
 
-        async def _resume(delivery: Delivery, _turns: TurnRegistry) -> None:
+        async def _resume(delivery: Delivery, _log: TurnLog) -> None:
             self.deliveries.append(delivery)
 
         monkeypatch.setattr(reconcile, "_read_flow_runs", _no_flow_runs)
@@ -100,7 +100,7 @@ class _Recorder:
 
         async def _pass(instance_id: uuid.UUID, health: tick.TickHealth) -> None:
             with as_instance(instance_id):
-                await tick.tick_once(health, TurnRegistry(), self.tasks.append)
+                await tick.tick_once(health, MemoryTurnLog(), self.tasks.append)
 
         await asyncio.gather(
             *(_pass(i, h) for i, h in zip(instances, healths, strict=True))

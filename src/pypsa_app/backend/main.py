@@ -59,7 +59,6 @@ from pypsa_app.backend.services.agent.local_process import (
     stop_local_agent,
 )
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
-from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
@@ -208,6 +207,7 @@ async def _abort_boot(
 ) -> None:
     """Undo what a failed boot started: the heartbeat, its row, the local agent."""
     await _stop_liveness(heartbeat_task)
+    await app.state.turn_log.aclose()
     if settings.is_local:
         await stop_local_agent(app)
 
@@ -270,7 +270,7 @@ def _make_lifespan(
                 run_tick_loop(
                     interval=settings.run_sync_interval,
                     health=tick_health,
-                    turns=app.state.turns,
+                    log=app.state.turn_log,
                     reconcile=settings.runs_enabled,
                 )
             )
@@ -291,6 +291,7 @@ def _make_lifespan(
             with contextlib.suppress(asyncio.CancelledError):
                 await app.state.tick_task
         await _stop_liveness(heartbeat_task)
+        await app.state.turn_log.aclose()
         if settings.is_local:
             await stop_local_agent(app)
         get_engine().dispose()
@@ -462,7 +463,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Empty until the lifespan runs, so an app built but never started (a
     # schema-only build, or a route test with its own lifespan) still has one.
     app.state.backend_registry = BackendRegistry()
-    app.state.turns = TurnRegistry()
     app.state.turn_log = build_turn_log(settings)
     app.state.report_runs = ReportRunRegistry()
     app.state.local_prefect = LocalPrefect()

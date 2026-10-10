@@ -297,9 +297,6 @@ export interface paths {
         /**
          * Delete Session Admin
          * @description Delete any assistant session (admin only).
-         *
-         *     Async so task.cancel() runs on the event loop that owns the task, same
-         *     reason as the agent-facing cancel/delete routes.
          */
         delete: operations["delete_session_admin_api_v1_admin_sessions__session_id__delete"];
         options?: never;
@@ -869,11 +866,7 @@ export interface paths {
         get: operations["get_session_api_v1_agent_sessions__session_id__get"];
         put?: never;
         post?: never;
-        /**
-         * Delete Session
-         * @description Async so task.cancel() runs on the event loop that owns the task,
-         *     same reason as the cancel route above.
-         */
+        /** Delete Session */
         delete: operations["delete_session_api_v1_agent_sessions__session_id__delete"];
         options?: never;
         head?: never;
@@ -938,7 +931,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel
-         * @description Async so task.cancel() runs on the event loop that owns the task.
+         * @description Flag the session's streaming turn; the agent stops on its next ack.
          */
         post: operations["cancel_api_v1_agent_sessions__session_id__cancel_post"];
         delete?: never;
@@ -956,11 +949,10 @@ export interface paths {
         };
         /**
          * Stream Events
-         * @description SSE for one turn. Replays the buffer, or a bare done without one.
+         * @description SSE for one turn, served from the turn log by any replica.
          *
-         *     A live row always has a buffer, reserved before the row commits, so no
-         *     buffer means a finished turn or a restart orphan the reaper settles once
-         *     its owner instance is gone.
+         *     A fresh join opens with a snapshot of the parts folded so far, then the
+         *     tail. A reconnect sends ``Last-Event-ID`` and gets only later events.
          */
         get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
         put?: never;
@@ -1105,6 +1097,28 @@ export interface paths {
          *     project or its record has gone from disk, as in `query_agent_network`.
          */
         post: operations["agent_statistics_api_v1_agent_statistics_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/turns/{message_id}/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Push Turn Events
+         * @description Take a batch of a turn's events from its agent.
+         *
+         *     Only the credential minted for this turn may call it.
+         */
+        post: operations["push_turn_events_api_v1_agent_turns__message_id__push_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4728,6 +4742,42 @@ export interface components {
             run_id?: string | null;
         };
         /**
+         * PushAck
+         * @description The api's answer to a push: how far it holds, and whether to stop.
+         */
+        PushAck: {
+            /** Acked Seq */
+            acked_seq: number;
+            /** Cancel */
+            cancel: boolean;
+        };
+        /**
+         * PushBatch
+         * @description A contiguous run of events, optionally closing the turn.
+         *
+         *     No events and no `final` is a keepalive.
+         */
+        PushBatch: {
+            /** Events */
+            events: components["schemas"]["PushEvent"][];
+            /** Final */
+            final?: ("complete" | "error" | "cancelled") | null;
+        };
+        /**
+         * PushEvent
+         * @description One numbered turn event the agent pushes to the api.
+         */
+        PushEvent: {
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Event */
+            event: string;
+            /** Seq */
+            seq: number;
+        };
+        /**
          * RatingRequest
          * @description A thumbs rating on one assistant message. The message and rater come
          *     from the route path and session, never the body.
@@ -7446,7 +7496,9 @@ export interface operations {
             query: {
                 message: string;
             };
-            header?: never;
+            header?: {
+                "Last-Event-ID"?: string | null;
+            };
             path: {
                 session_id: string;
             };
@@ -7724,6 +7776,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentStatisticsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_turn_events_api_v1_agent_turns__message_id__push_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushBatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushAck"];
                 };
             };
             /** @description Validation Error */

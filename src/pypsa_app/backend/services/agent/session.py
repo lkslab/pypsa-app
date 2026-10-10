@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
@@ -44,7 +43,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.models import User
     from pypsa_app.backend.pagination import FilteredListParams
     from pypsa_app.backend.schemas.agent import AgentSessionCreate, AgentSessionUpdate
-    from pypsa_app.backend.services.agent.turns import TurnRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -61,14 +59,6 @@ def derive_title(content: str) -> str:
     return title
 
 
-@dataclass(frozen=True)
-class FirstExchange:
-    """A titling candidate's opening user message and the assistant's reply."""
-
-    user_text: str
-    assistant_text: str
-
-
 def parts_text(parts: Any) -> str:
     """Concatenate the ``text`` fields of a message's text parts."""
     return "".join(
@@ -76,47 +66,13 @@ def parts_text(parts: Any) -> str:
     )
 
 
-# A titling candidate has exactly a user message and its assistant reply.
-_FIRST_EXCHANGE_MESSAGE_COUNT = 2
-
-
-def _titling_guard_text(session: AgentSession) -> str | None:
+def titling_guard_text(session: AgentSession) -> str | None:
     """The session's first user text while its title is still DERIVED, else None."""
     first_user = next((m for m in active_messages(session) if m.role == "user"), None)
     if first_user is None:
         return None
     user_text = parts_text(first_user.parts)
     return user_text if session.title_source == TitleSource.DERIVED else None
-
-
-def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
-    """The opening user/assistant pair, if ``session_id`` is still eligible
-    for auto-titling.
-
-    Eligible means the session exists, has exactly
-    one user message followed by one completed assistant message with
-    non-empty text, and its ``title_source`` is still DERIVED.
-    """
-    session = db.get(AgentSession, session_id)
-    if session is None:
-        return None
-    messages = active_messages(session)
-    if (
-        len(messages) != _FIRST_EXCHANGE_MESSAGE_COUNT
-        or messages[0].role != "user"
-        or messages[1].role != "assistant"
-    ):
-        return None
-    assistant_message = messages[1]
-    if assistant_message.status != MessageStatus.COMPLETE:
-        return None
-    assistant_text = parts_text(assistant_message.parts)
-    if not assistant_text:
-        return None
-    user_text = _titling_guard_text(session)
-    if user_text is None:
-        return None
-    return FirstExchange(user_text=user_text, assistant_text=assistant_text)
 
 
 def apply_generated_title(
@@ -162,31 +118,30 @@ def apply_generated_title(
     return new_title
 
 
-def cancel_session_turns(session: AgentSession, turns: TurnRegistry) -> bool:
-    """Cancel ``session``'s own still-streaming turn.
+def request_cancel(db: Session, session: AgentSession) -> bool:
+    """Flag ``session``'s streaming turn for cancellation, True when one was.
 
-    Collects every result before reducing with ``any``, so no message's turn
-    is skipped because an earlier one already cancelled.
+    The agent reads the flag off its next push ack and ends the turn, so any
+    api replica can cancel a turn another replica started.
     """
-    results = [
-        turns.cancel(message.id)
-        for message in session.messages
-        if message.status == MessageStatus.STREAMING
-    ]
-    return any(results)
+    result = db.execute(
+        update(AgentMessage)
+        .where(
+            AgentMessage.session_id == session.id,
+            AgentMessage.status == MessageStatus.STREAMING,
+        )
+        .values(cancel_requested=True)
+    )
+    db.commit()
+    return cast("CursorResult[Any]", result).rowcount > 0
 
 
-def delete_agent_session(
-    session: AgentSession, db: Session, turns: TurnRegistry | None = None
-) -> None:
+def delete_agent_session(session: AgentSession, db: Session) -> None:
     """Delete a session. The project directory is untouched.
 
-    When ``turns`` is given, cancels the session's own still-streaming turn
-    first, so nothing keeps running once its session row is gone. ORM
-    cascades take care of its messages and monitors.
+    ORM cascades take care of its messages and monitors. A turn still running
+    for it ends on its agent's next push, which gets 410.
     """
-    if turns is not None:
-        cancel_session_turns(session, turns)
     db.delete(session)
     db.commit()
 

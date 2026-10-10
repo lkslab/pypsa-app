@@ -5,8 +5,8 @@ A run drives `execution.stream_cell_run` over a document-prefix of a report's
 python cells, rewriting the sidecar as each cell reports in. The task itself
 is DB-free: `start_run` snapshots every DB-derived value (the cells, the
 project's networks, the exec config) before scheduling it, so cancelling or
-superseding a run never needs a session. `ReportRunRegistry` mirrors
-`services.agent.turns.TurnRegistry`'s task-per-subject shape, with an extra
+superseding a run never needs a session. `ReportRunRegistry` keeps one
+task per subject, with an extra
 `_marks` map so a cancelled run's own except clause knows which terminal state
 (`stopped`/`superseded`) to write.
 """
@@ -249,8 +249,7 @@ class ReportRunRegistry:
     """The live report-run tasks for one API process.
 
     A process-wide singleton lives on ``app.state.report_runs``, reached from
-    routes through ``api/deps.get_report_run_registry``, mirroring
-    ``services.agent.turns.TurnRegistry``.
+    routes through ``api/deps.get_report_run_registry``.
 
     ``lock`` serialises start/stop/clear/delete per report: two concurrent
     starts (a double-click, two editors) would otherwise both observe the

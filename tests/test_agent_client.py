@@ -11,14 +11,8 @@ from pydantic_ai.models.test import TestModel
 import pypsa_app.backend.settings as settings_module
 from agent.tools import agent
 from agent_contract.schemas import TurnRequest
-from pypsa_app.backend.services.agent.client import (
-    request_title,
-    start_agent_turn,
-    stream_turn,
-)
+from pypsa_app.backend.services.agent.client import start_agent_turn
 from pypsa_app.backend.services.agent.errors import AgentServiceError
-
-SSE_BODY = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n\n'
 
 
 def _turn_request(**overrides: object) -> TurnRequest:
@@ -41,76 +35,6 @@ def _agent_url(monkeypatch) -> None:
     monkeypatch.setattr(
         settings_module.settings, "agent_service_url", "http://agent:8000"
     )
-
-
-@respx.mock
-async def test_stream_turn_parses_events() -> None:
-    respx.post("http://agent:8000/turns").mock(
-        return_value=httpx.Response(
-            200, text=SSE_BODY, headers={"content-type": "text/event-stream"}
-        )
-    )
-    events = [e async for e in stream_turn(_turn_request())]
-    assert [(e.event, e.data) for e in events] == [
-        ("text-delta", {"delta": "Hi"}),
-        ("done", {}),
-    ]
-
-
-@respx.mock
-async def test_stream_turn_flushes_trailing_event_without_blank_line() -> None:
-    body = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n'
-    respx.post("http://agent:8000/turns").mock(
-        return_value=httpx.Response(
-            200, text=body, headers={"content-type": "text/event-stream"}
-        )
-    )
-    events = [e async for e in stream_turn(_turn_request())]
-    assert [(e.event, e.data) for e in events] == [
-        ("text-delta", {"delta": "Hi"}),
-        ("done", {}),
-    ]
-
-
-@respx.mock
-async def test_stream_turn_posts_the_request_model_dump() -> None:
-    """Server mode posts exactly `request.model_dump(mode="json")`, not some
-    hand-rolled dict, so a field the model adds is never silently dropped."""
-    route = respx.post("http://agent:8000/turns").mock(
-        return_value=httpx.Response(
-            200, text=SSE_BODY, headers={"content-type": "text/event-stream"}
-        )
-    )
-    request = _turn_request()
-    _ = [e async for e in stream_turn(request)]
-    assert route.called
-    assert json.loads(route.calls[0].request.content) == request.model_dump(mode="json")
-
-
-@respx.mock
-async def test_unreachable_maps_to_503() -> None:
-    respx.post("http://agent:8000/turns").mock(side_effect=httpx.ConnectError("boom"))
-    with pytest.raises(AgentServiceError) as err:
-        _ = [e async for e in stream_turn(_turn_request())]
-    assert err.value.status_code == 503
-
-
-@respx.mock
-async def test_upstream_error_maps_to_502() -> None:
-    respx.post("http://agent:8000/turns").mock(
-        return_value=httpx.Response(500, text="boom")
-    )
-    with pytest.raises(AgentServiceError) as err:
-        _ = [e async for e in stream_turn(_turn_request())]
-    assert err.value.status_code == 502
-
-
-def _title_payload() -> dict:
-    return {
-        "model": {"model": "test-model", "api_key": "k", "base_url": "http://unused"},
-        "user_text": "How much storage do we need?",
-        "assistant_text": "It depends on the resolution.",
-    }
 
 
 @respx.mock
@@ -177,30 +101,3 @@ async def test_start_agent_turn_runs_through_the_asgi_agent() -> None:
         await asyncio.wait_for(pushed.wait(), 10)
 
     assert route.calls.last.request.headers["authorization"] == "Bearer t"
-
-
-@respx.mock
-async def test_request_title_unreachable_maps_to_503() -> None:
-    respx.post("http://agent:8000/titles").mock(side_effect=httpx.ConnectError("boom"))
-    with pytest.raises(AgentServiceError) as err:
-        await request_title(_title_payload())
-    assert err.value.status_code == 503
-
-
-@respx.mock
-async def test_request_title_upstream_error_maps_to_502() -> None:
-    respx.post("http://agent:8000/titles").mock(
-        return_value=httpx.Response(500, text="boom")
-    )
-    with pytest.raises(AgentServiceError) as err:
-        await request_title(_title_payload())
-    assert err.value.status_code == 502
-
-
-@respx.mock
-async def test_request_title_server_returns_title_field() -> None:
-    respx.post("http://agent:8000/titles").mock(
-        return_value=httpx.Response(200, json={"title": "Storage Needs"})
-    )
-    title = await request_title(_title_payload())
-    assert title == "Storage Needs"

@@ -10,7 +10,7 @@ contract defines. This module is a leaf. It must not import ``monitors``,
 ``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``,
 since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
 from here directly, and a lazy-import workaround for that edge is exactly what
-the module split away from ``turns.py`` removes.
+the module split removes.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from pypsa_app.backend.services.agent.llm import (
     decision_model,
     resolve_connection,
 )
+from pypsa_app.backend.services.agent.retitle import title_plan
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.networks.queries import list_project_networks
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
@@ -224,6 +225,7 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         backends=backends_payload(db, spec.user_id),
         local_mode=settings.is_local,
         timeout=float(settings.agent_turn_timeout),
+        title=title_plan(db, session),
     )
 
 

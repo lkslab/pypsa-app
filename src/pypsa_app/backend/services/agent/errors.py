@@ -69,14 +69,6 @@ class TurnInProgressError(DomainError):
         super().__init__("A turn is already running in this session")
 
 
-class DecisionError(DomainError):
-    """The agent service could not produce a decision: emulation failed, the
-    service is unreachable, or the request was malformed. The detail is
-    client-facing."""
-
-    status_code = 502
-
-
 class AgentServiceError(DomainError):
     """Error communicating with the agent service."""
 

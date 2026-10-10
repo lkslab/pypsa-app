@@ -309,7 +309,7 @@ exposes the country policy registry (`get_policy_coverage`, `query_policy`) as t
 coverage checked before any table query, so a study's Policy Context section cites real targets and
 rules instead of the model's memory.
 
-- **Replicas.** api replicas hold no per-process state a second replica would break. Periodic work either claims rows (`claims.claim`/`claim_due`) or takes an advisory xact lock (`try_advisory_xact_lock`). Rows the api owns in flight carry an owner instance id that the reaper fails once its heartbeat is stale. Still per-process: `TurnRegistry` and `ReportRunRegistry` until phases 2 and 3, and `TickHealth` by design. The agent is the one stateful tier, a single replica.
+- **Replicas.** api replicas hold no per-process state a second replica would break. Periodic work either claims rows (`claims.claim`/`claim_due`) or takes an advisory xact lock (`try_advisory_xact_lock`). Rows the api owns in flight carry an owner instance id that the reaper fails once its heartbeat is stale. Still per-process: `ReportRunRegistry` until phase 3, and `TickHealth` by design. The agent is the one stateful tier, a single replica.
 
 ### Frontend (`frontend/app/`)
 
@@ -325,6 +325,10 @@ lint` = `oxlint --deny-warnings`, zero warnings), with overrides for tests, the 
 `niko-table/` subsystem, and the files that legitimately lazy-import deep feature paths. The
 README's Frontend section documents the full layout and conventions (persisted stores, dialog host,
 error surfacing); read it before larger frontend work.
+
+### Agent turns
+
+The api opens a turn (the streaming row commits first), hands the request to the agent (`POST /turns`, 202), and the agent runs it detached, pushing numbered events to `/agent/turns/{id}/push`. Events land in the turn log (Redis Streams, or memory in local mode), and any api replica serves the SSE from it, resuming on `Last-Event-ID`. Cancel is a flag on the row that the agent reads off its next push ack.
 
 ### Project workdirs
 

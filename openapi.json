@@ -9666,7 +9666,7 @@
   },
   "/api/v1/admin/sessions/{session_id}": {
    "delete": {
-    "description": "Delete any assistant session (admin only).\n\nAsync so task.cancel() runs on the event loop that owns the task, same\nreason as the agent-facing cancel/delete routes.",
+    "description": "Delete any assistant session (admin only).",
     "operationId": "delete_session_admin_api_v1_admin_sessions__session_id__delete",
     "parameters": [
      {
@@ -11081,7 +11081,6 @@
   },
   "/api/v1/agent/sessions/{session_id}": {
    "delete": {
-    "description": "Async so task.cancel() runs on the event loop that owns the task,\nsame reason as the cancel route above.",
     "operationId": "delete_session_api_v1_agent_sessions__session_id__delete",
     "parameters": [
      {
@@ -11307,7 +11306,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/cancel": {
    "post": {
-    "description": "Async so task.cancel() runs on the event loop that owns the task.",
+    "description": "Flag the session's streaming turn; the agent stops on its next ack.",
     "operationId": "cancel_api_v1_agent_sessions__session_id__cancel_post",
     "parameters": [
      {
@@ -11355,7 +11354,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/events": {
    "get": {
-    "description": "SSE for one turn. Replays the buffer, or a bare done without one.\n\nA live row always has a buffer, reserved before the row commits, so no\nbuffer means a finished turn or a restart orphan the reaper settles once\nits owner instance is gone.",
+    "description": "SSE for one turn, served from the turn log by any replica.\n\nA fresh join opens with a snapshot of the parts folded so far, then the\ntail. A reconnect sends ``Last-Event-ID`` and gets only later events.",
     "operationId": "stream_events_api_v1_agent_sessions__session_id__events_get",
     "parameters": [
      {
@@ -11376,6 +11375,22 @@
        "format": "uuid",
        "title": "Message",
        "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Last-Event-ID",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Last-Event-Id"
       }
      }
     ],

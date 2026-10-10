@@ -282,7 +282,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
-- `retitle.py`: Title staleness: a drift check every few answered turns after a generated title.
+- `retitle.py`: The api's half of titling: which plan, if any, a turn's request carries.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
@@ -294,7 +294,6 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
 - `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
-- `turns.py`: Run agent turns in the background and buffer their events for the browser.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
