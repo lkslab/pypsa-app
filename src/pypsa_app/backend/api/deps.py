@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
-from typing import cast
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Path, Request
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
-from pypsa_app.backend.auth.credentials import credential_scope
+from pypsa_app.backend.auth.credentials import request_credential_scope
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
@@ -69,6 +69,18 @@ def get_current_user_optional(
     Passes through the 503 resolve_current_user raises on a session store outage.
     """
     return resolve_current_user(request, db)
+
+
+def credential_scope(
+    request: Request,
+    _user: Annotated[User | None, Depends(get_current_user_optional)],
+) -> UUID | None:
+    """The credential's project id, or None for a cookie or auth-disabled caller.
+
+    Depends on identity resolution so the credential is on the request by the
+    time it is read, whatever order the route's other dependencies run in.
+    """
+    return request_credential_scope(request)
 
 
 def _refuse_unmarked_route(request: Request) -> None:
@@ -189,7 +201,7 @@ def resolve_access(
         user,
         project,
         instance_visible_enabled=instance_visible_enabled,
-        scope=credential_scope(request),
+        scope=request_credential_scope(request),
     )
     if access.role is None:
         raise HTTPException(404, not_found)

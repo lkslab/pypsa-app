@@ -52,7 +52,7 @@ def get_turn_context(
 def require_editor(
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> TurnContext:
-    """403 unless the turn token's project access satisfies EDITOR."""
+    """403 unless the credential's project access satisfies EDITOR."""
     if not satisfies(context.access, ProjectRole.EDITOR):
         raise HTTPException(
             403, f"You need the {ProjectRole.EDITOR.value} role on this project."

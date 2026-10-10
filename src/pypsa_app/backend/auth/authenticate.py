@@ -1,4 +1,4 @@
-"""Identity resolution: session lookup and auth-disabled mode."""
+"""Identity resolution: scoped-credential bearer, session and auth-disabled mode."""
 
 import logging
 from functools import lru_cache

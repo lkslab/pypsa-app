@@ -71,7 +71,11 @@ def promote_network(
 
 
 def promote_project_network(
-    db: Session, project: Project, rel_path: str, run_id: uuid.UUID | None
+    db: Session,
+    project: Project,
+    rel_path: str,
+    run_id: uuid.UUID | None,
+    actor_id: uuid.UUID,
 ) -> Network:
     """Promote a workdir file into a network, closing its bundle run's study.
 
@@ -89,6 +93,10 @@ def promote_project_network(
     db.refresh(network)
     logger.info(
         "Network promoted",
-        extra={"network_id": str(network.id), "project_id": str(project.id)},
+        extra={
+            "network_id": str(network.id),
+            "project_id": str(project.id),
+            "user_id": str(actor_id),
+        },
     )
     return network

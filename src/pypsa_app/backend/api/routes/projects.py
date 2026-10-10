@@ -396,5 +396,5 @@ def promote_project_network(
     db: Annotated[Session, Depends(get_db)],
 ) -> NetworkResponse:
     """Promote a produced network file into a project network, linking its run."""
-    network = promote_into_project(db, auth.model, body.path, body.run_id)
+    network = promote_into_project(db, auth.model, body.path, body.run_id, auth.user.id)
     return network_response(network, auth.access)

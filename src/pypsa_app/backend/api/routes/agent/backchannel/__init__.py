@@ -1,6 +1,6 @@
-"""Endpoints the agent service calls with a turn token.
+"""Endpoints the agent service calls with a scoped credential.
 
-The token embeds the turn's user, so these routes authorize as that user
+The credential embeds the turn's user, so these routes authorize as that user
 without a session cookie or API key.
 """
 

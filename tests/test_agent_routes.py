@@ -185,6 +185,38 @@ def test_backchannel_rejects_bad_token(agent_client: TestClient) -> None:
     assert r.status_code == 401
 
 
+def test_backchannel_refuses_a_caller_without_a_credential(
+    app: FastAPI, agent_client: TestClient, db: Session
+) -> None:
+    """A cookie or auth-disabled identity is not a turn: no credential, 401."""
+    authenticate_as(app, add_user(db))
+
+    r = agent_client.post(f"{AGENT_PREFIX}/reports", json={"markdown": "## A\nx"})
+
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Invalid turn token"
+
+
+def test_backchannel_refuses_a_credential_for_another_project(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The credential's project must be the turn's session project."""
+    user = add_user(db)
+    _, session, _project = _mint_turn_with_project(db, user)
+    turn = db.scalar(select(AgentMessage).where(AgentMessage.session_id == session.id))
+    _, _, other_project = _mint_turn_with_project(db, user)
+    forged = mint_scoped_credential(user.id, other_project.id, turn.id)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "## A\nx"},
+        headers=_auth(forged),
+    )
+
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Invalid turn token"
+
+
 def _create_report(agent_client: TestClient, token: str) -> dict:
     r = agent_client.post(
         f"{AGENT_PREFIX}/reports",

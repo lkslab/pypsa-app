@@ -492,6 +492,7 @@ async def promote_network_impl(
     body = json_dict(response)
     return {
         "network_id": body["id"],
+        # Must match the ref grammar in backend/utils/refs.py.
         "ref": f':network{{id="{body["id"]}"}}',
         "name": body["name"] or "",
         "rename_note": body.get("rename_note"),

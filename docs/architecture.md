@@ -149,7 +149,7 @@ Agent routes (chat sessions and the service back-channel).
 
 ### src/pypsa_app/backend/api/routes/agent/backchannel
 
-Endpoints the agent service calls with a turn token.
+Endpoints the agent service calls with a scoped credential.
 
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
@@ -161,7 +161,7 @@ Endpoints the agent service calls with a turn token.
 - `networks.py`: Agent network listing and ad hoc SQL query.
 - `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
-- `statistics.py`: Agent statistics over a turn token, the same table the public route answers.
+- `statistics.py`: Agent statistics over a scoped credential, same table as the public route.
 - `workdir.py`: Agent workdir write guard lookup.
 - `workflow.py`: Agent workflow clone.
 
@@ -175,7 +175,7 @@ Endpoints the agent service calls with a turn token.
 
 Authentication module
 
-- `authenticate.py`: Identity resolution: session lookup and auth-disabled mode.
+- `authenticate.py`: Identity resolution: scoped-credential bearer, session and auth-disabled mode.
 - `credentials.py`: Scoped credentials: one signed token binding a user, a project and a turn.
 - `federation.py`: JIT provisioning of a local user from a validated OIDC identity.
 - `oidc.py`: OIDC client adapter for discovery, PKCE code flow, and ID-token validation.

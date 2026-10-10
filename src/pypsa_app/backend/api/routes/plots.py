@@ -12,13 +12,14 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
+    credential_scope,
     get_active_user,
     get_db,
     get_viewable_network_or_404,
     viewable_network,
 )
 from pypsa_app.backend.api.utils.plots import to_render_response
-from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE, credential_scope
+from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.plots import (

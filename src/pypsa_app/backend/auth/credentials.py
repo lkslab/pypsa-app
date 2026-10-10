@@ -54,7 +54,7 @@ def verify_scoped_credential(token: str) -> ScopedCredential | None:
         return None
 
 
-def credential_scope(request: Request) -> UUID | None:
+def request_credential_scope(request: Request) -> UUID | None:
     """The credential's project id, or None for a cookie or auth-disabled caller."""
     credential: ScopedCredential | None = getattr(request.state, "credential", None)
     return credential.project_id if credential is not None else None

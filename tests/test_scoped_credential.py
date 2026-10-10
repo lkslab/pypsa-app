@@ -10,12 +10,12 @@ from sqlalchemy.orm import Session
 
 import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.api.deps import credential_scope
 from pypsa_app.backend.api.routes.admin.users import router as admin_users_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.auth.credentials import (
     SCOPED_CREDENTIAL_ROUTE,
     _serializer,
-    credential_scope,
     mint_scoped_credential,
     verify_scoped_credential,
 )
@@ -81,8 +81,8 @@ def test_the_marker_shows_up_in_openapi() -> None:
     assert schema["paths"]["/marked"]["get"]["x-scoped-credential"] is True
 
 
-def test_credential_scope_is_none_without_a_credential() -> None:
-    app = FastAPI()
+def test_credential_scope_is_none_without_a_credential(app_factory) -> None:
+    app = app_factory()
 
     @app.get("/scope")
     def scope(
