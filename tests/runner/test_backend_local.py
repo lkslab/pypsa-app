@@ -187,6 +187,60 @@ class TestCreate:
         assert run_sh.stat().st_mtime == mtime
         assert status.job_id == JOB_ID
 
+    async def test_app_dir_configfile_is_staged_into_the_control_dir(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        source = workdir / control.APP_DIR / "sessions" / "s1" / "config.yaml"
+        source.parent.mkdir(parents=True)
+        source.write_text("fail: false\n")
+        pixi = write_fake_pixi(pixi_dir)
+        backend = _backend(pixi)
+
+        await backend.create(
+            JOB_ID,
+            JobCreate(
+                workdir_path=str(workdir),
+                configfile=".pypsa-app/sessions/s1/config.yaml",
+            ),
+        )
+
+        staged = _control_dir(workdir) / control.CONFIG_FILE
+        assert staged.read_text() == "fail: false\n"
+        script = (_control_dir(workdir) / control.RUN_SCRIPT).read_text()
+        assert f"--configfile {staged.relative_to(workdir)}" in script
+        assert "sessions/s1" not in script
+
+    async def test_workflow_configfile_is_passed_through(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir)
+        backend = _backend(pixi)
+
+        await backend.create(
+            JOB_ID,
+            JobCreate(workdir_path=str(workdir), configfile="config/config.yaml"),
+        )
+
+        assert not (_control_dir(workdir) / control.CONFIG_FILE).exists()
+        script = (_control_dir(workdir) / control.RUN_SCRIPT).read_text()
+        assert "--configfile config/config.yaml" in script
+
+    async def test_missing_app_dir_configfile_raises_launch_error(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir)
+        backend = _backend(pixi)
+
+        with pytest.raises(LaunchError, match="configfile not found"):
+            await backend.create(
+                JOB_ID,
+                JobCreate(
+                    workdir_path=str(workdir),
+                    configfile=".pypsa-app/sessions/s1/config.yaml",
+                ),
+            )
+        assert not (_control_dir(workdir) / control.RUN_SCRIPT).exists()
+
     async def test_non_git_workdir_raises_launch_error(
         self, tmp_path: Path, pixi_dir: Path
     ) -> None:
