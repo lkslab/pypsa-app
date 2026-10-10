@@ -43,7 +43,7 @@ export interface AppTableProps<TData extends RowData> {
 }
 
 /**
- * The single table seam the app renders through: a thin TanStack Table
+ * The single table seam the app renders through, a thin TanStack Table
  * integration (core row model only) over the ui/table primitives.
  */
 export function AppTable<TData extends RowData>({
