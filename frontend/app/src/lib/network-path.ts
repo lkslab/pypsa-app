@@ -14,6 +14,10 @@ export const networkFolder = (path: string): string => {
   return idx === -1 ? "" : path.slice(0, idx)
 }
 
+/** The inverse of `decodeRefId`: escape `%` first, then `"` and newline, as the backend does. */
+export const encodeRefId = (path: string): string =>
+  path.replace(/%/g, "%25").replace(/"/g, "%22").replace(/\n/g, "%0A")
+
 /**
  * The record path a `:network{id="…"}` reference names. The backend percent-encodes
  * exactly `%`, `"` and newline in the id, so those three escapes are undone here and

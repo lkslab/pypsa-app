@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, type FetchStub } from "@/test/query-harness"
 import { api, type NetworkEntry, type ReportListItem, type RunResponse } from "@/lib/api/client"
+import { decodeRefId } from "@/lib/network-path"
 import { AT_PAGE, fetchAtItems } from "./at-items"
 
 let http: FetchStub
@@ -121,6 +122,17 @@ describe("fetchAtItems", () => {
     const networkItems = items.filter((i) => i.kind === "network")
     expect(networkItems).toHaveLength(AT_PAGE)
     expect(networkItems.map((i) => i.id)).toEqual(["n1", "n3", "n4", "n5", "n6"])
+  })
+
+  it("encodes a network path's reserved characters the way the reading side decodes them", async () => {
+    const path = 'networks/50%"x\n.record'
+    http.route("/api/v1/projects/p1/networks", {
+      data: [{ path, name: "odd", state: "ready", origin: "upload" }],
+    })
+    const items = await fetchAtItems("p1", "odd")
+    const id = items.find((i) => i.kind === "network")?.id
+    expect(id).toBe("networks/50%25%22x%0A.record")
+    expect(decodeRefId(id!)).toBe(path)
   })
 
   it("returns items grouped run, network, report", async () => {

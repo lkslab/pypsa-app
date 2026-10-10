@@ -10,6 +10,7 @@ import type { RefKind } from "@/components/references/kinds"
 import { api, unwrap, type RunStatus } from "@/lib/api/client"
 import { buildFilterQ } from "@/lib/api/queries/shared"
 import { formatRelative } from "@/lib/format"
+import { encodeRefId } from "@/lib/network-path"
 import { runLabel } from "@/lib/run-label"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 
@@ -74,7 +75,7 @@ async function fetchNetworkItems(projectId: string, query: string, signal?: Abor
     .slice(0, AT_PAGE)
     .map((n) => ({
       kind: "network",
-      id: n.path,
+      id: encodeRefId(n.path),
       label: n.name,
       meta: n.run_id ? "from run" : "uploaded",
     }))

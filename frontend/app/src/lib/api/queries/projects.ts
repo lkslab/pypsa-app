@@ -344,7 +344,7 @@ export function useDeleteProject() {
       removeProjectTabs(id)
       qc.removeQueries({ queryKey: keys.project(id) })
       qc.removeQueries({ queryKey: keys.projectNetworks(id) })
-      qc.removeQueries({ queryKey: ["network-data", id] })
+      qc.removeQueries({ queryKey: keys.projectNetworkData(id) })
       invalidateProjectLists(qc)
       invalidateRunLists(qc)
       qc.invalidateQueries({ queryKey: keys.reports() })

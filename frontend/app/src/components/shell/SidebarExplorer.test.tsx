@@ -1033,6 +1033,30 @@ describe("SidebarExplorer pins", () => {
     expect(useWorkspaceLayout.getState().pins).toEqual({ A: { run: ["old"] } })
   })
 
+  it("keeps a folder's heading on its first unpinned row when the first entry is pinned", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { network: ["results/networks/a.record"] } } })
+    routeNetworks([
+      network("results/networks/a.record", "a"),
+      network("results/networks/b.record", "b"),
+      network("networks/c.record", "c"),
+    ])
+    renderExplorer()
+    await screen.findByText("b")
+    expect([...document.querySelectorAll("div.font-mono")].map((el) => el.textContent)).toEqual([
+      "results/networks",
+      "networks",
+    ])
+  })
+
+  it("keeps a pin on a network that goes converting", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { network: ["n2"] } } })
+    routeNetworks([network("n1", "Net one"), network("n2", "Net two", { state: "converting", version: null })])
+    renderExplorer()
+    await screen.findByText("Net one")
+    await new Promise((r) => setTimeout(r, 50))
+    expect(useWorkspaceLayout.getState().pins).toEqual({ A: { network: ["n2"] } })
+  })
+
   it("separates an all-pinned network list from a converting row", async () => {
     useWorkspaceLayout.setState({ pins: { A: { network: ["n1", "n2", "n3"] } } })
     routeNetworks([...pinNetworks, network("networks/importing.nc", "importing", { state: "converting", version: null })])

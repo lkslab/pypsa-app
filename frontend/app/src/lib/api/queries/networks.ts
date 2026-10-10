@@ -5,7 +5,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
-import { closeDeletedTab } from "@/stores/tabs"
+import { tabKey, useTabStore } from "@/stores/tabs"
+import { encodeUrlPath } from "@/lib/url-path"
 import { runTask } from "../tasks"
 import { api, unwrap, type NetworkEntry, type ProjectNetworkListResponse } from "../client"
 import { keys } from "./keys"
@@ -85,7 +86,7 @@ export function useDeleteNetwork() {
       toast.success("Network deleted")
       qc.invalidateQueries({ queryKey: keys.projectNetworks(projectId) })
       qc.removeQueries({ queryKey: keys.networkData(projectId, path) })
-      closeDeletedTab({ kind: "network", path })
+      useTabStore.getState().closeTabInProject(projectId, tabKey({ kind: "network", path }))
     },
     onError: showApiError,
   })
@@ -107,26 +108,37 @@ export function useUploadNetwork() {
   const navigate = useNavigate()
   return useMutation({
     mutationFn: async (source: UploadSource) => {
+      // The record lists as converting once the POST returns, so refresh the
+      // listing then, not only when the task ends.
+      const queued = async <R,>(post: () => Promise<R>): Promise<R> => {
+        const response = await post()
+        qc.invalidateQueries({ queryKey: keys.projectNetworks(source.projectId) })
+        return response
+      }
       if ("file" in source) {
         const form = new FormData()
         form.append("file", source.file)
-        return runTask<UploadResult>(async () =>
-          unwrap(
-            // The generated type describes the multipart field, not the FormData
-            // carrying it; openapi-fetch passes a FormData body through untouched.
-            await api.POST("/api/v1/projects/{project_id}/networks/upload", {
-              params: { path: { project_id: source.projectId } },
-              body: form as unknown as { file: string },
-            }),
+        return runTask<UploadResult>(() =>
+          queued(async () =>
+            unwrap(
+              // The generated type describes the multipart field, not the FormData
+              // carrying it; openapi-fetch passes a FormData body through untouched.
+              await api.POST("/api/v1/projects/{project_id}/networks/upload", {
+                params: { path: { project_id: source.projectId } },
+                body: form as unknown as { file: string },
+              }),
+            ),
           ),
         )
       }
-      return runTask<UploadResult>(async () =>
-        unwrap(
-          await api.POST("/api/v1/projects/{project_id}/networks/upload-url", {
-            params: { path: { project_id: source.projectId } },
-            body: { url: source.url },
-          }),
+      return runTask<UploadResult>(() =>
+        queued(async () =>
+          unwrap(
+            await api.POST("/api/v1/projects/{project_id}/networks/upload-url", {
+              params: { path: { project_id: source.projectId } },
+              body: { url: source.url },
+            }),
+          ),
         ),
       )
     },
@@ -142,7 +154,7 @@ export function useUploadNetwork() {
           action: {
             label: "Open network",
             onClick: () =>
-              navigate(`/projects/${source.projectId}/networks/${path.split("/").map(encodeURIComponent).join("/")}`),
+              navigate(`/projects/${source.projectId}/networks/${encodeUrlPath(path)}`),
           },
         }),
       })

@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { TabProvider } from "@/stores/tab-providers"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { commands } from "@/components/palette/commands"
-import { stubFetch, testQueryClient } from "@/test/query-harness"
+import { NETWORK_ENTRY, stubFetch, testQueryClient } from "@/test/query-harness"
 import WorkspacePage from "./WorkspacePage"
 
 const NETWORK_ID = "n1"
@@ -99,7 +99,13 @@ describe("WorkspacePage", () => {
 
   it("does not render a header bar naming the network", async () => {
     const http = stubFetch()
-    http.route(`/api/v1/networks/${NETWORK_ID}`, { id: NETWORK_ID, name: "My Network", filename: "my.nc" }, 200)
+    http.route("/api/v1/projects/p1/networks/detail", {
+      ...NETWORK_ENTRY,
+      path: NETWORK_ID,
+      name: "My Network",
+      effective_role: "owner",
+    })
+    http.route("/api/v1/projects/p1/networks", { data: [{ ...NETWORK_ENTRY, path: NETWORK_ID, name: "My Network" }] })
     setup()
     await screen.findByTestId("map-view")
     expect(screen.queryByText("My Network")).not.toBeInTheDocument()

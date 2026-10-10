@@ -13,6 +13,13 @@ describe("keys", () => {
     expect(keys.projectNetworks("p1")).toEqual(["project-networks", "p1"])
     expect(keys.networkData("p1", "a/b.record")).toEqual(["network-data", "p1", "a/b.record"])
     expect(keys.networkDetail("p1", "a/b.record")).toEqual(["network-data", "p1", "a/b.record", "detail"])
+    expect(keys.plot("line", "p1", "a/b.record", { x: "y" })).toEqual([
+      ...keys.networkData("p1", "a/b.record"),
+      "plot",
+      "line",
+      { x: "y" },
+    ])
+    expect(keys.projectNetworkData("p1")).toEqual(["network-data", "p1"])
     expect(keys.components("p1", "n1", "generators", { limit: 10 })).toEqual([
       "network-data",
       "p1",

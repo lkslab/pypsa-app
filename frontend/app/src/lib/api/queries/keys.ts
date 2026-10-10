@@ -22,6 +22,8 @@ export const keys = {
   projectNetworks: (projectId: string | undefined) => ["project-networks", projectId],
   /** Every read of one network record, so a reconversion drops them all with one invalidation. */
   networkData: (projectId: string | undefined, path: string | undefined) => ["network-data", projectId, path],
+  /** Every network read of one project, for dropping a whole project's caches. */
+  projectNetworkData: (projectId: string | undefined) => ["network-data", projectId],
   networkDetail: (projectId: string | undefined, path: string | undefined) => [
     ...keys.networkData(projectId, path),
     "detail",
@@ -124,10 +126,9 @@ export const keys = {
   /** One rendered chart, for `usePlotRender`'s cache. A kind, a network and
    * its params fully determine a plot's option, so this is the whole key. */
   plot: (kind: string, projectId: string, path: string, params: Record<string, string>) => [
+    ...keys.networkData(projectId, path),
     "plot",
     kind,
-    projectId,
-    path,
     params,
   ],
   /** The plot registry's discovery payload, one list, no params. */

@@ -25,10 +25,9 @@ type PatternOf<K extends string> = K extends `${infer Head}{${string}}${infer Ta
   : K
 
 /**
- * The schema key(s) a concrete path resolves to. An exact key wins outright,
- * so `/api/v1/projects/p1/networks` gets the listing rather than a union with
- * the sibling `networks/...` templates; otherwise every template-matching key
- * contributes.
+ * The schema key(s) a concrete path resolves to. A key that is itself the path
+ * wins outright; otherwise every template-matching key contributes, so a path
+ * matching two templates gets the union of both bodies.
  */
 type MatchKey<S extends string> = S extends SchemaKey
   ? S

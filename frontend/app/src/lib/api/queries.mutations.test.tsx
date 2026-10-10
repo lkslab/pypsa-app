@@ -87,6 +87,7 @@ describe("useDeleteNetwork", () => {
   })
 
   it("closes the deleted network's tab — the cross-store contract", async () => {
+    useTabStore.getState().setActiveProject("p1")
     useTabStore.getState().open({ kind: "network", path: "n1" })
     expect(groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key.includes("n1")))).toBe(
       true,
@@ -103,6 +104,7 @@ describe("useDeleteNetwork", () => {
   })
 
   it("leaves other tabs alone", async () => {
+    useTabStore.getState().setActiveProject("p1")
     useTabStore.getState().open({ kind: "network", path: "n1" })
     useTabStore.getState().open({ kind: "network", path: "n2" })
 

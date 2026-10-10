@@ -36,8 +36,8 @@ export function routeTypeContract(stub: FetchStub): void {
   // @ts-expect-error a path matching no schema key rejects any body
   stub.route("/api/v1/does-not-exist", { anything: true })
 
-  // The exact listing key wins over the sibling `networks/...` templates:
-  // the listing shape compiles, the detail shape does not.
+  // The concrete listing path matches only the listing template (a `networks/detail`
+  // key needs another segment): the listing shape compiles, the detail shape does not.
   stub.route("/api/v1/projects/p1/networks", { data: [] })
   // @ts-expect-error the detail shape at the listing path
   stub.route("/api/v1/projects/p1/networks", networkDetail)

@@ -3,7 +3,7 @@ import { ErrorState } from "@/components/list-rows"
 import { TabPage } from "@/components/shell/TabPage"
 import { useNetworkDetail } from "@/lib/api/queries"
 import { useTabEntry } from "@/stores/tab-context"
-import { closeDeletedTab, networkPathOf, useTabStore } from "@/stores/tabs"
+import { networkPathOf, tabKey, useTabStore } from "@/stores/tabs"
 import { NETWORK_KIND } from "@/features/networks"
 
 /** The editor for a network. Workspace chrome (tabs, panels) lives in the editor group. */
@@ -22,7 +22,7 @@ export default function WorkspacePage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => closeDeletedTab({ kind: "network", path })}
+            onClick={() => useTabStore.getState().closeTabInProject(projectId, tabKey({ kind: "network", path }))}
           >
             Close tab
           </Button>

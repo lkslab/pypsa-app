@@ -176,7 +176,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const runsComplete = !!runsList && runsList.meta.total <= runsList.data.length
   useEffect(() => {
     if (!projectId || !linkNetworks) return
-    prunePins(projectId, "network", new Set(linkNetworks.filter((n) => n.state === "ready").map((n) => n.path)))
+    prunePins(projectId, "network", new Set(linkNetworks.map((n) => n.path)))
   }, [projectId, linkNetworks, prunePins])
   useEffect(() => {
     if (!projectId || !linkReports) return
@@ -234,8 +234,10 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
     ]
   }
 
+  // Over unpinned rows only: a pinned row carries no heading, so the folder's first unpinned row must.
+  const pinnedNetworks = pinnedSet("network")
   const firstOfFolder = new Map<string, string>()
-  for (const n of networks) if (!firstOfFolder.has(networkFolder(n.path))) firstOfFolder.set(networkFolder(n.path), n.path)
+  for (const n of networks.filter((n) => !pinnedNetworks.has(n.path))) if (!firstOfFolder.has(networkFolder(n.path))) firstOfFolder.set(networkFolder(n.path), n.path)
 
   const editable = !!project && canEdit(project.effective_role)
 
