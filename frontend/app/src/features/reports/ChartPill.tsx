@@ -62,7 +62,7 @@ export interface ChartPillActions {
     paramValues: Record<string, string>
     onParamChange: (name: string, value: string) => void
     /** The chart type the current render actually drew, from the last
-     * `PlotRenderResponse`. The backend derives this when the directive
+     * `PlotRender`. The backend derives this when the directive
      * carries no `chart` override, so it can disagree with the field's own
      * static discovery default. Null while nothing has rendered yet. */
     effectiveChart: string | null

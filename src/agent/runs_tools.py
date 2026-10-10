@@ -51,7 +51,7 @@ async def diagnose_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]
     not finished is refused.
     """
     try:
-        body = json_dict(await send(ctx.deps, "GET", f"/runs/{run_id}"))
+        body = json_dict(await send(ctx.deps, "GET", f"/agent/runs/{run_id}"))
     except BackChannelError as e:
         return await error_result(ctx.deps, e)
     if body.get("status") not in TERMINAL_RUN_STATUSES:

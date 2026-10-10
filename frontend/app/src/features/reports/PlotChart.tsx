@@ -14,7 +14,7 @@
  * `usePlotRender`'s own directed error, that state isn't wrong, it just hasn't been picked.
  */
 import { useEffect, useMemo, useState } from "react"
-import type { PlotRenderResponse } from "@/lib/api/client"
+import type { PlotRender } from "@/lib/api/client"
 import { useNetwork } from "@/lib/api/queries"
 import { EChart, type ECharts, type EChartsOption } from "@/components/chart"
 import { useCarrierColors } from "@/lib/registry/carriers"
@@ -51,7 +51,7 @@ export function PlotChart({
    * ignored for height. */
   sizing?: "aspect"
   onFrameChange?: (patch: Partial<ChartFrameAttrs>) => void
-  onChart?: (chart: ECharts | null, option: EChartsOption | null, data: PlotRenderResponse | undefined) => void
+  onChart?: (chart: ECharts | null, option: EChartsOption | null, data: PlotRender | undefined) => void
 }) {
   const { data: network } = useNetwork(networkId || undefined)
   const { colorFor } = useCarrierColors(networkId || undefined)

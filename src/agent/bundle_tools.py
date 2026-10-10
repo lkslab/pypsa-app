@@ -24,7 +24,7 @@ async def submit_bundle_impl(
     """POST the session's bundle for execution, returning the created runs."""
     try:
         body = json_dict(
-            await send(deps, "POST", "/bundle/submit", json={"backend": backend})
+            await send(deps, "POST", "/agent/bundle/submit", json={"backend": backend})
         )
     except BackChannelError as e:
         return await error_result(deps, e)

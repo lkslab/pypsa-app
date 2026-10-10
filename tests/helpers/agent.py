@@ -13,11 +13,11 @@ from pydantic_ai.usage import RunUsage
 
 from agent import tools
 from agent.context import TREE
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import AgentMessage, AgentSession
 from pypsa_app.backend.services.agent.artifacts import ensure_specs
 from pypsa_app.backend.services.agent.turn_spec import TurnSpec
-from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -71,7 +71,7 @@ def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSess
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_turn_token(user.id, turn.id), session
+    return mint_scoped_credential(user.id, project.id, turn.id), session
 
 
 def make_turn_spec(**overrides: Any) -> TurnSpec:

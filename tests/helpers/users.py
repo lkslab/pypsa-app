@@ -7,7 +7,10 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
+import pypsa_app.backend.auth.authenticate as authenticate_module
+import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Project,
@@ -19,6 +22,7 @@ from pypsa_app.backend.models import (
 )
 
 if TYPE_CHECKING:
+    import pytest
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
@@ -54,6 +58,20 @@ def authenticate_as(app: FastAPI, user: User) -> None:
             return session.get(User, user_id)
 
     app.dependency_overrides[get_current_user_optional] = _override
+
+
+def bearer_identity(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Drop the identity override so the real bearer resolution runs, with no
+    auth-disabled fallback: a caller without a credential is anonymous."""
+    app.dependency_overrides.pop(get_current_user_optional, None)
+    monkeypatch.setattr(settings_module.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
+
+
+def credential_headers(user: User, project: Project) -> dict[str, str]:
+    """A Bearer header carrying a credential for ``user`` on ``project``."""
+    token = mint_scoped_credential(user.id, project.id, uuid.uuid4())
+    return {"Authorization": f"Bearer {token}"}
 
 
 def anonymous(app: FastAPI) -> None:

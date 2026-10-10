@@ -11,7 +11,7 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_current_user_optional, get_db
+from pypsa_app.backend.api.deps import get_db, get_unscoped_user_optional
 from pypsa_app.backend.auth.session import (
     attach_session_cookie,
     clear_session_cookie,
@@ -121,7 +121,7 @@ def logout(request: Request) -> Response:
 
 
 @router.get("/me", response_model=UserResponse)
-def me(user: Annotated[User | None, Depends(get_current_user_optional)]) -> User:
+def me(user: Annotated[User | None, Depends(get_unscoped_user_optional)]) -> User:
     """The signed-in user, or 401. Never 400."""
     return auth_service.require_signed_in(user)
 
@@ -131,7 +131,7 @@ def change_password(
     request: Request,
     body: PasswordChangeRequest,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User | None, Depends(get_current_user_optional)],
+    user: Annotated[User | None, Depends(get_unscoped_user_optional)],
 ) -> Response:
     """Change the signed-in user's password. 403 on a wrong current password."""
     _require_password_login(db)

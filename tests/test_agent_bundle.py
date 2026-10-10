@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
@@ -68,7 +69,6 @@ from pypsa_app.backend.services.agent.model_profile import PROFILES, sharing_dec
 from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
-from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.git import MODEL_SNAKEFILE, clone_into, git, init_repo, tree_digest
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -407,7 +407,7 @@ def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSes
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_turn_token(user.id, turn.id), session
+    return mint_scoped_credential(user.id, project.id, turn.id), session
 
 
 # --- gate_bundle / build_submission (pure functions) --------------------------

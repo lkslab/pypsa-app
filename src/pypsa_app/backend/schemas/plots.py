@@ -58,7 +58,9 @@ class PlotFramePayload(BaseModel):
     rows: list[list[float | str | None]]
 
 
-class PlotRenderResponse(BaseModel):
+class PlotRender(BaseModel):
+    """One rendered chart: the shape a batch item carries."""
+
     kind: str
     network_id: UUID
     chart: ChartType
@@ -68,9 +70,9 @@ class PlotRenderResponse(BaseModel):
     frame_defaults: PlotFrameDefaults
 
 
-class AgentPlotRenderResponse(PlotRenderResponse):
-    """`PlotRenderResponse` plus the `::plot{...}` directive text the agent
-    can quote back into a chat message or a report."""
+class PlotRenderResponse(PlotRender):
+    """`PlotRender` plus the `::plot{...}` directive text a caller can quote
+    back into a chat message or a report."""
 
     directive: str
 
@@ -104,7 +106,7 @@ class PlotBatchError(BaseModel):
 
 
 class PlotBatchItem(BaseModel):
-    ok: PlotRenderResponse | None = None
+    ok: PlotRender | None = None
     error: PlotBatchError | None = None
 
 

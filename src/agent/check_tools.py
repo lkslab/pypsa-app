@@ -39,7 +39,9 @@ def fail_lines(verdict: dict[str, Any]) -> list[str]:
 async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
     """Run the specs check at stage through the back-channel."""
     try:
-        response = await send(deps, "GET", "/artifacts/check", params={"stage": stage})
+        response = await send(
+            deps, "GET", "/agent/artifacts/check", params={"stage": stage}
+        )
     except BackChannelError as e:
         return await error_result(deps, e)
     body = json_dict(response)

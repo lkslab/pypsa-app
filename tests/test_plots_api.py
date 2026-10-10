@@ -10,6 +10,7 @@ params, network access, and the `needs_results` gate.
 
 from __future__ import annotations
 
+import re
 import shutil
 import uuid
 from typing import TYPE_CHECKING
@@ -21,8 +22,16 @@ from pypsa_app.backend.api.routes.plots import router as plots_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.models import Network, ProjectRole
+from pypsa_app.backend.services.plots.service import plot_directive
 from tests.helpers.networks import add_network, sited_network
-from tests.helpers.users import add_member, add_project, add_user, authenticate_as
+from tests.helpers.users import (
+    add_member,
+    add_project,
+    add_user,
+    authenticate_as,
+    bearer_identity,
+    credential_headers,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -277,3 +286,125 @@ def test_a_bad_driving_field_reports_only_its_own_error_not_chart_too(
     assert res.status_code == 422, res.text
     detail = res.json()["detail"]
     assert "chart" not in detail, detail
+
+
+# --- scoped credential --------------------------------------------------------
+
+
+def test_render_accepts_a_credential_for_the_networks_project(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    network = _write_network(db, tmp_path)
+    owner = network.project.members[0].user
+    bearer_identity(app, monkeypatch)
+
+    res = TestClient(app).post(
+        "/plots/render",
+        json={"kind": "installed_capacity", "network_id": str(network.id)},
+        headers=credential_headers(owner, network.project),
+    )
+
+    assert res.status_code == 200, res.text
+
+
+def test_render_hides_another_projects_network_from_a_credential(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    network = _write_network(db, tmp_path)
+    owner = network.project.members[0].user
+    mine = add_project(db, owner)
+    bearer_identity(app, monkeypatch)
+
+    res = TestClient(app).post(
+        "/plots/render",
+        json={"kind": "installed_capacity", "network_id": str(network.id)},
+        headers=credential_headers(owner, mine),
+    )
+
+    assert res.status_code == 404
+
+
+# --- directive ---------------------------------------------------------------
+
+_ATTR_PATTERN = re.compile(r'([A-Za-z_][\w-]*)=(?:"((?:\\.|[^"\\])*)"|(\S*))')
+_UNESCAPE_PATTERN = re.compile(r'\\([\\"n])')
+
+
+def _parse_directive(directive: str) -> dict[str, str]:
+    """A minimal Python port of the frontend's `parseAttrs` (`directive-attrs.ts`),
+    over a `::plot{...}` directive, so a round trip is proved rather than
+    hand-computed."""
+    assert directive.startswith("::plot{")
+    assert directive.endswith("}")
+    attrs: dict[str, str] = {}
+    for match in _ATTR_PATTERN.finditer(directive[len("::plot{") : -1]):
+        key, quoted, unquoted = match.groups()
+        attrs[key] = (
+            _UNESCAPE_PATTERN.sub(
+                lambda m: "\n" if m.group(1) == "n" else m.group(1), quoted
+            )
+            if quoted is not None
+            else unquoted
+        )
+    return attrs
+
+
+def test_render_returns_a_directive_that_round_trips(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    network = _write_network(db, tmp_path)
+    owner = network.project.members[0].user
+    bearer_identity(app, monkeypatch)
+
+    res = TestClient(app).post(
+        "/plots/render",
+        json={"kind": "installed_capacity", "network_id": str(network.id)},
+        headers=credential_headers(owner, network.project),
+    )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["frame"]["columns"] == ["group", "value"]
+    attrs = _parse_directive(body["directive"])
+    assert attrs["kind"] == "installed_capacity"
+    assert attrs["network"] == str(network.id)
+    assert attrs["group_by"] == body["params"]["group_by"]
+    assert attrs["chart"] == body["params"]["chart"]
+    # A None default is dropped, not rendered as the literal "None".
+    assert "bus_carrier" not in attrs
+
+
+def test_batch_items_carry_no_directive(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    network = _write_network(db, tmp_path)
+    authenticate_as(app, network.project.members[0].user)
+
+    res = TestClient(app).post(
+        "/plots/batch",
+        json={
+            "specs": [
+                {
+                    "key": "a",
+                    "kind": "installed_capacity",
+                    "network_id": str(network.id),
+                }
+            ]
+        },
+    )
+
+    assert res.status_code == 200, res.text
+    assert "directive" not in res.json()["results"]["a"]["ok"]
+
+
+def test_plot_directive_escapes_a_quote_in_a_param() -> None:
+    network_id = uuid.uuid4()
+
+    directive = plot_directive(
+        "installed_capacity", network_id, {"bus_carrier": 'say "hi"'}
+    )
+
+    assert 'say \\"hi\\"' in directive
+    attrs = _parse_directive(directive)
+    assert attrs["network"] == str(network_id)
+    assert attrs["bus_carrier"] == 'say "hi"'

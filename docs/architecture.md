@@ -114,7 +114,7 @@ PyPSA App
 
 ### src/pypsa_app/backend/api
 
-- `backchannel_deps.py`: Turn-token dependencies every agent back-channel route takes.
+- `backchannel_deps.py`: Scoped-credential dependencies every agent back-channel route takes.
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The two exception handlers every deployment answers errors through.
 
@@ -158,7 +158,7 @@ Agent routes (chat sessions and the service back-channel).
 
 ### src/pypsa_app/backend/api/routes/agent/backchannel
 
-Endpoints the agent service calls with a turn token.
+Endpoints the agent service calls with a scoped credential.
 
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
@@ -169,13 +169,12 @@ Endpoints the agent service calls with a turn token.
 - `files.py`: Agent session files: the sources of a bundle's `data` changes.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
 - `network_analysis.py`: Agent statistics and figures over the project's networks.
-- `networks.py`: Agent network listing, ad hoc SQL query, and promotion.
-- `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
+- `networks.py`: Agent network listing and ad hoc SQL query.
 - `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
-- `statistics.py`: Agent statistics over a turn token, the same table the public route answers.
+- `statistics.py`: Agent statistics over a scoped credential, same table as the public route.
 - `workdir.py`: Agent workdir write guard lookup.
-- `workflow.py`: Agent workflow clone and status.
+- `workflow.py`: Agent workflow clone.
 
 ### src/pypsa_app/backend/api/utils
 
@@ -187,7 +186,8 @@ Endpoints the agent service calls with a turn token.
 
 Authentication module
 
-- `authenticate.py`: Identity resolution: session lookup and auth-disabled mode.
+- `authenticate.py`: Identity resolution: scoped-credential bearer, session and auth-disabled mode.
+- `credentials.py`: Scoped credentials: one signed token binding a user, a project and a turn.
 - `federation.py`: JIT provisioning of a local user from a validated OIDC identity.
 - `oidc.py`: OIDC client adapter for discovery, PKCE code flow, and ID-token validation.
 - `password.py`: Argon2id password hashing for internal accounts.
@@ -446,7 +446,6 @@ Background flows, their serving layer, and dispatch helpers.
 
 ### src/pypsa_app/backend/utils
 
-- `agent_token.py`: Short lived signed tokens for the agent back-channel.
 - `allowlists.py`: What the API accepts for statistics and visualisations.
 - `errors.py`: Error sanitization for user-facing task responses.
 - `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus `unresolved_entity_refs`, the db-backed resolver report.py's referee check injects to tell a written reference from a dangling one.
