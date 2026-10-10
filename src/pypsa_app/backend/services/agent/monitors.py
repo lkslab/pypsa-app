@@ -555,10 +555,33 @@ def _claim_delivered(
     return cast("CursorResult[Any]", result).rowcount > 0
 
 
+def stamp_delivered(
+    db: Session, monitor_ids: list[uuid.UUID], message_id: uuid.UUID
+) -> bool:
+    """Stamp ``delivered_message_id`` on ``monitor_ids``, true only if every
+    one was stamped.
+
+    Guarded on this instance still holding the claim: a reaper that gave the
+    monitors to someone else in the meantime matches fewer rows. Caller
+    commits, or rolls back on False.
+    """
+    result = db.execute(
+        update(AgentMonitor)
+        .where(
+            AgentMonitor.id.in_(monitor_ids),
+            AgentMonitor.claimed_by_instance_id == current_instance_id(),
+            AgentMonitor.delivered_message_id.is_(None),
+        )
+        .values(delivered_message_id=message_id)
+        .execution_options(synchronize_session=False)
+    )
+    return cast("CursorResult[Any]", result).rowcount == len(monitor_ids)
+
+
 def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
     """Reset ``delivered_at`` and ``delivered_message_id`` back to NULL for
     exactly ``monitor_ids``, the failure-path mirror of ``_claim_delivered``
-    (and of ``_prepare_delivery``'s own ``delivered_message_id`` write).
+    (and of ``stamp_delivered``).
 
     Narrowed to this delivery's own ids, same as the claim it undoes, so a
     monitor another delivery has since claimed in the meantime is left

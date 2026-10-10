@@ -14,12 +14,10 @@ import logging
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 if TYPE_CHECKING:
     import uuid
-
-    from sqlalchemy.engine import CursorResult
 
     from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
     from pypsa_app.backend.services.agent.monitors import Delivery
@@ -27,7 +25,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.agent.turns import TurnRegistry
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -38,6 +35,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.monitors import (
     outcome_text,
     reset_delivered,
+    stamp_delivered,
     unclaim_delivery,
 )
 from pypsa_app.backend.services.agent.turn_open import (
@@ -156,19 +154,7 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | N
             db.commit()
             return None
 
-        # Guarded on this instance still holding the claim: a reaper that gave
-        # the monitors to someone else in the meantime matches fewer rows.
-        stamped = db.execute(
-            update(AgentMonitor)
-            .where(
-                AgentMonitor.id.in_([monitor.id for monitor in ordered]),
-                AgentMonitor.claimed_by_instance_id == current_instance_id(),
-                AgentMonitor.delivered_message_id.is_(None),
-            )
-            .values(delivered_message_id=event_row.id)
-            .execution_options(synchronize_session=False)
-        )
-        if cast("CursorResult[Any]", stamped).rowcount < len(ordered):
+        if not stamp_delivered(db, [monitor.id for monitor in ordered], event_row.id):
             # Not un-claimed: another instance may hold the monitors now.
             logger.warning(
                 "Delivery claim was lost for session %s, dropping the turn",
