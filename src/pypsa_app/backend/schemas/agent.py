@@ -491,17 +491,6 @@ class AgentRunStatusResponse(BaseModel):
         return run_ref(self.run_id)
 
 
-class AgentNetworkPromotedResponse(BaseModel):
-    network_id: UUID
-    name: str
-    rename_note: str | None = None
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def ref(self) -> str:
-        return network_ref(self.network_id)
-
-
 class AgentNetworkSnapshots(BaseModel):
     count: int
     start: str | None = None

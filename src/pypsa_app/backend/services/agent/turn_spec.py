@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from agent_contract.schemas import TurnRequest
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.workdir import live_run
 from pypsa_app.backend.models import Project, User
 from pypsa_app.backend.services.agent.errors import AgentServiceError
@@ -32,7 +33,6 @@ from pypsa_app.backend.services.networks.queries import list_project_networks
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 if TYPE_CHECKING:
     import uuid
@@ -254,7 +254,9 @@ def build_turn_request(
         roles=_roles_block(spec.model, db),
         app={
             "base_url": resolve_app_url(),
-            "turn_token": mint_turn_token(spec.user_id, spec.message_id),
+            "turn_token": mint_scoped_credential(
+                spec.user_id, spec.project_id, spec.message_id
+            ),
         },
         exec=exec_payload(),
         project=_project_block(db, spec, workflow),

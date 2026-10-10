@@ -66,7 +66,7 @@ async def attach_figure_impl(
     return await back_channel(
         deps,
         "POST",
-        "/figures",
+        "/agent/figures",
         data={"name": name, "caption": caption},
         files={"file": (target.name, data)},
     )
@@ -172,7 +172,7 @@ async def create_figure_impl(
     return await back_channel(
         deps,
         "POST",
-        "/project-figures",
+        "/agent/project-figures",
         data={"script": script, "meta": json.dumps(meta)},
         files={"file": ("figure.json", figure_json)},
     )
@@ -185,7 +185,7 @@ async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, An
         msg = "This session has no project."
         raise ModelRetry(msg)
     try:
-        detail = await send(deps, "GET", f"/project-figures/{figure_id}")
+        detail = await send(deps, "GET", f"/agent/project-figures/{figure_id}")
     except BackChannelError as e:
         return await error_result(deps, e)
     body = json_dict(detail)
@@ -218,7 +218,7 @@ async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, An
     return await back_channel(
         deps,
         "PUT",
-        f"/project-figures/{figure_id}",
+        f"/agent/project-figures/{figure_id}",
         files={"file": ("figure.json", figure_json)},
     )
 

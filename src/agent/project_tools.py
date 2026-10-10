@@ -203,7 +203,7 @@ async def statistics_impl(
 ) -> dict[str, Any]:
     """Post a statistics query through the back channel, rows capped."""
     body = _statistics_body(networks, metric, options)
-    result = await back_channel(deps, "POST", "/statistics", json=body)
+    result = await back_channel(deps, "POST", "/agent/statistics", json=body)
     if "error" in result:
         return result
     return _statistics_view(result)
@@ -294,7 +294,7 @@ async def add_backend_impl(
     return await back_channel(
         deps,
         "POST",
-        "/backends",
+        "/agent/backends",
         json={"alias": alias, "name": name, "remote_root": remote_root},
     )
 

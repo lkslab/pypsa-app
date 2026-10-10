@@ -120,7 +120,7 @@ async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     before the session's first save.
     """
     try:
-        return await back_channel(ctx.deps, "GET", "/reports", refusals=True)
+        return await back_channel(ctx.deps, "GET", "/agent/reports", refusals=True)
     except BackChannelRefusal as e:
         if e.status == HTTPStatus.NOT_FOUND:
             return {"error": "No report yet"}
@@ -149,7 +149,7 @@ async def save_report(
         return await back_channel(
             ctx.deps,
             "POST",
-            "/reports",
+            "/agent/reports",
             json={"markdown": markdown, "updated_at": updated_at},
             refusals=True,
         )
@@ -177,7 +177,7 @@ async def edit_report(
         return await back_channel(
             ctx.deps,
             "POST",
-            "/reports/edit",
+            "/agent/reports/edit",
             json={"old_string": old_string, "new_string": new_string},
             refusals=True,
         )

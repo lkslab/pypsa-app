@@ -10,7 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
-import type { CustomFigurePart, NetworkResponse, PlotPart, PlotRenderResponse } from "@/lib/api/client"
+import type { CustomFigurePart, NetworkResponse, PlotPart, PlotRender } from "@/lib/api/client"
 import { PlotDataProvider } from "@/features/reports"
 import { editorMarkdown, newReportEditor } from "@/features/reports/doc/editor"
 import { registerReportEditor } from "@/features/reports/report-editors"
@@ -64,7 +64,7 @@ const NETWORK: NetworkResponse = {
   record_missing: false,
 }
 
-const RENDER: PlotRenderResponse = {
+const RENDER: PlotRender = {
   kind: "capacity",
   network_id: NETWORK_ID,
   chart: "bar",

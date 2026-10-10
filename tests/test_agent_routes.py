@@ -27,6 +27,7 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
 )
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.kernel.workdir import (
@@ -69,7 +70,6 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
-from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.figures.bundles import (
     read_bundle,
 )
@@ -86,14 +86,13 @@ from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
-from pypsa_app.backend.utils.agent_token import mint_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import mark_checkout
-from tests.helpers.networks import add_network, clashing_network_file
+from tests.helpers.networks import add_network
 from tests.helpers.prompts import LANDING_HEADING, STATE_EMPTY
 from tests.helpers.users import add_member, authenticate_as
 
@@ -196,6 +195,38 @@ def test_backchannel_rejects_bad_token(agent_client: TestClient) -> None:
         headers={"Authorization": "Bearer garbage"},
     )
     assert r.status_code == 401
+
+
+def test_backchannel_refuses_a_caller_without_a_credential(
+    app: FastAPI, agent_client: TestClient, db: Session
+) -> None:
+    """A cookie or auth-disabled identity is not a turn: no credential, 401."""
+    authenticate_as(app, add_user(db))
+
+    r = agent_client.post(f"{AGENT_PREFIX}/reports", json={"markdown": "## A\nx"})
+
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Invalid turn token"
+
+
+def test_backchannel_refuses_a_credential_for_another_project(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The credential's project must be the turn's session project."""
+    user = add_user(db)
+    _, session, _project = _mint_turn_with_project(db, user)
+    turn = db.scalar(select(AgentMessage).where(AgentMessage.session_id == session.id))
+    _, _, other_project = _mint_turn_with_project(db, user)
+    forged = mint_scoped_credential(user.id, other_project.id, turn.id)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"markdown": "## A\nx"},
+        headers=_auth(forged),
+    )
+
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Invalid turn token"
 
 
 def _create_report(agent_client: TestClient, token: str) -> dict:
@@ -561,7 +592,7 @@ def test_backchannel_edit_routes_into_a_bound_report(
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    token = mint_turn_token(test_user.id, turn.id)
+    token = mint_scoped_credential(test_user.id, project.id, turn.id)
 
     r = _edit(agent_client, token, "world", "there")
 
@@ -697,7 +728,7 @@ def _mint_turn(db: Session, user: User, project: "Project") -> str:
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_turn_token(user.id, turn.id)
+    return mint_scoped_credential(user.id, project.id, turn.id)
 
 
 def _network_names(client: TestClient, token: str) -> set[str]:
@@ -2348,7 +2379,7 @@ def _mint_turn_with_project(
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_turn_token(user.id, turn.id), session, project
+    return mint_scoped_credential(user.id, project.id, turn.id), session, project
 
 
 def _mark_workflow_cloned(project: Project) -> None:
@@ -3196,63 +3227,6 @@ def test_agent_run_status_requires_a_token(agent_client: TestClient) -> None:
 # --- back-channel promote --------------------------------------------------
 
 
-def test_agent_promote_creates_network_with_provenance(
-    agent_client: TestClient, db: Session, nc_file: Path
-) -> None:
-
-    user = add_user(db, UserRole.ADMIN)
-    token, session, project = _mint_turn_with_project(db, user)
-    backend = _add_backend(agent_client.app, db)
-    run = Run(
-        id=uuid.uuid4(),
-        backend_id=backend.id,
-        agent_session_id=session.id,
-        project_id=project.id,
-        workflow="x",
-        status=RunStatus.COMPLETED,
-    )
-    db.add(run)
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/promote",
-        json={"path": "results/net.nc", "run_id": str(run.id)},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 201, r.text
-    body = r.json()
-    network = db.get(Network, uuid.UUID(body["network_id"]))
-    assert network is not None
-    assert network.project_id == project.id
-    assert network.source_run_id == run.id
-    assert body["ref"] == f':network{{id="{network.id}"}}'
-    assert body["rename_note"] is None
-
-
-def test_agent_promote_tells_the_model_which_names_were_suffixed(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _session, project = _mint_turn_with_project(db, user)
-    clashing_network_file(project_dir(project) / "results" / "eur.nc")
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/promote",
-        json={"path": "results/eur.nc"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 201, r.text
-    assert r.json()["rename_note"] == (
-        "3 clashing names were suffixed with their component type: "
-        "Link 1, Load 1, Store 1."
-    )
-
-
 def _live_run_get(client: TestClient, token: str) -> httpx.Response:
     return client.get(
         f"{AGENT_PREFIX}/workdir/live-run",
@@ -3305,86 +3279,6 @@ def test_agent_live_run_reports_a_ui_run_as_not_cancellable(
 
     assert r.json()["run_id"] == str(run.id)
     assert r.json()["cancellable"] is False
-
-
-def test_agent_promote_is_409_while_a_run_is_live(
-    agent_client: TestClient, db: Session, nc_file: Path
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _, project = _mint_turn_with_project(db, user)
-    run = _add_run(db, agent_client.app, project, None)
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/promote",
-        json={"path": "results/net.nc"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 409, r.text
-    assert r.json()["code"] == "run_in_progress"
-    assert r.json()["run_id"] == str(run.id)
-
-
-def _promote_with_run(
-    agent_client: TestClient, db: Session, nc_file: Path, kind: str
-) -> AgentSession:
-    """Promote a network from a run of `kind` in a session that has loaded study."""
-    user = add_user(db, UserRole.ADMIN)
-    token, session, project = _mint_turn_with_project(db, user)
-    session.skills = ["study"]
-    backend = _add_backend(agent_client.app, db)
-    run = Run(
-        id=uuid.uuid4(),
-        backend_id=backend.id,
-        agent_session_id=session.id,
-        project_id=project.id,
-        workflow="x",
-        kind=kind,
-        status=RunStatus.COMPLETED,
-    )
-    db.add(run)
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/promote",
-        json={"path": "results/net.nc", "run_id": str(run.id)},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 201, r.text
-    db.expire_all()
-    return db.get(AgentSession, session.id)
-
-
-def test_agent_promote_of_a_bundle_run_closes_the_study(
-    agent_client: TestClient, db: Session, nc_file: Path
-) -> None:
-    session = _promote_with_run(agent_client, db, nc_file, "bundle")
-
-    assert session.skills == []
-    open_spec(
-        db,
-        session,
-        AgentMessage(session_id=session.id, role="user", parts={}, status="completed"),
-        prompt="next",
-        message_id=uuid.uuid4(),
-    )
-    db.expire_all()
-    assert db.get(AgentSession, session.id).skills == []
-
-
-def test_agent_promote_of_a_plain_run_keeps_the_study(
-    agent_client: TestClient, db: Session, nc_file: Path
-) -> None:
-    session = _promote_with_run(agent_client, db, nc_file, "study")
-
-    assert session.skills == ["study"]
 
 
 # --- owner-facing artifact routes -------------------------------------------
@@ -3562,6 +3456,7 @@ def local_agent_client(
     monkeypatch.setattr(workflow_module.workdir_git, "clone_repo", _fake_clone)
     app = app_factory(
         (agent_router, AGENT_PREFIX),
+        (projects_router, "/projects"),
         mode="local",
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
@@ -3570,10 +3465,12 @@ def local_agent_client(
     return TestClient(app)
 
 
-def _wait_workflow_ready(agent_client: TestClient, token: str) -> dict:
+def _wait_workflow_ready(
+    agent_client: TestClient, token: str, project_id: uuid.UUID
+) -> dict:
     for _ in range(100):
         r = agent_client.get(
-            f"{AGENT_PREFIX}/workflow",
+            f"/projects/{project_id}/workflow",
             headers={"Authorization": f"Bearer {token}"},
         )
         assert r.status_code == 200, r.text
@@ -3591,7 +3488,8 @@ def test_agent_workflow_creates_then_reports_ready(
         user = add_user(db, UserRole.ADMIN)
         # Unpinned: nothing routes the clone to project.workflow_url anymore,
         # a None body resolves the app's own default instead.
-        token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
+        token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+        project_id = project.id
 
     r = local_agent_client.post(
         f"{AGENT_PREFIX}/workflow",
@@ -3602,7 +3500,7 @@ def test_agent_workflow_creates_then_reports_ready(
     assert r.json()["status"] == "pending"
     assert r.json()["task_id"]
 
-    status = _wait_workflow_ready(local_agent_client, token)
+    status = _wait_workflow_ready(local_agent_client, token, project_id)
     assert status["workflow_url"] == default_workflow_url()
     assert status["status"] == "ready"
 
@@ -3610,14 +3508,15 @@ def test_agent_workflow_creates_then_reports_ready(
 def test_agent_workflow_second_create_is_409(local_agent_client: TestClient) -> None:
     with new_session() as db:
         user = add_user(db, UserRole.ADMIN)
-        token, _, _ = _mint_turn_with_project(db, user)
+        token, _, project = _mint_turn_with_project(db, user)
+        project_id = project.id
 
     local_agent_client.post(
         f"{AGENT_PREFIX}/workflow",
         json={},
         headers={"Authorization": f"Bearer {token}"},
     )
-    _wait_workflow_ready(local_agent_client, token)
+    _wait_workflow_ready(local_agent_client, token, project_id)
 
     r = local_agent_client.post(
         f"{AGENT_PREFIX}/workflow",
@@ -3748,60 +3647,12 @@ def test_agent_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
     db.refresh(project)
     assert project.workflow_url is None
 
+    app.include_router(projects_router, prefix="/projects")
     status = client.get(
-        f"{AGENT_PREFIX}/workflow", headers={"Authorization": f"Bearer {token}"}
+        f"/projects/{project.id}/workflow",
+        headers={"Authorization": f"Bearer {token}"},
     )
     assert status.json()["status"] == "absent"
-
-
-@pytest.mark.prefect
-async def test_agent_workflow_get_matches_the_project_route(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The back channel and the project route read the same service, so a
-    failed workflow reports identically through both."""
-    from prefect import flow
-    from prefect.client.orchestration import get_client
-
-    from pypsa_app.backend.schemas.task import TaskStatusResponse
-    from pypsa_app.backend.tasks import dispatch as dispatch_module
-
-    app.include_router(projects_router, prefix="/projects")
-    client = TestClient(app)
-    user = add_user(db, UserRole.ADMIN)
-    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
-
-    @flow
-    def _noop_clone() -> None:  # pragma: no cover, never actually run
-        pass
-
-    async with get_client() as prefect_client:
-        await prefect_client.create_flow_run(
-            _noop_clone, tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)]
-        )
-
-    async def _fake_status(task_id: str, _flow_run: object) -> TaskStatusResponse:
-        return TaskStatusResponse(
-            task_id=task_id,
-            state="SUCCESS",
-            result={"status": "error", "error": "repository not found"},
-        )
-
-    monkeypatch.setattr(dispatch_module, "status_from_flow_run", _fake_status)
-
-    agent_res = client.get(
-        f"{AGENT_PREFIX}/workflow", headers={"Authorization": f"Bearer {token}"}
-    )
-    project_res = client.get(f"/projects/{project.id}/workflow")
-
-    assert agent_res.status_code == 200, agent_res.text
-    assert project_res.status_code == 200, project_res.text
-    assert agent_res.json()["status"] == project_res.json()["status"] == "failed"
-    assert (
-        agent_res.json()["error"]
-        == project_res.json()["error"]
-        == "repository not found"
-    )
 
 
 def test_agent_workflow_response_carries_an_armed_task_monitor(
@@ -3835,36 +3686,6 @@ def test_agent_workflow_response_carries_an_armed_task_monitor(
         assert monitor.name == "workflow clone"
         assert monitor.state == MonitorState.ARMED
         assert monitor.deadline is not None
-
-
-def test_agent_promote_run_from_another_project_is_422(
-    agent_client: TestClient, db: Session, nc_file: Path
-) -> None:
-
-    user = add_user(db, UserRole.ADMIN)
-    token, _, project = _mint_turn_with_project(db, user)
-    _, _, other_project = _mint_turn_with_project(db, user)
-    backend = _add_backend(agent_client.app, db)
-    foreign_run = Run(
-        id=uuid.uuid4(),
-        backend_id=backend.id,
-        project_id=other_project.id,
-        workflow="x",
-        status=RunStatus.COMPLETED,
-    )
-    db.add(foreign_run)
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/promote",
-        json={"path": "results/net.nc", "run_id": str(foreign_run.id)},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 422
 
 
 # --- owner-facing knowledge documents ---------------------------------------

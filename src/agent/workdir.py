@@ -22,6 +22,7 @@ from agent.back_channel import (
     BackChannelError,
     back_channel,
     error_result,
+    project_path,
     send,
 )
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
@@ -135,7 +136,7 @@ async def clone_workflow_impl(
         return {"error": "pass model or url, not both"}
     try:
         response = await send(
-            deps, "POST", "/workflow", json={"workflow": model or url, "ref": ref}
+            deps, "POST", "/agent/workflow", json={"workflow": model or url, "ref": ref}
         )
     except BackChannelError as e:
         if e.code == ErrorCode.WORKFLOW_READY:
@@ -161,19 +162,15 @@ async def clone_workflow_impl(
 
 async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     """List the config files that exist in the project's cloned workflow."""
-    return await back_channel(deps, "GET", "/workflow-configs")
+    return await back_channel(deps, "GET", "/agent/workflow-configs")
 
 
 async def workflow_status_impl(deps: TurnDeps) -> dict[str, Any]:
     """The project's clone status through the app: cloning, ready, failed or absent."""
     try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/workflow", headers=_headers(deps)
-        )
-    except httpx.HTTPError as e:
+        response = await send(deps, "GET", project_path(deps, "/workflow"))
+    except BackChannelError as e:
         return {"error": f"Could not read the workflow status: {e}"}
-    if not response.is_success:
-        return {"error": _back_channel_error(response)}
     body = json_dict(response)
     result: dict[str, Any] = {"status": body.get("status")}
     if body.get("error"):
@@ -537,16 +534,22 @@ async def promote_network_impl(
 ) -> dict[str, Any]:
     """Promote a produced network file into a project network through the app."""
     try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/networks/promote",
-            headers=_headers(deps),
+        response = await send(
+            deps,
+            "POST",
+            project_path(deps, "/promote"),
             json={"path": path, "run_id": run_id},
         )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not promote the network: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    except BackChannelError as e:
+        return await error_result(deps, e)
+    body = json_dict(response)
+    return {
+        "network_id": body["id"],
+        # Must match the ref grammar in backend/utils/refs.py.
+        "ref": f':network{{id="{body["id"]}"}}',
+        "name": body["name"] or "",
+        "rename_note": body.get("rename_note"),
+    }
 
 
 async def fetch_assumptions_catalogue(

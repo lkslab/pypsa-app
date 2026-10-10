@@ -14,8 +14,8 @@ from agent_contract.schemas import ProjectDirInfo
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 
-PLOT_KINDS_BACKCHANNEL = "http://app:8000/api/v1/agent/plots/kinds"
-PLOT_RENDER_BACKCHANNEL = "http://app:8000/api/v1/agent/plots/render"
+PLOT_KINDS_BACKCHANNEL = "http://app:8000/api/v1/plots/kinds"
+PLOT_RENDER_BACKCHANNEL = "http://app:8000/api/v1/plots/render"
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 NETWORK_ID = "22222222-3333-4444-5555-666666666666"

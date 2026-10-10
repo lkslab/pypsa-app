@@ -31,18 +31,18 @@ from runner.percall.executor import (
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 
-PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
+PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+PROMOTE_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/promote"
 NOTE = "1 clashing name was suffixed with its component type: Load 1."
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKFLOW_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow"
+WORKFLOW_STATUS_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/workflow"
 WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
 MONITORS_BACKCHANNEL = "http://app:8000/api/v1/agent/monitors"
 
 LIVE_RUN_BACKCHANNEL = "http://app:8000/api/v1/agent/workdir/live-run"
 IDLE = {"run_id": None, "status": None, "name": None, "cancellable": False}
 LIVE_ID = "22222222-2222-2222-2222-222222222222"
-
-PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
 
 @pytest.fixture(autouse=True)
@@ -630,7 +630,7 @@ async def test_promote_network_dispatches_and_returns_reference(
     network_id = "22222222-3333-4444-5555-666666666666"
     route = respx.post(PROMOTE_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            201, json={"network_id": network_id, "name": "net", "rename_note": NOTE}
+            201, json={"id": network_id, "name": "net", "rename_note": NOTE}
         )
     )
 
@@ -639,7 +639,24 @@ async def test_promote_network_dispatches_and_returns_reference(
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"path": "data/net.nc", "run_id": "r1"}
-    assert result == {"network_id": network_id, "name": "net", "rename_note": NOTE}
+    assert result == {
+        "network_id": network_id,
+        "ref": f':network{{id="{network_id}"}}',
+        "name": "net",
+        "rename_note": NOTE,
+    }
+
+
+async def test_project_scoped_tools_without_a_project_return_an_error(
+    deps: TurnDeps,
+) -> None:
+    deps.project = None
+
+    promoted = await tools.promote_network_impl(deps, "data/net.nc")
+    not_ready = await workflow_not_ready(deps)
+
+    assert "no project on this turn" in promoted["error"]
+    assert "no project on this turn" in not_ready["error"]
 
 
 @respx.mock
@@ -993,7 +1010,7 @@ async def test_clone_dispatch_arms_the_checkout_gate_same_turn(deps: TurnDeps) -
             200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
         )
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
     )
 
@@ -1050,7 +1067,7 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
     respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
     )
 
@@ -1071,7 +1088,7 @@ async def test_clone_workflow_already_in_progress_then_landed_says_retry(
     respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "ready"})
     )
 
@@ -1200,7 +1217,7 @@ async def test_list_workflow_configs_409_names_the_armed_clone_monitor(
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
         return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "cloning"})
     )
 
@@ -1223,7 +1240,7 @@ async def test_list_workflow_configs_reports_the_failed_clones_error(
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
         return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "failed", "error": "git clone timed out"}
         )
@@ -1247,7 +1264,7 @@ async def test_list_workflow_configs_suggests_clone_workflow_when_absent(
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
         return_value=refusal(409, code=ErrorCode.WORKFLOW_NOT_READY)
     )
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "absent"})
     )
 
@@ -1656,7 +1673,7 @@ async def test_workflow_status_shows_with_a_project_only(deps: TurnDeps) -> None
 
 @respx.mock
 async def test_workflow_status_relays_a_failed_clone(deps: TurnDeps) -> None:
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200,
             json={
@@ -1679,7 +1696,7 @@ async def test_workflow_status_relays_a_failed_clone(deps: TurnDeps) -> None:
 async def test_workflow_status_reports_ready_without_an_error_key(
     deps: TurnDeps,
 ) -> None:
-    respx.get(WORKFLOW_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_STATUS_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "ready", "workflow_url": "http://repo", "error": None}
         )

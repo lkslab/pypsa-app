@@ -11,11 +11,13 @@ from httpx import ASGITransport
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import pypsa_app.backend.api.routes.projects as projects_module
 from agent.deps import TurnDeps
 from agent.exec_tools import run_config_impl
 from agent_contract.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
 from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.api.routes.agent.backchannel import workflow as workflow_route
+from pypsa_app.backend.api.routes.projects import router as projects_router
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -29,7 +31,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.projects.workflow import WorkflowStatusInfo
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.git import mark_checkout
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -40,6 +41,7 @@ BASE_URL = "http://app:8000"
 def app(app_factory) -> FastAPI:
     return app_factory(
         (agent_router, AGENT_PREFIX),
+        (projects_router, "/api/v1/projects"),
         mode="server",
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
@@ -54,7 +56,7 @@ def _mint_turn(db: Session, user: User, project: Project) -> str:
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_turn_token(user.id, turn.id)
+    return mint_scoped_credential(user.id, project.id, turn.id)
 
 
 async def test_run_config_mid_clone_halts_on_the_clone_monitor(
@@ -84,7 +86,7 @@ async def test_run_config_mid_clone_halts_on_the_clone_monitor(
             branch=None,
         )
 
-    monkeypatch.setattr(workflow_route, "workflow_status", cloning)
+    monkeypatch.setattr(projects_module, "workflow_status", cloning)
 
     async with httpx.AsyncClient(
         transport=ASGITransport(app=app), base_url=BASE_URL

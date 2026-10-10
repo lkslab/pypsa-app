@@ -13,7 +13,7 @@ import { EditorContent } from "@tiptap/react"
 import { NodeSelection } from "@tiptap/pm/state"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkResponse, PlotKindsResponse, PlotRenderResponse, ProjectContentsResponse } from "@/lib/api/client"
+import type { NetworkResponse, PlotKindsResponse, PlotRender, ProjectContentsResponse } from "@/lib/api/client"
 import { queryClient } from "@/lib/api/query-client"
 import { keys } from "@/lib/api/queries/keys"
 import { stubFetch, type FetchStub } from "@/test/query-harness"
@@ -109,7 +109,7 @@ function routeNetwork(http: FetchStub, id: string) {
           option: { series: [] },
           frame: { columns: [], rows: [] },
           frame_defaults: { title: "installed capacity", subtitle: null, unit: null },
-        } satisfies PlotRenderResponse,
+        } satisfies PlotRender,
       },
     },
   }))

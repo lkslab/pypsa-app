@@ -31,6 +31,7 @@ from pypsa_app.backend.api.utils.streaming import (
     file_download_response,
     iter_upload_file,
 )
+from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.kernel.workdir import (
     list_workdir,
     project_figure_file_path,
@@ -247,7 +248,7 @@ async def clone_project_workflow(
     )
 
 
-@router.get("/{project_id}/workflow")
+@router.get("/{project_id}/workflow", openapi_extra=SCOPED_CREDENTIAL_ROUTE)
 async def get_project_workflow(
     auth: Annotated[Authorized[Project], Depends(require_project())],
 ) -> WorkflowStatusResponse:
@@ -389,12 +390,14 @@ async def regenerate_project_figure(
     )
 
 
-@router.post("/{project_id}/promote", status_code=201)
+@router.post(
+    "/{project_id}/promote", status_code=201, openapi_extra=SCOPED_CREDENTIAL_ROUTE
+)
 def promote_project_network(
     body: PromoteRequest,
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> NetworkResponse:
     """Promote a produced network file into a project network, linking its run."""
-    network = promote_into_project(db, auth.model, body.path, body.run_id)
+    network = promote_into_project(db, auth.model, body.path, body.run_id, auth.user.id)
     return network_response(network, auth.access)
