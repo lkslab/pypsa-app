@@ -72,8 +72,7 @@ def post_plot_render(
 
     result = render_plot(Path(network.record_path), body.kind, body.params)
     return PlotRenderResponse(
-        # dict(), not model_dump(): the fields are already validated model
-        # instances, so this skips a redundant O(rows) re-validation.
+        # dict() skips the O(rows) re-validation model_dump() would redo.
         **dict(to_render_response(result, body.network_id)),
         directive=plot_directive(result["kind"], body.network_id, result["params"]),
     )

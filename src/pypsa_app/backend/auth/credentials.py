@@ -1,9 +1,6 @@
 """Scoped credentials: one signed token binding a user, a project and a turn.
 
-The app mints one per agent turn and the agent echoes it as a Bearer token.
-Public routes honor it only when they carry ``SCOPED_CREDENTIAL_ROUTE`` as their
-``openapi_extra``, and then only for the credential's project; the private
-back-channel routes additionally bind the turn.
+The app mints one per agent turn and the agent sends it as a Bearer token.
 """
 
 from typing import Any, NamedTuple
@@ -15,8 +12,7 @@ from starlette.requests import Request
 from pypsa_app.backend.settings import settings
 
 SCOPED_CREDENTIAL_ROUTE: dict[str, Any] = {"x-scoped-credential": True}
-"""A route's ``openapi_extra`` opt-in to scoped credentials; unmarked routes
-refuse them."""
+"""A route's ``openapi_extra`` opt-in to scoped credentials."""
 
 
 class ScopedCredential(NamedTuple):

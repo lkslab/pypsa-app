@@ -25,15 +25,7 @@ def get_turn_context(
     request: Request,
     db: Session = Depends(get_db),
 ) -> TurnContext:
-    """Resolve the Bearer credential to its user, message and project, 401 on
-    anything that is not a scoped credential for a live turn.
-
-    The message must belong to the credential's user and its session to the
-    credential's project, since every route here works from its session. The
-    project then goes through the same ``resolve_access`` ladder every
-    project-scoped route uses, 404 without a role, 403 below VIEWER (vacuous
-    today, kept for parity).
-    """
+    """Resolve the Bearer credential to its user, turn and project, else 401."""
     user = resolve_current_user(request, db)
     credential: ScopedCredential | None = getattr(request.state, "credential", None)
     if user is None or credential is None:

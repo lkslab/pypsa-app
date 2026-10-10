@@ -101,11 +101,9 @@ def _resolve_bearer(request: Request, db: Session, token: str) -> User:
 
 
 def _resolve_identity(request: Request, db: Session) -> User | None:
-    """Resolve identity from a bearer credential, the auth-disabled user or a
-    session cookie, in that order.
+    """Resolve identity from a bearer credential, the auth-disabled user or a cookie.
 
-    The bearer is checked first so local mode is scoped too, and an invalid one
-    is a hard 401 that never falls through to the cookie or the system user.
+    An invalid bearer is a hard 401, never a fall-through to the other two.
     """
     authorization = request.headers.get("authorization")
     if authorization is not None:

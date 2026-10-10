@@ -72,12 +72,7 @@ def get_current_user_optional(
 
 
 def _refuse_unmarked_route(request: Request) -> None:
-    """403 a scoped credential on any route that has not opted in.
-
-    Deny by default: only a route whose ``openapi_extra`` carries the
-    ``x-scoped-credential`` marker honors a credential, so a route that forgot
-    the scope check fails closed.
-    """
+    """403 a scoped credential on a route without the opt-in marker."""
     if getattr(request.state, "credential", None) is None:
         return
     route = request.scope.get("route")
