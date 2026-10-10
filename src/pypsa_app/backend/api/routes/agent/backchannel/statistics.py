@@ -3,12 +3,10 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.backchannel_deps import TurnContext, get_turn_context
-from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.statistics import AgentStatisticsResponse
-from pypsa_app.backend.services.networks.queries import get_project_networks
+from pypsa_app.backend.services.networks.store import require_network
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from pypsa_app.backend.services.statistics.service import statistics_table
 
@@ -22,14 +20,14 @@ AGENT_ROWS = 200
 @router.post("/statistics")
 def agent_statistics(
     query: StatisticsQuery,
-    db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentStatisticsResponse:
     """The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.
 
-    404, same message either way, when a network is not in the session's
-    project or its record has gone from disk, as in `query_agent_network`.
+    `query.networks` are record paths in the session's project, whose id the
+    credential already carries. 404, same message either way, when one is no
+    network record there, as in `query_agent_network`.
     """
-    networks = get_project_networks(db, context.project.id, query.networks)
-    table = statistics_table(query, networks, head=AGENT_ROWS)
+    records = [require_network(context.project, path) for path in query.networks]
+    table = statistics_table(query, records, head=AGENT_ROWS)
     return AgentStatisticsResponse.model_validate(table, from_attributes=True)

@@ -8,6 +8,7 @@ queued at all.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,9 +16,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.network_ingest import router as ingest_router
-from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.record_views import component_page
 from pypsa_app.backend.models import Network, ProjectRole
 from pypsa_app.backend.settings import settings
 from tests.helpers.networks import (
@@ -35,8 +36,6 @@ from tests.helpers.users import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import pypsa
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
@@ -48,7 +47,6 @@ pytestmark = pytest.mark.prefect
 def app(app_factory) -> FastAPI:
     return app_factory(
         (ingest_router, "/networks"),
-        (networks_router, "/networks"),
         (tasks_router, "/tasks"),
     )
 
@@ -82,9 +80,10 @@ def test_each_accepted_format_imports_into_a_readable_record(
     assert body["record_missing"] is False
 
     # The record is what later reads go through, so read one back.
-    comp = client.get(f"/networks/{body['id']}/components/Generator")
-    assert comp.status_code == 200, comp.text
-    assert comp.json()["index"] == ["g0"]
+    with new_session() as read:
+        record_path = Path(read.get(Network, uuid.UUID(body["id"])).record_path)
+    page = component_page(record_path, "Generator", offset=0, limit=100)
+    assert page["index"] == ["g0"]
 
 
 def test_the_uploaded_source_file_does_not_outlive_the_import(

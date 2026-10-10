@@ -29,7 +29,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.network_ingest import router as ingest_router
-from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import TaskOwner, User
@@ -47,7 +46,6 @@ pytestmark = pytest.mark.prefect
 def app(app_factory) -> FastAPI:
     return app_factory(
         (ingest_router, "/networks"),
-        (networks_router, "/networks"),
         (tasks_router, "/tasks"),
     )
 

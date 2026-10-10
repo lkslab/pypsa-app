@@ -16,12 +16,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.plots import router as plots_router
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.models import Network, ProjectRole
+from pypsa_app.backend.models import ProjectRole
+from pypsa_app.backend.services.plots import service as plots_service
 from pypsa_app.backend.services.plots.cache import _get_plot_lru
-from tests.helpers.networks import add_network, sited_network
-from tests.helpers.users import add_member, add_project, add_user, authenticate_as
+from tests.helpers.networks import (
+    RecordedNetwork,
+    add_project_record,
+    add_record_network,
+    sited_network,
+)
+from tests.helpers.users import add_member, add_user, authenticate_as
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -49,39 +53,51 @@ def _without_directive(body: dict) -> dict:
     return {k: v for k, v in body.items() if k != "directive"}
 
 
-def _write_network(db: Session, tmp_path: Path) -> Network:
-    project = add_project(db, add_user(db))
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    write_network_record(sited_network(), record_path)
-    return add_network(db, project, record_path=str(record_path))
+def _write_network(db: Session, tmp_path: Path) -> RecordedNetwork:
+    del tmp_path
+    return add_project_record(db, add_user(db), sited_network())
 
 
-def _viewer_network(db: Session, tmp_path: Path) -> tuple[Network, object]:
+def _viewer_network(db: Session, tmp_path: Path) -> tuple[RecordedNetwork, object]:
     user = add_user(db)
     network = _write_network(db, tmp_path)
     add_member(db, network.project, user, ProjectRole.VIEWER)
     return network, user
 
 
+def _batch(network: RecordedNetwork, specs: list[dict]) -> dict:
+    """A batch body over `network`'s project; each spec names the network by path."""
+    return {
+        "project_id": str(network.project_id),
+        "specs": [{"network": network.path, **spec} for spec in specs],
+    }
+
+
 # --- cache -------------------------------------------------------------
 
 
+def _forbid_record_queries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make any render that reaches the record's SQL door fail the test."""
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        msg = "a cache hit must not open the record"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(plots_service, "record_sql", _boom)
+
+
 def test_a_second_identical_render_hits_the_cache_and_skips_the_record(
-    app: FastAPI, db: Session, tmp_path: Path
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     network, user = _viewer_network(db, tmp_path)
     authenticate_as(app, user)
     client = TestClient(app)
-    body = {"kind": "installed_capacity", "network_id": str(network.id)}
+    body = {"kind": "installed_capacity", **network.ref}
 
     first = client.post("/plots/render", json=body)
     assert first.status_code == 200, first.text
 
-    with new_session() as session:
-        row = session.get(Network, network.id)
-        shutil.rmtree(row.record_path)
-
+    _forbid_record_queries(monkeypatch)
     second = client.post("/plots/render", json=body)
 
     assert second.status_code == 200, second.text
@@ -89,7 +105,7 @@ def test_a_second_identical_render_hits_the_cache_and_skips_the_record(
 
 
 def test_empty_params_and_explicit_defaults_share_one_cache_entry(
-    app: FastAPI, db: Session, tmp_path: Path
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     network, user = _viewer_network(db, tmp_path)
     authenticate_as(app, user)
@@ -97,25 +113,42 @@ def test_empty_params_and_explicit_defaults_share_one_cache_entry(
 
     first = client.post(
         "/plots/render",
-        json={"kind": "installed_capacity", "network_id": str(network.id)},
+        json={"kind": "installed_capacity", **network.ref},
     )
     assert first.status_code == 200, first.text
 
-    with new_session() as session:
-        row = session.get(Network, network.id)
-        shutil.rmtree(row.record_path)
-
+    _forbid_record_queries(monkeypatch)
     second = client.post(
         "/plots/render",
         json={
             "kind": "installed_capacity",
-            "network_id": str(network.id),
+            **network.ref,
             "params": first.json()["params"],
         },
     )
 
     assert second.status_code == 200, second.text
     assert second.json() == first.json()
+
+
+def test_a_reconverted_record_busts_the_cache(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    network, user = _viewer_network(db, tmp_path)
+    authenticate_as(app, user)
+    client = TestClient(app)
+    body = {"kind": "installed_capacity", **network.ref}
+    first = client.post("/plots/render", json=body)
+    assert first.status_code == 200, first.text
+
+    grown = sited_network()
+    grown.add("Generator", "wind3", bus="a0", carrier="wind", p_nom=100.0)
+    shutil.rmtree(network.record_dir)
+    add_record_network(network.project, network.path, grown)
+    second = client.post("/plots/render", json=body)
+
+    assert second.status_code == 200, second.text
+    assert second.json()["frame"] != first.json()["frame"]
 
 
 def test_bad_params_still_422_before_any_cache_lookup(
@@ -129,7 +162,7 @@ def test_bad_params_still_422_before_any_cache_lookup(
         "/plots/render",
         json={
             "kind": "installed_capacity",
-            "network_id": str(network.id),
+            **network.ref,
             "params": {"group_by": "nonsense"},
         },
     )
@@ -146,12 +179,12 @@ def test_batch_of_one_is_byte_identical_to_the_single_render(
     network, user = _viewer_network(db, tmp_path)
     authenticate_as(app, user)
     client = TestClient(app)
-    spec = {"kind": "installed_capacity", "network_id": str(network.id)}
+    spec = {"kind": "installed_capacity"}
 
-    single = client.post("/plots/render", json=spec)
+    single = client.post("/plots/render", json={**spec, **network.ref})
     assert single.status_code == 200, single.text
 
-    batch = client.post("/plots/batch", json={"specs": [{"key": "a", **spec}]})
+    batch = client.post("/plots/batch", json=_batch(network, [{"key": "a", **spec}]))
 
     assert batch.status_code == 200, batch.text
     assert batch.json()["results"]["a"]["ok"] == _without_directive(single.json())
@@ -165,18 +198,18 @@ def test_batch_runs_every_spec_and_matches_individual_renders(
     client = TestClient(app)
 
     specs = [
-        {"key": "cap", "kind": "installed_capacity", "network_id": str(network.id)},
-        {"key": "trans", "kind": "transmission", "network_id": str(network.id)},
+        {"key": "cap", "kind": "installed_capacity"},
+        {"key": "trans", "kind": "transmission"},
     ]
 
-    batch = client.post("/plots/batch", json={"specs": specs})
+    batch = client.post("/plots/batch", json=_batch(network, specs))
     assert batch.status_code == 200, batch.text
     results = batch.json()["results"]
 
     for spec in specs:
         single = client.post(
             "/plots/render",
-            json={"kind": spec["kind"], "network_id": spec["network_id"]},
+            json={"kind": spec["kind"], **network.ref},
         )
         assert single.status_code == 200, single.text
         assert results[spec["key"]]["ok"] == _without_directive(single.json())
@@ -191,16 +224,16 @@ def test_batch_isolates_an_unknown_kind_and_an_unseen_network(
     client = TestClient(app)
 
     specs = [
-        {"key": "good", "kind": "installed_capacity", "network_id": str(network.id)},
-        {"key": "bad_kind", "kind": "no_such_kind", "network_id": str(network.id)},
+        {"key": "good", "kind": "installed_capacity"},
+        {"key": "bad_kind", "kind": "no_such_kind"},
         {
             "key": "bad_network",
             "kind": "installed_capacity",
-            "network_id": str(uuid.uuid4()),
+            "network": "networks/none.record",
         },
     ]
 
-    res = client.post("/plots/batch", json={"specs": specs})
+    res = client.post("/plots/batch", json=_batch(network, specs))
 
     assert res.status_code == 200, res.text
     results = res.json()["results"]
@@ -219,19 +252,18 @@ def test_batch_over_thirty_specs_is_422(
     authenticate_as(app, user)
     client = TestClient(app)
 
-    specs = [
-        {"key": f"s{i}", "kind": "installed_capacity", "network_id": str(network.id)}
-        for i in range(31)
-    ]
+    specs = [{"key": f"s{i}", "kind": "installed_capacity"} for i in range(31)]
 
-    res = client.post("/plots/batch", json={"specs": specs})
+    res = client.post("/plots/batch", json=_batch(network, specs))
 
     assert res.status_code == 422, res.text
 
 
 def test_batch_empty_specs_is_422(app: FastAPI, db: Session) -> None:
     authenticate_as(app, add_user(db))
-    res = TestClient(app).post("/plots/batch", json={"specs": []})
+    res = TestClient(app).post(
+        "/plots/batch", json={"project_id": str(uuid.uuid4()), "specs": []}
+    )
     assert res.status_code == 422, res.text
 
 
@@ -243,10 +275,10 @@ def test_batch_duplicate_keys_are_422(
     client = TestClient(app)
 
     specs = [
-        {"key": "dup", "kind": "installed_capacity", "network_id": str(network.id)},
-        {"key": "dup", "kind": "capex", "network_id": str(network.id)},
+        {"key": "dup", "kind": "installed_capacity"},
+        {"key": "dup", "kind": "capex"},
     ]
 
-    res = client.post("/plots/batch", json={"specs": specs})
+    res = client.post("/plots/batch", json=_batch(network, specs))
 
     assert res.status_code == 422, res.text

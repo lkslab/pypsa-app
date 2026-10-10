@@ -116,10 +116,9 @@ PyPSA App
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `network_ingest.py`: Network import routes (upload, from-url).
-- `networks.py`: Network routes.
 - `plots.py`: The plot registry's two synchronous routes: discovery and render.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
-- `project_networks.py`: A project's network listing.
+- `project_networks.py`: A project's networks: the listing, and every read keyed by record path.
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
@@ -130,13 +129,12 @@ PyPSA App
 
 ### src/pypsa_app/backend/api/routes/admin
 
-Admin routes (users, networks, projects, runs, backends, cache).
+Admin routes (users, projects, runs, backends, cache).
 
 - `backends.py`: Admin compute-backend management.
 - `cache.py`: Admin routes for inspecting and clearing the Redis cache.
 - `feedback.py`: Admin feedback listing: every rating and report, across every user.
 - `meta.py`: Admin meta endpoints (permission catalogue).
-- `networks.py`: Admin network management routes (bypasses project-membership rules).
 - `projects.py`: Admin project listing (bypasses project-membership rules).
 - `runs.py`: Admin run management routes (bypasses project-membership rules).
 - `sessions.py`: Admin assistant-session management routes, bypassing session privacy.
@@ -159,7 +157,7 @@ Endpoints the agent service calls with a scoped credential.
 - `figure_bundles.py`: Custom figure bundles, uploaded over the back channel and served by the project route (`api/routes/projects.py`) and here alike.
 - `figures.py`: Agent figure storage: session-scoped `.png`/`.svg` uploads.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
-- `networks.py`: Agent network listing and ad hoc SQL query.
+- `networks.py`: Agent ad hoc SQL query over a network record.
 - `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
 - `statistics.py`: Agent statistics over a scoped credential, same table as the public route.
@@ -312,10 +310,10 @@ The map lens: what is lens-specific and nothing shared.
 
 Network import, loading, promotion and the read-only query door.
 
+- `export.py`: Exporting a network record back to a netCDF file on demand.
 - `importer.py`: Converting a source file into a record and filing the row for it.
-- `load.py`: Loading a `pypsa.Network` back out of a record.
 - `promote.py`: Promoting a produced workdir network file, shared by both promote routes.
-- `queries.py`: Listing, filtering, and deleting network rows.
+- `queries.py`: Network rows: the delete that also takes down an app-owned record, and the project-scoped lookups still keyed on a row.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `store.py`: A project's networks, as the records its workdir holds.
 - `uploads.py`: Temp paths for an incoming network file before it is imported.

@@ -21,15 +21,17 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.project_networks import router
 from pypsa_app.backend.kernel.record import _STAMP_KEY, convert_to_record
 from pypsa_app.backend.kernel.workdir import project_dir, read_network_state
-from pypsa_app.backend.models import User
+from pypsa_app.backend.models import ProjectRole, User
 from pypsa_app.backend.tasks import conversions
 from tests.helpers.git import mark_checkout
 from tests.helpers.networks import (
     add_record_network,
+    clashing_network_file,
     cutout_stub_nc,
     dtype_clash_network,
+    sited_network,
 )
-from tests.helpers.users import add_project
+from tests.helpers.users import add_member, add_project, add_user, authenticate_as
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
@@ -361,3 +363,154 @@ def test_an_invalid_stamp_keeps_its_parsed_fields_and_lists_with_a_name(
     entry = listing(client, project)["study.record"]
     assert entry["name"] == "study"
     assert entry["origin"] == "upload"
+
+
+# --- the path-keyed read surface ---------------------------------------------
+
+
+def url(project: Project, route: str = "") -> str:
+    suffix = f"/{route}" if route else ""
+    return f"/projects/{project.id}/networks{suffix}"
+
+
+def add_upload(project: Project, rel: str, network: pypsa.Network) -> str:
+    """An app-stamped upload record at `rel`, converted from a throwaway file."""
+    root = project_dir(project)
+    source = write_nc(network, root / ".pypsa-app" / "scratch" / f"{network.name}.nc")
+    convert_to_record(
+        source,
+        root / rel,
+        staging_root=root / ".pypsa-app" / "staging",
+        origin="upload",
+        source_path=None,
+        run_id=None,
+        display_name=f"{network.name}.nc",
+        replace=False,
+    )
+    source.unlink()
+    return rel
+
+
+def test_a_record_opens_through_detail_components_and_map(env) -> None:
+    app, project, _root = env
+    rel = add_record_network(project, "results/grid.record", sited_network())
+    client = TestClient(app)
+
+    detail = client.get(url(project, "detail"), params={"path": rel})
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    assert body["path"] == rel
+    assert body["state"] == "ready"
+    assert body["name"] == "grid"
+    assert body["effective_role"] == "owner"
+    assert body["components_count"]["Bus"] == 5
+    assert body["dimensions"]["timesteps"]["count"] == 2
+    assert body["rename_note"] is None
+
+    comp = client.get(url(project, "components/Generator"), params={"path": rel})
+    assert comp.status_code == 200, comp.text
+    assert set(comp.json()["index"]) == {"wind1", "solarX"}
+
+    geo = client.get(url(project, "map"), params={"path": rel})
+    assert geo.status_code == 200, geo.text
+    assert "AC" in geo.json()["carriers"]
+
+
+def test_detail_carries_the_conversions_rename_note(env) -> None:
+    app, project, root = env
+    clashing_network_file(root / "clash.nc")
+    client = TestClient(app)
+    settled(client, project, "clash.record", "ready")
+
+    res = client.get(url(project, "detail"), params={"path": "clash.record"})
+
+    assert res.status_code == 200, res.text
+    assert "suffixed" in res.json()["rename_note"]
+
+
+@pytest.mark.parametrize(
+    "route", ["detail", "components/Bus", "map", "map/sources", "export"]
+)
+@pytest.mark.parametrize(
+    "path",
+    [
+        "../outside.record",
+        "/etc",
+        ".pypsa-app/hidden.record",
+        "missing.record",
+        "results",
+    ],
+)
+def test_a_path_that_is_no_visible_record_is_404(env, route: str, path: str) -> None:
+    app, project, _root = env
+    add_record_network(project, "results/grid.record", sited_network())
+
+    res = TestClient(app).get(url(project, route), params={"path": path})
+
+    assert res.status_code == 404, res.text
+
+
+def test_a_non_member_gets_404(env, db: Session) -> None:
+    app, project, _root = env
+    rel = add_record_network(project, "grid.record", sited_network())
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).get(url(project, "detail"), params={"path": rel})
+
+    assert res.status_code == 404, res.text
+
+
+def test_a_viewer_reads_but_cannot_delete(env, db: Session) -> None:
+    app, project, _root = env
+    rel = add_upload(project, "networks/up.record", tiny("up"))
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+    client = TestClient(app)
+
+    assert client.get(url(project, "detail"), params={"path": rel}).status_code == 200
+    res = client.delete(url(project), params={"path": rel})
+
+    assert res.status_code == 403, res.text
+
+
+def test_deleting_an_uploaded_record_removes_it(env) -> None:
+    app, project, root = env
+    rel = add_upload(project, "networks/up.record", tiny("up"))
+    client = TestClient(app)
+
+    res = client.delete(url(project), params={"path": rel})
+
+    assert res.status_code == 200, res.text
+    assert not (root / rel).exists()
+    assert rel not in listing(client, project)
+
+
+def test_deleting_a_converted_record_is_409(env) -> None:
+    app, project, root = env
+    write_nc(tiny("study"), root / "study.nc")
+    client = TestClient(app)
+    settled(client, project, "study.record", "ready")
+
+    res = client.delete(url(project), params={"path": "study.record"})
+
+    assert res.status_code == 409, res.text
+    assert (root / "study.record").is_dir()
+
+
+def test_deleting_a_workflow_record_is_409(env) -> None:
+    app, project, root = env
+    rel = add_record_network(project, "results/grid.record", sited_network())
+
+    res = TestClient(app).delete(url(project), params={"path": rel})
+
+    assert res.status_code == 409, res.text
+    assert (root / rel).is_dir()
+
+
+def test_deleting_a_missing_record_is_404(env) -> None:
+    app, project, _root = env
+
+    res = TestClient(app).delete(url(project), params={"path": "nope.record"})
+
+    assert res.status_code == 404, res.text

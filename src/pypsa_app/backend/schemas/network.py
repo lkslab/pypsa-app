@@ -7,7 +7,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from pypsa_app.backend.models import ProjectRole
-from pypsa_app.backend.schemas.common import ListMeta
 
 
 class DimensionInfo(BaseModel):
@@ -59,29 +58,6 @@ class NetworkResponse(BaseModel):
     def _hide_internal_record_path(self) -> "NetworkResponse":
         self.record_path = None
         return self
-
-
-class NetworkListMeta(ListMeta):
-    """Extended pagination meta with network-specific fields"""
-
-
-class NetworkListResponse(BaseModel):
-    data: list[NetworkResponse]
-    meta: NetworkListMeta
-
-
-class NetworkUpdate(BaseModel):
-    """The one field an editor can change directly. A network's project is
-    fixed at creation, so moving it between projects is not exposed here."""
-
-    name: str | None = None
-
-
-class NetworkRegisterRequest(BaseModel):
-    """A network file on this machine to adopt by path. Local mode only."""
-
-    path: str
-    project_id: UUID
 
 
 class ComponentDataResponse(BaseModel):
@@ -299,3 +275,15 @@ class NetworkEntry(BaseModel):
 
 class ProjectNetworkListResponse(BaseModel):
     data: list[NetworkEntry]
+
+
+class NetworkDetail(NetworkEntry):
+    """A ready network's listing entry plus what its record says about itself."""
+
+    rename_note: str | None = None
+    dimensions: DimensionsInfo | None = None
+    components_count: dict[str, int] | None = None
+    meta: dict[str, Any] | None = None
+    facets: dict[str, Any] | None = None
+    tags: list[str | dict[str, Any]] | None = None
+    effective_role: ProjectRole

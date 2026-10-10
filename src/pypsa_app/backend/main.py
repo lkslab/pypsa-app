@@ -30,7 +30,6 @@ from pypsa_app.backend.api.routes import (
     auth_oidc,
     feedback,
     network_ingest,
-    networks,
     plots,
     project_members,
     project_networks,
@@ -323,14 +322,6 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
         api.include_router(
             admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"]
         )
-    # Before the main networks router, so /register is never read as a network id.
-    if settings.is_local:
-        api.include_router(
-            networks.local_router, prefix=f"{API_V1_PREFIX}/networks", tags=["networks"]
-        )
-    api.include_router(
-        networks.router, prefix=f"{API_V1_PREFIX}/networks", tags=["networks"]
-    )
     api.include_router(
         network_ingest.router,
         prefix=f"{API_V1_PREFIX}/networks",

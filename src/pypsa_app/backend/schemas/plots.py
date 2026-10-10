@@ -49,7 +49,8 @@ class PlotRenderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: str
-    network_id: UUID
+    project_id: UUID
+    network: str
     params: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -62,7 +63,7 @@ class PlotRender(BaseModel):
     """One rendered chart: the shape a batch item carries."""
 
     kind: str
-    network_id: UUID
+    network: str
     chart: ChartType
     params: dict[str, Any]
     option: dict[str, Any]
@@ -82,13 +83,14 @@ class PlotBatchSpec(BaseModel):
 
     key: str
     kind: str
-    network_id: UUID
+    network: str
     params: dict[str, Any] = Field(default_factory=dict)
 
 
 class PlotBatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    project_id: UUID
     specs: list[PlotBatchSpec] = Field(min_length=1, max_length=MAX_BATCH_SPECS)
 
     @model_validator(mode="after")

@@ -88,8 +88,7 @@ nothing equivalent.
 | `POST` | `/api/v1/agent/figures` | - | Session-bound: figures live in the session directory |
 | `GET` | `/api/v1/agent/workdir/live-run` | - | Session-bound: reports whether the session can cancel the blocking run |
 | `POST` | `/api/v1/agent/bundle/submit` | - | Session-bound: gates the session's bundle and dispatches it as the session's run |
-| `GET` | `/api/v1/agent/networks` | `GET /api/v1/networks/` | Agent-only data: lists `record_path`, which the public API hides |
-| `POST` | `/api/v1/agent/networks/{network_id}/query` | - | Agent-only data: SQL over a network record |
+| `POST` | `/api/v1/agent/networks/query` | - | Agent-only data: SQL over a network record |
 | `GET` | `/api/v1/agent/workflow-configs` | - | Agent-only data: the workflow's config files |
 | `GET` | `/api/v1/agent/artifacts/check` | `GET /api/v1/agent/sessions/{session_id}/artifacts/check` | Convergence blocked: the public twin is unmarked and cookie-only, so the credential cannot reach it; merging it is a follow-up |
 | `GET` | `/api/v1/agent/artifacts/{name}` | `GET /api/v1/agent/sessions/{session_id}/artifacts/{name}` | Shape drift: creates `specs.yaml` on first read, where the public twin only peeks |

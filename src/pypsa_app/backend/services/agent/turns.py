@@ -158,7 +158,7 @@ class TurnRegistry:
 # all just wrap a tool's back-channel reference into a display part.
 _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
-    "plot": ("plot", ("kind", "network_id", "params", "directive")),
+    "plot": ("plot", ("kind", "network", "params", "directive")),
     "custom-figure": (
         "custom-figure",
         ("figure_id", "project_id", "title", "directive"),

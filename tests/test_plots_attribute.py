@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -23,9 +22,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.plots import router as plots_router
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network
 from tests.helpers.networks import (
+    RecordedNetwork,
     dispatch_network,
     drop_record_rows,
     solved,
@@ -34,7 +32,7 @@ from tests.helpers.networks import (
 )
 
 if TYPE_CHECKING:
-    import uuid
+    from pathlib import Path
 
     import httpx
     from fastapi import FastAPI
@@ -48,14 +46,14 @@ def app(app_factory) -> FastAPI:
 @dataclass(frozen=True)
 class PlotsClient:
     client: TestClient
-    network_id: uuid.UUID
+    record: RecordedNetwork
 
     def get(self, kind: str, **params: Any) -> httpx.Response:
         return self.client.post(
             "/plots/render",
             json={
                 "kind": kind,
-                "network_id": str(self.network_id),
+                **self.record.ref,
                 "params": params,
             },
         )
@@ -73,8 +71,8 @@ def test_static_member_values_match_the_component_frame(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = dispatch_network()
-    network_id = write_record_network(n, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render("attribute", component="Link", source="p_nom", over="member")
 
@@ -91,8 +89,8 @@ def test_member_limit_truncates_to_the_top_members(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = dispatch_network()
-    network_id = write_record_network(n, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render(
         "attribute", component="Link", source="p_nom", over="member", limit=2
@@ -117,8 +115,8 @@ def test_time_varying_member_values_aggregate_over_the_whole_horizon(
     per-step value.
     """
     n = solved(dispatch_network())
-    network_id = write_record_network(n, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render("attribute", component="Link", source="p0", over="member")
 
@@ -142,8 +140,8 @@ def test_time_varying_member_mean_is_exact_across_several_uneven_weekly_buckets(
     n = solved(
         dispatch_network(snapshots=pd.date_range("2024-01-01", periods=6, freq="3D"))
     )
-    network_id = write_record_network(n, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render("attribute", component="Link", source="p0", over="member")
 
@@ -167,8 +165,8 @@ def test_time_varying_member_sum_is_exact_across_several_uneven_weekly_buckets(
         e_nom=100.0,
         e_set=pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], index=n.snapshots),
     )
-    network_id = write_record_network(n, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render("attribute", component="Store", source="e_set", over="member")
 
@@ -239,17 +237,15 @@ def test_time_varying_member_mean_skips_a_single_null_snapshot(
     assert condition == "optimal", condition
     if "obj" in n.sub_networks.columns:
         n.sub_networks = n.sub_networks.drop(columns=["obj"])
-    network_id = write_record_network(n, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
+    record = write_record_network(n, tmp_path)
+    record_path = record.record_dir
     # The first binding snapshot (flow == p_nom, mu_upper != 0) - nulling a
     # genuinely nonzero covered value is what actually distinguishes the
     # buggy per-bucket fill from the fix; every other snapshot here reads
     # 0.0, which the bug happens to get right by accident.
     gap_snapshot = n.snapshots[1]
     _null_row(record_path, "outputs", "mu_upper", "lk_ext", gap_snapshot)
-    plots = PlotsClient(TestClient(app), network_id)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render("attribute", component="Link", source="mu_upper", over="member")
 
@@ -277,13 +273,11 @@ def test_time_varying_member_sum_skips_a_single_null_snapshot(
         e_nom=100.0,
         e_set=pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], index=n.snapshots),
     )
-    network_id = write_record_network(n, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
+    record = write_record_network(n, tmp_path)
+    record_path = record.record_dir
     gap_snapshot = n.snapshots[2]
     _null_row(record_path, "inputs", "e_set", "store_a", gap_snapshot)
-    plots = PlotsClient(TestClient(app), network_id)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render("attribute", component="Store", source="e_set", over="member")
 
@@ -316,13 +310,11 @@ def test_time_varying_member_mean_uses_the_default_for_a_single_null_snapshot(
         p_nom=20.0,
         p_max_pu=pd.Series([1.0, 0.4, 0.7, 0.6, 0.9, 0.3], index=n.snapshots),
     )
-    network_id = write_record_network(n, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
+    record = write_record_network(n, tmp_path)
+    record_path = record.record_dir
     gap_snapshot = n.snapshots[2]
     _null_row(record_path, "inputs", "p_max_pu", "lk_series", gap_snapshot)
-    plots = PlotsClient(TestClient(app), network_id)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render("attribute", component="Link", source="p_max_pu", over="member")
 
@@ -344,8 +336,8 @@ def test_time_series_of_a_mean_rule_input_matches_the_switchable_frame(
     `load1`'s the same way the record's own coalesce does).
     """
     n = dispatch_network()
-    network_id = write_record_network(n, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render(
         "attribute", component="Load", source="p_set", over="time", step="snapshot"
@@ -370,8 +362,8 @@ def test_automatic_step_gives_per_snapshot_buckets_on_a_short_horizon(
     the plots package's own automatic-default snapshot threshold (72h).
     """
     n = dispatch_network()
-    network_id = write_record_network(n, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render("attribute", component="Load", source="p_set", over="time")
 
@@ -407,8 +399,8 @@ def test_time_series_of_a_sum_rule_input_matches_the_switchable_frame(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = _store_network()
-    network_id = write_record_network(n, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render(
         "attribute", component="Store", source="e_set", over="time", step="snapshot"
@@ -427,8 +419,8 @@ def test_heatmap_frame_carries_every_kept_member_at_every_step(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = _store_network()
-    network_id = write_record_network(n, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render(
         "attribute",
@@ -501,12 +493,10 @@ def sparse_output_record(app: FastAPI, tmp_path: Path) -> PlotsClient:
     assert condition == "optimal", condition
     if "obj" in n.sub_networks.columns:
         n.sub_networks = n.sub_networks.drop(columns=["obj"])
-    network_id = write_record_network(n, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
+    record = write_record_network(n, tmp_path)
+    record_path = record.record_dir
     _drop_output_rows(record_path, "mu_upper", "lk_plain")
-    return PlotsClient(TestClient(app), network_id)
+    return PlotsClient(TestClient(app), record)
 
 
 def test_a_member_missing_its_output_row_falls_back_to_the_registry_default(
@@ -589,12 +579,10 @@ def sparse_storage_record(app: FastAPI, tmp_path: Path) -> PlotsClient:
     assert condition == "optimal", condition
     if "obj" in n.sub_networks.columns:
         n.sub_networks = n.sub_networks.drop(columns=["obj"])
-    network_id = write_record_network(n, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
+    record = write_record_network(n, tmp_path)
+    record_path = record.record_dir
     _drop_output_rows(record_path, "state_of_charge", "su0")
-    return PlotsClient(TestClient(app), network_id)
+    return PlotsClient(TestClient(app), record)
 
 
 def test_an_all_uncovered_nan_default_sum_member_reads_none_not_zero(
@@ -621,8 +609,8 @@ def test_an_all_uncovered_nan_default_sum_member_reads_none_not_zero(
 
 
 def test_a_categorical_source_is_422(app: FastAPI, tmp_path: Path) -> None:
-    network_id = write_record_network(dispatch_network(), tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     res = plots.get("attribute", component="Generator", source="carrier")
 
@@ -631,8 +619,8 @@ def test_a_categorical_source_is_422(app: FastAPI, tmp_path: Path) -> None:
 
 
 def test_an_unknown_source_is_404(app: FastAPI, tmp_path: Path) -> None:
-    network_id = write_record_network(dispatch_network(), tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     res = plots.get("attribute", component="Bus", source="nonesuch")
 
@@ -640,8 +628,8 @@ def test_an_unknown_source_is_404(app: FastAPI, tmp_path: Path) -> None:
 
 
 def test_an_unknown_component_is_404(app: FastAPI, tmp_path: Path) -> None:
-    network_id = write_record_network(dispatch_network(), tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     res = plots.get("attribute", component="NoSuchType", source="p_nom")
 
@@ -670,15 +658,13 @@ def test_an_output_source_unsolved_by_the_records_own_definition_is_422(
     assert condition == "optimal", condition
     if "obj" in n.sub_networks.columns:
         n.sub_networks = n.sub_networks.drop(columns=["obj"])
-    network_id = write_record_network(n, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
+    record = write_record_network(n, tmp_path)
+    record_path = record.record_dir
     _remove_output_files(
         record_path,
         ["p", "p_balance", "p_activity", "p_nom_opt", "s_nom_opt", "e_nom_opt"],
     )
-    plots = PlotsClient(TestClient(app), network_id)
+    plots = PlotsClient(TestClient(app), record)
 
     res = plots.get("attribute", component="Link", source="mu_upper", over="member")
 
@@ -690,8 +676,8 @@ def test_an_output_source_absent_from_an_unsolved_record_is_404(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = _sparse_output_network()
-    network_id = write_record_network(n, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     res = plots.get("attribute", component="Link", source="p0")
 
@@ -724,12 +710,12 @@ def test_discovery_still_reports_frame_defaults_for_attribute(app: FastAPI) -> N
 def test_empty_params_is_422_naming_component_and_source(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    network_id = write_record_network(dispatch_network(), tmp_path)
+    record = write_record_network(dispatch_network(), tmp_path)
     client = TestClient(app)
 
     res = client.post(
         "/plots/render",
-        json={"kind": "attribute", "network_id": str(network_id), "params": {}},
+        json={"kind": "attribute", **record.ref, "params": {}},
     )
 
     assert res.status_code == 422, res.text
@@ -741,8 +727,8 @@ def test_empty_params_is_422_naming_component_and_source(
 def test_an_explicitly_blank_component_is_422_not_404(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    network_id = write_record_network(dispatch_network(), tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     res = plots.get("attribute", component="", source="p_nom")
 
@@ -751,8 +737,8 @@ def test_an_explicitly_blank_component_is_422_not_404(
 
 
 def test_incompatible_chart_and_over_is_422(app: FastAPI, tmp_path: Path) -> None:
-    network_id = write_record_network(dispatch_network(), tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     res = plots.get(
         "attribute", component="Link", source="p_nom", over="member", chart="line"
@@ -763,8 +749,8 @@ def test_incompatible_chart_and_over_is_422(app: FastAPI, tmp_path: Path) -> Non
 
 
 def test_option_has_no_title(app: FastAPI, tmp_path: Path) -> None:
-    network_id = write_record_network(dispatch_network(), tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render("attribute", component="Link", source="p_nom", over="member")
 

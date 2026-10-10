@@ -1054,39 +1054,12 @@
     "title": "AgentMonitorArm",
     "type": "object"
    },
-   "AgentNetworkListItem": {
-    "description": "One network the agent may query, scoped to the session's project.\n\n`record_path` is the one deliberate path exposure in the agent-facing\nsurface, a VM-run script needs it.",
-    "properties": {
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "record_path": {
-      "title": "Record Path",
-      "type": "string"
-     },
-     "ref": {
-      "readOnly": true,
-      "title": "Ref",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "name",
-     "record_path",
-     "ref"
-    ],
-    "title": "AgentNetworkListItem",
-    "type": "object"
-   },
    "AgentNetworkQuery": {
     "properties": {
+     "path": {
+      "title": "Path",
+      "type": "string"
+     },
      "sql": {
       "maxLength": 4000,
       "minLength": 1,
@@ -1095,6 +1068,7 @@
      }
     },
     "required": [
+     "path",
      "sql"
     ],
     "title": "AgentNetworkQuery",
@@ -4342,6 +4316,175 @@
     "title": "MonitorResponse",
     "type": "object"
    },
+   "NetworkDetail": {
+    "description": "A ready network's listing entry plus what its record says about itself.",
+    "properties": {
+     "components_count": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Components Count"
+     },
+     "dimensions": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DimensionsInfo"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "facets": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Facets"
+     },
+     "meta": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Meta"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "origin": {
+      "enum": [
+       "converted",
+       "upload",
+       "workflow"
+      ],
+      "title": "Origin",
+      "type": "string"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     },
+     "rename_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rename Note"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "source_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Path"
+     },
+     "state": {
+      "enum": [
+       "ready",
+       "converting",
+       "failed"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "tags": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "additionalProperties": true,
+           "type": "object"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tags"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     }
+    },
+    "required": [
+     "path",
+     "state",
+     "name",
+     "origin",
+     "effective_role"
+    ],
+    "title": "NetworkDetail",
+    "type": "object"
+   },
    "NetworkEntry": {
     "description": "One network in a project's listing.\n\n`path` is the record path, or the source file's path while the network is\nconverting or failed and has no record yet.",
     "properties": {
@@ -4424,75 +4567,6 @@
      "origin"
     ],
     "title": "NetworkEntry",
-    "type": "object"
-   },
-   "NetworkListMeta": {
-    "description": "Extended pagination meta with network-specific fields",
-    "properties": {
-     "count": {
-      "title": "Count",
-      "type": "integer"
-     },
-     "limit": {
-      "title": "Limit",
-      "type": "integer"
-     },
-     "offset": {
-      "title": "Offset",
-      "type": "integer"
-     },
-     "total": {
-      "title": "Total",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "total",
-     "offset",
-     "limit",
-     "count"
-    ],
-    "title": "NetworkListMeta",
-    "type": "object"
-   },
-   "NetworkListResponse": {
-    "properties": {
-     "data": {
-      "items": {
-       "$ref": "#/components/schemas/NetworkResponse"
-      },
-      "title": "Data",
-      "type": "array"
-     },
-     "meta": {
-      "$ref": "#/components/schemas/NetworkListMeta"
-     }
-    },
-    "required": [
-     "data",
-     "meta"
-    ],
-    "title": "NetworkListResponse",
-    "type": "object"
-   },
-   "NetworkRegisterRequest": {
-    "description": "A network file on this machine to adopt by path. Local mode only.",
-    "properties": {
-     "path": {
-      "title": "Path",
-      "type": "string"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "path",
-     "project_id"
-    ],
-    "title": "NetworkRegisterRequest",
     "type": "object"
    },
    "NetworkResponse": {
@@ -4674,24 +4748,6 @@
     "title": "NetworkResponse",
     "type": "object"
    },
-   "NetworkUpdate": {
-    "description": "The one field an editor can change directly. A network's project is\nfixed at creation, so moving it between projects is not exposed here.",
-    "properties": {
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Name"
-     }
-    },
-    "title": "NetworkUpdate",
-    "type": "object"
-   },
    "PasswordChangeRequest": {
     "description": "Body for a signed-in user changing their own password.",
     "properties": {
@@ -4806,6 +4862,11 @@
    "PlotBatchRequest": {
     "additionalProperties": false,
     "properties": {
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
      "specs": {
       "items": {
        "$ref": "#/components/schemas/PlotBatchSpec"
@@ -4817,6 +4878,7 @@
      }
     },
     "required": [
+     "project_id",
      "specs"
     ],
     "title": "PlotBatchRequest",
@@ -4849,9 +4911,8 @@
       "title": "Kind",
       "type": "string"
      },
-     "network_id": {
-      "format": "uuid",
-      "title": "Network Id",
+     "network": {
+      "title": "Network",
       "type": "string"
      },
      "params": {
@@ -4863,7 +4924,7 @@
     "required": [
      "key",
      "kind",
-     "network_id"
+     "network"
     ],
     "title": "PlotBatchSpec",
     "type": "object"
@@ -5098,9 +5159,8 @@
       "title": "Kind",
       "type": "string"
      },
-     "network_id": {
-      "format": "uuid",
-      "title": "Network Id",
+     "network": {
+      "title": "Network",
       "type": "string"
      },
      "params": {
@@ -5117,7 +5177,7 @@
     "required": [
      "type",
      "kind",
-     "network_id",
+     "network",
      "directive"
     ],
     "title": "PlotPart",
@@ -5148,9 +5208,8 @@
       "title": "Kind",
       "type": "string"
      },
-     "network_id": {
-      "format": "uuid",
-      "title": "Network Id",
+     "network": {
+      "title": "Network",
       "type": "string"
      },
      "option": {
@@ -5166,7 +5225,7 @@
     },
     "required": [
      "kind",
-     "network_id",
+     "network",
      "chart",
      "params",
      "option",
@@ -5183,20 +5242,25 @@
       "title": "Kind",
       "type": "string"
      },
-     "network_id": {
-      "format": "uuid",
-      "title": "Network Id",
+     "network": {
+      "title": "Network",
       "type": "string"
      },
      "params": {
       "additionalProperties": true,
       "title": "Params",
       "type": "object"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
      }
     },
     "required": [
      "kind",
-     "network_id"
+     "project_id",
+     "network"
     ],
     "title": "PlotRenderRequest",
     "type": "object"
@@ -5230,9 +5294,8 @@
       "title": "Kind",
       "type": "string"
      },
-     "network_id": {
-      "format": "uuid",
-      "title": "Network Id",
+     "network": {
+      "title": "Network",
       "type": "string"
      },
      "option": {
@@ -5248,7 +5311,7 @@
     },
     "required": [
      "kind",
-     "network_id",
+     "network",
      "chart",
      "params",
      "option",
@@ -7920,6 +7983,182 @@
     "title": "StatisticsQuery",
     "type": "object"
    },
+   "StatisticsRequest": {
+    "additionalProperties": false,
+    "description": "`StatisticsQuery` as the HTTP surfaces take it: `networks` are record\npaths inside the workdir of `project_id`.",
+    "properties": {
+     "cost_types": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "marginal_cost",
+          "marginal_cost_quadratic",
+          "marginal_cost_storage",
+          "spill_cost",
+          "start_up_cost",
+          "shut_down_cost",
+          "stand_by_cost"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Types"
+     },
+     "direction": {
+      "anyOf": [
+       {
+        "enum": [
+         "supply",
+         "withdrawal",
+         "both",
+         "input",
+         "output"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Direction"
+     },
+     "drop_zero": {
+      "default": true,
+      "title": "Drop Zero",
+      "type": "boolean"
+     },
+     "filters": {
+      "$ref": "#/components/schemas/StatisticsFilters"
+     },
+     "groupby": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "const": false,
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Groupby"
+     },
+     "groupby_time": {
+      "anyOf": [
+       {
+        "enum": [
+         "sum",
+         "mean",
+         "none"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Groupby Time"
+     },
+     "metric": {
+      "enum": [
+       "system_cost",
+       "capex",
+       "installed_capex",
+       "expanded_capex",
+       "overnight_cost",
+       "fom",
+       "optimal_capacity",
+       "installed_capacity",
+       "expanded_capacity",
+       "opex",
+       "supply",
+       "withdrawal",
+       "transmission",
+       "energy_balance",
+       "curtailment",
+       "capacity_factor",
+       "revenue",
+       "market_value",
+       "prices"
+      ],
+      "title": "Metric",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "step": {
+      "anyOf": [
+       {
+        "enum": [
+         "M",
+         "W",
+         "D",
+         "snapshot"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Step"
+     },
+     "storage": {
+      "default": false,
+      "title": "Storage",
+      "type": "boolean"
+     },
+     "weighting": {
+      "default": "load",
+      "enum": [
+       "load",
+       "time"
+      ],
+      "title": "Weighting",
+      "type": "string"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SnapshotWindow"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "metric",
+     "networks",
+     "project_id"
+    ],
+    "title": "StatisticsRequest",
+    "type": "object"
+   },
    "StatisticsResponse": {
     "description": "A statistic as columns of equal length.\n\n`dimensions` names the leading columns, `value` is the last. Snapshots\nand steps are ISO strings, and a NaN or infinite value is null.",
     "properties": {
@@ -9127,161 +9366,6 @@
      }
     },
     "summary": "List Feedback",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/networks": {
-   "get": {
-    "description": "List every network (admin only), regardless of project membership.",
-    "operationId": "list_all_networks_api_v1_admin_networks_get",
-    "parameters": [
-     {
-      "in": "query",
-      "name": "offset",
-      "required": false,
-      "schema": {
-       "default": 0,
-       "minimum": 0,
-       "title": "Offset",
-       "type": "integer"
-      }
-     },
-     {
-      "in": "query",
-      "name": "limit",
-      "required": false,
-      "schema": {
-       "default": 100,
-       "maximum": 500,
-       "minimum": 1,
-       "title": "Limit",
-       "type": "integer"
-      }
-     },
-     {
-      "in": "query",
-      "name": "sort_by",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Sort By"
-      }
-     },
-     {
-      "in": "query",
-      "name": "sort_dir",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "enum": [
-          "asc",
-          "desc"
-         ],
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Sort Dir"
-      }
-     },
-     {
-      "description": "JSON-encoded FilterAst (see backend.filters).",
-      "in": "query",
-      "name": "filter_q",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "description": "JSON-encoded FilterAst (see backend.filters).",
-       "title": "Filter Q"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/NetworkListResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "List All Networks",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/networks/{network_id}": {
-   "delete": {
-    "description": "Delete any network (admin only)",
-    "operationId": "delete_network_admin_api_v1_admin_networks__network_id__delete",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MessageResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Delete Network Admin",
     "tags": [
      "admin"
     ]
@@ -10544,48 +10628,10 @@
     ]
    }
   },
-  "/api/v1/agent/networks": {
-   "get": {
-    "description": "Network listing for the agent, scoped to the session's project.\n\nA network whose record has gone from disk is omitted - it would 404 the\nmoment a query tried to reach it anyway.",
-    "operationId": "list_agent_networks_api_v1_agent_networks_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/AgentNetworkListItem"
-         },
-         "title": "Response List Agent Networks Api V1 Agent Networks Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "List Agent Networks",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/networks/{network_id}/query": {
+  "/api/v1/agent/networks/query": {
    "post": {
-    "description": "Run a read-only SQL query against a network's record.\n\n404, same message either way, when the network is not in the session's\nproject or its record has gone from disk - a listing mismatch should not\nlet the model tell \"not mine\" apart from \"record gone\".",
-    "operationId": "query_agent_network_api_v1_agent_networks__network_id__query_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     }
-    ],
+    "description": "Run a read-only SQL query against a network's record.\n\n404, same message either way, when the path is no network record in the\nsession's project.",
+    "operationId": "query_agent_network_api_v1_agent_networks_query_post",
     "requestBody": {
      "content": {
       "application/json": {
@@ -11798,7 +11844,7 @@
   },
   "/api/v1/agent/statistics": {
    "post": {
-    "description": "The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.\n\n404, same message either way, when a network is not in the session's\nproject or its record has gone from disk, as in `query_agent_network`.",
+    "description": "The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.\n\n`query.networks` are record paths in the session's project, whose id the\ncredential already carries. 404, same message either way, when one is no\nnetwork record there, as in `query_agent_network`.",
     "operationId": "agent_statistics_api_v1_agent_statistics_post",
     "requestBody": {
      "content": {
@@ -12164,115 +12210,6 @@
    }
   },
   "/api/v1/networks/": {
-   "get": {
-    "description": "List networks with pagination and optional filtering.",
-    "operationId": "list_networks_api_v1_networks__get",
-    "parameters": [
-     {
-      "in": "query",
-      "name": "offset",
-      "required": false,
-      "schema": {
-       "default": 0,
-       "minimum": 0,
-       "title": "Offset",
-       "type": "integer"
-      }
-     },
-     {
-      "in": "query",
-      "name": "limit",
-      "required": false,
-      "schema": {
-       "default": 100,
-       "maximum": 500,
-       "minimum": 1,
-       "title": "Limit",
-       "type": "integer"
-      }
-     },
-     {
-      "in": "query",
-      "name": "sort_by",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Sort By"
-      }
-     },
-     {
-      "in": "query",
-      "name": "sort_dir",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "enum": [
-          "asc",
-          "desc"
-         ],
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Sort Dir"
-      }
-     },
-     {
-      "description": "JSON-encoded FilterAst (see backend.filters).",
-      "in": "query",
-      "name": "filter_q",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "description": "JSON-encoded FilterAst (see backend.filters).",
-       "title": "Filter Q"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/NetworkListResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "List Networks",
-    "tags": [
-     "networks"
-    ]
-   },
    "post": {
     "description": "Accept a network file upload and enqueue import as a background task.\n\n``project_id`` must name a project the caller can edit.",
     "operationId": "upload_network_api_v1_networks__post",
@@ -12356,838 +12293,6 @@
     ]
    }
   },
-  "/api/v1/networks/register": {
-   "post": {
-    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row,\nso the same call both adds a network and picks up an edit to one.\n``project_id`` must name a project the caller can edit.",
-    "operationId": "register_network_api_v1_networks_register_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/NetworkRegisterRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/NetworkResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Register Network",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
-  "/api/v1/networks/{network_id}": {
-   "delete": {
-    "description": "Delete a network and its record.",
-    "operationId": "delete_network_api_v1_networks__network_id__delete",
-    "parameters": [
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MessageResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Delete Network",
-    "tags": [
-     "networks"
-    ]
-   },
-   "get": {
-    "description": "Get network by ID with owner info",
-    "operationId": "get_network_api_v1_networks__network_id__get",
-    "parameters": [
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/NetworkResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network",
-    "tags": [
-     "networks"
-    ]
-   },
-   "patch": {
-    "description": "Update network properties. Demands EDITOR on the network's project.",
-    "operationId": "update_network_api_v1_networks__network_id__patch",
-    "parameters": [
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/NetworkUpdate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/NetworkResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Update Network",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
-  "/api/v1/networks/{network_id}/components/{component_name}": {
-   "get": {
-    "description": "One page of a component's static table, read straight from the record.\n\nNo network is built for this. The record answers the page out of parquet.",
-    "operationId": "get_component_data_api_v1_networks__network_id__components__component_name__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "component_name",
-      "required": true,
-      "schema": {
-       "title": "Component Name",
-       "type": "string"
-      }
-     },
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "search",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Search"
-      }
-     },
-     {
-      "in": "query",
-      "name": "name_eq",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Name Eq"
-      }
-     },
-     {
-      "in": "query",
-      "name": "offset",
-      "required": false,
-      "schema": {
-       "default": 0,
-       "minimum": 0,
-       "title": "Offset",
-       "type": "integer"
-      }
-     },
-     {
-      "in": "query",
-      "name": "limit",
-      "required": false,
-      "schema": {
-       "default": 100,
-       "maximum": 500,
-       "minimum": 1,
-       "title": "Limit",
-       "type": "integer"
-      }
-     },
-     {
-      "in": "query",
-      "name": "sort_by",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Sort By"
-      }
-     },
-     {
-      "in": "query",
-      "name": "sort_dir",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "enum": [
-          "asc",
-          "desc"
-         ],
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Sort Dir"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ComponentDataResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Component Data",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
-  "/api/v1/networks/{network_id}/export": {
-   "get": {
-    "description": "Build the network on demand and hand it back as netCDF.\n\n`load_network` builds fresh on every call - records are immutable, so\nthere is nothing to invalidate, and the route sits behind the expensive\nrate limit. Generated into a temp file per request and unlinked once the\nresponse has streamed; nothing netcdf is stored.",
-    "operationId": "export_network_api_v1_networks__network_id__export_get",
-    "parameters": [
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Export Network",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
-  "/api/v1/networks/{network_id}/map": {
-   "get": {
-    "description": "One bus carrier's locations and branches, read straight from the record.\n\nNo network is built for this either, and nothing here is cached server-side.",
-    "operationId": "get_network_map_api_v1_networks__network_id__map_get",
-    "parameters": [
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "carrier",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Carrier"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MapGeoResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network Map",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
-  "/api/v1/networks/{network_id}/map/frames": {
-   "get": {
-    "description": "One bus carrier's time-varying energy balance and flow, per step.\n\nRead straight from the record, no network built and nothing cached\nserver-side. `start`/`end` window the snapshots, inclusive/exclusive.",
-    "operationId": "get_network_map_frames_api_v1_networks__network_id__map_frames_get",
-    "parameters": [
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "carrier",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Carrier"
-      }
-     },
-     {
-      "in": "query",
-      "name": "step",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "enum": [
-          "all",
-          "M",
-          "W",
-          "D",
-          "snapshot"
-         ],
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Step"
-      }
-     },
-     {
-      "in": "query",
-      "name": "start",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "format": "date-time",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Start"
-      }
-     },
-     {
-      "in": "query",
-      "name": "end",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "format": "date-time",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "End"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MapFramesResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network Map Frames",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
-  "/api/v1/networks/{network_id}/map/metrics": {
-   "get": {
-    "description": "One bus carrier's capacity statistics, read straight from the record.\n\nNo network is built for this either, and nothing here is cached server-side.",
-    "operationId": "get_network_map_metrics_api_v1_networks__network_id__map_metrics_get",
-    "parameters": [
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "carrier",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Carrier"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MapMetricsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network Map Metrics",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
-  "/api/v1/networks/{network_id}/map/snapshots": {
-   "get": {
-    "description": "The whole snapshot axis, raw values ascending, plus its horizon.\n\nRead straight from the record, no network built and nothing cached\nserver-side.",
-    "operationId": "get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get",
-    "parameters": [
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MapSnapshotsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network Map Snapshots",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
-  "/api/v1/networks/{network_id}/map/sources": {
-   "get": {
-    "description": "The map source catalog, read straight from the record.\n\nNo network is built for this either, and nothing here is cached server-side.",
-    "operationId": "get_network_map_sources_api_v1_networks__network_id__map_sources_get",
-    "parameters": [
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MapSourcesResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network Map Sources",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
-  "/api/v1/networks/{network_id}/map/values": {
-   "get": {
-    "description": "One source's per-member (and, if time-varying, per-step) data.\n\nRead straight from the record, no network built and nothing cached\nserver-side. `start`/`end` window the snapshots, inclusive/exclusive.",
-    "operationId": "get_network_map_values_api_v1_networks__network_id__map_values_get",
-    "parameters": [
-     {
-      "description": "Network UUID",
-      "in": "path",
-      "name": "network_id",
-      "required": true,
-      "schema": {
-       "description": "Network UUID",
-       "format": "uuid",
-       "title": "Network Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "component",
-      "required": true,
-      "schema": {
-       "title": "Component",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "source",
-      "required": true,
-      "schema": {
-       "title": "Source",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "step",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "enum": [
-          "all",
-          "M",
-          "W",
-          "D",
-          "snapshot"
-         ],
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Step"
-      }
-     },
-     {
-      "in": "query",
-      "name": "start",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "format": "date-time",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "Start"
-      }
-     },
-     {
-      "in": "query",
-      "name": "end",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "format": "date-time",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "title": "End"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/SourceValuesResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Network Map Values",
-    "tags": [
-     "networks"
-    ]
-   }
-  },
   "/api/v1/plots/batch": {
    "post": {
     "description": "Render every spec in one request, each spec's failure kept to itself.",
@@ -13254,7 +12359,7 @@
   },
   "/api/v1/plots/render": {
    "post": {
-    "description": "Render one chart for one network, computed fresh from its record.\n\nDeliberately does not pre-check `network.record_missing` the way the\nother network routes do: that stat would run on every call, including a\ncache hit, defeating the cache's own guarantee that a hit never touches\nthe record. `render_plot`'s compute closure checks it instead, so the\ncheck only happens on a miss - see `RecordMissingError`.",
+    "description": "Render one chart for one network, computed fresh from its record.\n\nDeliberately does not stat the record's contents before the cache lookup,\nso a cache hit never opens the record. `render_plot`'s compute closure\nchecks for it instead, so the check only happens on a miss - see\n`RecordMissingError`.",
     "operationId": "post_plot_render_api_v1_plots_render_post",
     "requestBody": {
      "content": {
@@ -14211,6 +13316,61 @@
    }
   },
   "/api/v1/projects/{project_id}/networks": {
+   "delete": {
+    "description": "Delete an uploaded network's record. A converted or workflow one is 409.",
+    "operationId": "delete_project_network_api_v1_projects__project_id__networks_delete",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MessageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Project Network",
+    "tags": [
+     "projects"
+    ]
+   },
    "get": {
     "description": "List the project's networks, converting any new or changed network file.",
     "operationId": "list_project_networks_api_v1_projects__project_id__networks_get",
@@ -14255,6 +13415,797 @@
      "projects"
     ],
     "x-scoped-credential": true
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/components/{component_name}": {
+   "get": {
+    "description": "One page of a component's static table, read straight from the record.\n\nNo network is built for this. The record answers the page out of parquet.",
+    "operationId": "get_component_data_api_v1_projects__project_id__networks_components__component_name__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "component_name",
+      "required": true,
+      "schema": {
+       "title": "Component Name",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "search",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Search"
+      }
+     },
+     {
+      "in": "query",
+      "name": "name_eq",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Name Eq"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_by",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort By"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_dir",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "asc",
+          "desc"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort Dir"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ComponentDataResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Component Data",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/detail": {
+   "get": {
+    "description": "One network's entry with the headline facts its record carries.",
+    "operationId": "get_project_network_api_v1_projects__project_id__networks_detail_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NetworkDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Project Network",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/export": {
+   "get": {
+    "description": "Build the network on demand and hand it back as netCDF.\n\nRecords are immutable, so there is nothing to invalidate, and the route\nsits behind the expensive rate limit. Generated into a temp file per\nrequest and unlinked once the response has streamed; nothing netcdf is\nstored.",
+    "operationId": "export_network_api_v1_projects__project_id__networks_export_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Export Network",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/map": {
+   "get": {
+    "description": "One bus carrier's locations and branches, read straight from the record.\n\nNo network is built for this either, and nothing here is cached server-side.",
+    "operationId": "get_network_map_api_v1_projects__project_id__networks_map_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "carrier",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Carrier"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapGeoResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/map/frames": {
+   "get": {
+    "description": "One bus carrier's time-varying energy balance and flow, per step.\n\n`start`/`end` window the snapshots, inclusive/exclusive.",
+    "operationId": "get_network_map_frames_api_v1_projects__project_id__networks_map_frames_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "carrier",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Carrier"
+      }
+     },
+     {
+      "in": "query",
+      "name": "step",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "all",
+          "M",
+          "W",
+          "D",
+          "snapshot"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Step"
+      }
+     },
+     {
+      "in": "query",
+      "name": "start",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Start"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "End"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapFramesResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Frames",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/map/metrics": {
+   "get": {
+    "description": "One bus carrier's capacity statistics, read straight from the record.",
+    "operationId": "get_network_map_metrics_api_v1_projects__project_id__networks_map_metrics_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "carrier",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Carrier"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapMetricsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Metrics",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/map/snapshots": {
+   "get": {
+    "description": "The whole snapshot axis, raw values ascending, plus its horizon.",
+    "operationId": "get_network_map_snapshots_api_v1_projects__project_id__networks_map_snapshots_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapSnapshotsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Snapshots",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/map/sources": {
+   "get": {
+    "description": "The map source catalog, read straight from the record.",
+    "operationId": "get_network_map_sources_api_v1_projects__project_id__networks_map_sources_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapSourcesResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Sources",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks/map/values": {
+   "get": {
+    "description": "One source's per-member (and, if time-varying, per-step) data.\n\n`start`/`end` window the snapshots, inclusive/exclusive.",
+    "operationId": "get_network_map_values_api_v1_projects__project_id__networks_map_values_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "The network record's path inside the project's workdir",
+      "in": "query",
+      "name": "path",
+      "required": true,
+      "schema": {
+       "description": "The network record's path inside the project's workdir",
+       "title": "Path",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "component",
+      "required": true,
+      "schema": {
+       "title": "Component",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "source",
+      "required": true,
+      "schema": {
+       "title": "Source",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "step",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "all",
+          "M",
+          "W",
+          "D",
+          "snapshot"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Step"
+      }
+     },
+     {
+      "in": "query",
+      "name": "start",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Start"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "End"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SourceValuesResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Values",
+    "tags": [
+     "projects"
+    ]
    }
   },
   "/api/v1/projects/{project_id}/promote": {
@@ -15807,13 +15758,13 @@
   },
   "/api/v1/statistics": {
    "post": {
-    "description": "A statistic computed fresh from the networks' records.\n\n404 for an unknown network, one the caller may not view, or one whose\nrecord has gone from disk.",
+    "description": "A statistic computed fresh from the networks' records.\n\n404 for an unknown project, one the caller may not view, or a network path\nthat is no record in it.",
     "operationId": "post_statistics_api_v1_statistics_post",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/StatisticsQuery"
+        "$ref": "#/components/schemas/StatisticsRequest"
        }
       }
      },

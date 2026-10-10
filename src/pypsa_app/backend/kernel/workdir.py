@@ -893,6 +893,11 @@ def network_record_dir(project: Project, rel: str) -> Path:
     return path
 
 
+def delete_network_record(project: Project, rel: str) -> None:
+    """Remove the record directory at project path `rel`, or `NetworkNotFoundError`."""
+    shutil.rmtree(network_record_dir(project, rel))
+
+
 def conversion_staging_root(project: Project) -> Path:
     """Where a conversion builds its record before publishing it. Pure path math."""
     return app_dir(project) / _STAGING_DIR

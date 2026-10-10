@@ -1,10 +1,9 @@
 """A statistics query as a JSON-ready table, shared by the route and the agent.
 
-`statistics_table` resolves each network's record, runs the engine and turns
-its frame into plain columns: timestamps (snapshots, steps) become ISO
-strings, and NaN or infinite values become `None`, since JSON cannot carry
-them. Both HTTP surfaces go through here, so the table is the same wherever
-it is asked for.
+`statistics_table` runs the engine over the resolved records and turns its
+frame into plain columns: timestamps (snapshots, steps) become ISO strings, and
+NaN or infinite values become `None`, since JSON cannot carry them. Both HTTP
+surfaces go through here, so the table is the same wherever it is asked for.
 """
 
 from __future__ import annotations
@@ -12,7 +11,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -22,8 +20,8 @@ from pypsa_app.backend.services.statistics.engine import compute_statistics
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
-    from pypsa_app.backend.models import Network
     from pypsa_app.backend.services.statistics.query import StatisticsQuery
 
 Cell = str | float | int | None
@@ -57,17 +55,16 @@ class StatisticsTable:
 
 def statistics_table(
     query: StatisticsQuery,
-    networks: Sequence[Network],
+    records: Sequence[Path],
     *,
     head: int | None = None,
 ) -> StatisticsTable:
-    """`query` over `networks`, aligned with `query.networks`, as a table.
+    """`query` over the `records`, aligned with `query.networks`, as a table.
 
     Raises `StatisticsResultTooLargeError` before any cell is converted when
     the frame has more than `MAX_ROWS` rows. `head` keeps only the first rows
     of the columns, `total_rows` still counting all of them.
     """
-    records = [Path(network.record_path) for network in networks]
     result = compute_statistics(query, records)
     frame = result.frame
     total = len(frame)

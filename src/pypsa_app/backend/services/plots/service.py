@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast, get_args, get_o
 import pydantic
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.record import record_version
 from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.plots import all_kinds, get_kind
 from pypsa_app.backend.services.plots.base import (
@@ -41,7 +42,6 @@ from pypsa_app.backend.utils.serializers import clean_float
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
-    from uuid import UUID
 
     import pandas as pd
 
@@ -64,7 +64,7 @@ class ResolvedBatchSpec(TypedDict):
     key: str
     kind: str
     params: dict[str, Any]
-    network_id: UUID
+    network: str
     record_path: Path | None
 
 
@@ -131,7 +131,13 @@ def render_plot(
             frame_defaults=frame_defaults,
         )
 
-    return cached_render(record_path, kind_name, normalized_params, compute=_compute)
+    try:
+        version = record_version(record_path)
+    except OSError as exc:
+        raise RecordMissingError from exc
+    return cached_render(
+        record_path, version, kind_name, normalized_params, compute=_compute
+    )
 
 
 def render_batch(specs: list[ResolvedBatchSpec]) -> dict[str, BatchItemResult]:
@@ -170,7 +176,7 @@ def render_batch(specs: list[ResolvedBatchSpec]) -> dict[str, BatchItemResult]:
 _ESCAPE_TARGET = {"\\": "\\\\", '"': '\\"', "\n": "\\n"}
 
 
-def plot_directive(kind: str, network_id: UUID, params: Mapping[str, Any]) -> str:
+def plot_directive(kind: str, network: str, params: Mapping[str, Any]) -> str:
     """The `::plot{...}` directive text the agent can quote back in a message.
 
     Matches the frontend's `formatAttrs` grammar (`directive-attrs.ts`)
@@ -191,7 +197,7 @@ def plot_directive(kind: str, network_id: UUID, params: Mapping[str, Any]) -> st
     figure's caption rather than into `params`). Left as-is - renaming the
     kind's own param would be the wrong fix for a frontend naming clash.
     """
-    attrs = {"kind": kind, "network": str(network_id)}
+    attrs = {"kind": kind, "network": network}
     attrs.update(
         {key: _stringify(value) for key, value in params.items() if value is not None}
     )

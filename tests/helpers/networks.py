@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import tempfile
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.error import HTTPError
@@ -15,14 +16,19 @@ import pandas as pd
 import pypsa
 import pypsa.examples
 from pypsa.network.names import unchecked_names
+from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.models import Network, Project
+from pypsa_app.backend.models import Network, Project, ProjectRole, User
+from pypsa_app.backend.policy import Access
+from pypsa_app.backend.services.networks.queries import network_response
+from tests.helpers.users import add_project
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
+    import httpx
     from fastapi.testclient import TestClient
     from sqlalchemy.orm import Session
 
@@ -366,28 +372,58 @@ def add_recorded_network(
     return add_network(db, project, record_path=str(record_path))
 
 
-def write_record_network(network: pypsa.Network, tmp_path: Path) -> uuid.UUID:
-    """Write ``network`` as a record under ``tmp_path`` and register it.
+@dataclass(frozen=True)
+class RecordedNetwork:
+    """A record in a project's workdir, addressed the way the API does."""
 
-    Adds a project and a ``Network`` row, and returns the network id. For tests
-    that want a record on disk without an upload/import round trip.
+    project_id: uuid.UUID
+    path: str
+    record_dir: Path
+    project: Project | None = None
+
+    @property
+    def ref(self) -> dict[str, str]:
+        """The `project_id` and `network` fields a plot or statistics body carries."""
+        return {"project_id": str(self.project_id), "network": self.path}
+
+    def url(self, route: str = "") -> str:
+        """The path-keyed route `route` (``"map"``, ``"export"``, ...)."""
+        suffix = f"/{route}" if route else ""
+        return f"/projects/{self.project_id}/networks{suffix}"
+
+    def query(self, **params: object) -> dict[str, object]:
+        """`params` plus this record's `path`, as the routes expect."""
+        return {"path": self.path, **params}
+
+    def get(
+        self, client: TestClient, route: str = "", **params: object
+    ) -> httpx.Response:
+        return client.get(self.url(route), params=self.query(**params))
+
+
+def add_project_record(
+    db: Session, owner: User, network: pypsa.Network, rel: str | None = None
+) -> RecordedNetwork:
+    """A fresh project owned by ``owner`` holding ``network`` as a record."""
+    project = add_project(db, owner)
+    rel = rel or f"networks/{uuid.uuid4().hex[:8]}.record"
+    add_record_network(project, rel, network)
+    return RecordedNetwork(project.id, rel, project_dir(project) / rel, project)
+
+
+def write_record_network(network: pypsa.Network, tmp_path: Path) -> RecordedNetwork:
+    """Write ``network`` as a record in a new project's workdir.
+
+    ``tmp_path`` is unused, kept so call sites read the same as before the
+    record moved into the project.
     """
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    write_network_record(network, record_path)
-
+    del tmp_path
     with new_session() as db:
-        project = Project(name="p")
-        db.add(project)
-        db.flush()
-        row = Network(
-            project_id=project.id,
-            filename="grid.nc",
-            record_path=str(record_path),
-        )
-        db.add(row)
-        db.commit()
-        return row.id
+        system = db.scalar(select(User).where(User.username == "system"))
+        project = add_project(db, system)
+    rel = f"networks/{uuid.uuid4().hex[:8]}.record"
+    add_record_network(project, rel, network)
+    return RecordedNetwork(project.id, rel, project_dir(project) / rel)
 
 
 def upload(client: TestClient, path: Path, project_id: str) -> str:
@@ -419,13 +455,15 @@ def await_task(client: TestClient, task_id: str) -> dict:
 
 def imported_network(client: TestClient, path: Path, project_id: str) -> dict:
     """Upload ``path`` into ``project_id``, wait for the import, and return the
-    network resource."""
+    imported network row as its legacy response dict."""
     result = await_task(client, upload(client, path, project_id))
     assert result["status"] == "success", result
-    network_id = result["data"]["network_id"]
-    res = client.get(f"/networks/{network_id}")
-    assert res.status_code == 200, res.text
-    return res.json()
+    with new_session() as db:
+        row = db.get(Network, uuid.UUID(result["data"]["network_id"]))
+        assert row is not None
+        return network_response(
+            row, Access(role=ProjectRole.OWNER, via_admin=False)
+        ).model_dump(mode="json")
 
 
 def cutout_stub_nc(path: Path) -> Path:

@@ -585,11 +585,6 @@ def test_promote_creates_network_with_provenance(
     networks_dir = provisioned_dir(project_id) / ".pypsa-app" / "networks"
     assert [child for child in networks_dir.iterdir() if child.is_dir()]
 
-    # The promoted network's component data is queryable through network routes.
-    comp = local_app.get(f"{API}/networks/{net['id']}/components/Bus", headers=JSON)
-    assert comp.status_code == 200, comp.text
-    assert comp.json()["total"] == 1
-
 
 def test_promoting_the_same_output_twice_makes_two_networks(
     local_app: TestClient, nc_file: Path

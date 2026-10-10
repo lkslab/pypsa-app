@@ -12,7 +12,7 @@ from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
-from pypsa_app.backend.utils.refs import network_ref, report_ref, run_ref
+from pypsa_app.backend.utils.refs import report_ref, run_ref
 
 
 class TextPart(BaseModel):
@@ -89,7 +89,7 @@ class PlotPart(BaseModel):
 
     type: Literal["plot"]
     kind: str
-    network_id: UUID
+    network: str
     params: dict[str, Any] = Field(default_factory=dict)
     directive: str
 
@@ -393,24 +393,8 @@ class AgentRunStatusResponse(BaseModel):
         return run_ref(self.run_id)
 
 
-class AgentNetworkListItem(BaseModel):
-    """One network the agent may query, scoped to the session's project.
-
-    `record_path` is the one deliberate path exposure in the agent-facing
-    surface, a VM-run script needs it.
-    """
-
-    id: UUID
-    name: str
-    record_path: str
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def ref(self) -> str:
-        return network_ref(self.id)
-
-
 class AgentNetworkQuery(BaseModel):
+    path: str
     sql: str = Field(min_length=1, max_length=QUERY_SQL_MAX_CHARS)
 
 

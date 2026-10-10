@@ -17,29 +17,44 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import DomainError, NotFoundError
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.kernel.record import (
     RecordError,
     convert_to_record,
     is_network_source,
+    read_stamp,
+    record_version,
 )
+from pypsa_app.backend.kernel.record_views import record_info
 from pypsa_app.backend.kernel.workdir import (
     ScannedRecord,
     ScannedSource,
     SourceVerdict,
     set_source_verdict,
 )
-from pypsa_app.backend.schemas.network import NetworkEntry
+from pypsa_app.backend.schemas.network import NetworkDetail, NetworkEntry
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.models import Project, Run
+    from pypsa_app.backend.models import Project, ProjectRole, Run
 
 logger = logging.getLogger(__name__)
 
 INTERRUPTED_DETAIL = "conversion did not complete"
 _UNREADABLE_DETAIL = "the network file could not be read"
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+class NetworkNotDeletableError(DomainError):
+    """The network is a workflow's or a conversion's output, not an upload."""
+
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Only an uploaded network can be deleted; this one is regenerated "
+            "from its source file or by a workflow"
+        )
 
 
 @dataclass
@@ -246,6 +261,14 @@ def require_network(project: Project, path: str) -> Path:
     return workdir.network_record_dir(project, path)
 
 
+def optional_network(project: Project, path: str) -> Path | None:
+    """`require_network`, with `None` for a path that is no record."""
+    try:
+        return require_network(project, path)
+    except NotFoundError:
+        return None
+
+
 def run_networks(project: Project, run_id: UUID) -> list[NetworkEntry]:
     """The ready networks whose record was stamped as produced by `run_id`."""
     return [
@@ -253,3 +276,35 @@ def run_networks(project: Project, run_id: UUID) -> list[NetworkEntry]:
         for record in workdir.scan_networks(project).records
         if record.stamp is not None and record.stamp.run_id == str(run_id)
     ]
+
+
+def network_detail(project: Project, path: str, role: ProjectRole) -> NetworkDetail:
+    """The ready network at `path` with the headline facts its record carries."""
+    record_dir = require_network(project, path)
+    stamp = read_stamp(record_dir)
+    entry = _ready_entry(
+        ScannedRecord(path, stamp, record_version(record_dir)),
+    )
+    info = record_info(record_dir)
+    meta = info["meta"]
+    tags = meta.get("tags") if meta else None
+    return NetworkDetail(
+        **entry.model_dump(),
+        rename_note=stamp.rename_note if stamp else None,
+        dimensions=info["dimensions"],
+        components_count=info["components_count"],
+        meta=meta,
+        facets=info["facets"],
+        tags=tags if isinstance(tags, list) else None,
+        effective_role=role,
+    )
+
+
+def delete_network(project: Project, path: str) -> str:
+    """Remove the uploaded network's record at `path`, returning its name."""
+    record_dir = require_network(project, path)
+    stamp = read_stamp(record_dir)
+    if stamp is None or stamp.origin != "upload":
+        raise NetworkNotDeletableError
+    workdir.delete_network_record(project, path)
+    return PurePosixPath(path).stem
