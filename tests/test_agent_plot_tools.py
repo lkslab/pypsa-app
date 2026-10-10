@@ -85,7 +85,7 @@ async def test_render_plot_posts_kind_network_and_params(deps: TurnDeps) -> None
             200,
             json={
                 "kind": "capacity_mix",
-                "network_id": NETWORK_ID,
+                "network": NETWORK_ID,
                 "chart": "bar",
                 "params": {"step": "2030"},
                 "option": {},

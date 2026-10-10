@@ -1630,7 +1630,8 @@ async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
 
     assert names & EXEC_TOOLS == set()
     assert "clone_workflow" not in names
-    assert {"list_networks", "save_report"} <= names
+    assert "list_networks" not in names
+    assert "save_report" in names
 
 
 async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -> None:

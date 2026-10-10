@@ -4,12 +4,12 @@ bundle and to end the study over its results.
 `submit_bundle` takes no parameters. Model, variant and every input the run needs
 come from the session's own `bundle.yaml` and `specs.yaml`. Visible only
 to an agent whose context-tree config names the `bundle` toolset (today
-just study), gated through `tools.TOOLSETS`'s `_visible` filter alone, the
-same as the other study-scoped toolsets. When the turn also carries a
+just study), and only from the pre-bundle stage on (`bundle_ready`),
+through `tools.TOOLSETS`'s `_visible` filter. When the turn also carries a
 knowledge config, the call fetches the knowledge checkout first, because
 the gate resolves the bundle's cited cards off the same shared volume.
-`close_study` shows only at post-oracle, once the run's solved network path
-is in specs.yaml.
+`close_study` is gated by `results_ready`: under the study it shows only at
+post-oracle.
 """
 
 from typing import Any

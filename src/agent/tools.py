@@ -176,7 +176,7 @@ def _network_ref(path: str) -> str:
     return f':network{{id="{escaped}"}}'
 
 
-@core_toolset.tool
+@core_toolset.tool(prepare=_project_present)
 async def list_networks(
     ctx: RunContext[TurnDeps],
 ) -> list[dict[str, Any]] | dict[str, Any]:

@@ -106,9 +106,9 @@ the worker's resolved runtime; `Settings` itself defaults it to `disabled` (fail
 `AGENT_EXEC_RUNTIME`), but `compose/.env.local` sets it to `unsafe-process` for the dev and test
 stacks, explicit on the preview overlay instead. The `agent` container's `data/projects` mount
 carries every network record too, since a record is a directory inside its project's workdir, at the
-same absolute path `ProjectNetworkInfo.record_path` stores; every exec tool call and the
-figure-script runner binds those records read-only, so they read a project's networks without ever
-writing to them.
+same absolute path `ProjectNetworkInfo.record_path` stores; under the `microvm` runtime every exec tool call
+and the figure-script runner binds those records read-only (the mount table is the write policy), so they read a
+project's networks without writing to them; `unsafe-process` runs unconfined as ever.
 `compose/compose.microvm.yaml` is an opt-in overlay switching both to `microvm`,
 picked up only on a host with `/dev/kvm`: the Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,

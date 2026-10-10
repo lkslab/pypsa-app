@@ -80,9 +80,10 @@ run settles.
 
 Results flow. The resume message carries a line starting "Bundle verdict".
 On pass, append the run id to specs.yaml's runs key, write the run's solved
-output network's record path (the path column of `list_networks`, once its
-state is ready) into specs.yaml's solved_network key, then call
-`close_study` with the run id. Then put a finding into Findings for each
+output network's record path into specs.yaml's solved_network key, then call
+`close_study` with the run id. Find it by run_id in `list_networks`; while
+it shows converting, list again (listing queues the conversion), and write
+the path only from the ready entry. Then put a finding into Findings for each
 figure worth keeping, together covering the study's extraction numbers,
 drawn from that network; `create_figure`'s own networks=[...] argument is
 what records a bundle's source network. Lead the results findings with one

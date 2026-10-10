@@ -18,6 +18,7 @@ from agent.deps import TurnDeps
 from agent.loop import turn_events
 from agent.subagents import REGISTRY, toolset_tool_names
 from agent.tools import (
+    TOOLSETS,
     agent,
     agent_instructions,
     project_instructions,
@@ -319,6 +320,11 @@ async def test_no_registered_tool_is_named_baseline() -> None:
     study_names = await _registered_tool_names(["study"])
 
     assert not {n for n in study_names if "baseline" in n}
+
+
+def test_promote_network_is_in_no_toolset() -> None:
+    for name, toolset in TOOLSETS.items():
+        assert "promote_network" not in toolset_tool_names(toolset), name
 
 
 # --- project sentence, exec-off, halt ----------------------------------------
