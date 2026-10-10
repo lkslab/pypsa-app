@@ -1,106 +1,121 @@
 import type { ReactNode } from "react"
-import { DataTable } from "@/components/niko-table/core/data-table"
-import { DataTableRoot, type DataTableConfig } from "@/components/niko-table/core/data-table-root"
 import {
-  DataTableBody,
-  DataTableEmptyBody,
-  DataTableHeader,
-} from "@/components/niko-table/core/data-table-structure"
+  type ColumnDef,
+  flexRender,
+  type RowData,
+  tableFeatures,
+  useTable,
+} from "@tanstack/react-table"
 import {
-  DataTableVirtualizedBody,
-  DataTableVirtualizedEmptyBody,
-} from "@/components/niko-table/core/data-table-virtualized-structure"
-import type { DataTableColumnDef, RowData } from "@/components/niko-table/types"
+  TableBody,
+  TableCell,
+  TableComponent,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { cn } from "@/lib/utils"
 
-/**
- * Row count past which the virtualized body earns its fixed-height scroll
- * container. Below it the plain body renders every row, which lets the table
- * grow with its content and paginate above it.
- */
-export const VIRTUALIZE_THRESHOLD = 500
+/** No features and no row-model slots: only the core row model is in play. */
+const appTableFeatures = tableFeatures({})
 
-/** Scroll-container height used for virtualization when the caller gives none. */
-const DEFAULT_VIRTUAL_HEIGHT = 600
+/** Column definition for AppTable, fixed to its feature set. */
+export type AppTableColumn<TData extends RowData> = ColumnDef<
+  typeof appTableFeatures,
+  TData,
+  unknown
+>
+
+/** Click targets a row click must leave to the control under the pointer. */
+const INTERACTIVE_TARGETS =
+  "button, a, input, select, textarea, label, [role=button], [role=menuitem], [role=checkbox]"
 
 export interface AppTableProps<TData extends RowData> {
-  columns: DataTableColumnDef<TData>[]
+  columns: AppTableColumn<TData>[]
   data: TData[]
-  /** niko feature toggles (sorting, filters, selection, pagination, …). */
-  config?: DataTableConfig
-  isLoading?: boolean
   getRowId?: (row: TData, index: number) => string
   onRowClick?: (row: TData, event: React.MouseEvent<HTMLElement>) => void
-  renderRowContextMenu?: (row: TData) => ReactNode
   /** Shown in place of rows when the data is empty. */
   emptyState?: ReactNode
   className?: string
-  /** Fixed scroll-container height. Required for the virtualizer to measure. */
-  height?: number | string
-  maxHeight?: number | string
   /** @default true */
   stickyHeader?: boolean
-  /** Estimated row height for the virtualizer. */
-  estimateSize?: number
-  overscan?: number
 }
 
 /**
- * The single table seam the app renders through. Composes the niko core and
- * swaps in the virtualized body once the data crosses VIRTUALIZE_THRESHOLD, so
- * callers never reach for niko internals or decide on virtualization themselves.
+ * The single table seam the app renders through: a thin TanStack Table
+ * integration (core row model only) over the ui/table primitives.
  */
 export function AppTable<TData extends RowData>({
   columns,
   data,
-  config,
-  isLoading,
   getRowId,
   onRowClick,
-  renderRowContextMenu,
   emptyState,
   className,
-  height,
-  maxHeight,
   stickyHeader = true,
-  estimateSize,
-  overscan,
 }: AppTableProps<TData>) {
-  const virtualized = data.length > VIRTUALIZE_THRESHOLD
-  const containerHeight = height ?? (virtualized ? DEFAULT_VIRTUAL_HEIGHT : undefined)
+  const table = useTable({ features: appTableFeatures, columns, data, getRowId })
+  const { rows } = table.getRowModel()
 
   return (
-    <DataTableRoot<TData, unknown>
-      columns={columns}
-      data={data}
-      config={config}
-      isLoading={isLoading}
-      getRowId={getRowId}
-      className={className}
-    >
-      <div data-slot="app-table" data-virtualized={String(virtualized)}>
-        <DataTable height={containerHeight} maxHeight={maxHeight}>
-          <DataTableHeader sticky={stickyHeader} />
-          {virtualized ? (
-            <DataTableVirtualizedBody<TData>
-              onRowClick={onRowClick}
-              renderRowContextMenu={renderRowContextMenu}
-              estimateSize={estimateSize}
-              overscan={overscan}
-            >
-              {emptyState != null && (
-                <DataTableVirtualizedEmptyBody>{emptyState}</DataTableVirtualizedEmptyBody>
-              )}
-            </DataTableVirtualizedBody>
-          ) : (
-            <DataTableBody<TData>
-              onRowClick={onRowClick}
-              renderRowContextMenu={renderRowContextMenu}
-            >
-              {emptyState != null && <DataTableEmptyBody>{emptyState}</DataTableEmptyBody>}
-            </DataTableBody>
-          )}
-        </DataTable>
+    <div data-slot="app-table" className={cn("w-full min-w-0", className)}>
+      <div className="relative w-full overflow-auto rounded-lg border">
+        <TableComponent>
+          <TableHeader
+            className={cn(
+              stickyHeader && "sticky top-0 z-30 bg-background",
+              // Keep the bottom border visible while sticky via a pseudo-element.
+              stickyHeader &&
+                "after:absolute after:right-0 after:bottom-0 after:left-0 after:h-px after:bg-border",
+            )}
+          >
+            {table.getHeaderGroups().map(headerGroup => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map(header => (
+                  <TableHead key={header.id}>
+                    {header.isPlaceholder
+                      ? null
+                      : flexRender(header.column.columnDef.header, header.getContext())}
+                  </TableHead>
+                ))}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {rows.map(row => (
+              <TableRow
+                key={row.id}
+                data-row-id={row.id}
+                className={cn(onRowClick && "cursor-pointer")}
+                onClick={
+                  onRowClick
+                    ? event => {
+                        if ((event.target as HTMLElement).closest(INTERACTIVE_TARGETS)) return
+                        onRowClick(row.original, event)
+                      }
+                    : undefined
+                }
+              >
+                {row.getAllCells().map(cell => (
+                  <TableCell key={cell.id} className="truncate">
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+            {rows.length === 0 && emptyState != null && (
+              <TableRow>
+                <TableCell colSpan={table.getAllLeafColumns().length}>
+                  <div className="flex flex-col items-center justify-center gap-3 py-4">
+                    {emptyState}
+                  </div>
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </TableComponent>
       </div>
-    </DataTableRoot>
+    </div>
   )
 }

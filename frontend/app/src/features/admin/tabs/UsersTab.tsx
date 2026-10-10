@@ -21,9 +21,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { AppTable } from "@/components/data-table/app-table"
+import { AppTable, type AppTableColumn } from "@/components/data-table/app-table"
 import { IconButton } from "@/components/icon-button"
-import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { TableSkeleton } from "@/components/skeletons"
 import { DateTime } from "@/components/date-time"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -61,7 +60,7 @@ export function UsersTab() {
   // responsive classes, so the columns themselves drop out.
   const isMobile = useIsMobile()
 
-  const allColumns = useMemo<DataTableColumnDef<UserResponse>[]>(
+  const allColumns = useMemo<AppTableColumn<UserResponse>[]>(
     () => [
       {
         id: "user",
