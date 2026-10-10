@@ -26,22 +26,33 @@ if TYPE_CHECKING:
 
 
 def settle_message(
-    db: Session, message_id: uuid.UUID, to: MessageStatus, **fields: object
+    db: Session,
+    message_id: uuid.UUID,
+    to: MessageStatus,
+    *,
+    owner: uuid.UUID | None = None,
+    **fields: object,
 ) -> bool:
     """Move a streaming message to ``to``, writing ``fields`` alongside.
 
     True when this call won. False when the row is gone or already settled,
     in which case nothing is written. Never commits.
+
+    With ``owner`` the write also needs the row's ``owner_instance_id`` to match,
+    so an instance whose row was reaped and re-owned cannot overwrite the result.
     """
     if to is MessageStatus.STREAMING:
         msg = "settle_message() never moves a message to streaming"
         raise ValueError(msg)
+    guards = [
+        AgentMessage.id == message_id,
+        AgentMessage.status == MessageStatus.STREAMING,
+    ]
+    if owner is not None:
+        guards.append(AgentMessage.owner_instance_id == owner)
     result = db.execute(
         update(AgentMessage)
-        .where(
-            AgentMessage.id == message_id,
-            AgentMessage.status == MessageStatus.STREAMING,
-        )
+        .where(*guards)
         .values(status=to, completed_at=utcnow(), **fields)
         .execution_options(synchronize_session=False)
     )

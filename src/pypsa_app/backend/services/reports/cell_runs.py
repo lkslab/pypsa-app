@@ -21,7 +21,7 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.database import new_session
@@ -33,6 +33,7 @@ from pypsa_app.backend.kernel.workdir import (
     read_report_outputs,
     write_report_outputs,
 )
+from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import Project, Report, utcnow
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
 from pypsa_app.backend.services import execution
@@ -341,6 +342,31 @@ def _apply_event(sidecar: dict[str, Any], event: dict[str, Any]) -> bool:
     return False
 
 
+def release_report_run_owner(report_id: uuid.UUID, owner: uuid.UUID) -> None:
+    """Clear the report's run owner, only while it still names `owner`."""
+    with new_session() as db:
+        db.execute(
+            update(Report)
+            .where(Report.id == report_id, Report.run_owner_instance_id == owner)
+            .values(run_owner_instance_id=None, updated_at=Report.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
+
+
+async def _release_owner(report_id: uuid.UUID, owner: uuid.UUID) -> None:
+    """`release_report_run_owner` off-loop. A failed release only logs: the
+    reaper clears an owner that outlives its instance."""
+    try:
+        await asyncio.to_thread(release_report_run_owner, report_id, owner)
+    except Exception:
+        logger.warning(
+            "Could not release a report run's owner",
+            extra={"report_id": str(report_id)},
+            exc_info=True,
+        )
+
+
 # ── the run task ─────────────────────────────────────────────────────────────
 async def _consume(
     report_id: uuid.UUID,
@@ -349,10 +375,12 @@ async def _consume(
     request: CellRunRequest,
     sidecar: dict[str, Any],
     outer_timeout: float,
+    owner: uuid.UUID,
 ) -> None:
     """Drive one run to completion, rewriting the sidecar as it goes.
 
-    DB-free: `request`/`sidecar` already carry everything `start_run` derived
+    DB-free apart from releasing the report's run owner in `finally`:
+    `request`/`sidecar` already carry everything `start_run` derived
     from the database. Cancelling this task (`registry.cancel`) closes
     `execution.stream_cell_run`'s stream at whatever await it is suspended on, which
     tears down the child process or microVM through the transport's own path.
@@ -429,6 +457,9 @@ async def _consume(
                 exc_info=True,
             )
         finally:
+            # Before the registry pop: a superseding `start_run` awaits this
+            # task, so its own owner stamp must land after this release.
+            await _release_owner(report_id, owner)
             # Only pop an entry that is still ours: a task cancelled by
             # something other than `registry.cancel` (should not happen, but
             # cheap to guard) must never remove a run that has since
@@ -521,11 +552,25 @@ async def start_run(
             ],
         }
         write_report_outputs(project, report.id, sidecar)
+        owner = current_instance_id()
+        db.execute(
+            update(Report)
+            .where(Report.id == report.id)
+            .values(
+                run_owner_instance_id=owner,
+                # Pinned: `updated_at` is the editor's save token, not run state.
+                updated_at=Report.updated_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
 
         outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK
         registry.schedule(
             report.id,
-            _consume(report.id, project, registry, request, sidecar, outer_timeout),
+            _consume(
+                report.id, project, registry, request, sidecar, outer_timeout, owner
+            ),
         )
     return run
 

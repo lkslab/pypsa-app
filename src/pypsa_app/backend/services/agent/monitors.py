@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import run_label
+from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -529,7 +530,10 @@ def _claim_delivered(
     same write, so an inline-claimed row leaves the pending list for good
     instead of waiting on a resume turn that will never come.
     """
-    values: dict[str, Any] = {"delivered_at": now}
+    values: dict[str, Any] = {
+        "delivered_at": now,
+        "claimed_by_instance_id": current_instance_id(),
+    }
     if delivered_message_id is not None:
         values["delivered_message_id"] = delivered_message_id
     result = db.execute(
@@ -551,8 +555,15 @@ def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
     """
     db.execute(
         update(AgentMonitor)
-        .where(AgentMonitor.id.in_(monitor_ids))
-        .values(delivered_at=None, delivered_message_id=None)
+        .where(
+            AgentMonitor.id.in_(monitor_ids),
+            AgentMonitor.claimed_by_instance_id == current_instance_id(),
+        )
+        .values(
+            delivered_at=None,
+            delivered_message_id=None,
+            claimed_by_instance_id=None,
+        )
     )
 
 
@@ -581,7 +592,7 @@ def heal_half_claimed_monitors() -> int:
                 AgentMonitor.delivered_at.is_not(None),
                 AgentMonitor.delivered_message_id.is_(None),
             )
-            .values(delivered_at=None)
+            .values(delivered_at=None, claimed_by_instance_id=None)
         )
         db.commit()
         return cast("CursorResult[Any]", result).rowcount
