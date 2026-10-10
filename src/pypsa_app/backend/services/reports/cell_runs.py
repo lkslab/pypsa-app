@@ -354,8 +354,7 @@ def release_report_run_owner(report_id: uuid.UUID, owner: uuid.UUID) -> None:
 
 
 async def _release_owner(report_id: uuid.UUID, owner: uuid.UUID) -> None:
-    """`release_report_run_owner` off-loop. A failed release only logs: the
-    reaper clears an owner that outlives its instance."""
+    """`release_report_run_owner` off-loop, a failure only logs for the reaper."""
     try:
         await asyncio.to_thread(release_report_run_owner, report_id, owner)
     except Exception:
@@ -597,10 +596,9 @@ def reap_stale_report_runs(db: Session) -> int:
     """Settle the runs of reports whose owning instance is gone.
 
     A sidecar still `running` becomes `error`, then the owner column is cleared
-    guarded on the stale id. The column write is the caller's to commit. An
-    unreadable or unwritable sidecar logs and keeps the column for the next
-    pass. Sidecar writes carry no fence: a live-but-blipped owner's later write
-    may still land, which the design accepts. Returns the count reaped.
+    guarded on the stale id. An unwritable sidecar logs and keeps the column for
+    the next pass. Sidecar writes carry no fence, so a blipped owner's later write
+    may land. Caller commits. Returns the count reaped.
     """
     reports = (
         db.scalars(

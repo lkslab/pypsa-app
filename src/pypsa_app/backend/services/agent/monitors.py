@@ -396,8 +396,7 @@ def _fire_early_failure(
 
     The watch itself stays armed for the terminal status, so the sibling rides
     the ordinary claim/delivery/heal path unchanged. The stamp is a guarded
-    UPDATE, so on SQLite (where ``claim`` locks nothing) a second evaluator
-    still loses and inserts no second sibling.
+    UPDATE, so a second evaluator inserts no second sibling even on SQLite.
     """
     stamped = db.execute(
         update(AgentMonitor)
@@ -443,13 +442,9 @@ def _apply_monitor_updates(
 ) -> None:
     """Write every row's transition, run off the event loop by the caller.
 
-    Re-selects the rows fresh through ``claim`` and re-checks each is still
-    armed, since a row another writer settled between the select and this
-    write must be left alone, and a row another replica is writing right now
-    is skipped. ``early_fired_at`` and ``state`` are read under that lock, so
-    two evaluators never insert two early-failure siblings or fire twice. One
-    monitor's evaluation raising is isolated from the rest of the batch, logged
-    at WARNING with the monitor id.
+    Re-selects the still-armed rows through ``claim``, so rows another writer
+    settled or another replica holds are skipped. One monitor raising is logged
+    with its id and isolated from the batch.
     """
     now = utcnow()
     with new_session() as db:
@@ -596,8 +591,7 @@ def reap_stale_claims(db: Session) -> int:
 
     A crash between ``claim_deliveries`` and ``_prepare_delivery``'s commit
     leaves ``delivered_at`` set without ``delivered_message_id``, and nothing
-    claims it again. A guarded write the caller commits. Returns the count
-    released.
+    claims it again. Caller commits. Returns the count released.
     """
     result = db.execute(
         update(AgentMonitor)

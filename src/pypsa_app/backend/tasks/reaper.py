@@ -1,9 +1,6 @@
 """The reaper: settle rows owned by api instances that stopped heartbeating.
 
-One pass per tick (phase 0). Under a Postgres advisory lock so only one
-instance sweeps at a time, it settles stale streaming turns, releases
-half-claimed monitors, errors stale report runs, and drops instance rows that
-went stale themselves, all in one transaction.
+One pass per tick (phase 0), under an advisory lock so one instance sweeps at a time.
 """
 
 from __future__ import annotations

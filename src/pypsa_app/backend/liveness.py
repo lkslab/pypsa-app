@@ -1,8 +1,6 @@
 """Which api instances are alive: registration, heartbeat and owner-gone checks.
 
-Each api process registers a row in ``instances`` and bumps its heartbeat on its
-own task, so a slow tick never ages it. Rows owned by an instance carry its id
-without a foreign key, and ``owner_gone`` names the ones whose owner stopped.
+The heartbeat runs on its own task so a slow tick never ages the instance.
 """
 
 import asyncio
@@ -40,10 +38,7 @@ def current_instance_id() -> uuid.UUID:
 
 @contextlib.contextmanager
 def as_instance(instance_id: uuid.UUID) -> Iterator[None]:
-    """Act as another instance, to simulate a second api process in one test.
-
-    asyncio tasks and ``to_thread`` copy the context, so the override follows the work.
-    """
+    """Act as another instance, to simulate a second api process in one test."""
     token = _override.set(instance_id)
     try:
         yield
@@ -123,7 +118,6 @@ def owner_gone(
 ) -> ColumnElement[bool]:
     """True when ``column`` is NULL or names no live instance.
 
-    NULL is spelled out: ``NOT IN`` is NULL (not true) for a NULL operand, so it
-    would drop exactly the unowned rows.
+    NULL is explicit because ``NOT IN`` with a NULL operand would drop unowned rows.
     """
     return or_(column.is_(None), column.not_in(live_instance_ids()))

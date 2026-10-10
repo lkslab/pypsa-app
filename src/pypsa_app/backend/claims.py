@@ -1,8 +1,6 @@
 """Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
 
-Every staleness comparison and lease write uses ``db_now`` so instances with
-skewed clocks agree. SQLite (local mode, one process) compiles the row lock away;
-its serialised writers keep a claim single-winner anyway.
+Staleness comparisons and lease writes use ``db_now`` so skewed clocks agree.
 """
 
 import enum
@@ -49,8 +47,7 @@ def _db_now_default(element: db_now, compiler: object, **kw: object) -> str:
 def claim[S: Select[Any]](stmt: S) -> S:
     """Lock the selected rows, skipping those another transaction holds.
 
-    On SQLite ``FOR UPDATE`` compiles away: there is a single writer at a time,
-    so a claim stays correct, but nothing is skipped.
+    SQLite compiles ``FOR UPDATE`` away, its single writer keeps the claim correct.
     """
     return stmt.with_for_update(skip_locked=True)
 
@@ -65,12 +62,8 @@ def claim_due_leases(
 ) -> dict[uuid.UUID, datetime]:
     """Lease the due rows matching ``where``, returning ``{id: token}``, committed.
 
-    A row is due when ``column`` is NULL or not after the DB clock. The lease is
-    stamped into ``column`` in the same statement, then committed at once: a lease
-    only excludes other instances once it is visible, so the caller's own
-    transaction must not stay open around the work it protects. The returned
-    token is the stamped value, which ``renew_claim`` later uses to prove the
-    lease is still this caller's.
+    Due means ``column`` is NULL or not after the DB clock. Commits at once, since
+    a lease only excludes others once visible. ``renew_claim`` fences on the token.
     """
     table = column.class_.__table__
     due_stmt = select(table.c.id).where(
@@ -110,16 +103,12 @@ def renew_claim(
 ) -> datetime | None:
     """Re-stamp a lease only while ``column`` still holds ``token``, committed.
 
-    Returns the new token, or None when the row no longer carries ours: the
-    lease lapsed and another instance claimed it, so the caller must leave the
-    row alone. The conditional UPDATE is the whole fence, a single statement
-    that either matches or does not.
+    Returns the new token, or None when another instance has claimed the row since.
     """
     table = column.class_.__table__
     col = table.c[column.key]
     if db.get_bind().dialect.name == "sqlite":
-        # SQLite keeps the stamp as text at millisecond resolution, so a bound
-        # datetime (microseconds) would never compare equal; match on the text.
+        # SQLite stamps are millisecond text, a microsecond datetime never matches.
         stamp = f"{token:%Y-%m-%d %H:%M:%S}.{token.microsecond // 1000:03d}"
         held: ColumnElement[bool] = func.strftime("%Y-%m-%d %H:%M:%f", col) == stamp
     else:

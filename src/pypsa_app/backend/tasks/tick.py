@@ -5,8 +5,7 @@ app modes (``main.py``), runs enabled or not. Each tick runs four phases in
 order, each isolated in its own try/except so a failure in one never skips
 the next. Phase 0 runs the reaper, settling rows owned by stopped instances.
 Phase 1 runs ``reconcile_runs`` then ``sweep_stuck_runs`` and fires their
-callbacks, skipped
-when runs are disabled. Phase 2 runs
+callbacks, skipped when runs are disabled. Phase 2 runs
 ``evaluate_monitors`` then ``claim_deliveries``, isolated from each other
 too, so an evaluation failure still lets this tick claim and deliver
 whatever was already settled and undelivered, this tick's or an earlier
@@ -85,11 +84,7 @@ class TickHealth:
 
 
 async def _reap_phase() -> Exception | None:
-    """Phase 0: settle rows owned by stopped instances.
-
-    Runs first so a reaped streaming row frees its session for this tick's
-    delivery claim.
-    """
+    """Phase 0: settle rows of stopped instances, before the delivery claim."""
     try:
         await asyncio.to_thread(reap)
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller

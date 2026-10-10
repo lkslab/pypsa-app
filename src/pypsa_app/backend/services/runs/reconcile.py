@@ -22,10 +22,8 @@ this is purely the crash net. Reconciliation itself never touches the agent
 package, its own monitor-evaluation and resume-delivery phases live in
 ``tasks/tick.py`` instead, keeping this module off the agent-import graph.
 
-Safe under concurrent replicas: a pass leases its due rows through
-``claims.claim_due`` on ``Run.next_check_at`` before reading Prefect, so the
-adoption probe, lease renewal and dispatch run once per row, and the global
-sweep holds an advisory lock.
+Replica-safe: a pass leases its due rows on ``Run.next_check_at`` before reading
+Prefect, and the global sweep holds an advisory lock.
 """
 
 from __future__ import annotations
@@ -232,9 +230,8 @@ def _lease() -> timedelta:
 def _claim_due_ids() -> dict[uuid.UUID, datetime]:
     """Lease the due non-terminal rows, committed, as ``{id: lease token}``.
 
-    Blocking, run off the loop. The lease is long (three intervals) but a slow
-    pass can still outlive it, so ``_hold`` re-confirms it before each row's
-    side effect; the pass shortens it in ``_restamp`` once it is done.
+    Blocking, run off the loop. A slow pass can outlive the lease, so ``_hold``
+    re-confirms it before each row's side effect.
     """
     with new_session() as db:
         return claim_due_leases(
@@ -249,8 +246,7 @@ def _hold(run_id: uuid.UUID, tokens: dict[uuid.UUID, datetime]) -> bool:
     """Re-assert this pass's lease on a row before acting on it.
 
     False, and the row is dropped from ``tokens``, when another instance has
-    claimed it since: the lease lapsed mid-pass, and acting anyway would repeat
-    that instance's probe, renewal and dispatch.
+    claimed it since the lease lapsed.
     """
     token = tokens.get(run_id)
     if token is None:
@@ -268,7 +264,7 @@ def _hold(run_id: uuid.UUID, tokens: dict[uuid.UUID, datetime]) -> bool:
 def _restamp(tokens: dict[uuid.UUID, datetime]) -> None:
     """Make the finished pass's rows due again half an interval from now.
 
-    Guarded per row, so a row another instance has since claimed keeps its lease.
+    Guarded per row, so a row another instance claimed keeps its lease.
     """
     lease = timedelta(seconds=0.5 * settings.run_sync_interval)
     with new_session() as db:
@@ -474,8 +470,7 @@ async def _after_commit(
 def _sweep_stuck(db: Session) -> tuple[_Applied, list[uuid.UUID]]:
     """Fail queue-aged and over-long rows through ``transition``, one transaction.
 
-    Returns the post-commit lists and the Prefect flow runs to cancel, lease
-    ids read before the write clears them.
+    Returns the post-commit lists and the flow runs to cancel.
     """
     out = _Applied([], [], [], [])
     to_cancel: list[uuid.UUID] = []
@@ -537,20 +532,15 @@ def _sweep_locked() -> tuple[_Applied, list[uuid.UUID]] | None:
 async def sweep_stuck_runs() -> list[PendingCallback]:
     """Fail QUEUED rows past the queue age cap and RUNNING rows past the duration cap.
 
-    One replica at a time: the pass holds ``SweepLock.RUN_LIMITS`` for its
-    transaction and is a no-op when another holds it. Reads the row status in
-    the DB, not Prefect's, and writes through ``transition`` so whichever writer
-    lands first wins.
+    One replica at a time under ``SweepLock.RUN_LIMITS``, a no-op when another
+    holds it. Writes through ``transition`` so whichever writer lands first wins.
 
-    Queue age applies only while no non-terminal run anywhere has a fresh
-    ``heartbeat_at``: a heartbeating run proves a worker is out there. Only a
-    row that never heartbeated is swept (its flow never started); one that
-    heartbeated and went stale stays with the adoption probe. No job
-    exists, so only the lease is released. Max duration applies to RUNNING rows
-    with a started_at past the cap and a fresh heartbeat, so a stale one stays
-    with ``reconcile_runs``' adoption probe and reads crashed, not timed out.
-    The live flow keeps the lease of a timed-out row and releases it itself,
-    its job is stopped. Both cancel the Prefect flow run after the commit.
+    Queue age applies only while no non-terminal run has a fresh ``heartbeat_at``
+    (a heartbeating run proves a worker exists), and only to rows that never
+    heartbeated, so only the lease is released. Max duration applies to RUNNING
+    rows with a fresh heartbeat, so a stale one stays with the adoption probe and
+    reads crashed. The live flow releases a timed-out row's lease itself once its
+    job is stopped. Both cancel the Prefect flow run after the commit.
     """
     swept = await asyncio.to_thread(_sweep_locked)
     if swept is None:
@@ -563,10 +553,8 @@ async def sweep_stuck_runs() -> list[PendingCallback]:
 async def reconcile_runs() -> list[PendingCallback]:
     """One reconciliation pass over the due non-terminal runs.
 
-    Claim the due rows first (thread, committed lease, so a concurrent replica
-    skips them), then no DB session spans the Prefect API call: read the flow
-    runs (this coroutine, no session open), write the result back (thread,
-    re-checking each row fresh). The claimed rows are re-stamped due half an
+    Leases the due rows first, reads the flow runs with no DB session open, then
+    writes back re-checking each row. The rows are re-stamped due half an
     interval out however the pass ends.
     Returns the callbacks the caller sends once this has returned, so a slow
     or unreachable listener never pins a pooled connection.

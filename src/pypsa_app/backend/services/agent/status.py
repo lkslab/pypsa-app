@@ -5,8 +5,7 @@
 second terminal path) can never rewrite a settled row. The streaming insert
 in ``turn_open.open_spec`` is the only other status write.
 
-``reap_stale_turns`` is the bulk form the reaper runs for turns whose owning
-instance is gone.
+``reap_stale_turns`` is the reaper's bulk form for turns whose owner is gone.
 """
 
 from __future__ import annotations
@@ -39,8 +38,8 @@ def settle_message(
     True when this call won. False when the row is gone or already settled,
     in which case nothing is written. Never commits.
 
-    With ``owner`` the write also needs the row's ``owner_instance_id`` to match,
-    so an instance whose row was reaped and re-owned cannot overwrite the result.
+    With ``owner`` the row's ``owner_instance_id`` must match too, so a reaped
+    and re-owned row is not overwritten.
     """
     if to is MessageStatus.STREAMING:
         msg = "settle_message() never moves a message to streaming"
@@ -64,9 +63,8 @@ def reap_stale_turns(db: Session) -> int:
     """Settle streaming messages whose owning instance is gone to interrupted.
 
     A hard process death skips a turn's persist step, stranding its row at
-    streaming, and ``claim_deliveries`` then skips that session for good. A
-    guarded write the caller commits; persisted parts stay untouched. Returns
-    the count reaped.
+    streaming, and ``claim_deliveries`` then skips that session for good.
+    Persisted parts stay untouched. Caller commits. Returns the count reaped.
     """
     result = db.execute(
         update(AgentMessage)
