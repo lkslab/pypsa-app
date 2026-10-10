@@ -362,12 +362,14 @@ async def test_a_profiled_project_turn_carries_its_knowledge_model(
     assert "no profile" not in text
 
 
-async def test_an_unprofiled_project_turn_has_no_knowledge(
+async def test_an_unprofiled_project_turn_has_no_knowledge_model(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     request = _turn_for(db, monkeypatch, FIXTURE_URL)
 
-    assert request.knowledge is None
+    assert request.knowledge is not None
+    assert request.knowledge.root
+    assert request.knowledge.model is None
     assert request.project is not None
     assert not request.project.profiled
     assert request.project.workflow_model == "workflow"
@@ -385,3 +387,4 @@ def test_a_project_without_a_workflow_takes_the_default_profile(
     assert request.knowledge.model == "pypsa-eur"
     assert request.project is not None
     assert request.project.workflow_model is None
+    assert not request.project.profiled

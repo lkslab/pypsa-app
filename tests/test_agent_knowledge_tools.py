@@ -60,6 +60,17 @@ async def test_knowledge_tools_hidden_without_a_knowledge_config(
     assert {"list_networks", "save_report"} <= names
 
 
+async def test_knowledge_tools_hidden_without_a_knowledge_model(
+    deps: TurnDeps,
+) -> None:
+    deps.knowledge = KnowledgeConfig(root=str(FIXTURE_ROOT))
+
+    names = await tool_names(deps)
+
+    assert names & KNOWLEDGE_TOOLS == set()
+    assert {"list_networks", "save_report"} <= names
+
+
 # --- topics -----------------------------------------------------------------
 
 

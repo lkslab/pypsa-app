@@ -220,17 +220,13 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
             "project_id": str(spec.project_id),
             "workflow_url": spec.workflow_url,
             "workflow_model": (workflow.model_id if spec.workflow_url else None),
-            "profiled": profile is not None,
+            "profiled": spec.workflow_url is not None and profile is not None,
             "workdir": str(spec.workdir),
             "networks": project_networks_payload(db, spec.project_id),
             "live_run_id": live_run_id(db, spec.project_id),
             "stage": session_stage(db, session),
         },
-        knowledge=(
-            {"root": str(settings.knowledge_path), "model": knowledge_model}
-            if knowledge_model is not None
-            else None
-        ),
+        knowledge={"root": str(settings.knowledge_path), "model": knowledge_model},
         backends=backends_payload(db, spec.user_id),
         local_mode=settings.is_local,
     )

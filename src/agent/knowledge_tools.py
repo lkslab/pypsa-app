@@ -34,8 +34,9 @@ knowledge_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def _knowledge_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the retrieval tools unless the turn carries a knowledge config."""
-    return tool_def if ctx.deps.knowledge is not None else None
+    """Hide the retrieval tools unless the turn's workflow has a knowledge model."""
+    knowledge = ctx.deps.knowledge
+    return tool_def if knowledge is not None and knowledge.model is not None else None
 
 
 @contextmanager
@@ -69,7 +70,8 @@ def _model(deps: TurnDeps, model: Model | None) -> Model:
     """The model a tool call targets: the caller's, else the session's own."""
     if model is not None:
         return model
-    if deps.knowledge is None:  # pragma: no cover, the toolset hides without it
+    if deps.knowledge is None or deps.knowledge.model is None:  # pragma: no cover
+        # the toolset hides without a knowledge model
         msg = "The knowledge base is not available in this session."
         raise ModelRetry(msg)
     return deps.knowledge.model

@@ -80,7 +80,7 @@ class KnowledgeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     root: str
-    model: Model
+    model: Model | None = None
 
 
 class ArmedMonitor(BaseModel):

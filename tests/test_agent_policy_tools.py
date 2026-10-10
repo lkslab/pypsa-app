@@ -57,6 +57,14 @@ async def test_policy_tools_hidden_without_a_knowledge_config(deps: TurnDeps) ->
     assert {"list_networks", "save_report"} <= names
 
 
+async def test_policy_tools_stay_exposed_without_a_knowledge_model(
+    deps: TurnDeps,
+) -> None:
+    deps.knowledge = KnowledgeConfig(root=str(FIXTURE_ROOT))
+
+    assert POLICY_TOOLS <= await _tool_names(deps)
+
+
 # --- coverage -----------------------------------------------------------
 
 
