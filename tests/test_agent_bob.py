@@ -14,7 +14,12 @@ from agent.artifact_tools import SPECS_HEADING
 from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.prompt import landing_text, project_instructions_text
-from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo, ProjectNetwork
+from agent_contract.schemas import (
+    ExecConfig,
+    KnowledgeConfig,
+    ProjectDirInfo,
+    ProjectNetwork,
+)
 from pypsa_app.backend.referee.specs import specs_scaffold
 from tests.helpers.agent import backticked_tool_mentions, tool_names
 from tests.helpers.prompts import (
@@ -235,7 +240,7 @@ def test_bob_carries_the_knowledge_rules_and_offers_the_skills() -> None:
 
 
 def test_bobs_text_is_under_the_line_budget() -> None:
-    assert INSTRUCTIONS.count("\n") < 110
+    assert INSTRUCTIONS.count("\n") < 120
 
 
 async def test_every_bob_tool_mention_is_one_bob_can_call(

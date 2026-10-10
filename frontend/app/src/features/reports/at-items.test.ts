@@ -23,6 +23,7 @@ const RUN: RunResponse = {
   has_config_snapshot: false,
   monitored: false,
   networks: [],
+  keep: [],
 }
 
 const NETWORK: NetworkResponse = {

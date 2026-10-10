@@ -17,13 +17,13 @@ from pydantic_ai.usage import RunUsage
 from agent import tools
 from agent.assumptions_planner import planner_agent, show_assumptions_planned
 from agent.context import TREE
-from agent.executor import LocalExecutor
 from agent.figure_tools import attach_chart_impl, attach_figure_impl
 from agent.prompt import agent_text
 from agent.results_analyst import RESULTS_INSTRUCTIONS
-from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
 from agent.workdir import show_assumptions_impl
+from agent_contract.schemas import ExecConfig, ProjectDirInfo
+from runner.percall.executor import LocalExecutor
 from tests.helpers.agent import tool_names
 
 FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
@@ -187,7 +187,7 @@ async def test_attach_figure_refuses_a_symlink_planted_at_the_resolved_path(
 
 
 @respx.mock
-async def test_attach_figure_422_raises_model_retry_with_findings(
+async def test_attach_figure_422_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
     path = _project_path(deps)
@@ -200,8 +200,9 @@ async def test_attach_figure_422_raises_model_retry_with_findings(
         return_value=httpx.Response(422, json={"detail": findings})
     )
 
-    with pytest.raises(ModelRetry, match="valueFormatter"):
-        await tools.attach_figure_impl(deps, "figure.json", "Chart")
+    result = await attach_figure_impl(deps, "figure.json", "Chart")
+
+    assert result == {"error": findings}
 
 
 @respx.mock

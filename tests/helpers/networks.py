@@ -2,23 +2,56 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.error import HTTPError
+from urllib.request import urlretrieve
 
 import duckdb
 import pandas as pd
 import pypsa
+import pypsa.examples
+from pypsa.network.names import unchecked_names
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.models import Network, Project
-from pypsa_app.backend.services.record import write_network_record
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from fastapi.testclient import TestClient
     from sqlalchemy.orm import Session
+
+
+def example_network(name: str) -> pypsa.Network:
+    """`pypsa.examples.<name>()`, safe to call from concurrent xdist workers.
+
+    pypsa downloads straight into its cache path and trusts any file there, so
+    a second worker can open a half-written download. Fetch into a temp file
+    and rename it into place first, so the cache only ever holds whole files.
+    """
+    examples = pypsa.examples
+    version = f"v{examples.__version_base__}"
+    cache = examples._cache_root() / version / f"{name}.nc"
+    if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=cache.parent, suffix=".part")
+        os.close(fd)
+        try:
+            try:
+                urlretrieve(f"{examples._EXAMPLES_BASE_URL}/{version}/{name}.nc", tmp)
+            except HTTPError as err:
+                if err.code != 404:
+                    raise
+                urlretrieve(f"{examples._EXAMPLES_BASE_URL}/latest/{name}.nc", tmp)
+            Path(tmp).replace(cache)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+    return getattr(examples, name)()
 
 
 def sited_network() -> pypsa.Network:
@@ -113,6 +146,28 @@ def dtype_clash_network() -> pypsa.Network:
     n.add("Bus", ["b0", "b1"], carrier="AC", voltage=380)
     n.add("Line", "l0", bus0="b0", bus1="b1", carrier="AC", voltage=380.5)
     return n
+
+
+def clashing_network_file(
+    path: Path, clashing: tuple[str, ...] = ("Load", "Store", "Link")
+) -> Path:
+    """A netCDF at ``path`` where a member of each ``clashing`` type reuses a bus name.
+
+    netCDF export runs no clash check, so pypsa's loader suffixes those
+    members on the way back in, one rename per type.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Bus", ["b0", "b1"])
+    with unchecked_names(n):
+        for component in clashing:
+            if component == "Link":
+                n.add("Link", "b1", bus0="b0", bus1="b1", p_nom=1)
+            else:
+                n.add(component, "b0", bus="b0")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n.export_to_netcdf(path)
+    return path
 
 
 def dispatch_network(*, snapshots: pd.Index | None = None) -> pypsa.Network:
@@ -279,6 +334,7 @@ def add_network(
     name: str = "net",
     record_path: str | None = None,
     source_run_id: uuid.UUID | None = None,
+    rename_note: str | None = None,
 ) -> Network:
     """A committed network row in ``project``.
 
@@ -291,11 +347,22 @@ def add_network(
         record_path=record_path or f"/nonexistent/{uuid.uuid4()}",
         name=name,
         source_run_id=source_run_id,
+        rename_note=rename_note,
     )
     db.add(network)
     db.commit()
     db.refresh(network)
     return network
+
+
+def add_recorded_network(
+    db: Session, project: Project, tmp_path: Path, network: pypsa.Network
+) -> Network:
+    """A network row in ``project`` with ``network`` recorded under ``tmp_path``."""
+    record_path = tmp_path / "records" / uuid.uuid4().hex
+    record_path.parent.mkdir(parents=True, exist_ok=True)
+    write_network_record(network, record_path)
+    return add_network(db, project, record_path=str(record_path))
 
 
 def write_record_network(network: pypsa.Network, tmp_path: Path) -> uuid.UUID:

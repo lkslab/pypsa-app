@@ -40,6 +40,8 @@ class NetworkResponse(BaseModel):
     components_count: dict[str, int] | None = None
     meta: dict[str, Any] | None = None
     facets: dict[str, Any] | None = None
+    # Per-type counts of the clashing names pypsa suffixed, null when nothing clashed.
+    rename_note: str | None = None
 
     # Provenance
     source_run_id: UUID | None = None
@@ -171,7 +173,7 @@ class MapBranchMetrics(BaseModel):
 class MapMetricsResponse(BaseModel):
     """Capacity statistics for one bus carrier.
 
-    See `services.statistics.metrics.network_map_metrics`.
+    See `services.map.metrics.network_map_metrics`.
     """
 
     carrier: str | None
@@ -209,7 +211,7 @@ class MapFrameBranches(BaseModel):
 class MapFramesResponse(BaseModel):
     """Time-varying energy balance and flow for one bus carrier, per step.
 
-    See `services.statistics.frames.network_map_frames`.
+    See `services.map.frames.network_map_frames`.
     """
 
     carrier: str | None

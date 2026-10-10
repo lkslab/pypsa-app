@@ -7,26 +7,22 @@ deviates from the pinned commit, per-turn snapshots.
 
 Read-only means it never mutates the working tree, the real index, or HEAD of a
 repo it was handed. The only writes are object-db writes (a throwaway-index
-tree, patched blobs) and gc-keeping refs under refs/pypsa-app/. Two
-exceptions: `clone_repo` writes only to a fresh checkout of its own, and
-`restore_worktree_file` puts one pinned file back into the working tree on
-behalf of `services/agent/overlay.py`, the one module that stitches files
-onto a provisioned checkout and takes them off again.
+tree) and gc-keeping refs under refs/pypsa-app/. The one exception is
+`clone_repo`, which writes only to a fresh checkout of its own.
 """
 
 from __future__ import annotations
 
-import re
 import shutil
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
-from pypsa_app.backend.process.command import CLONE_TIMEOUT, GitError, run_git
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     has_workflow,
     project_dir,
 )
+from pypsa_app.backend.process.command import CLONE_TIMEOUT, GitError, run_git
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -134,93 +130,6 @@ def show_file(project: Project, committish: str, path: str) -> str | None:
     if result.returncode != 0:
         return None
     return result.stdout
-
-
-def blob_exists(project: Project, committish: str, path: str) -> bool:
-    """Whether a path exists at a commit or tree."""
-    result = _git(project, "cat-file", "-e", f"{committish}:{path}", check=False)
-    return result.returncode == 0
-
-
-def blob_sha(project: Project, committish: str, path: str) -> str | None:
-    """The blob id of a path at a commit or tree, None when absent."""
-    result = _git(
-        project, "rev-parse", "--verify", "-q", f"{committish}:{path}", check=False
-    )
-    return result.stdout.strip() if result.returncode == 0 else None
-
-
-def worktree_blob_sha(project: Project, path: str) -> str | None:
-    """The blob id the working-tree file at `path` would hash to, None when
-    the file is absent. Equal to `blob_sha` at the pin when the file is
-    pristine, byte for byte."""
-    if not (project_dir(project) / path).is_file():
-        return None
-    return _git(project, "hash-object", "--", path).stdout.strip()
-
-
-class PatchFailure(NamedTuple):
-    """Which patch did not apply to the pinned tree, and git's own reason."""
-
-    patch: Path
-    message: str
-
-
-def patched_files(
-    project: Project, committish: str, patches: list[Path]
-) -> tuple[dict[str, str], PatchFailure | None]:
-    """The text of every file `patches` touch, after applying them in order
-    to the tree at `committish`, through a throwaway index.
-
-    Object-db writes only: the working tree, the real index and HEAD stay
-    untouched, and patches from several sources chain on the index, so a
-    file two of them edit comes out consistent. On the first patch that
-    does not apply the result names it and carries no files.
-    """
-    index_dir = tempfile.mkdtemp(prefix="pypsa-app-git-")
-    try:
-        env = {"GIT_INDEX_FILE": str(Path(index_dir) / "index")}
-        _git(project, "read-tree", committish, env=env)
-        touched: list[str] = []
-        for patch in patches:
-            check = _git(
-                project,
-                "apply",
-                "--cached",
-                "--check",
-                str(patch),
-                env=env,
-                check=False,
-            )
-            if check.returncode != 0:
-                detail = (check.stderr or check.stdout).strip()
-                return {}, PatchFailure(patch, detail)
-            _git(project, "apply", "--cached", str(patch), env=env)
-            touched.extend(patch_targets(patch.read_text(errors="replace")))
-        files: dict[str, str] = {}
-        for path in dict.fromkeys(touched):
-            files[path] = _git(project, "cat-file", "-p", f":{path}", env=env).stdout
-        return files, None
-    finally:
-        shutil.rmtree(index_dir, ignore_errors=True)
-
-
-_PATCH_TARGET_RE = re.compile(r"^\+\+\+ (?:b/)?(\S+)", re.MULTILINE)
-
-
-def patch_targets(text: str) -> list[str]:
-    """The files a unified diff writes, from its `+++` headers, in order."""
-    return [t for t in _PATCH_TARGET_RE.findall(text) if t != "/dev/null"]
-
-
-def restore_worktree_file(project: Project, committish: str, path: str) -> None:
-    """Put the file at `path` back as it is at `committish`, byte for byte.
-
-    The one working-tree write in this module, for the overlay service to
-    take a stitched-over file off a provisioned checkout. Index and HEAD
-    stay untouched.
-    """
-    _git(project, "restore", f"--source={committish}", "--worktree", "--", path)
 
 
 def anchor_ref(project: Project, name: str, obj_sha: str) -> None:

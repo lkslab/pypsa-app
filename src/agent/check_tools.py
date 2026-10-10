@@ -14,7 +14,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, json_dict
-from agent.schemas import Stage
+from agent_contract.schemas import Stage
 
 check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

@@ -16,15 +16,15 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.services.record import (
+from pypsa_app.backend.kernel.record import (
     LONG_COLUMNS,
     StaleRecordError,
     build_network,
     open_record,
-    record_sql,
     write_network_record,
 )
-from tests.helpers.networks import dispatch_network, solved
+from pypsa_app.backend.kernel.record_views import record_sql
+from tests.helpers.networks import dispatch_network, example_network, solved
 
 EUR_MINI = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 
@@ -192,7 +192,7 @@ def test_eur_mini_imports_with_the_names_pypsa_gives_on_load(tmp_path: Path) -> 
 
 
 def test_scigrid_de_imports_with_the_names_pypsa_gives_on_load(tmp_path: Path) -> None:
-    n = pypsa.examples.scigrid_de()
+    n = example_network("scigrid_de")
     # One attribute has one dtype across types, and the example's Bus voltage
     # and frequency are text where Line's are floats.
     for column in ("voltage", "frequency"):

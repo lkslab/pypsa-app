@@ -1,5 +1,6 @@
 """method_config_changes: the config entries cited method cards bring with them."""
 
+import shutil
 from pathlib import Path
 
 from pypsa_app.backend.referee.bundle import Bundle
@@ -144,3 +145,76 @@ def test_year_keyed_values_keep_their_int_keys() -> None:
     assert change.payload.key == "sector.district_heating.progress"
     assert change.payload.value == {2030: 0.25, 2050: 1.0}
     assert all(isinstance(year, int) for year in change.payload.value)
+
+
+def _payload_copy(tmp_path: Path) -> Path:
+    """A knowledge root whose `patched` payload tree the test may break."""
+    root = tmp_path / "knowledge"
+    shutil.copytree(KNOWLEDGE_ROOT, root)
+    return root
+
+
+def test_payload_specs_refuse_a_tree_that_still_ships_edits() -> None:
+    specs, verdict = method_payload_specs(_bundle(["stale-format"]), KNOWLEDGE_ROOT)
+
+    assert specs == []
+    fails = [f for f in verdict.findings if f.code == "payload-stale-format"]
+    assert len(fails) == 1
+    assert "stale-format" in fails[0].msg
+    assert "edits" in fails[0].msg
+
+
+def test_payload_specs_refuse_a_tree_without_the_config_fragment(
+    tmp_path: Path,
+) -> None:
+    root = _payload_copy(tmp_path)
+    (root / "methods/patched/payload/pypsa-eur/config.yaml").unlink()
+
+    specs, verdict = method_payload_specs(_bundle(["patched"]), root)
+
+    assert specs == []
+    fails = [f for f in verdict.findings if f.code == "payload-missing"]
+    assert len(fails) == 1
+    assert "patched" in fails[0].msg
+    assert "config.yaml" in fails[0].msg
+
+
+def test_payload_specs_refuse_a_tree_without_new_rules(tmp_path: Path) -> None:
+    root = _payload_copy(tmp_path)
+    shutil.rmtree(root / "methods/patched/payload/pypsa-eur/new/rules")
+
+    specs, verdict = method_payload_specs(_bundle(["patched"]), root)
+
+    assert specs == []
+    fails = [f for f in verdict.findings if f.code == "payload-missing"]
+    assert len(fails) == 1
+    assert "patched" in fails[0].msg
+    assert "new/rules" in fails[0].msg
+
+
+def test_payload_specs_refuse_a_config_that_is_a_directory(tmp_path: Path) -> None:
+    root = _payload_copy(tmp_path)
+    config = root / "methods/patched/payload/pypsa-eur/config.yaml"
+    config.unlink()
+    config.mkdir()
+
+    specs, verdict = method_payload_specs(_bundle(["patched"]), root)
+
+    assert specs == []
+    fails = [f for f in verdict.findings if f.code == "payload-missing"]
+    assert len(fails) == 1
+    assert "config.yaml" in fails[0].msg
+
+
+def test_payload_specs_refuse_new_rules_that_is_a_file(tmp_path: Path) -> None:
+    root = _payload_copy(tmp_path)
+    rules = root / "methods/patched/payload/pypsa-eur/new/rules"
+    shutil.rmtree(rules)
+    rules.write_text("")
+
+    specs, verdict = method_payload_specs(_bundle(["patched"]), root)
+
+    assert specs == []
+    fails = [f for f in verdict.findings if f.code == "payload-missing"]
+    assert len(fails) == 1
+    assert "new/rules" in fails[0].msg

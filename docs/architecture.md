@@ -2,6 +2,88 @@
 
 Generated from module docstrings and feature-barrel comments; regenerate with `uv run python scripts/generate_architecture_docs.py`.
 
+## Import contracts
+
+### backend-layers
+
+- Type: `layers`
+- Layers, highest first:
+  1. `pypsa_app.backend.api`
+  2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
+  3. `pypsa_app.backend.kernel`
+  4. `pypsa_app.backend.process : pypsa_app.backend.utils`
+
+### lower-layers-never-see-fastapi
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`, `pypsa_app.backend.runtime_settings`
+- Forbidden: `fastapi`, `pypsa_app.backend.api`
+
+### only-record-imports-datarecord
+
+- Type: `forbidden`
+- Source: `pypsa_app`, `agent`, `agent_contract`, `runner`
+- Forbidden: `datarecord`
+- Ignored imports:
+  - `pypsa_app.backend.kernel.record -> datarecord`
+
+### only-runner-imports-microsandbox
+
+- Type: `forbidden`
+- Source: `pypsa_app`, `agent`
+- Forbidden: `microsandbox`
+
+### runner-standalone
+
+- Type: `forbidden`
+- Source: `runner`
+- Forbidden: `pypsa_app`, `agent`, `agent_contract`
+
+### runner-toolkit
+
+- Type: `forbidden`
+- Source: `pypsa_app`, `agent`, `agent_contract`
+- Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
+- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.snakemake_args`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
+- Ignored imports:
+  - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
+  - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
+  - `pypsa_app.backend.services.runs.compute.local -> runner.config`
+
+### backend-never-imports-agent
+
+- Type: `forbidden`
+- Source: `pypsa_app`
+- Forbidden: `agent`
+- Ignored imports:
+  - `pypsa_app.backend.api.routes.agent.sessions -> agent.inventory`
+  - `pypsa_app.backend.services.agent.session -> agent.study_types`
+  - `pypsa_app.backend.services.agent.knowledge_docs -> agent.deps`
+  - `pypsa_app.backend.services.agent.knowledge_docs -> agent.inventory`
+  - `pypsa_app.backend.services.agent.knowledge_docs -> agent.nested_agents`
+  - `pypsa_app.backend.services.agent.knowledge_docs -> agent.prompt`
+  - `pypsa_app.backend.services.agent.knowledge_docs -> agent.registry`
+
+### contract-standalone
+
+- Type: `forbidden`
+- Source: `agent_contract`
+- Forbidden: `pypsa_app`, `agent`, `pydantic_ai`, `sqlalchemy`, `fastapi`, `httpx`, `prefect`, `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
+
+### agent-standalone
+
+- Type: `forbidden`
+- Source: `agent`
+- Forbidden: `pypsa_app`
+
+### service-domains
+
+- Type: `layers`
+- Containers: `pypsa_app.backend.services`
+- Layers, highest first:
+  1. `projects | map`
+  2. `runs | networks | statistics`
+
 ## src/pypsa_app
 
 ### src/pypsa_app
@@ -26,11 +108,13 @@ PyPSA App
 - `permissions.py`: The instance-admin capability table.
 - `policy.py`: Project-membership policy, who can do what on a project and why.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
+- `runtime_settings.py`: Generic global key-value settings store.
 - `settings.py`: Application configuration using environment variables
 - `workflow_catalog.py`: The workflow catalog, which model ids map to a repo and a pinned ref.
 
 ### src/pypsa_app/backend/api
 
+- `backchannel_deps.py`: Turn-token dependencies every agent back-channel route takes.
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The two exception handlers every deployment answers errors through.
 
@@ -47,6 +131,7 @@ PyPSA App
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
 - `settings.py`: The instance-wide assistant connection and its curated model catalogue.
+- `statistics.py`: The statistics route: one metric over one or several networks.
 - `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
 
@@ -76,7 +161,6 @@ Agent routes (chat sessions and the service back-channel).
 Endpoints the agent service calls with a turn token.
 
 - `artifacts.py`: Agent session artifact read/write/edit.
-- `auth.py`: Shared turn-token dependency for the agent back-channel routes.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission and its preview.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
@@ -89,6 +173,7 @@ Endpoints the agent service calls with a turn token.
 - `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
 - `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
+- `statistics.py`: Agent statistics over a turn token, the same table the public route answers.
 - `workdir.py`: Agent workdir write guard lookup.
 - `workflow.py`: Agent workflow clone and status.
 
@@ -114,6 +199,16 @@ Filter AST + SQLAlchemy evaluator for list endpoints.
 
 - `ast.py`: Filter Abstract Syntax Tree (AST) schema.
 - `sqla.py`: Translate a FilterAst into a SQLAlchemy boolean expression.
+
+### src/pypsa_app/backend/kernel
+
+The kernel layer below the service domains: workdir paths, layout, record.
+
+- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
+- `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
+- `record.py`: The app's only door to `datarecord`.
+- `record_views.py`: The SQL views over an opened record, for every consumer that writes SQL.
+- `workdir.py`: Project workdir store, the one module that owns workdir paths.
 
 ### src/pypsa_app/backend/observability
 
@@ -162,22 +257,22 @@ Pydantic schemas for API request/response models.
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
 - `settings.py`: Instance-wide assistant connection and curated-model schemas.
-- `statistics.py`: Request and result shapes of the agent's per-network statistics batch.
+- `statistics.py`: The statistics response, one tidy table.
 - `task.py`: Task response schemas
 - `version.py`: Version response schemas
 
 ### src/pypsa_app/backend/services
 
+Backend services: the root holds only `execution.py`, the rest live in packages.
+
+- `execution.py`: The backend's client of runner's per-call execution shape.
+
+### src/pypsa_app/backend/services/accounts
+
+Accounts: authentication, user management and account emails.
+
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
 - `email.py`: Email notification service using SMTP.
-- `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
-- `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
-- `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
-- `record.py`: The app's only door to `datarecord`.
-- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus `unresolved_entity_refs`, the db-backed resolver report.py's referee check injects to tell a written reference from a dangling one.
-- `report.py`: Reports: owns the row+file invariant, plus response assembly.
-- `report_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
-- `runtime_settings.py`: Generic global key-value settings store.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 
 ### src/pypsa_app/backend/services/agent
@@ -191,7 +286,9 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `bundle.py`: Turning a verified bundle into the study's run: one submission, one DAG.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service.
+- `endpoint.py`: Where the backend reaches the agent service.
 - `errors.py`: Agent-session errors shared across modules.
+- `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `figure_draw.py`: Draw a chart through a figure template and store it as a project figure bundle.
 - `figure_gallery.py`: The figure gallery: every chart the app can draw, under production inputs.
 - `figure_templates.py`: Figure templates: the one layout of every standard chart the assistant draws.
@@ -201,20 +298,23 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `knowledge_docs.py`: What a session's agent read beyond its files, served to an observer.
 - `landing.py`: The landing state a session's turn starts from: its networks and specs.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
+- `local_process.py`: The local-mode agent: one supervised subprocess serving over a Unix socket.
 - `model_profile.py`: Model execution profiles: what a bundle's run needs to invoke a model the way its Snakefile does, and the config layering the fold reproduces.
+- `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `network_charts.py`: Chart payloads for the app's standard network figures, read off a record.
 - `network_data.py`: Statistics over the project's networks for the agent's network analyst.
 - `network_figures.py`: Draw one of the app's standard network figures for a session.
-- `overlay.py`: The overlay: the files a submission stitches onto the workflow checkout.
 - `renewable_profiles.py`: Capacity factor ranges from the checkout's renewable profiles.
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
+- `retitle.py`: Title staleness: a drift check every few answered turns after a generated title.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
+- `staging.py`: The staged files a submission carries in its own directory.
 - `status.py`: The one writer moving an agent message off ``streaming``.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
@@ -222,26 +322,33 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
+### src/pypsa_app/backend/services/figures
+
+Figure artifacts: the figure.json spec validator and the project figure bundles.
+
+- `bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
+- `spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
+
 ### src/pypsa_app/backend/services/map
 
 The map lens: what is lens-specific and nothing shared.
 
 - `catalog.py`: The map lens' source catalog: the attributes a component type can be drawn by.
+- `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
+- `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
 
 ### src/pypsa_app/backend/services/networks
 
-Network import, registration, loading and the read-only query door.
+Network import, loading, promotion and the read-only query door.
 
-- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `importer.py`: Converting a source file into a record and filing the row for it.
 - `info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
 - `load.py`: Loading a `pypsa.Network` back out of a record, cached and collected.
 - `promote.py`: Promoting a produced workdir network file, shared by both promote routes.
 - `queries.py`: Listing, filtering, and deleting network rows.
-- `registration.py`: Registering a network file that already lives on the user's own disk.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `statistics.py`: Functions for generating PyPSA statistics and plots
-- `uploads.py`: Streaming an incoming network file to disk under a size limit.
+- `uploads.py`: Temp paths for an incoming network file before it is imported.
 
 ### src/pypsa_app/backend/services/plots
 
@@ -259,16 +366,22 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 
 ### src/pypsa_app/backend/services/projects
 
-Project lifecycle: creation, membership, registry, workdir and workflow.
+Project lifecycle: creation, membership, registry, git and workflow.
 
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
-- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
+- `file_registration.py`: Registering a network file that already lives on the user's own disk.
 - `git.py`: Read-only git access to a project's workflow clone.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
-- `workdir.py`: Project workdir store, the one module that owns workdir paths.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
+
+### src/pypsa_app/backend/services/reports
+
+Reports: report documents and the cell runs that execute their code.
+
+- `cell_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
+- `report.py`: Reports: owns the row+file invariant, plus response assembly.
 
 ### src/pypsa_app/backend/services/runs
 
@@ -278,16 +391,18 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
+- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `control.py`: Cancel and delete for a run: settle the row, then stop the job.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
+- `job_logs.py`: Enrich failed job rows with the tail of the logs their rule wrote.
 - `limits.py`: The Prefect global concurrency limits that queue runs.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
 - `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
 - `spawners.py`: Boot-time verification of the agent spawner, and the shared health payload shape it answers with.
-- `status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
+- `status.py`: Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
 - `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
 
@@ -304,11 +419,19 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 Record-backed statistics shared by the plot registry and the map lens.
 
-- `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
+- `aggregate.py`: Time and group aggregation, all in DuckDB.
+- `assets.py`: The asset-port layer: one row per (component, scenario, name, port).
+- `capacity.py`: Installed, optimal and expanded capacity.
+- `costs.py`: The cost metrics: capex, installed and expanded capex, overnight cost, fom, opex.
+- `engine.py`: The statistics engine: one query in, one tidy frame out.
 - `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
-- `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
+- `groupers.py`: The groupers a statistic can group by, as SQL over the asset-port rows.
+- `market.py`: Market metrics: revenue, market value and bus prices.
+- `operation.py`: Energy and operation metrics: balance, supply, withdrawal, transmission, curtailment and capacity factor.
+- `query.py`: The one query model every statistics consumer passes, and its validation.
+- `service.py`: A statistics query as a JSON-ready table, shared by the route and the agent.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
-- `support.py`: The record shapes the statistics layer can serve, and the refusal for the rest.
+- `support.py`: What the map and plots can show of a record, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.
 
 ### src/pypsa_app/backend/tasks
@@ -326,7 +449,9 @@ Background flows, their serving layer, and dispatch helpers.
 - `agent_token.py`: Short lived signed tokens for the agent back-channel.
 - `allowlists.py`: What the API accepts for statistics and visualisations.
 - `errors.py`: Error sanitization for user-facing task responses.
+- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus `unresolved_entity_refs`, the db-backed resolver report.py's referee check injects to tell a written reference from a dangling one.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
+- `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
 
 ### src/pypsa_app/scenarios
@@ -344,30 +469,23 @@ Frozen development scenarios: a project's state recorded once and restored into 
 
 Agent service. Runs the assistant loop for pypsa-app.
 
-- `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `artifact_tools.py`: Tools over the artifact back-channel: the consultant's specs.yaml.
 - `assumptions_planner.py`: The assumptions planner: a nested agent that decides what the sign-off chart shows for this study.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
-- `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
-- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
 - `check_tools.py`: The check_specs tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
-- `contract.py`: The one eager backend-to-agent import surface.
+- `decide.py`: Structured decisions over a state: named questions in, typed answers out.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
-- `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
-- `executor.py`: Command execution seam for the agent service.
-- `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`agent.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
 - `inventory.py`: The tool definitions a turn hands the model, listed for an observer.
-- `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
-- `main.py`: Agent service FastAPI app.
+- `main.py`: Agent service FastAPI app: assistant + execution host.
 - `nested_agents.py`: The subagents an observer can inspect, by name.
 - `network_analyst.py`: The network analyst: a nested agent that charts one project network, or a set of them side by side.
 - `network_tools.py`: The main agent's plotting dispatch: chart one project network, or a set.
@@ -384,14 +502,10 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `runner.py`: The Runner: a nested agent that writes bundle.yaml, the recipe a submission runs.
 - `runner_tools.py`: The compile_bundle tool: the consultant's one way to get bundle.yaml written.
 - `runs_tools.py`: The `runs` toolset: `diagnose_run` over the diagnostician, plus the live-run tools `get_run_status` and `cancel_run`.
-- `runtime.py`: The tool-call execution runtime seam.
-- `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `scope_tools.py`: The consultant's two research dispatches: scope a question, research policy.
 - `scoper.py`: The scoper: a nested agent that reads the knowledge base for one question.
-- `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
 - `settings.py`: The agent service's own environment configuration.
 - `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
-- `skillset.py`: The skills the code names.
 - `study_types.py`: The study-type registry: the landing tiles a chat can be opened from.
 - `subagent.py`: Run a dev nested agent inside an outer turn's tool call.
 - `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
@@ -399,8 +513,18 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
 - `tools.py`: The assistant agent: one pydantic-ai `Agent`, Bob's, its toolsets, its skills and its instructions.
 - `toymodel_tools.py`: The playground's tools over the toy models in the knowledge base.
-- `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 - `workdir.py`: What the workdir and run tools do, behind the agents that call them.
+
+## src/agent_contract
+
+### src/agent_contract
+
+The wire contract shared by the backend and the agent service.
+
+- `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
+- `knowledge.py`: Typed loader for the assistant's knowledge base.
+- `schemas.py`: Wire schemas between pypsa-app and the agent service.
+- `skills.py`: The skill names both sides agree on.
 
 ## src/runner
 
@@ -416,12 +540,29 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, and where its release assets are downloaded from.
 - `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
+- `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, refuse the denied flags everywhere and the app-owned reserved flags at the client boundary.
 - `transport.py`: The abstract execution boundary every runner command runs through.
-- `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the agent's VM runtime.
+- `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the per-call runtime (`runner.percall.vm`).
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
 - `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
 - `vmlaunch.py`: The one VM launch path: the only module under `src/runner/` that calls `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
+
+### src/runner/percall
+
+runner's per-call execution shape: ephemeral, one call, one executor.
+
+- `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
+- `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
+- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
+- `executor.py`: Command execution seam for per-call execution.
+- `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`runner.percall.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
+- `files.py`: Race-safe file opening for per-call execution and the tools around it.
+- `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
+- `runtime.py`: The tool-call execution runtime seam.
+- `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
+- `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
+- `vmstream.py`: The per-call microVM exec event pump: draining a handle's event stream into buffers, or into a line queue under a deadline and a backlog cap.
 
 ### src/runner/plugin
 
@@ -448,6 +589,6 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 - `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the new-project hook. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting. The file chooser is shared with the networks dialog, which imports a file the same way a project imports a folder.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
 - `runs`: The runs domain's public surface is the chip other domains embed and run-completion notices. RunPage and the shell's run confirms stay off this barrel, reached only through their own dynamic import() so those lazy chunks keep splitting (RunPage is the run tab's content).
-- `settings`: The settings domain's public surface, the one routed page plus the assistant model panel it mounts in local mode (also mounted directly by Admin's Models tab).
+- `settings`: The settings domain's public surface is the assistant model panel, shown in the Settings dialog in local mode and mounted directly by Admin's Models tab. The Settings dialog stays off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
 - `tables`: The tables domain's public surface is the lens the network lens toggle lazily mounts.
 - `workspace`: The workspace domain's public surface is the content page a workspace tab renders and the frame the app shell wraps around it. The routed shell stays off this barrel, reached only through App.tsx's own dynamic import(), so that lazy chunk keeps splitting.

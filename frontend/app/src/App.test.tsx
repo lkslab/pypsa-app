@@ -7,6 +7,7 @@ import { useLocation, useNavigationType } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
 import { AuthProvider } from "@/stores/auth-provider"
+import { useLastSettingsSection } from "@/features/settings/sections"
 import { useDialogStore } from "@/stores/dialogs"
 import { useFirstChatHandoff } from "@/stores/first-chat-handoff"
 import { useTabStore } from "@/stores/tabs"
@@ -31,6 +32,7 @@ import { AppRoutes } from "./App"
 import "@/features/projects/ProjectsListPage"
 import "@/features/workspace/WorkspaceShell"
 import "@/features/runs/RunPage"
+import "@/features/settings/SettingsDialog"
 import "@/test/jsdom-shims"
 
 // `toast` is callable itself (a bare "Not implemented" notice) as well as
@@ -45,6 +47,9 @@ let http: FetchStub
 beforeEach(() => {
   http = stubFetch()
   document.title = "PyPSA App"
+  // An open dialog leaves the page behind it inert, so none carries over.
+  useDialogStore.setState({ open: null })
+  useLastSettingsSection.setState({ last: null })
 })
 
 function LocationProbe() {
@@ -171,6 +176,22 @@ describe("AppRoutes", () => {
   it("says so on the withdrawn runs list route", async () => {
     setup("/runs")
     expect(await screen.findByText(/page not found/i)).toBeInTheDocument()
+  })
+})
+
+describe("AppRoutes settings deep link", () => {
+  const settingsDialog = () =>
+    screen.findByRole("dialog", { name: "Settings" }, { timeout: 5000 })
+
+  it.each([
+    ["/settings", "General"],
+    ["/settings/about", "About"],
+    ["/settings/bogus", "General"],
+  ])("lands %s on home with the Settings dialog at %s", async (path, section) => {
+    setup(path)
+    const dialog = await settingsDialog()
+    expect(within(dialog).getByRole("button", { current: "page" })).toHaveTextContent(section)
+    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
   })
 })
 
@@ -483,7 +504,7 @@ describe("AppRoutes sidebar", () => {
   })
 
   it("reads Open a project off a project route, with no category heading", async () => {
-    setup("/settings", (h) => {
+    setup("/projects", (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
     })
 
@@ -561,6 +582,27 @@ describe("AppRoutes bare project route", () => {
     expect(screen.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
+  })
+
+  it("keeps a half-typed message in the workspace composer across opening and closing Settings", async () => {
+    setup("/projects/p1", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, agent: "ready", agent_models: ["model-a"] })
+      h.route("/api/v1/projects/p1", POPULATED_PROJECT)
+      h.route("/api/v1/agent/sessions/", [])
+    })
+    const { default: userEvent } = await import("@testing-library/user-event")
+    const composer = await screen.findByRole("textbox", undefined, { timeout: 5000 })
+    await userEvent.type(composer, "Half a thought")
+
+    const sidebar = await sidebarInner()
+    await userEvent.click(within(sidebar).getByRole("button", { name: "Settings" }))
+    await screen.findByRole("dialog", { name: "Settings" }, { timeout: 5000 })
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+    expect(screen.getByRole("textbox")).toBe(composer)
+    expect(composer).toHaveValue("Half a thought")
+    expect(location()).toBe("/projects/p1")
   })
 
   it("lands New project on the bare project route, chat filling, no dialog", async () => {

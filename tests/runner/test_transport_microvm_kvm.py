@@ -15,7 +15,7 @@ CI job is where these run for real. No import in this module touches
 (which is not) is only ever reached once `build_backend` is actually called
 inside a running, already-gated test, so this file collects fine even
 without the `microvm` extra installed, exactly like
-`tests/test_agent_vm_executor.py`.
+`tests/runner/test_percall_vm_executor.py`.
 
 Every job here runs a fake `pixi` (`write_fake_pixi`) placed inside the
 workdir itself, at `<workdir>/pixi`. The guest only ever sees the paths

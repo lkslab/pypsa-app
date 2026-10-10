@@ -3,12 +3,11 @@
 import httpx
 import pytest
 import respx
-from pydantic_ai import ModelRetry
 
 from agent.back_channel import BackChannelRefusal, back_channel, send
 from agent.deps import TurnDeps
-from agent.errors import ErrorCode
-from agent.schemas import ArmedMonitor, MonitorContext
+from agent_contract.errors import ErrorCode
+from agent_contract.schemas import ArmedMonitor, MonitorContext
 from tests.helpers.back_channel import refusal
 
 BASE_URL = "http://app:8000"
@@ -35,11 +34,23 @@ async def test_a_2xx_returns_the_parsed_object_and_sends_the_turn_token(
 
 
 @respx.mock
-async def test_a_422_raises_model_retry_with_the_detail(deps: TurnDeps) -> None:
+async def test_a_422_returns_the_detail_as_an_error(deps: TurnDeps) -> None:
     respx.post(RUNS).mock(return_value=refusal(422, "configfile is required"))
 
-    with pytest.raises(ModelRetry, match="configfile is required"):
-        await back_channel(deps, "POST", "/runs")
+    result = await back_channel(deps, "POST", "/runs")
+
+    assert result == {"error": "configfile is required"}
+
+
+@respx.mock
+async def test_an_opted_in_422_raises_the_refusal(deps: TurnDeps) -> None:
+    respx.post(RUNS).mock(return_value=refusal(422, "configfile is required"))
+
+    with pytest.raises(BackChannelRefusal) as exc_info:
+        await back_channel(deps, "POST", "/runs", refusals=True)
+
+    assert exc_info.value.status == 422
+    assert exc_info.value.detail == "configfile is required"
 
 
 @respx.mock

@@ -1,4 +1,8 @@
-"""Agent service FastAPI app.
+"""Agent service FastAPI app: assistant + execution host.
+
+`/turns`, `/titles` and `/decisions` are the assistant. `/figures/run` and
+`/cells/run` host runner's per-call execution (`runner.percall`) for backend
+features, since this container holds `/dev/kvm`.
 
 The lifespan builds the `ExecRuntime` named by `AgentSettings.exec_runtime` and
 starts it; a `RuntimeUnavailableError` there propagates out of the lifespan,
@@ -9,47 +13,117 @@ turns it cannot execute against a working runtime).
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncGenerator, AsyncIterator
+import logging
+import os
+import signal
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from agent.cell_run import CellRunRequest, run_cells
-from agent.executor import Executor, ExecutorError
-from agent.figure_run import FigureRunRequest, FigureRunResult, run_figure_script
+from agent.decide import DecisionError, DecisionRequest, DecisionResponse, decide
 from agent.loop import turn_sse
-from agent.runtime import ExecRuntime, build_runtime
-from agent.schemas import TurnRequest
 from agent.settings import AgentSettings
 from agent.title import TitleRequest, TitleResponse, generate_title
+from agent_contract.schemas import TurnRequest
+from runner.percall.admission import VmAdmission
+from runner.percall.cell_run import CellRunRequest, run_cells
+from runner.percall.executor import Executor, ExecutorError
+from runner.percall.figure_run import (
+    FigureRunRequest,
+    FigureRunResult,
+    run_figure_script,
+)
+from runner.percall.runtime import ExecRuntime, build_runtime
 from runner.settings import VmSettings
 
-
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    settings = AgentSettings()
-    vm = VmSettings()
-    runtime = build_runtime(settings, vm)
-    await runtime.start()
-    app.state.runtime = runtime
-    try:
-        yield
-    finally:
-        await runtime.stop()
+logger = logging.getLogger(__name__)
 
 
-app = FastAPI(title="pypsa-app agent service", lifespan=lifespan)
+_PARENT_POLL_INTERVAL = 2.0
 
 
-@app.get("/health")
+_ORPHAN_GRACE = 10.0
+
+
+def _terminate_orphaned() -> None:
+    """Ask uvicorn to shut down normally, so the lifespan teardown runs."""
+    signal.raise_signal(signal.SIGTERM)
+
+
+def _hard_exit() -> None:
+    os._exit(1)
+
+
+async def watch_parent(
+    parent_pid: int,
+    *,
+    getppid: Callable[[], int] = os.getppid,
+    interval: float = _PARENT_POLL_INTERVAL,
+    on_orphan: Callable[[], None] = _terminate_orphaned,
+    grace: float = _ORPHAN_GRACE,
+    hard_exit: Callable[[], None] = _hard_exit,
+) -> None:
+    """Shut the agent down once its parent pid changes, hard-exiting after `grace`."""
+    while True:
+        if getppid() != parent_pid:
+            break
+        await asyncio.sleep(interval)
+    logger.warning("parent process changed, exiting", extra={"parent_pid": parent_pid})
+    on_orphan()
+    await asyncio.sleep(grace)
+    logger.error("agent still alive after orphan shutdown, forcing exit")
+    hard_exit()
+
+
+router = APIRouter()
+
+
+def create_app(*, runtime: ExecRuntime | None = None) -> FastAPI:
+    """Build the agent app, with the lifespan building a runtime unless one is given."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        settings = AgentSettings()
+        active = runtime
+        if active is None:
+            admission = VmAdmission(
+                settings.vm_max_vms,
+                settings.vm_max_vms_per_user,
+                settings.vm_admission_wait,
+            )
+            active = build_runtime(settings.exec_runtime, VmSettings(), admission)
+            await active.start()
+        app.state.runtime = active
+        watchdog = (
+            asyncio.create_task(watch_parent(settings.parent_pid))
+            if settings.parent_pid is not None
+            else None
+        )
+        try:
+            yield
+        finally:
+            if watchdog is not None:
+                watchdog.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await watchdog
+            if runtime is None:
+                await active.stop()
+
+    app = FastAPI(title="pypsa-app agent service", lifespan=lifespan)
+    app.include_router(router)
+    return app
+
+
+@router.get("/health")
 def health(request: Request) -> dict[str, Any]:
     runtime: ExecRuntime = request.app.state.runtime
     return {"status": "ok", **runtime.health().model_dump()}
 
 
-@app.post("/turns")
+@router.post("/turns")
 def post_turn(turn_request: TurnRequest, request: Request) -> StreamingResponse:
     """Run one turn. The SSE stream is the turn."""
     runtime: ExecRuntime = request.app.state.runtime
@@ -64,13 +138,12 @@ def post_turn(turn_request: TurnRequest, request: Request) -> StreamingResponse:
     )
 
 
-@app.post("/figures/run", response_model=None)
+@router.post("/figures/run", response_model=None)
 async def post_figure_run(
     body: FigureRunRequest, request: Request
 ) -> FigureRunResult | JSONResponse:
     """Run one figure script, shared by the create/regenerate figure tools
-    and the human pill's regenerate flow (in-process in local mode, over this
-    route in server mode)."""
+    and the human pill's regenerate flow."""
     runtime: ExecRuntime = request.app.state.runtime
     if not runtime.exec_allowed:
         return JSONResponse(
@@ -87,9 +160,7 @@ async def post_figure_run(
             workdir_readonly=body.project.live_run_id is not None,
         )
     except ExecutorError as e:
-        # Mirrors tools._run_exec's own mapping: admission exhaustion or a
-        # VM that failed to start is a retryable service condition, not
-        # a server bug.
+        # Admission exhaustion or a VM that failed to start is retryable, not a bug.
         return JSONResponse(status_code=503, content={"detail": e.detail})
 
 
@@ -176,13 +247,11 @@ async def _prime(lines: AsyncGenerator[str], request: Request) -> str | None:
             await lines.aclose()
 
 
-@app.post("/cells/run", response_model=None)
+@router.post("/cells/run", response_model=None)
 async def post_cells_run(
     body: CellRunRequest, request: Request
 ) -> StreamingResponse | JSONResponse:
-    """Run one report's cells, shared by the report run route (in-process in
-    local mode, over this route in server mode). Streams one NDJSON line per
-    `run_cells` event."""
+    """Run one report's cells, streaming one NDJSON line per event."""
     runtime: ExecRuntime = request.app.state.runtime
     if not runtime.exec_allowed:
         return JSONResponse(
@@ -212,7 +281,19 @@ async def post_cells_run(
     return StreamingResponse(_replay(), media_type="application/x-ndjson")
 
 
-@app.post("/titles")
+@router.post("/titles")
 async def post_title(body: TitleRequest) -> TitleResponse:
     """Generate a session title. Needs no exec runtime."""
     return TitleResponse(title=await generate_title(body))
+
+
+@router.post("/decisions", response_model=DecisionResponse)
+async def post_decisions(body: DecisionRequest) -> DecisionResponse | JSONResponse:
+    """Answer a question set over a state. Needs no exec runtime."""
+    try:
+        return await decide(body)
+    except DecisionError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=502)
+
+
+app = create_app()

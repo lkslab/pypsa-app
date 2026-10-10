@@ -14,14 +14,15 @@ from agent.events import (
     TreeBudget,
     TurnEvent,
 )
-from agent.executor import Executor, LocalExecutor
-from agent.schemas import (
+from agent_contract.schemas import (
     BackendInfo,
-    ExecConfig,
     KnowledgeConfig,
+    ModelConfig,
     MonitorContext,
     ProjectDirInfo,
 )
+from runner.percall.executor import Executor, LocalExecutor
+from runner.percall.models import ExecConfig
 
 
 @dataclass
@@ -39,6 +40,7 @@ class TurnDeps:
     executor: Executor = field(default_factory=LocalExecutor)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None
+    roles: dict[str, ModelConfig] = field(default_factory=dict)
     monitors: MonitorContext | None = None
     backends: list[BackendInfo] = field(default_factory=list)
     local_mode: bool = False

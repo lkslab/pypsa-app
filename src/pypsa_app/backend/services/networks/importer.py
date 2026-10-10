@@ -16,19 +16,21 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import UnsupportedSourceError
-from pypsa_app.backend.models import Network
-from pypsa_app.backend.services.networks.info import NetworkDbInfo, extract_network_info
-from pypsa_app.backend.services.record import (
+from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
+from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
     load_source_network,
     record_size,
     write_network_record,
 )
+from pypsa_app.backend.models import Network
+from pypsa_app.backend.services.networks.info import NetworkDbInfo, extract_network_info
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import pypsa
     from sqlalchemy.orm import Session
 
@@ -47,6 +49,14 @@ def check_source_suffix(filename: str) -> str:
         msg = f"Only {ACCEPTED_SOURCE_SUFFIXES} files are accepted"
         raise UnsupportedSourceError(msg)
     return suffix
+
+
+def check_source_url(scheme: str, path: str | None) -> None:
+    """Refuse a non-http(s) scheme, then a path whose suffix is no source format."""
+    if scheme not in {"http", "https"}:
+        msg = "URL must use http or https"
+        raise DomainError(msg)
+    check_source_suffix(PurePosixPath(path or "").name)
 
 
 # pypsa's default `Network.name`, what a file whose author never set one
@@ -68,7 +78,24 @@ def resolve_network_name(
     return PurePosixPath(filename).stem or filename
 
 
-def _apply_network_info(
+def rename_note(renames: Mapping[str, Mapping[str, str]]) -> str | None:
+    """The client-facing note on names pypsa suffixed on load, `None` when clean.
+
+    Counts per component type, in the order the loader reported them.
+    """
+    counts = [(component, len(names)) for component, names in renames.items() if names]
+    total = sum(count for _, count in counts)
+    if not total:
+        return None
+    breakdown = ", ".join(f"{component} {count}" for component, count in counts)
+    if total == 1:
+        return f"1 clashing name was suffixed with its component type: {breakdown}."
+    return (
+        f"{total} clashing names were suffixed with their component type: {breakdown}."
+    )
+
+
+def apply_network_info(
     network: Network, info: NetworkDbInfo, *, name: str | None = None
 ) -> None:
     """Copy extracted metadata onto a row and stamp the update history.
@@ -114,10 +141,10 @@ def import_network_file(  # noqa: PLR0913
     this function only converts. ``name`` is the row's display name when
     given; else the file's own name, else the filename's stem.
     """
-    n = load_source_network(file_path, display_name=original_filename)
+    n, renames = load_source_network(file_path, display_name=original_filename)
     network_id = uuid.uuid4()
     target_dir = dest_dir or settings.networks_path / str(path_key)
-    dest = _write_record(n, target_dir, network_id)
+    dest = write_record(n, target_dir, network_id)
 
     try:
         network = Network(
@@ -128,8 +155,9 @@ def import_network_file(  # noqa: PLR0913
             record_path=str(dest),
             record_size=record_size(dest),
             source_path=source_path,
+            rename_note=rename_note(renames),
         )
-        _apply_network_info(network, extract_network_info(n), name=name)
+        apply_network_info(network, extract_network_info(n), name=name)
         db.add(network)
         db.flush()
     except Exception:
@@ -154,7 +182,7 @@ def commit_imported_network(db: Session, network: Network) -> None:
         raise
 
 
-def _write_record(n: pypsa.Network, target_dir: Path, network_id: uuid.UUID) -> Path:
+def write_record(n: pypsa.Network, target_dir: Path, network_id: uuid.UUID) -> Path:
     """Write ``n`` as the record directory `target_dir/network_id`."""
     target_dir.mkdir(parents=True, exist_ok=True)
     dest = target_dir / str(network_id)

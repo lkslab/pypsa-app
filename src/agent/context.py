@@ -40,14 +40,12 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, Field, ValidationError
 
+from agent_contract.skills import LOAD_TOOL_NAME, SKILL_NAMES
+
 # A subagent config's request budget when its frontmatter names none.
 DEFAULT_REQUEST_LIMIT = 12
 
 CONTEXT_ROOT = Path(__file__).parent / "context"
-
-# The model-facing skill loader's tool name. A skill cannot be named this.
-LOAD_TOOL_NAME = "load_skill"
-STUDY_SKILL: str = "study"
 
 TOOLSET_NAMES: frozenset[str] = frozenset(
     {
@@ -102,6 +100,7 @@ FRAGMENTS: dict[str, frozenset[str]] = {
     "skill-catalog": frozenset(),
     "title": frozenset(),
     "project-title": frozenset(),
+    "decision-emulation": frozenset(),
     "backends": frozenset({"fallback", "list"}),
     "backends-default": frozenset({"name"}),
     "backends-no-default": frozenset(),
@@ -466,3 +465,19 @@ def load_tree(root: Path) -> ContextTree:
 
 
 TREE: ContextTree = load_tree(CONTEXT_ROOT)
+
+
+def check_skill_names(tree: ContextTree) -> None:
+    """Raise RuntimeError when the tree's skills differ from the contract's."""
+    if tree.skill_names == SKILL_NAMES:
+        return
+    missing = sorted(SKILL_NAMES - tree.skill_names)
+    extra = sorted(tree.skill_names - SKILL_NAMES)
+    msg = (
+        "the context tree's skills differ from agent_contract.skills.SKILL_NAMES: "
+        f"missing from the tree {missing}, not in SKILL_NAMES {extra}"
+    )
+    raise RuntimeError(msg)
+
+
+check_skill_names(TREE)

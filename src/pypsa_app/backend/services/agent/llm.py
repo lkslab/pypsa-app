@@ -30,9 +30,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentModel, utcnow
-from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -146,10 +146,13 @@ def connection_settings(db: Session) -> tuple[str, bool, bool]:
 def save_connection(db: Session, updates: dict[str, str | None]) -> None:
     """Apply the given overrides, keys absent from `updates` stay untouched.
 
-    A None or blank value clears that override back to env. When the
+    The keys are `base_url`, `api_key` and `decision_model`.
+
+    A None or blank value clears that override back to env (the decision
+    model has no env default; clearing it unsets it). When the
     resolved base URL changes (ignoring a trailing slash), every curated
-    model and any stored bootstrap refusal is dropped, since both only ever
-    describe one provider.
+    model, the decision model and any stored bootstrap refusal is dropped,
+    since each only ever describes one provider.
     The setting writes and that wipe land in one commit, so a mid-way
     failure cannot save the new URL while leaving the old provider's rows
     (or vice versa).
@@ -169,7 +172,22 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
         runtime_settings.set_value(
             db, runtime_settings.KEY_AGENT_BOOTSTRAP_REFUSAL, None, commit=False
         )
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_DECISION_MODEL, None, commit=False
+        )
+    if "decision_model" in updates:
+        runtime_settings.set_value(
+            db,
+            runtime_settings.KEY_DECISION_MODEL,
+            (updates["decision_model"] or "").strip() or None,
+            commit=False,
+        )
     db.commit()
+
+
+def decision_model(db: Session) -> str | None:
+    """The model id assigned to the `decision` role, None when unset."""
+    return runtime_settings.get_value(db, runtime_settings.KEY_DECISION_MODEL)
 
 
 def _list_endpoint_models(

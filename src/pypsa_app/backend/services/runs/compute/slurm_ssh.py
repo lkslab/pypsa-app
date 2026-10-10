@@ -28,6 +28,7 @@ import hashlib
 import json
 import logging
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -37,11 +38,13 @@ import time
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.kernel.layout import escape_pattern
 from pypsa_app.backend.process.command import run_git
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,
     JobNotFoundError,
+    contained_path,
     require_valid_job_id,
     require_valid_workdir,
 )
@@ -64,6 +67,7 @@ from runner import control
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.pixi import PIXI_RELEASE_BASE, PIXI_VERSION
 from runner.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.wrapper import build_wrapper_script
 
 if TYPE_CHECKING:
@@ -103,16 +107,6 @@ SYNC_EXCLUDES: tuple[str, ...] = (
 PUSH_EXCLUDES: tuple[str, ...] = SYNC_EXCLUDES
 # The push carries `.git` for cluster-side git, the pull never brings it back.
 PULL_EXCLUDES: tuple[str, ...] = (*SYNC_EXCLUDES, "/.git")
-# Trees a run fills on the cluster that a results-only pull never brings back.
-# The push protects them from its own `--delete`, or every run would start by
-# wiping the previous one's downloads, intermediates and Snakemake metadata.
-MIRROR_KEEP: tuple[str, ...] = (
-    "/data/",
-    "/resources/",
-    "/benchmarks/",
-    "/cutouts/",
-    "/.snakemake/",
-)
 
 
 def _configfile_includes(configfile: str | None) -> list[str]:
@@ -135,16 +129,6 @@ def _configfile_includes(configfile: str | None) -> list[str]:
         f"--include=/{parent}/***",
         f"--exclude=/{control.APP_DIR}/**",
     ]
-
-
-def _escape_pattern(path: str) -> str:
-    """`path` as an rsync pattern matching only itself.
-
-    rsync reads a backslash as an escape only in a pattern holding a wildcard.
-    """
-    if not any(char in path for char in "*?["):
-        return path
-    return re.sub(r"([\\*?\[])", r"\\\1", path)
 
 
 def _write_exclude_file(patterns: list[str]) -> Path:
@@ -364,7 +348,7 @@ class SlurmSshComputeBackend:
                     extra={"job_id": job_id},
                 )
                 continue
-            excludes.append(f"/{_escape_pattern(path)}")
+            excludes.append(f"/{escape_pattern(path)}")
         return excludes
 
     def resolve_profile(self) -> ProfileResources:
@@ -456,7 +440,12 @@ class SlurmSshComputeBackend:
                 raise ComputeError(409, msg)
 
     def _push_workdir(
-        self, workdir: str, mirror: str, job_id: str, configfile: str | None
+        self,
+        workdir: str,
+        mirror: str,
+        job_id: str,
+        configfile: str | None,
+        keep: list[str],
     ) -> None:
         """Mirror the hub workdir onto the cluster, `--delete` included."""
         retrieved = self._retrieved_inputs(workdir)
@@ -467,8 +456,7 @@ class SlurmSshComputeBackend:
             *[f"--exclude={pattern}" for pattern in PUSH_EXCLUDES],
             # Protect, not exclude: hub files still push, but `--delete`
             # keeps what the cluster made under paths that never pull back.
-            *[f"--filter=P {_protect(p)}" for p in MIRROR_KEEP],
-            *[f"--filter=P {_protect(p)}" for p in self._spec.pull_exclude],
+            *[f"--filter=P {_protect(p)}" for p in keep],
             *[f"--filter=P {_protect(p)}" for p in retrieved],
         ]
         ignored = self._ignored_input_excludes(workdir, retrieved, job_id)
@@ -482,7 +470,9 @@ class SlurmSshComputeBackend:
             if exclude_from is not None:
                 exclude_from.unlink(missing_ok=True)
 
-    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+    def create(
+        self, job_id: str, spec: JobCreate, keep: list[str]
+    ) -> JobStatusResponse:
         """Resolve the profile, mirror the workdir, push control files and launch.
 
         Idempotent on `job_id`. A mirror whose control directory already has
@@ -492,6 +482,21 @@ class SlurmSshComputeBackend:
         require_valid_job_id(job_id)
         workdir = spec.workdir_path
         require_valid_workdir(workdir)
+        try:
+            snakemake_args = render(
+                merge(
+                    parse(
+                        [
+                            "--profile",
+                            self._spec.profile,
+                            *self._spec.snakemake_args,
+                        ]
+                    ),
+                    parse(spec.snakemake_args),
+                )
+            )
+        except SnakemakeArgsError as exc:
+            raise ComputeError(422, str(exc)) from exc
 
         mirror = self.mirror(workdir)
         rctl = control.control_dir(mirror, job_id)
@@ -521,7 +526,7 @@ class SlurmSshComputeBackend:
                 f"mkdir -p {shlex.quote(mirror)} {shlex.quote(str(rctl))}",
                 timeout=_CONTROL_TIMEOUT,
             )
-            self._push_workdir(workdir, mirror, job_id, spec.configfile)
+            self._push_workdir(workdir, mirror, job_id, spec.configfile, keep)
 
             hctl_path.mkdir(parents=True, exist_ok=True)
             (hctl_path / control.GIT_FILE).write_text(
@@ -535,12 +540,7 @@ class SlurmSshComputeBackend:
                 pixi_path=self.pixi_path,
                 control_dir=str(rctl),
                 configfile=spec.configfile,
-                snakemake_args=[
-                    "--profile",
-                    self._spec.profile,
-                    *self._spec.snakemake_args,
-                    *(spec.snakemake_args or []),
-                ],
+                snakemake_args=snakemake_args,
                 job_id=job_id,
                 cache_dir=f"{self.remote_root}/.cache",
                 heartbeat_interval=HEARTBEAT_INTERVAL,
@@ -702,6 +702,38 @@ class SlurmSshComputeBackend:
             exited=exited,
         )
 
+    def workdir_relative(self, workdir: str, path: str) -> str | None:
+        """`path` relative to the mirror, also from a symlink-resolved prefix.
+
+        An absolute path outside the mirror still maps when it contains the
+        mirror's own `<name>-<digest>` directory segment.
+        """
+        require_valid_workdir(workdir)
+        mirror = self.mirror(workdir)
+        resolved = contained_path(mirror, path)
+        if resolved is not None:
+            return posixpath.relpath(resolved, posixpath.normpath(mirror))
+        if not posixpath.isabs(path) or ".." in PurePosixPath(path).parts:
+            return None
+        segment = PurePosixPath(mirror).name
+        parts = PurePosixPath(path).parts
+        for index, part in enumerate(parts):
+            if part == segment and index + 1 < len(parts):
+                return PurePosixPath(*parts[index + 1 :]).as_posix()
+        return None
+
+    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+        """The last `limit` bytes of a regular file under the workdir's mirror."""
+        require_valid_workdir(workdir)
+        resolved = contained_path(self.mirror(workdir), path)
+        if resolved is None:
+            return None
+        size = self._session.file_size(resolved)
+        if size is None:
+            return None
+        raw = self._session.read_range(resolved, max(0, size - limit), limit)
+        return raw.decode("utf-8", errors="replace")
+
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         """Terminate the run's scheduler jobs and process group, escalating
         to a forced kill if needed. A no-op, returning the current status,
@@ -832,8 +864,7 @@ class SlurmSshComputeBackend:
         "<path> is newer" lines into `skipped_paths`, workdir-relative as
         rsync prints them. No `--delete`, a pull never prunes the hub.
         `pull`, when given, restricts the transfer to those patterns (still
-        under the fixed excludes, the workflow's retrieved inputs and the
-        spec's own `pull_exclude`). `None`
+        under the fixed excludes and the workflow's retrieved inputs). `None`
         pulls everything else. A transport failure raises `ComputeError`
         and leaves the hub as it was.
         """
@@ -854,7 +885,6 @@ class SlurmSshComputeBackend:
             "--copy-links",
             *[f"--exclude={pattern}" for pattern in PULL_EXCLUDES],
             *[f"--exclude={pattern}" for pattern in retrieved],
-            *[f"--exclude={pattern}" for pattern in self._spec.pull_exclude],
         ]
         if pull is not None:
             args += [

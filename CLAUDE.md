@@ -30,6 +30,7 @@ uv run pypsa-app --no-browser        # Same without the browser; --info prints t
 uv run pypsa-app --scenario all      # Serve every recorded scenario (scenarios/) from a fresh data dir; `make scenarios`
 python -m pypsa_app.scenarios record <project> <name>   # Freeze a running instance's project as a scenario
 uv run pytest                        # Run tests
+uv run pytest -n auto --dist loadgroup  # Same, across xdist workers (what CI and `make check` run)
 uv run pytest tests/test_foo.py::test_bar  # Run single test
 uv run ruff check src/               # Lint Python
 uv run ruff format src/              # Format Python
@@ -182,6 +183,10 @@ and `tests/integration/conftest.py` auto-marks everything under the directory, s
 `uv run pytest` never touches it and a later `-m integration` re-selects it. It is strictly
 black-box — HTTP only, real auth endpoints, no app imports, no DB access.
 
+In CI the two stack suites share one stack boot: the `Integration` job brings the stack up once,
+then runs the Playwright journeys and the integration suite back to back against it, e2e first,
+each as its own step that runs whenever the stack came up, so a failure still names its suite.
+
 The integration suite runs in two shapes. On the blacksmith-hosted `Integration` job it runs
 `unsafe-process`: no `/dev/kvm`, so tool calls and workflow runs execute directly in the
 containers and the tests taking the `sandboxed_stack` fixture (in `test_agent_tools.py` and
@@ -203,11 +208,17 @@ any flow submission from one raises a RuntimeError telling you to add the marker
 helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network fixtures) —
 extend those instead of redefining per-file `_git`-style helpers.
 
+CI and `make check` run the unit suite under pytest-xdist (`-n auto --dist loadgroup`); `addopts`
+carries no `-n`, so a single-test run stays serial. Every worker collects on its own, so parametrize
+ids must be deterministic (no `uuid4()` in a param), and tests sharing one external resource carry
+the same `pytest.mark.xdist_group` (the `db_engine` fixture's postgres leg is group `postgres`).
+
 Sandbox tests carry `pytest.mark.kvm` and are gated the same way in `tests/conftest.py`: skipped
 locally without a usable `/dev/kvm` and a guest image, but `REQUIRE_KVM_TESTS=1` turns that skip
-into a failure. `.github/workflows/checks.yaml`'s `Sandbox (KVM)` job runs on the same Blacksmith
-runner class as every other job (`blacksmith-2vcpu-ubuntu-2404`, whose Firecracker microVMs expose
-`/dev/kvm`) with that env var set, so a collection bug that silently drops every `kvm` test fails
+into a failure. `.github/workflows/checks.yaml`'s KVM jobs run on Blacksmith x64 runners
+(`blacksmith-2vcpu-ubuntu-2404` for `Sandbox (KVM)`, `blacksmith-4vcpu-ubuntu-2404` for the
+stack-booting jobs), whose Firecracker microVMs all expose `/dev/kvm`. `Sandbox (KVM)` sets that
+env var, so a collection bug that silently drops every `kvm` test fails
 the job instead of passing green — pytest exits 5 when a marker selects nothing. The udev-rule step
 is shared with `Integration (KVM)` through the `.github/actions/enable-kvm` composite action, which
 fails the job outright when `/dev/kvm` is absent or stays unwritable, so neither required check can
@@ -227,7 +238,9 @@ the job instead of quietly skipping every slurm test back to green. The fixture 
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
 `e2e/helpers/api.ts` **must hold identical credentials** — whichever suite runs second falls through
-to `/auth/login` with them. Changing one without the other breaks the other suite on a warm stack.
+to `/auth/login` with them. Changing one without the other breaks the other suite on a warm stack,
+and the `Integration` CI job, where the integration suite runs second on the e2e suite's stack,
+catches it on every PR.
 
 Runs are exercised against a fixture Snakemake workflow in `tests/integration/fixtures/workflow/`.
 `scripts/build_fixture_repo.sh` packs it into a bare repo under `data/fixture-repo/`, which the
@@ -252,10 +265,12 @@ private members.
 
 ### Two deployment modes (`MODE` setting)
 
-- **local**: Single-user, single process, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. Its env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is server-only and is rejected with "is a server-mode setting".
-- **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth only exists in server mode, while the assistant runs in both — in-process in local mode; the local settings router only in local mode (why the OpenAPI dump merges both).
+- **local**: Single-user, SQLite, ephemeral Prefect under data_dir, auth off. Installed as a Python package. The assistant runs as a subprocess the backend spawns and supervises (`services/agent/local_process.py`), reached over a private Unix socket, the same HTTP surface as the server-mode agent container. Its env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is server-only and is rejected with "is a server-mode setting".
+- **server**: Multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth. Auth only exists in server mode, while the assistant runs in both; the local settings router only in local mode (why the OpenAPI dump merges both).
 
 ### Backend (`src/pypsa_app/`)
+
+Runner owns both execution shapes: per-job transports and per-call `runner.percall`. The backend reaches per-call execution through `services/execution.py`, over HTTP to the agent: the spawned subprocess in local mode, the agent container in server mode. Both host the assistant and per-call execution; `services/agent/endpoint.py` says where it is.
 
 The full module inventory (one line per file, from its docstring) lives in `docs/architecture.md`,
 regenerated by the `generate-architecture-docs` pre-commit hook whenever a module's docstring or a
@@ -264,30 +279,22 @@ here.
 
 Placement rules the inventory doesn't carry: new agent-facing services go in `services/agent/`; new
 back-channel resources get their own module under `routes/agent/backchannel/` and take the shared
-`get_turn_context` turn-token dependency; `services/record.py` is the only module allowed to import
-datarecord (the `only-record-imports-datarecord` import-linter contract); `backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. Agent
+`get_turn_context` turn-token dependency (`api/backchannel_deps.py`); `backend/kernel/record.py` is the only module allowed to import
+datarecord (`only-record-imports-datarecord`), and `kernel/record_views.py` builds the SQL views over an opened record; `backend/kernel/workdir.py` is the only module allowed to touch workdir paths. Agent
 tools never write a project path with host Python: writes go through the executor seam
 (`Executor.write_text`, or `stage` for a command's inputs), so under the `microvm` runtime
 the VM mount table stays the one write policy.
 
 Import direction is a mechanical gate, not just a stated rule: `[tool.importlinter]` in
-`pyproject.toml` holds the layering and cross-package contracts, enforced by the `lint-imports`
-pre-commit hook. The backend imports the agent package only through `agent/contract.py`, the one
-eager import surface, plus lazy edges and sanctioned referee exceptions: `referee/citations.py`
-imports `agent.knowledge` at module scope so citations resolve through the same loaders as
-retrieval; `services/agent/client.py`'s local-mode transport lazily
-imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
-shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
-`is_known_study_type`, `services/agent/skills.py` and the sessions route the skill
-names and the session route `ToolSpec`, all through `agent.contract`; `agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
-`delegate`, and the boot-time `verify_registry` check against the context tree). Two further sanctioned edges are listed in the
-contract's `ignore_imports`: `referee/methods.py` and `referee/network_asserts.py` load cards through
-`agent.knowledge` like citations do, and `services/agent/knowledge_docs.py` reads the agent package
-wholesale (`agent.prompt`, `agent.inventory`, `agent.nested_agents`, ...) so the
-Context tab shows a reader the very card, registry answer, instruction text or tool definitions a
-turn consumed, without ever fetching the knowledge base. The
-agent package imports runner only through its control, host, image and guest modules
-(`runner.control`, `runner.vmhost`, `runner.vmimage`, `runner.vmguest`).
+`pyproject.toml` holds the contracts, enforced by the `lint-imports` pre-commit hook, and
+`docs/architecture.md`'s `## Import contracts` section renders every one with its ignored
+imports (regenerated on any `pyproject.toml` edit), so read it instead of expecting edges here.
+`backend-layers` orders the backend packages and `service-domains` the service packages within
+it; `runner-standalone` and `agent-standalone` keep runner and agent free of the app;
+`runner-toolkit` makes every runner module public except the execution internals the local
+`ComputeBackend` adapter alone reaches (a new runner module is public by default);
+`backend-never-imports-agent` keeps the backend off the agent; the shared models, `ErrorCode`, knowledge card loader and skill names live in the standalone `src/agent_contract` package (`contract-standalone`) that both sides import. On dev the contract carries sanctioned ignores for the Context tab (`knowledge_docs`), the sessions route's tool specs and the session service's study-type check, which read the agent package in-process by design — to settle before those features move to main. `agent/subagents.py` holds the in-process subagent primitive (`define`,
+`register`, `delegate`, and the boot-time `verify_registry` check against the context tree).
 Two subagent mechanisms coexist: `src/agent/subagents.py` is main's in-process `delegate`
 primitive, whose one user is the diagnostician (`agent/runs_tools.py`'s `diagnose_run`); the
 assistant's other nested agents (`scoper.py`, `runner.py`, ...) run through `src/agent/subagent.py`'s
@@ -299,9 +306,10 @@ The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (priva
 `settings.knowledge_path` — bump the gitlink to ship new knowledge content. Cards are re-read on
 every call, so edits under that path are live. To work on a sibling `../zygon-knowledge`
 checkout instead, local mode sets `KNOWLEDGE_DIR=<path>` (gitignored `.env`, read on the next
-`uv run pypsa-app`), and the Docker dev stack bind-mounts it over the submodule path through a
+`uv run pypsa-app`; in the Docker stack the checkout must be visible at the same path in the `api`
+and `agent` containers), and the Docker dev stack bind-mounts it over the submodule path through a
 gitignored `compose/compose.local.yaml` that `make dev` layers on when present. The gitlink is
-still what ships. `src/agent/knowledge.py` resolves cards under that root and the
+still what ships. `src/agent_contract/knowledge.py` resolves cards under that root and the
 two research dispatches (`src/agent/scope_tools.py`) are hidden when the turn carries no knowledge
 config. The Docker image and the wheel refuse to build without the tree (`make knowledge`
 initialises it; CI uses the `KNOWLEDGE_REPO_TOKEN` Actions secret), so unit tests never need it and
@@ -385,7 +393,7 @@ The playground skill is for a user who wants a concept explained or a small what
 than the project's networks read or a study built; its body is `skills/playground/SKILL.md` (the
 teaching method and the toy script guide), its toolsets `toy` and `figure`, and the prompt carries
 the toy index while it is in effect. Its tools are `src/agent/toymodel_tools.py` over the knowledge
-submodule's `toymodels/` shelf (`src/agent/knowledge.py`'s `toymodel_*` loaders, path-guarded like
+submodule's `toymodels/` shelf (`src/agent_contract/knowledge.py`'s `toymodel_*` loaders, path-guarded like
 the cards): `list_toy_models`, `open_toy_model` (card plus `results.yaml` values), `read_toy_code`,
 `show_toy_figure` (a committed `figures/<id>.json` posted as a scriptless project figure bundle, a
 live `custom-figure` chip), `run_toy_script` (a rerun with changed knobs through
@@ -459,8 +467,12 @@ A submission executes as one run in upstream pypsa-eur's `run.scenarios` form
 (`services/agent/bundle.py`): one folded base config, one scenarios file of per-scenario partial
 configs, `run.name` the specs' scenario list, and `run.shared_resources.policy` decided by the
 harness (`model_profile.sharing_decision`: `base` unless a scenario changes a key a horizon-free
-rule reads, then `false`); the referee refuses `run.*` in bundles and method cards and refuses
-per-scenario `foresight`, `planning_horizons` and `data.*`, which pypsa-eur fixes for the whole
+rule reads, then `false`); the referee refuses `run.*` and `custom_rules` in bundles and method
+cards and refuses per-scenario `foresight`, `planning_horizons` and `data.*`, which pypsa-eur fixes
+for the whole submission. A submission never writes the workflow checkout: method payloads, bundle
+code/rule changes and data files are staged into its own submission directory
+(`services/agent/staging.py`, written through `workdir.py`), reach the run via the fork's
+`custom_rules` include key and the folded config, and `run.prefix` namespaces its outputs per
 submission. `GET /agent/runs/{id}` carries a failed run's log tail and a bundle run's submission,
 every scenario with the network it produced and the scenarios the workflow reported failed, so the
 analyst and diagnostician self-serve.
@@ -505,7 +517,7 @@ eagerly at project creation (and the session dir at session creation), so the as
 (`clone_workflow`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
-`backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. The app
+`backend/kernel/workdir.py` is the only module allowed to touch workdir paths. The app
 hands runner and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
 neither derives a project directory from an id.
 
@@ -519,16 +531,19 @@ runner's own pydantic models: `LocalComputeBackend` wraps runner's `ShellBackend
 built from the app's `RUN_*` settings, running in-process over `unsafe-process` or a `microvm`
 transport (the same `/dev/kvm` mechanism the agent container uses) in both deployment modes now.
 The api process only ever constructs the adapter; the worker's own per-flow instance lazily starts
-the shell, and so pays any guest-image boot probe, on its first `create`. `monitor` tails the
-backend's console and event streams by byte offset, appending
-console text to the app-side log (`services/runs/storage.py`) and projecting events onto `run_jobs`
-rows (`services/runs/record.py`); `finalize` is the catch-all for every non-monitor way the flow
-ends (a forced crash, a preparation or submit failure, Prefect's own cancellation). The tick loop
-(`run_sync_interval`) is the crash net. The same loop also enforces `RUN_MAX_QUEUE_AGE`
-and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produces, and its health
-(consecutive-failure escalation) lives on `app.state.tick_health`. Every status change of an
-existing run row goes through `transition()` in `services/runs/status.py`, a guarded conditional
-UPDATE, so exactly one writer wins and fires the completion callback; a row settled by anyone else
+the shell, and so pays any guest-image boot probe, on its first `create`. `launch` and `monitor` only observe
+(the RUNNING move, events, console, heartbeats): `monitor` tails the backend's console and event
+streams by byte offset, appending console text to the app-side log (`services/runs/storage.py`) and
+projecting events onto `run_jobs` rows (`services/runs/record.py`). The flow computes its ending
+once, and `finalize` pulls the results back under a heartbeat inside the held lease, then writes
+the flow's one terminal status and fires the callback, so a terminal row means the hub workdir
+holds the outputs and a failed pull settles FAILED. The reconciler and the cancel service remain
+the only other terminal writers. The tick loop (`run_sync_interval`) is the crash net. The same
+loop also enforces `RUN_MAX_QUEUE_AGE` and `RUN_MAX_DURATION`, writing `status_reason` on the
+forced terminal it produces, and its health (consecutive-failure escalation) lives on
+`app.state.tick_health`. Every status change of an existing run row goes through `transition()` in
+`services/runs/status.py`, a guarded conditional UPDATE, so exactly one writer wins and fires the
+completion callback; a row settled by anyone else
 is a command the flow obeys by stopping its job. Only the QUEUED insert in `dispatch.py` writes a
 status elsewhere.
 
@@ -585,10 +600,10 @@ validates every stack shape renders, without starting anything.
 - **Python ≥3.13** required. Relative imports are banned (`ban-relative-imports = "all"`).
 - **Ruff** enforces extensive lint rules including type annotations (ANN), bandit security (S), and no-print (T20). See `pyproject.toml [tool.ruff.lint]` for full list.
 - Commits follow conventional commits format (e.g., `fix:`, `feat:`, `refactor(backend):`).
-- **Routes.** Routes are thin adapters over services, holding only HTTP concerns: dependencies, cookies, background tasks, response models. Queries, commits and refusals belong to a service. A route body that needs more than one service call plus response assembly is a signal to grow the service instead. `services/auth.py` and `services/users.py` are the reference shape. Routes never import from other route modules; shared HTTP helpers live in `api/utils/`, everything else in a service.
-- **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from `backend/errors.py` or their own module, never `fastapi.HTTPException` (ruff `TID251` enforces it outside `backend/api/`, `main.py`, `auth/`, `ratelimit.py`). `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never `try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error` render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the rule, never a filesystem path.
+- **Routes.** Routes are thin adapters over services, holding only HTTP concerns: dependencies, cookies, background tasks, response models. Queries, commits and refusals belong to a service. A route body that needs more than one service call plus response assembly is a signal to grow the service instead. `services/accounts/auth.py` and `services/accounts/users.py` are the reference shape. Routes never import from other route modules; shared HTTP helpers live in `api/utils/`, everything else in a service. The `route-thinness` pre-commit hook (`scripts/check_route_thinness.py`) fails any `sqlalchemy` import other than `Session` and any attribute call on a `Session` parameter under `api/routes/`, and ruff's `TID251` ignore covers only the `api/` top-level modules (listed by name, since ruff's `*` crosses `/`) and `api/utils/`, so `fastapi.HTTPException` is banned in routes.
+- **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from `backend/errors.py` or their own module, never `fastapi.HTTPException` (ruff `TID251` enforces it outside the `api/` top-level modules and `api/utils/`, `main.py`, `auth/`, `ratelimit.py`; see the Routes bullet). `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never `try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error` render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the rule, never a filesystem path.
 - **Broad excepts.** `except Exception` is allowed at four kinds of site: cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed); a best-effort side effect whose failure must not fail the caller (cancel, callback, cache access, startup backend probe); fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds; a liveness probe whose `False` return is the whole report. Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or records the failure in the result the caller reads (a referee `Verdict`, a flow's error field). Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with `exc_info`, and every such noqa carries a trailing reason.
-- **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`); no direct `subprocess` import elsewhere in `pypsa_app/backend`. Four runner surfaces are deliberate: the backend's sync `process/command.py` helpers, runner's async transport, the agent's capped executor in `src/agent/executor.py`, and the host-less microVM executor; only the guest environment is shared.
+- **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`); no direct `subprocess` import elsewhere in `pypsa_app/backend`.
 - **Authorization.** `backend/policy.py` is the only place a project role is computed; route dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-derive the role themselves. 404 when the caller holds no role on the project at all, 403 once a role exists but ranks below what the action demands. Admin capabilities are the four `Permission` members (`users:manage`, `backends:manage`, `system:manage`, `projects:manage_all`) — an instance-wide concern, separate from project roles. Membership writes go through `services/projects/members.py`, security-relevant events are audited through `backend/audit.py`, and which compute backends a user may run against is decided by `runs.access.get_user_backends`. See `docs/authorization.md` for the full model.
 - **Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come from `observability/correlation.py` contextvars and are never passed by hand.
 - **Quality gates.** mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/runner`; pre-commit is the lint gate; `scripts/check_compose.sh` validates every compose stack shape.

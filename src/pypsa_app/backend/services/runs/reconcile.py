@@ -43,8 +43,8 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.runs.callback import PendingCallback
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus, utcnow
-from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from pypsa_app.backend.services.runs.control import cancel_prefect_run, stop_job

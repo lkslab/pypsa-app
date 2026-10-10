@@ -20,15 +20,15 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.networks import local_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.errors import RegistrationError
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import Network, Project, User
-from pypsa_app.backend.services.networks import registration as registration_module
-from pypsa_app.backend.services.networks.registration import (
+from pypsa_app.backend.services.projects import file_registration as registration_module
+from pypsa_app.backend.services.projects.file_registration import (
     register_network_path,
     register_single_file,
 )
-from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.settings import settings
-from tests.helpers.networks import dtype_clash_network
+from tests.helpers.networks import clashing_network_file, dtype_clash_network
 from tests.helpers.users import add_project
 
 if TYPE_CHECKING:
@@ -263,6 +263,30 @@ def test_reregistering_a_changed_file_refreshes_the_same_row(
     assert not Path(superseded).exists()
 
 
+def test_reregistering_refreshes_the_rename_note(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    """The note tracks the file as it is now, set by a clash and cleared once clean."""
+    project = _project(db)
+    client = TestClient(app)
+    body = {"path": str(source_nc), "project_id": str(project.id)}
+
+    def register() -> str | None:
+        network_id = client.post("/networks/register", json=body).json()["id"]
+        db.expire_all()
+        return row_of(db, network_id).rename_note
+
+    assert register() is None
+    clashing_network_file(source_nc)
+    assert register() == (
+        "3 clashing names were suffixed with their component type: "
+        "Link 1, Load 1, Store 1."
+    )
+    write_nc(source_nc, buses=2)
+    assert register() is None
+    assert len(db.scalars(select(Network)).all()) == 1
+
+
 def test_reregistering_an_unchanged_file_returns_the_same_row(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
@@ -340,7 +364,7 @@ def break_conversion(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("no record for you")
 
-    monkeypatch.setattr("pypsa_app.backend.services.record.write_record", refuse)
+    monkeypatch.setattr("pypsa_app.backend.kernel.record.write_record", refuse)
 
 
 def test_an_uppercase_suffix_registers_fine(
@@ -435,7 +459,8 @@ def test_a_refresh_that_fails_after_writing_leaves_no_orphan_record(
         raise ValueError(msg)
 
     monkeypatch.setattr(
-        "pypsa_app.backend.services.networks.registration.extract_network_info", _boom
+        "pypsa_app.backend.services.projects.file_registration.extract_network_info",
+        _boom,
     )
 
     user = system_user(db)

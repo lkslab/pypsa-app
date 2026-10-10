@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 
 from pypsa_app.backend.models import AgentSession, MonitorState, Network, Report
-from pypsa_app.backend.services.projects.workdir import app_dir
+from pypsa_app.backend.kernel.workdir import app_dir
 from pypsa_app.backend.settings import settings
 from pypsa_app.scenarios.manifest import (
     APP_DIR_NAME,

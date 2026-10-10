@@ -26,7 +26,6 @@ from typing import Any
 from pydantic_ai import ModelRetry
 
 from agent.deps import TurnDeps
-from agent.knowledge import ALL_COUNTRIES, Countries, Model, list_countries
 from agent.knowledge_tools import DEFAULT_MODEL, knowledge_root, normalize_countries
 from agent.registry import (
     TABLES,
@@ -38,6 +37,7 @@ from agent.registry import (
     query,
     technologies_present,
 )
+from agent_contract.knowledge import ALL_COUNTRIES, Countries, Model, list_countries
 
 ROW_CAP = 40
 # Each country of a multi-country read keeps at least this many rows.

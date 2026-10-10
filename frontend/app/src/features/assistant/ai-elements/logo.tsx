@@ -1,7 +1,10 @@
+import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
+import { BARS, DOTS, DOT_R } from "./logo-shapes"
 
-/** The app logo (`public/favicon.svg`) inline, so the thinking roll can drive its parts. */
-function Logo({ className }: { className?: string }) {
+/** The app logo (`public/favicon.svg`) inline, so the thinking animations can
+ * drive its parts. `children` draw on top, in the same viewBox. */
+function Logo({ className, children }: { className?: string; children?: ReactNode }) {
   return (
     <svg
       viewBox="0 0 450 450"
@@ -10,17 +13,31 @@ function Logo({ className }: { className?: string }) {
       className={cn("overflow-visible", className)}
     >
       <g data-slot="logo-bars" fill="#d10a49">
-        <path d="M219.38,142.49l-111.54,189.62c-9.84-13.92-25.63-23.35-43.67-24.59l112.02-190.44c9.59,14.13,25.22,23.83,43.18,25.41h0Z" />
-        <path d="M384.71,307.11c-13.19,1.17-26.04,6.79-36.14,16.89-2.66,2.66-5.01,5.51-7.04,8.51l-111.78-190.02c17.96-1.57,33.59-11.28,43.18-25.41l111.77,190.03h0Z" />
-        <path d="M337.08,390.37H113.16c3.47-7.46,5.39-15.77,5.39-24.54s-2.11-17.83-5.87-25.56h224.38c-7.5,15.81-7.5,34.29,0,50.1h0Z" />
+        {BARS.map((d) => (
+          <path key={d} d={d} />
+        ))}
       </g>
       <g data-slot="logo-dots">
-        <circle cx="389.89" cy="365.33" r="50.1" fill="#2993b5" />
-        <circle cx="224.57" cy="84.27" r="50.1" fill="#ffbf00" />
-        <circle cx="60.11" cy="365.33" r="50.1" fill="#0a8754" />
+        {DOTS.map(({ cx, cy, fill }) => (
+          <circle key={fill} cx={cx} cy={cy} r={DOT_R} fill={fill} />
+        ))}
       </g>
+      {children}
     </svg>
   )
 }
 
-export { Logo }
+/** The logo at rest, captioned while `thinking`, for reduced motion. */
+function StillLogo({ thinking }: { thinking: boolean }) {
+  return (
+    <span
+      className="flex items-center gap-2"
+      {...(thinking ? { role: "status", "aria-label": "Thinking" } : {})}
+    >
+      <Logo className="size-5 shrink-0" />
+      {thinking && <span className="text-xs text-muted-foreground">Thinking…</span>}
+    </span>
+  )
+}
+
+export { Logo, StillLogo }

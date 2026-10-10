@@ -6,7 +6,6 @@ from fastapi import (
     APIRouter,
     BackgroundTasks,
     Depends,
-    HTTPException,
     Request,
     Response,
 )
@@ -19,6 +18,7 @@ from pypsa_app.backend.auth.session import (
 )
 from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_login
+from pypsa_app.backend.runtime_settings import password_login_enabled
 from pypsa_app.backend.schemas.auth import (
     LoginRequest,
     PasswordChangeRequest,
@@ -26,9 +26,8 @@ from pypsa_app.backend.schemas.auth import (
     SetupRequest,
     UserResponse,
 )
-from pypsa_app.backend.services import auth as auth_service
-from pypsa_app.backend.services.email import send_new_user_pending_email
-from pypsa_app.backend.services.runtime_settings import password_login_enabled
+from pypsa_app.backend.services.accounts import auth as auth_service
+from pypsa_app.backend.services.accounts.email import send_new_user_pending_email
 from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
 
 router = APIRouter()
@@ -41,7 +40,7 @@ def _require_password_login(db: Session) -> None:
     verify a password go through this.
     """
     if not password_login_enabled(db):
-        raise HTTPException(status_code=403, detail="Password login is disabled")
+        raise auth_service.AuthError(403, "Password login is disabled")
 
 
 def _sign_in(response: Response, user: User) -> None:
@@ -124,9 +123,7 @@ def logout(request: Request) -> Response:
 @router.get("/me", response_model=UserResponse)
 def me(user: Annotated[User | None, Depends(get_current_user_optional)]) -> User:
     """The signed-in user, or 401. Never 400."""
-    if user is None:
-        raise HTTPException(status_code=401, detail="Authentication required")
-    return user
+    return auth_service.require_signed_in(user)
 
 
 @router.put("/password", status_code=204)
@@ -138,12 +135,11 @@ def change_password(
 ) -> Response:
     """Change the signed-in user's password. 403 on a wrong current password."""
     _require_password_login(db)
-    if user is None:
-        raise HTTPException(status_code=401, detail="Authentication required")
+    signed_in = auth_service.require_signed_in(user)
 
     auth_service.change_password(
         db,
-        user,
+        signed_in,
         body.current_password,
         body.new_password,
         keep_session_id=request.cookies.get(SESSION_COOKIE_NAME),

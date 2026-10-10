@@ -9,6 +9,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.kernel.workdir import (
+    create_session_dir,
+    session_files_dir,
+)
 from pypsa_app.backend.models import (
     Project,
     ProjectMember,
@@ -21,10 +25,6 @@ from pypsa_app.backend.services.agent.session_files import (
     list_session_files,
     read_session_file,
     write_session_file,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    create_session_dir,
-    session_files_dir,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.validation import InvalidPathError

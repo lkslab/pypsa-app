@@ -4,7 +4,7 @@ import logging
 from collections.abc import Sequence
 from typing import Annotated, Literal, cast
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy.orm import Session
@@ -19,6 +19,9 @@ from pypsa_app.backend.api.deps import (
     resolve_access,
 )
 from pypsa_app.backend.api.utils.streaming import file_download_response
+from pypsa_app.backend.kernel.workdir import (
+    resolve_workdir_file,
+)
 from pypsa_app.backend.models import (
     ComputeBackendRow,
     Project,
@@ -36,12 +39,10 @@ from pypsa_app.backend.schemas.run import (
     RunListResponse,
     RunResponse,
 )
-from pypsa_app.backend.services.agent.monitors import armed_subject_ids
-from pypsa_app.backend.services.projects.config_deviations import compute_deviations
-from pypsa_app.backend.services.projects.git import show_file
-from pypsa_app.backend.services.projects.workdir import (
-    has_workflow,
-    resolve_workdir_file,
+from pypsa_app.backend.services.agent.monitor_subjects import armed_subject_ids
+from pypsa_app.backend.services.projects.config_deviations import (
+    run_config_deviations,
+    run_config_snapshot,
 )
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.access import get_user_backends
@@ -54,7 +55,6 @@ from pypsa_app.backend.services.runs.dispatch import (
 from pypsa_app.backend.services.runs.logs import console_sse, console_text
 from pypsa_app.backend.services.runs.queries import list_runs_page, run_response
 from pypsa_app.backend.services.runs.record import jobs_response
-from pypsa_app.backend.settings import settings
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -172,10 +172,7 @@ def get_run_config(
     auth: Annotated[Authorized[Run], Depends(require_run())],
 ) -> PlainTextResponse:
     """Return the config file snapshot captured when the run was created."""
-    run = auth.model
-    if run.config_snapshot is None:
-        raise HTTPException(404, "No config snapshot for this run")
-    return PlainTextResponse(run.config_snapshot)
+    return PlainTextResponse(run_config_snapshot(auth.model))
 
 
 @router.get("/{run_id}/config/deviations")
@@ -187,22 +184,7 @@ def get_run_config_deviations(
     The user side is the run's frozen snapshot, the default side is read from
     the project's pinned commit, so the baseline never moves under later edits.
     """
-    run = auth.model
-    if run.config_snapshot is None:
-        raise HTTPException(404, "No config snapshot for this run")
-    pin = run.project.workflow_sha
-    if pin is None or not has_workflow(run.project):
-        raise HTTPException(404, "Project has no workflow")
-    default_yaml = show_file(run.project, pin, settings.workflow_default_config)
-    if default_yaml is None:
-        raise HTTPException(404, "Default config is absent at the pinned commit")
-    deviations = compute_deviations(default_yaml, run.config_snapshot)
-    return ConfigDeviationsResponse(
-        base_sha=pin,
-        configfile=run.configfile or "",
-        default_config_path=settings.workflow_default_config,
-        deviations=deviations,
-    )
+    return run_config_deviations(auth.model)
 
 
 @router.get("/{run_id}/logs")

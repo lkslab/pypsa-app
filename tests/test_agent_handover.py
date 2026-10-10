@@ -12,6 +12,11 @@ import pytest
 from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.kernel.workdir import (
+    create_session_dir,
+    project_dir,
+    session_dir,
+)
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -34,12 +39,7 @@ from pypsa_app.backend.services.agent.handover import (
 from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.agent.turn_open import open_spec
-from pypsa_app.backend.services.projects.workdir import (
-    create_session_dir,
-    project_dir,
-    session_dir,
-)
-from pypsa_app.backend.services.refs import network_ref
+from pypsa_app.backend.utils.refs import network_ref
 from tests.test_agent_bundle import (
     AGENT_PREFIX,
     KNOWLEDGE_ROOT,

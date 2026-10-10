@@ -8,14 +8,14 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.api.deps import get_db
+from pypsa_app.backend.runtime_settings import password_login_enabled
 from pypsa_app.backend.schemas.version import (
     AuthCapabilities,
     SharingCapabilities,
     VersionResponse,
 )
+from pypsa_app.backend.services.accounts.auth import login_capable_user_exists
 from pypsa_app.backend.services.agent.capability import agent_capability
-from pypsa_app.backend.services.auth import login_capable_user_exists
-from pypsa_app.backend.services.runtime_settings import password_login_enabled
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()

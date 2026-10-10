@@ -17,6 +17,7 @@ relationship ``apply_events`` writes through.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -37,6 +38,9 @@ if TYPE_CHECKING:
 # `finished_at` yet (should not happen for a FAILED job, but never raise
 # over it).
 _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP columns
+
+# Opens every section of a traceback built from rule log tails (`job_logs`).
+TAIL_HEADER = "== tail of "
 
 # Kept in step with the logger plugin's copy, which cannot import this module.
 _FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
@@ -71,6 +75,21 @@ def _first_log_path(value: object) -> str | None:
     return None
 
 
+def _log_paths(value: object) -> list[str]:
+    """The string entries of an event's `log` list, deduped, order kept."""
+    if not isinstance(value, list):
+        return []
+    return list(dict.fromkeys(entry for entry in value if isinstance(entry, str)))
+
+
+@dataclass(frozen=True)
+class FailedJobLogs:
+    """A failed job with no traceback and the log paths its event named."""
+
+    job: RunJob
+    log_paths: list[str]
+
+
 class _EventProjector:
     """One `apply_events` call's worth of state: the job-row cache, and which
     jobs a `benchmark` event has already refined this batch (see
@@ -85,8 +104,9 @@ class _EventProjector:
             for job in db.scalars(select(RunJob).where(RunJob.run_id == run.id))
         }
         self._benchmarked: set[int] = set()
+        self._failed: dict[int, FailedJobLogs] = {}
 
-    def apply(self, events: Iterable[RunEvent]) -> None:
+    def apply(self, events: Iterable[RunEvent]) -> list[FailedJobLogs]:
         handlers = {
             "rulegraph": self._apply_rulegraph,
             "progress": self._apply_progress,
@@ -102,6 +122,7 @@ class _EventProjector:
             handler = handlers.get(name) if isinstance(name, str) else None
             if handler is not None:
                 handler(event)
+        return list(self._failed.values())
 
     def _row(self, jobid: int) -> RunJob:
         row = self._rows.get(jobid)
@@ -180,10 +201,22 @@ class _EventProjector:
         row = self._row(jobid)
         row.status = RunJobStatus.FAILED
         row.finished_at = _parse_ts(event.get("ts"))
+        if not event.get("traceback") and (row.traceback or "").startswith(TAIL_HEADER):
+            # A replayed drain: the row already carries its log-tail enrichment.
+            self._failed.pop(jobid, None)
+            return
         message = event.get("message")
         exception = event.get("exception")
         row.error_message = f"{exception}\n{message}" if exception else message
         row.traceback = event.get("traceback")
+        # The last event per job decides, so a later traceback drops the entry.
+        if row.traceback:
+            self._failed.pop(jobid, None)
+        else:
+            paths = _log_paths(event.get("log"))
+            if not paths and row.log_path:
+                paths = [row.log_path]
+            self._failed[jobid] = FailedJobLogs(job=row, log_paths=paths)
 
     def _apply_benchmark(self, event: RunEvent) -> None:
         jobid = event.get("jobid")
@@ -206,7 +239,9 @@ class _EventProjector:
             )
 
 
-def apply_events(db: Session, run: Run, events: Iterable[RunEvent]) -> None:
+def apply_events(
+    db: Session, run: Run, events: Iterable[RunEvent]
+) -> list[FailedJobLogs]:
     """Fold a batch of run events into `run`'s job rows and progress fields.
 
     Mutates rows reached through a direct query (not `run.jobs`, which may
@@ -214,8 +249,11 @@ def apply_events(db: Session, run: Run, events: Iterable[RunEvent]) -> None:
     not exist for yet is created on the spot (rule ``""`` until a `job_info`
     for it arrives), so `job_started` racing ahead of `job_info` never loses
     events.
+
+    Returns the jobs that failed without a traceback, with the log paths their
+    last `job_error` named (the row's `log_path` when none), for enrichment.
     """
-    _EventProjector(db, run).apply(events)
+    return _EventProjector(db, run).apply(events)
 
 
 def exception_line(text: str | None) -> str | None:
@@ -309,6 +347,7 @@ def jobs_response(db: Session, run: Run) -> RunJobsResponse:
 
 
 __all__ = [
+    "FailedJobLogs",
     "apply_events",
     "exception_line",
     "failed_job_of",

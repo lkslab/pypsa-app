@@ -1,0 +1,15 @@
+id: stale-format
+title: A method whose payload still ships edits/
+family: tooling-and-reproducibility
+what: >-
+  Ships a payload tree still in the retired edits/ shape.
+when_to_use:
+- a study that needs a method whose payload predates the config.yaml shape
+models:
+- model: pypsa-eur
+  version_anchor:
+    ref: abc123
+    date: '2026-01-01'
+  execution:
+  - kind: payload
+    note: a payload still in the old edits/ shape.

@@ -248,7 +248,6 @@ export function useChangePassword() {
   return useMutation({
     mutationFn: async (body: { current_password: string; new_password: string }) =>
       unwrapVoid(await api.PUT("/api/v1/auth/password", { body })),
-    onSuccess: () => toast.success("Password changed"),
     onError: showApiError,
   })
 }

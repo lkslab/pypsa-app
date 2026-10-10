@@ -11,8 +11,8 @@ import pytest
 from click.testing import CliRunner
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.services import runtime_settings
 from pypsa_app.manage import cli
 
 

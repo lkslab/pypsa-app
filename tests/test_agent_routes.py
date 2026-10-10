@@ -17,9 +17,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, object_session
 
-from agent.errors import ErrorCode
+from agent_contract.errors import ErrorCode
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
     workflow as agent_workflow_module,
@@ -27,6 +28,14 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.workdir import (
+    create_session_dir,
+    project_dir,
+    project_figure_dir,
+    read_report_file,
+    session_dir,
+)
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -45,6 +54,7 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
     TaskOwner,
+    TitleSource,
     User,
     UserRole,
     UserStatus,
@@ -60,36 +70,30 @@ from pypsa_app.backend.services.agent.artifacts import (
     write_artifact,
 )
 from pypsa_app.backend.services.agent.turn_open import open_spec
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     read_bundle,
-)
-from pypsa_app.backend.services.projects.workdir import (
-    create_session_dir,
-    project_dir,
-    project_figure_dir,
-    read_report_file,
-    session_dir,
 )
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     default_workflow_url,
     project_tag,
 )
-from pypsa_app.backend.services.record import write_network_record
-from pypsa_app.backend.services.report import create_report
+from pypsa_app.backend.services.reports.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import control, storage
+from pypsa_app.backend.services.runs.compute import CollectResult
+from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
-from runner.models import JobStatusResponse
+from runner.models import JobStatusResponse, TailResponse
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import mark_checkout
-from tests.helpers.networks import add_network
+from tests.helpers.networks import add_network, clashing_network_file
 from tests.helpers.prompts import LANDING_HEADING, STATE_EMPTY
 from tests.helpers.users import add_member, authenticate_as
 
@@ -175,6 +179,7 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
             return session.get(User, stranger.id)
 
     other_app = FastAPI()
+    install_exception_handlers(other_app)
     other_app.include_router(agent_router, prefix=AGENT_PREFIX)
     other_app.dependency_overrides[get_current_user_optional] = _override
     # Shares the primary app's turn registry: a live buffer is process-global
@@ -2369,9 +2374,20 @@ def _mock_client(
     it back.
     """
     client = Mock()
-    client.create.side_effect = lambda job_id, _spec: JobStatusResponse(
+    client.create.side_effect = lambda job_id, _spec, _keep: JobStatusResponse(
         job_id=job_id, state=state, exit_code=exit_code
     )
+    # monitor polls status and tails both streams before finalize pulls and
+    # writes the terminal, so all three need real responses from the mock.
+    client.status.side_effect = lambda job_id, _wd: JobStatusResponse(
+        job_id=job_id, state=state, exit_code=exit_code
+    )
+    client.tail.side_effect = lambda _job_id, _wd, stream, offset, limit=65536: (
+        TailResponse(
+            stream=stream, offset=offset, next_offset=offset, data="", exited=True
+        )
+    )
+    client.collect.return_value = CollectResult()
     monkeypatch.setattr(run_flow, "compute_backend_for", lambda _backend: client)
     return client
 
@@ -2801,7 +2817,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "status_reason": None,
         "error": None,
         "failed_job": None,
-        "overlay_files": [],
+        "staged_files": [],
         "failed_jobs": [],
         "running_jobs": [],
         "recent_jobs": [],
@@ -2848,7 +2864,7 @@ def test_agent_run_status_of_a_bundle_run_names_its_scenarios(
 ) -> None:
     """The results analyst reads every scenario of the run's submission with
     the network its manifest declares, as far as it exists on disk."""
-    from pypsa_app.backend.services.projects.workdir import (
+    from pypsa_app.backend.kernel.workdir import (
         submission_dir,
         submission_file_relpath,
     )
@@ -2964,7 +2980,10 @@ def test_agent_run_status_lists_every_failed_job_capped(
     )
     db.add(run)
     db.commit()
-    traceback = "x" * 9000 + "\nFileExistsError: [Errno 17] File exists"
+    traceback = (
+        "x" * (STATUS_TRACEBACK_MAX_CHARS + 1000)
+        + "\nFileExistsError: [Errno 17] File exists"
+    )
     db.add_all(
         RunJob(
             run_id=run.id,
@@ -2996,7 +3015,7 @@ def test_agent_run_status_lists_every_failed_job_capped(
     assert first["wildcards"] == {"clusters": 37}
     assert first["error_message"].startswith("FileExistsError")
     assert first["log_path"] == "logs/base_0.log"
-    assert len(first["traceback"]) == 8000
+    assert len(first["traceback"]) == STATUS_TRACEBACK_MAX_CHARS
     assert first["traceback"].endswith("FileExistsError: [Errno 17] File exists")
 
 
@@ -3211,6 +3230,27 @@ def test_agent_promote_creates_network_with_provenance(
     assert network.project_id == project.id
     assert network.source_run_id == run.id
     assert body["ref"] == f':network{{id="{network.id}"}}'
+    assert body["rename_note"] is None
+
+
+def test_agent_promote_tells_the_model_which_names_were_suffixed(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    clashing_network_file(project_dir(project) / "results" / "eur.nc")
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/promote",
+        json={"path": "results/eur.nc"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    assert r.json()["rename_note"] == (
+        "3 clashing names were suffixed with their component type: "
+        "Link 1, Load 1, Store 1."
+    )
 
 
 def _live_run_get(client: TestClient, token: str) -> httpx.Response:
@@ -3977,7 +4017,7 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
 def test_a_settled_specs_moves_the_session_to_the_pre_bundle_toolset(
     agent_client: TestClient, db: Session
 ) -> None:
-    from pypsa_app.backend.services.projects.workdir import create_session_dir
+    from pypsa_app.backend.kernel.workdir import create_session_dir
     from tests.test_referee_specs import GOOD_SPECS
 
     session_id, project = _session_with_project(db, _caller(db))
@@ -4746,3 +4786,34 @@ def test_a_session_from_the_playground_tile_is_bobs_with_the_tile(
     assert r.json()["study_type"] == "playground"
     session = db.get(AgentSession, uuid.UUID(r.json()["id"]))
     assert session.skills == ["playground"]
+
+
+def test_session_title_source_follows_how_the_name_was_set(
+    agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    pid = str(project.id)
+
+    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"project_id": pid})
+    default_id = uuid.UUID(r.json()["id"])
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "project_id": pid}
+    )
+    named_id = uuid.UUID(r.json()["id"])
+
+    db.expire_all()
+    assert db.get(AgentSession, default_id).title_source == TitleSource.DERIVED
+    assert db.get(AgentSession, named_id).title_source == TitleSource.USER
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{default_id}", json={"instructions": "x"}
+    )
+    db.expire_all()
+    assert db.get(AgentSession, default_id).title_source == TitleSource.DERIVED
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{default_id}", json={"name": "Renamed"}
+    )
+    assert r.status_code == 200
+    db.expire_all()
+    assert db.get(AgentSession, default_id).title_source == TitleSource.USER

@@ -32,16 +32,16 @@ from agent.artifact_tools import (
     specs_text,
 )
 from agent.context import TREE
-from agent.knowledge import (
+from agent.knowledge_tools import DEFAULT_MODEL, knowledge_root
+from agent.subagent import run_nested
+from agent.workdir import fetch_assumptions_catalogue, show_assumptions_impl
+from agent_contract.knowledge import (
     KnowledgeError,
     Model,
     load_carrier,
     load_topic,
     model_section,
 )
-from agent.knowledge_tools import DEFAULT_MODEL, knowledge_root
-from agent.subagent import run_nested
-from agent.workdir import fetch_assumptions_catalogue, show_assumptions_impl
 
 if TYPE_CHECKING:
     from pydantic_ai.usage import RunUsage

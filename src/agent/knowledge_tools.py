@@ -1,6 +1,6 @@
 """Retrieval tools over the assistant's knowledge base.
 
-`agent.knowledge` loads typed cards and `agent.projections` decides what of a
+`agent_contract.knowledge` loads typed cards and `agent.projections` decides what of a
 card the model is allowed to see. These tools are the thin layer between the
 two: find the turn's knowledge root, run one projection, and turn a loader
 failure into a retry. One card per call, never a top-k dump.
@@ -23,16 +23,17 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent import knowledge, projections
+from agent import projections
 from agent.deps import TurnDeps
-from agent.knowledge import (
+from agent.registry import RegistryError
+from agent_contract import knowledge
+from agent_contract.knowledge import (
     ALL_COUNTRIES,
     CarrierBook,
     Countries,
     KnowledgeError,
     Model,
 )
-from agent.registry import RegistryError
 
 knowledge_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

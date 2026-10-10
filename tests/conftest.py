@@ -4,6 +4,7 @@ import secrets
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID
 
 # Set before anything imports prefect, to keep its profile and result storage
@@ -18,27 +19,31 @@ import pytest
 import pytest_asyncio
 import sqlalchemy as sa
 from fastapi import APIRouter, FastAPI
+from limits.aio.storage import memory as limits_memory
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
-from agent import knowledge
+from agent_contract import knowledge
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.auth import oidc as oidc_module
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.record import write_network_record
-from pypsa_app.backend.services.report_runs import ReportRunRegistry
+from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from runner.settings import VmSettings
 from runner.vmhost import kvm_available
+
+# Shared workdir-store fixtures (workdir and promotion tests).
+pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
 
 # Repo root, used to resolve the default guest test image path below.
 _REPO_ROOT = Path(__file__).parent.parent
@@ -221,6 +226,17 @@ def _local_app_url(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _frozen_ratelimit_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the clock `limits`' MemoryStorage counts windows by mid-minute,
+    mid-hour and mid-day, so a test's burst of requests never straddles a
+    window boundary, where the sliding counter's weighting of the previous
+    window lets the N+1th request through."""
+    monkeypatch.setattr(
+        limits_memory, "time", SimpleNamespace(time=lambda: 1_800_000_030.0)
+    )
+
+
+@pytest.fixture(autouse=True)
 def _no_otel_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     """A developer shell with an OTLP endpoint set must not turn assistant
     trace export on inside the suite. The tracing tests inject their own
@@ -250,7 +266,12 @@ def _no_developer_dotenv():
 def _engine_params() -> list:
     params = [pytest.param("sqlite", id="sqlite")]
     if os.environ.get("TEST_POSTGRES_URL"):
-        params.append(pytest.param("postgres", id="postgres"))
+        # One shared database, so every postgres leg runs on a single xdist worker.
+        params.append(
+            pytest.param(
+                "postgres", id="postgres", marks=pytest.mark.xdist_group("postgres")
+            )
+        )
     else:
         params.append(
             pytest.param(
@@ -419,6 +440,19 @@ def _prefect_harness() -> Iterator[None]:
         ),
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _in_process_local_agent(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Serve the agent app in-process in local-mode lifespans instead of spawning it."""
+    import pypsa_app.backend.main as backend_main
+    from pypsa_app.backend.services.agent import endpoint
+    from tests.helpers.agent_asgi import start_asgi_agent, stop_asgi_agent
+
+    monkeypatch.setattr(backend_main, "start_local_agent", start_asgi_agent)
+    monkeypatch.setattr(backend_main, "stop_local_agent", stop_asgi_agent)
+    yield
+    endpoint.reset()
 
 
 @pytest.fixture(autouse=True)
@@ -594,19 +628,18 @@ async def microvm_runtime(
 ):
     """A started `MicroVMRuntime`, shared by the whole `kvm` session.
 
-    Imports `agent.vm` lazily so collecting this fixture never requires
+    Imports `runner.percall.vm` lazily so collecting this fixture never requires
     the `microvm` extra outside a `kvm`-marked test actually requesting it.
     `loop_scope="session"` keeps it on the same event loop as the tests in
-    `tests/test_agent_vm_executor.py` (which pins the same scope via its
+    `tests/runner/test_percall_vm_executor.py` (which pins the same scope via its
     own `pytestmark`); pytest-asyncio's default function-scoped loop would
     otherwise tear down between tests while this session-scoped fixture (and
     the VMs/locks it holds) is still alive.
     """
-    from agent.settings import AgentSettings
-    from agent.vm import MicroVMRuntime
+    from runner.percall.admission import VmAdmission
+    from runner.percall.vm import MicroVMRuntime
 
     pixi_cache_dir = tmp_path_factory.mktemp("pixi-cache")
-    settings = AgentSettings(exec_runtime="microvm", vm_admission_wait=1.0)
     vm = VmSettings(
         tool_cpus=1,
         tool_memory_mib=1024,
@@ -615,7 +648,7 @@ async def microvm_runtime(
         dryrun_cpus=1,
         dryrun_memory_mib=1024,
     )
-    runtime = MicroVMRuntime(settings, vm)
+    runtime = MicroVMRuntime(vm, VmAdmission(4, 2, 1.0))
     await runtime.start()
     yield runtime
     await runtime.stop()

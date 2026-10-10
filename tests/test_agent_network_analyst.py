@@ -31,7 +31,7 @@ from agent.network_analyst import (
     network_agent,
     run_network_analyst,
 )
-from agent.schemas import ProjectDirInfo
+from agent_contract.schemas import ProjectDirInfo
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 NETWORK_ID = "22222222-2222-2222-2222-222222222222"

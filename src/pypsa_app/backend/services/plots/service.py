@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast, get_args, get_o
 import pydantic
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.plots import all_kinds, get_kind
 from pypsa_app.backend.services.plots.base import (
     BatchErrorPayload,
@@ -31,9 +32,10 @@ from pypsa_app.backend.services.plots.base import (
     ResultsRequiredError,
 )
 from pypsa_app.backend.services.plots.cache import cached_render
-from pypsa_app.backend.services.record import record_sql
-from pypsa_app.backend.services.statistics.metrics import RESULT_OUTPUTS
-from pypsa_app.backend.services.statistics.support import require_flat_record
+from pypsa_app.backend.services.statistics.support import (
+    RESULT_OUTPUTS,
+    require_flat_record,
+)
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:

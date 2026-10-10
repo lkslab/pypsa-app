@@ -9,9 +9,9 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from agent.deps import TurnDeps
 from agent.policy_researcher import policy_agent
-from agent.schemas import KnowledgeConfig, ProjectDirInfo
 from agent.scope_tools import research_policy, scope_question
 from agent.scoper import ScopingBrief, scoper_agent
+from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
 from tests.helpers.agent import tool_names
 from tests.test_agent_scoper import BRIEF
 

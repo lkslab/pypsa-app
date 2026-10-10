@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
     has_workflow,
     project_dir,

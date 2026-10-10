@@ -11,8 +11,10 @@ from agent.context import (
     TREE,
     AgentSpec,
     ContextError,
+    check_skill_names,
     load_tree,
 )
+from agent_contract.skills import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
@@ -201,6 +203,11 @@ def test_packaged_tree_ships_the_study_and_the_playground_skills() -> None:
         TREE.skill("nope")
 
 
+def test_packaged_tree_system_teaches_the_rename_convention() -> None:
+    assert "`-<Type>` suffix" in TREE.system
+    assert "names never change" in TREE.system
+
+
 def test_packaged_tree_has_only_the_diagnostician_subagent() -> None:
     assert [s.name for s in TREE.subagents()] == ["diagnostician"]
 
@@ -234,15 +241,20 @@ def test_packaged_line_budget() -> None:
     assert total_lines < 250
 
 
-def test_contract_exports_the_skill_surface() -> None:
-    from agent import contract
+def test_packaged_tree_matches_the_contract_skill_names() -> None:
+    assert TREE.skill_names == SKILL_NAMES
+    assert STUDY_SKILL in SKILL_NAMES
+    assert LOAD_TOOL_NAME == "load_skill"
+    check_skill_names(TREE)
 
-    assert contract.STUDY_SKILL == "study"
-    assert contract.LOAD_TOOL_NAME == "load_skill"
-    assert contract.skill_names() == TREE.skill_names
-    assert "study" in contract.skill_names()
-    assert not hasattr(contract, "is_known_agent")
-    assert not hasattr(contract, "agent_options")
+
+def test_mismatched_tree_raises_naming_the_difference() -> None:
+    tree = load_tree(FIXTURES / "valid")
+    with pytest.raises(RuntimeError, match="study"):
+        check_skill_names(tree)
+
+
+def test_tree_has_no_dead_surface() -> None:
     assert not hasattr(TREE, "primaries")
 
 

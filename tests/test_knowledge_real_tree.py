@@ -10,9 +10,10 @@ from typing import get_args
 
 import pytest
 
-from agent import knowledge, registry
-from agent.knowledge import Model
+from agent import registry
 from agent.study_types import STUDY_TYPES
+from agent_contract import knowledge
+from agent_contract.knowledge import Model
 from pypsa_app.backend.settings import KNOWLEDGE_ROOT
 
 pytestmark = pytest.mark.knowledge

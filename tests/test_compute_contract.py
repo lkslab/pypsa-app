@@ -140,7 +140,7 @@ def test_create_then_status_reaches_exited_with_console_tail(
 ) -> None:
     backend = make_backend(lines=["line one", "line two"], sleep=0.2)
 
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     final = _wait_for_exit(backend, JOB_ID, str(workdir))
 
     assert final.exit_code == 0
@@ -155,11 +155,11 @@ def test_create_is_idempotent_no_second_wrapper_spawn(
     backend = make_backend(sleep=0.2)
     spec = JobCreate(workdir_path=str(workdir))
 
-    first = backend.create(JOB_ID, spec)
+    first = backend.create(JOB_ID, spec, [])
     run_sh = workdir / ".pypsa-app" / "runs" / JOB_ID / "run.sh"
     mtime = run_sh.stat().st_mtime
 
-    second = backend.create(JOB_ID, spec)
+    second = backend.create(JOB_ID, spec, [])
 
     assert second.job_id == first.job_id
     assert run_sh.stat().st_mtime == mtime
@@ -171,7 +171,7 @@ def test_events_tail_returns_the_fakes_lines_and_advances_offset(
     backend = make_backend(
         events_lines=[json.dumps({"event": "workflow_started"})], sleep=0.1
     )
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     _wait_for_exit(backend, JOB_ID, str(workdir))
 
     tail = backend.tail(JOB_ID, str(workdir), "events", 0)
@@ -194,7 +194,7 @@ def test_cancel_of_a_sleeping_job_ends_exited_with_no_exit_code(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=30.0)
-    status = backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    status = backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     assert status.state == "running"
 
     result = backend.cancel(JOB_ID, str(workdir))
@@ -207,7 +207,7 @@ def test_delete_removes_the_control_directory(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     _wait_for_exit(backend, JOB_ID, str(workdir))
 
     backend.delete(JOB_ID, str(workdir))
@@ -223,7 +223,7 @@ def test_collect_returns_an_empty_result_after_a_clean_run(
     finished run has nothing on the hub to conflict with, so it comes back
     empty here too."""
     backend = make_backend(sleep=0.1)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     _wait_for_exit(backend, JOB_ID, str(workdir))
 
     result = backend.collect(JOB_ID, str(workdir), None)
@@ -259,7 +259,7 @@ def test_create_with_invalid_job_id_raises_422(
     backend = make_backend()
 
     with pytest.raises(ComputeError) as exc:
-        backend.create("bad/job/id", JobCreate(workdir_path=str(workdir)))
+        backend.create("bad/job/id", JobCreate(workdir_path=str(workdir)), [])
     assert exc.value.status_code == 422
 
 
@@ -271,10 +271,10 @@ def test_create_while_a_sibling_run_is_still_running_reports_workdir_busy(
     `_map_errors` used to leave it unmapped, escaping as an unexpected
     error)."""
     backend = make_backend(sleep=30.0)
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
 
     with pytest.raises(ComputeError) as exc:
-        backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+        backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
 
     assert "Another run is still active in this project" in str(exc.value)
     backend.cancel(JOB_ID, str(workdir))
@@ -295,10 +295,10 @@ def test_local_create_while_a_sibling_run_is_still_running_raises_409(
         launch_timeout=5.0,
     )
     backend = LocalComputeBackend(ShellBackend(ProcessTransport(), config))
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
 
     with pytest.raises(ComputeError) as exc:
-        backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+        backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
 
     assert exc.value.status_code == 409
     assert exc.value.detail == "Another run is still active in this project"
@@ -323,7 +323,7 @@ def test_local_backend_serializes_concurrent_calls(
         launch_timeout=5.0,
     )
     backend = LocalComputeBackend(ShellBackend(ProcessTransport(), config))
-    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
 
     errors: list[BaseException] = []
 
@@ -342,3 +342,86 @@ def test_local_backend_serializes_concurrent_calls(
         thread.join()
 
     assert errors == []
+
+
+def _execution_root(backend: ComputeBackend, workdir: Path) -> Path:
+    """Where `read_workdir_tail` resolves: the mirror over ssh, else the workdir."""
+    if isinstance(backend, SlurmSshComputeBackend):
+        return Path(backend.mirror(str(workdir)))
+    return workdir
+
+
+def test_read_workdir_tail_returns_the_last_bytes_of_a_file(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    root = _execution_root(backend, workdir)
+    (root / "logs").mkdir(parents=True, exist_ok=True)
+    (root / "logs" / "rule.log").write_text("0123456789\nTraceback: boom\n")
+
+    assert (
+        backend.read_workdir_tail(str(workdir), "logs/rule.log", 15)
+        == ("\nTraceback: boom\n"[-15:])
+    )
+    assert backend.read_workdir_tail(str(workdir), "logs/rule.log", 4096) == (
+        "0123456789\nTraceback: boom\n"
+    )
+
+
+def test_read_workdir_tail_relative_and_in_root_absolute_paths_agree(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    root = _execution_root(backend, workdir)
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "a.log").write_text("hello")
+
+    relative = backend.read_workdir_tail(str(workdir), "a.log", 100)
+    absolute = backend.read_workdir_tail(str(workdir), str(root / "a.log"), 100)
+
+    assert relative == absolute == "hello"
+
+
+def test_read_workdir_tail_of_a_missing_file_is_none(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    assert backend.read_workdir_tail(str(workdir), "nope.log", 100) is None
+
+
+def test_read_workdir_tail_refuses_paths_leaving_the_root(
+    make_backend: Callable[..., ComputeBackend], workdir: Path, tmp_path: Path
+) -> None:
+    backend = make_backend()
+    root = _execution_root(backend, workdir)
+    root.mkdir(parents=True, exist_ok=True)
+    outside = root.parent / "secret.txt"
+    outside.write_text("secret")
+
+    assert backend.read_workdir_tail(str(workdir), "../secret.txt", 100) is None
+    assert backend.read_workdir_tail(str(workdir), "a/../../secret.txt", 100) is None
+    assert backend.read_workdir_tail(str(workdir), str(outside), 100) is None
+
+
+def test_read_workdir_tail_of_a_directory_is_none(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    root = _execution_root(backend, workdir)
+    (root / "logs" / "dir.log").mkdir(parents=True, exist_ok=True)
+
+    assert backend.read_workdir_tail(str(workdir), "logs/dir.log", 100) is None
+
+
+def test_workdir_relative_maps_in_root_paths_and_refuses_others(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend()
+    root = _execution_root(backend, workdir)
+
+    assert backend.workdir_relative(str(workdir), "logs/a.log") == "logs/a.log"
+    assert backend.workdir_relative(str(workdir), str(root / "logs/a.log")) == (
+        "logs/a.log"
+    )
+    assert backend.workdir_relative(str(workdir), "../a.log") is None
+    assert backend.workdir_relative(str(workdir), "/elsewhere/a.log") is None

@@ -9,9 +9,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.models import Network, Project, ProjectMember, ProjectRole, User
 from pypsa_app.backend.services.networks.sql import QueryError, check_readonly
-from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import mint_turn
 from tests.helpers.networks import sited_network

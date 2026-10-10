@@ -16,7 +16,8 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from agent.context import TREE
 from agent.loop import turn_events
 from agent.prompt import agent_text, study_text
-from agent.schemas import (
+from agent.tools import agent
+from agent_contract.schemas import (
     AppConfig,
     ExecConfig,
     KnowledgeConfig,
@@ -25,7 +26,6 @@ from agent.schemas import (
     Stage,
     TurnRequest,
 )
-from agent.tools import agent
 from tests.helpers.prompts import CHAT, STUDY, STUDY_CORE, STUDY_STAGES
 
 CONSULTANT = agent_text()
@@ -56,11 +56,13 @@ def _full_request(stage: Stage) -> TurnRequest:
         user_id="u1",
         prompt="hello",
         skills=["study"],
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",

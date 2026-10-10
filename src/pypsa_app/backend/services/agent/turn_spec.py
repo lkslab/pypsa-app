@@ -5,7 +5,7 @@ three thin callers) can build from a session alone, with no I/O beyond the
 one DB transaction that inserts the prompt/assistant row pair. ``build_turn_request``
 adds what the spec still lacks -- the resolved model and API key, a freshly
 minted turn token, the app's own base URL, the exec and knowledge blocks --
-and returns the typed ``agent.contract.TurnRequest`` the agent service's wire
+and returns the typed ``agent_contract.schemas.TurnRequest`` the agent service's wire
 contract defines. This module is a leaf. It must not import ``monitors``,
 ``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``,
 since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
@@ -19,11 +19,16 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from agent.contract import TurnRequest
-from pypsa_app.backend.models import Network, Project, User
-from pypsa_app.backend.services.agent.client import AgentServiceError
-from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
-from pypsa_app.backend.services.projects.workdir import live_run
+from agent_contract.schemas import TurnRequest
+from pypsa_app.backend.kernel.workdir import live_run
+from pypsa_app.backend.models import Project, User
+from pypsa_app.backend.services.agent.errors import AgentServiceError
+from pypsa_app.backend.services.agent.llm import (
+    allowed_models,
+    decision_model,
+    resolve_connection,
+)
+from pypsa_app.backend.services.networks.queries import list_project_networks
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings
@@ -112,6 +117,20 @@ def _model_block(model: str | None, db: Session) -> dict[str, Any]:
     }
 
 
+def _roles_block(model: str | None, db: Session) -> dict[str, dict[str, Any]]:
+    """The turn's role map: `chat`, plus `decision` when one is assigned.
+
+    Both ride the instance-wide connection. Roles left out fall back to chat
+    inside the agent package.
+    """
+    chat = _model_block(model, db)
+    roles = {"chat": {**chat, "kind": "chat"}}
+    decision = decision_model(db)
+    if decision:
+        roles["decision"] = {**chat, "model": decision, "kind": "decision"}
+    return roles
+
+
 def exec_payload() -> dict[str, Any] | None:
     """The turn payload's `exec` block, absent when exec is disabled instance-wide.
 
@@ -138,11 +157,9 @@ def project_networks_payload(
     Shared with the figure-regeneration flow, which needs the same list to
     hand a bundle's script its read-only record mounts.
     """
-    rows = db.query(Network).filter(Network.project_id == project_id).all()
     return [
         {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
-        for n in rows
-        if not n.record_missing
+        for n in list_project_networks(db, project_id)
     ]
 
 
@@ -234,7 +251,7 @@ def build_turn_request(
         skills=list(spec.skills),
         study_type=spec.study_type,
         monitors=spec.monitors,
-        model=_model_block(spec.model, db),
+        roles=_roles_block(spec.model, db),
         app={
             "base_url": resolve_app_url(),
             "turn_token": mint_turn_token(spec.user_id, spec.message_id),

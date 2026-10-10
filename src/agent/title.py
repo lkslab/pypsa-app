@@ -11,9 +11,10 @@ from typing import Literal
 from pydantic import BaseModel
 from pydantic_ai import Agent
 
+from agent import telemetry
 from agent.context import TREE
 from agent.llm import build_model
-from agent.schemas import ModelConfig
+from agent_contract.schemas import ModelConfig
 
 # Chars kept from each message before it reaches the model, a hard ceiling
 # so a long first exchange never blows the title prompt's budget.
@@ -75,7 +76,8 @@ async def generate_title(request: TitleRequest) -> str:
         f"<user>\n{user_text}\n</user>\n<assistant>\n{assistant_text}\n</assistant>"
     )
     agent = _AGENTS_BY_KIND[request.kind]
-    result = await agent.run(prompt, model=model)
+    with telemetry.role_span("title"):
+        result = await agent.run(prompt, model=model)
     output = result.output.strip()
     if "\n" in output:
         return ""

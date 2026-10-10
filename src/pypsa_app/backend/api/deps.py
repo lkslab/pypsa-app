@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
     ComputeBackendRow,
     Network,
@@ -26,7 +27,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.report_runs import ReportRunRegistry
+from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 
@@ -225,6 +226,15 @@ def load_network(db: Session, network_id: UUID) -> Network | None:
     ).first()
 
 
+def get_network_or_404(db: Session, network_id: UUID) -> Network:
+    """`load_network`, or a 404 for an unknown id."""
+    network = load_network(db, network_id)
+    if network is None:
+        msg = "Network not found"
+        raise NotFoundError(msg)
+    return network
+
+
 def require_network(
     minimum: ProjectRole = ProjectRole.VIEWER,
 ) -> Callable[..., Authorized[Network]]:
@@ -240,9 +250,7 @@ def require_network(
         db: Session = Depends(get_db),
         user: User = Depends(get_active_user),
     ) -> Authorized[Network]:
-        network = load_network(db, network_id)
-        if network is None:
-            raise HTTPException(404, "Network not found")
+        network = get_network_or_404(db, network_id)
         access = resolve_access(
             user,
             network.project,
@@ -277,6 +285,16 @@ def viewable_network(db: Session, user: User, network_id: UUID) -> Network | Non
     return network
 
 
+def get_viewable_network_or_404(db: Session, user: User, network_id: UUID) -> Network:
+    """`viewable_network`, or the same 404 whether it is missing or not the
+    caller's."""
+    network = viewable_network(db, user, network_id)
+    if network is None:
+        msg = "Network not found"
+        raise NotFoundError(msg)
+    return network
+
+
 def load_networks(
     db: Session,
     network_ids: list[str],
@@ -284,10 +302,10 @@ def load_networks(
 ) -> list[Network]:
     """Load networks by id, checking VIEWER on each one's project.
 
-    Raises 404 if any id is malformed, missing, or the caller lacks a role on
-    its project. A plain helper, not a dependency factory: the ids come from a
-    request body, not the path, so routes call it directly rather than
-    declaring it.
+    Returned in the order of `network_ids`. Raises 404 if any id is malformed,
+    missing, or the caller lacks a role on its project. A plain helper, not a
+    dependency factory: the ids come from a request body, not the path, so
+    routes call it directly rather than declaring it.
     """
     # SQLite's Uuid bind processor expects uuid.UUID, not str.
     try:
@@ -295,16 +313,18 @@ def load_networks(
     except ValueError as e:
         raise HTTPException(404, "One or more networks not found") from e
 
-    networks = list(
-        db.scalars(
+    by_id = {
+        network.id: network
+        for network in db.scalars(
             select(Network)
             .options(joinedload(Network.project).selectinload(Project.members))
             .where(Network.id.in_(uuids))
         ).all()
-    )
+    }
 
-    if len(networks) != len(network_ids):
+    if not all(uuid in by_id for uuid in uuids):
         raise HTTPException(404, "One or more networks not found")
+    networks = [by_id[uuid] for uuid in uuids]
 
     for network in networks:
         access = effective_role(
@@ -381,6 +401,15 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
     )
 
 
+def get_run_or_404(db: Session, run_id: UUID) -> Run:
+    """`load_run`, or a 404 for an unknown id."""
+    run = load_run(db, run_id)
+    if run is None:
+        msg = "Run not found"
+        raise NotFoundError(msg)
+    return run
+
+
 def require_run(
     minimum: ProjectRole = ProjectRole.VIEWER,
 ) -> Callable[..., Authorized[Run]]:
@@ -397,9 +426,7 @@ def require_run(
         db: Session = Depends(get_db),
         user: User = Depends(get_active_user),
     ) -> Authorized[Run]:
-        run = load_run(db, run_id)
-        if run is None:
-            raise HTTPException(404, "Run not found")
+        run = get_run_or_404(db, run_id)
         access = resolve_access(
             user, run.project, minimum, not_found="Run not found", request=request
         )

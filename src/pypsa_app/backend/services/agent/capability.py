@@ -24,7 +24,7 @@ def agent_capability(db: Session) -> AgentCapability:
     """The assistant's state and allowed models for this instance.
 
     `unavailable` means the instance has no agent service (server mode only,
-    local can always run in process). `unconfigured` means the service
+    local always spawns its own). `unconfigured` means the service
     exists but no usable model does. `ready` means a turn can start.
     """
     if not settings.is_local and not settings.agent_enabled:

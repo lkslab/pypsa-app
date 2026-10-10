@@ -9,7 +9,7 @@ instead: `agent/main.py` builds both and hands them to `build_runtime`.
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from agent.runtime import Runtime
+from runner.percall.runtime import Runtime
 
 _CATEGORY = "Agent service"
 
@@ -51,6 +51,14 @@ class AgentSettings(BaseSettings):
         ge=0,
         description=(
             "Seconds a tool call waits for a free VM admission slot before failing."
+        ),
+        json_schema_extra={"category": _CATEGORY},
+    )
+    parent_pid: int | None = Field(
+        default=None,
+        description=(
+            "Pid of the process that spawned the agent. Once set, the agent "
+            "exits when its parent changes, so it never outlives the api."
         ),
         json_schema_extra={"category": _CATEGORY},
     )

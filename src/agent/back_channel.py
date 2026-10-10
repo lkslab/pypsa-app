@@ -1,22 +1,23 @@
 """The one way an agent tool calls the app's back channel, and its error policy.
 
-A 422 raises `ModelRetry`, so the model fixes its arguments. A transport error
-or a 5xx is a failure, returned as an `{"error": ...}` result rather than
-raised, since a tool's default `retries=1` would otherwise fail the whole
-turn. A `workflow_not_ready` refusal becomes `workflow_not_ready`'s own
-result. Any other refusal returns its detail, or raises `BackChannelRefusal`
-for a caller that branches on it. A caller with a success-only side effect
-calls `send` and hands a `BackChannelError` to `error_result`.
+Every non-2xx comes back as an `{"error": ...}` result rather than raised,
+since a tool's default `retries=1` would otherwise fail the whole turn. A 422
+is a refusal like any other and returns its detail, so the model reads it and
+decides for itself whether to change its arguments. A transport error or a
+5xx is a failure, reported the same way. A `workflow_not_ready` refusal
+becomes `workflow_not_ready`'s own result. A refusal raises
+`BackChannelRefusal` instead for a caller that branches on it. A caller with
+a success-only side effect calls `send` and hands a `BackChannelError` to
+`error_result`.
 """
 
 from http import HTTPStatus
 from typing import Any
 
 import httpx
-from pydantic_ai import ModelRetry
 
 from agent.deps import TurnDeps, halt_turn, headers, json_dict
-from agent.errors import ErrorCode
+from agent_contract.errors import ErrorCode
 
 # The fixed name arm_monitor gives the workflow clone's own task monitor
 # (backchannel/workflow.py), so a not-ready site can pick it out of
@@ -27,14 +28,14 @@ _CODES = {code.value for code in ErrorCode}
 
 
 class BackChannelError(Exception):
-    """A back-channel call that did not answer 2xx, other than a 422."""
+    """A back-channel call that did not answer 2xx."""
 
     status: int | None = None
     code: ErrorCode | None = None
 
 
 class BackChannelRefusal(BackChannelError):  # noqa: N818 named for its pair
-    """A non-2xx answer the app meant, neither a 422 nor a 5xx."""
+    """A non-5xx answer the app meant, a 422 included."""
 
     def __init__(self, response: httpx.Response) -> None:
         self.status = response.status_code
@@ -66,8 +67,8 @@ def _detail(response: httpx.Response, body: dict[str, Any]) -> str:
 async def send(deps: TurnDeps, method: str, path: str, **kw: Any) -> httpx.Response:
     """Send one request to `/api/v1/agent{path}`, returning a 2xx response.
 
-    Raises `ModelRetry` on a 422, `BackChannelFailure` on a transport error
-    or a 5xx, and `BackChannelRefusal` on any other non-2xx.
+    Raises `BackChannelFailure` on a transport error or a 5xx, and
+    `BackChannelRefusal` on any other non-2xx.
     """
     url = f"{deps.app_base_url}/api/v1/agent{path}"
     try:
@@ -77,8 +78,6 @@ async def send(deps: TurnDeps, method: str, path: str, **kw: Any) -> httpx.Respo
         raise BackChannelFailure(msg) from e
     if response.is_success:
         return response
-    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-        raise ModelRetry(_detail(response, _body(response)))
     if response.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
         msg = f"{method} {path} failed: {_detail(response, _body(response))}"
         raise BackChannelFailure(msg)

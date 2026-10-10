@@ -5,13 +5,12 @@ machine, adopting a directory as a project and browsing the filesystem to find
 one. Server mode never mounts it.
 """
 
-import logging
 import posixpath
 from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, Form, Query, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import (
     FileResponse,
@@ -31,6 +30,13 @@ from pypsa_app.backend.api.deps import (
 from pypsa_app.backend.api.utils.streaming import (
     file_download_response,
     iter_upload_file,
+)
+from pypsa_app.backend.kernel.workdir import (
+    list_workdir,
+    project_figure_file_path,
+    project_figure_json_path,
+    resolve_workdir_file,
+    write_workdir_file,
 )
 from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.pagination import FilteredListParams
@@ -53,8 +59,9 @@ from pypsa_app.backend.schemas.project import (
     WorkflowStatusResponse,
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FigureBundleError,
+    FigureNotFoundError,
     list_bundles,
     require_regenerable,
 )
@@ -74,20 +81,13 @@ from pypsa_app.backend.services.projects.registry import (
     browse_directory,
     register_project_dir,
 )
-from pypsa_app.backend.services.projects.workdir import (
-    list_workdir,
-    project_figure_file_path,
-    project_figure_json_path,
-    resolve_workdir_file,
-    write_workdir_file,
-)
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     prepare_workflow_clone,
     project_tag,
     workflow_status,
 )
-from pypsa_app.backend.services.report_runs import ReportRunRegistry
+from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
@@ -98,7 +98,6 @@ from pypsa_app.backend.tasks import (
 
 router = APIRouter()
 local_router = APIRouter()
-logger = logging.getLogger(__name__)
 
 
 @router.get("/")
@@ -185,16 +184,8 @@ async def delete_project(
     forgets it, the rows go and nothing inside the directory is touched.
     """
     project = auth.model
-    project_id = project.id
     registered = project.path is not None
-    try:
-        await delete_project_cascade(project, db, registry, report_run_registry)
-    except Exception as exc:
-        # Deletes commit per object, so a failure leaves the project partly
-        # emptied. Undo only what is still pending and report the failure.
-        db.rollback()
-        logger.exception("Project delete failed", extra={"project_id": str(project_id)})
-        raise HTTPException(500, "Failed to delete project") from exc
+    await delete_project_cascade(project, db, registry, report_run_registry)
     return MessageResponse(
         message="Project unregistered" if registered else "Project deleted"
     )
@@ -338,7 +329,7 @@ def get_project_figure(
     """
     path = project_figure_json_path(auth.model, figure_id)
     if not path.is_file():
-        raise HTTPException(404, "Figure not found")
+        raise FigureNotFoundError
     return FileResponse(
         path,
         media_type="application/json",
@@ -358,7 +349,7 @@ def get_project_figure_meta(
     figure.json route above."""
     path = project_figure_file_path(auth.model, figure_id, "meta.json")
     if not path.is_file():
-        raise HTTPException(404, "Figure not found")
+        raise FigureNotFoundError
     return FileResponse(
         path,
         media_type="application/json",

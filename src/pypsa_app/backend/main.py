@@ -36,6 +36,7 @@ from pypsa_app.backend.api.routes import (
     projects,
     reports,
     runs,
+    statistics,
     tasks,
     version,
 )
@@ -51,10 +52,15 @@ from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.observability.metrics import build_registry, render
 from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
+from pypsa_app.backend.services.agent import endpoint
+from pypsa_app.backend.services.agent.local_process import (
+    start_local_agent,
+    stop_local_agent,
+)
 from pypsa_app.backend.services.agent.monitors import heal_half_claimed_monitors
 from pypsa_app.backend.services.agent.status import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.report_runs import (
+from pypsa_app.backend.services.reports.cell_runs import (
     ReportRunRegistry,
     mark_orphaned_report_runs,
 )
@@ -168,6 +174,17 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
         logger.info("No compute backends configured")
 
 
+async def _start_agent_endpoint(app: FastAPI, settings: Settings) -> None:
+    """Spawn the local agent (local mode) or point at the agent service."""
+    if settings.is_local:
+        # The backend signs turn tokens, so it mints the secret for its own child.
+        settings.agent_service_secret = secrets.token_urlsafe(32)
+        await start_local_agent(app)
+        logger.info("Local agent subprocess started")
+    elif settings.agent_service_url:
+        endpoint.configure(settings.agent_service_url)
+
+
 def _make_lifespan(
     settings: Settings,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
@@ -214,61 +231,55 @@ def _make_lifespan(
         if healed_reports:
             logger.info("Healed %d orphaned report run(s) to error", healed_reports)
 
-        if settings.is_local:
-            # The in-process agent signs its own turn tokens, so mint a secret
-            # for this process rather than sharing one across containers.
-            settings.agent_service_secret = secrets.token_urlsafe(32)
-            logger.info("In-process agent enabled")
+        try:
+            await _start_agent_endpoint(app, settings)
+            await _sync_backend_registry(app, settings)
 
-        await _sync_backend_registry(app, settings)
+            # An unreachable Prefect API must fail boot, or microvm runs go uncounted.
+            if not settings.is_local and settings.runs_enabled:
+                try:
+                    await ensure_run_limits(slots=settings.run_vm_slots)
+                except Exception as exc:
+                    msg = (
+                        "Prefect API unreachable, cannot create the run VM "
+                        "concurrency limits"
+                    )
+                    raise RuntimeError(msg) from exc
 
-        # acquire_run_slots' strict=True only enforces the limit once it
-        # exists, so an unreachable Prefect API must fail boot here instead of
-        # letting every microvm run through uncounted.
-        if not settings.is_local and settings.runs_enabled:
-            try:
-                await ensure_run_limits(slots=settings.run_vm_slots)
-            except Exception as exc:
-                msg = (
-                    "Prefect API unreachable, cannot create the run VM "
-                    "concurrency limits"
+            # Refuse to boot when the agent reports another runtime than configured.
+            await verify_agent_runtime(settings)
+
+            # Assistant monitors settle through this loop, so it runs without runs too.
+            tick_health = TickHealth()
+            app.state.tick_health = tick_health
+            app.state.metrics_registry = build_registry(tick_health)
+            app.state.tick_task = asyncio.create_task(
+                run_tick_loop(
+                    interval=settings.run_sync_interval,
+                    health=tick_health,
+                    turns=app.state.turns,
+                    reconcile=settings.runs_enabled,
                 )
-                raise RuntimeError(msg) from exc
-
-        # Refuses to boot on a mismatch between this process's own runtime
-        # setting and what the agent service itself reports (an unreachable
-        # agent only warns; see services/runs/spawners.py), the same RuntimeError
-        # idiom the rate-limit storage check above already uses.
-        await verify_agent_runtime(settings)
-
-        # One tick loop in both modes, always started. Assistant monitors
-        # (a workflow clone, not only a run) settle through it, so a
-        # deployment without compute backends still needs it. Only the run
-        # reconcile phase depends on runs being enabled.
-        tick_health = TickHealth()
-        app.state.tick_health = tick_health
-        app.state.metrics_registry = build_registry(tick_health)
-        app.state.tick_task = asyncio.create_task(
-            run_tick_loop(
-                interval=settings.run_sync_interval,
-                health=tick_health,
-                turns=app.state.turns,
-                reconcile=settings.runs_enabled,
             )
-        )
-        logger.info(
-            "Tick loop started, every %ss (runs %s)",
-            settings.run_sync_interval,
-            "enabled" if settings.runs_enabled else "disabled",
-        )
+            logger.info(
+                "Tick loop started, every %ss (runs %s)",
+                settings.run_sync_interval,
+                "enabled" if settings.runs_enabled else "disabled",
+            )
 
-        yield
+            yield
+        except BaseException:
+            if settings.is_local:
+                await stop_local_agent(app)
+            raise
 
         logger.info("Shutting down PyPSA Web App API")
         if app.state.tick_task is not None:
             app.state.tick_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await app.state.tick_task
+        if settings.is_local:
+            await stop_local_agent(app)
         get_engine().dispose()
         logger.info("Shutdown complete")
 
@@ -342,6 +353,9 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
         reports.router, prefix=f"{API_V1_PREFIX}/reports", tags=["reports"]
     )
     api.include_router(plots.router, prefix=f"{API_V1_PREFIX}/plots", tags=["plots"])
+    api.include_router(
+        statistics.router, prefix=f"{API_V1_PREFIX}/statistics", tags=["statistics"]
+    )
     api.include_router(
         version.router, prefix=f"{API_V1_PREFIX}/version", tags=["version"]
     )

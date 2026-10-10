@@ -14,9 +14,14 @@ import re
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import resolve_workdir_file
 from pypsa_app.backend.schemas.run import RunJobFailure
-from pypsa_app.backend.services.projects.workdir import resolve_workdir_file
-from pypsa_app.backend.services.runs.record import exception_line, failed_jobs_of
+from pypsa_app.backend.services.runs.job_logs import cause_line
+from pypsa_app.backend.services.runs.record import (
+    TAIL_HEADER,
+    exception_line,
+    failed_jobs_of,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -31,7 +36,7 @@ LOG_TAIL_MAX_CHARS = 1500
 # Read at most this much from the end of a job log, enough for the tail.
 _LOG_READ_WINDOW = LOG_TAIL_MAX_CHARS * 8
 STATUS_MAX_JOBS = 20
-STATUS_TRACEBACK_MAX_CHARS = 8000
+STATUS_TRACEBACK_MAX_CHARS = 16000
 
 # Matches traceback frames and `format_error`'s ` in file "F", line N` header,
 # so a Snakefile error without frames still points at its line.
@@ -45,6 +50,16 @@ def innermost_frame(traceback: str) -> str | None:
         return None
     file, line = frames[-1]
     return f"{file}:{line}"
+
+
+def failure_line(job: RunJob) -> str | None:
+    """The line naming why ``job`` failed, None when nothing explains it."""
+    traceback = job.traceback
+    if traceback is None:
+        return None
+    if traceback.startswith(TAIL_HEADER):
+        return cause_line(traceback)
+    return exception_line(traceback)
 
 
 def _job_label(job: RunJob) -> str:
@@ -83,7 +98,7 @@ def _unexplained_entry(project: Project, job: RunJob) -> str:
 def _group_entry(jobs: list[RunJob]) -> str:
     head = jobs[0]
     traceback = head.traceback or ""
-    text = f"{_job_label(head)}: {exception_line(traceback)}"
+    text = f"{_job_label(head)}: {failure_line(head)}"
     frame = innermost_frame(traceback)
     if frame is not None:
         text += f" @ {frame}"
@@ -97,7 +112,7 @@ def _entries(jobs: Sequence[RunJob]) -> list[list[RunJob]]:
     groups: dict[str, list[RunJob]] = {}
     entries: list[list[RunJob]] = []
     for job in jobs:
-        line = exception_line(job.traceback)
+        line = failure_line(job)
         if line is None:
             entries.append([job])
         elif line in groups:
@@ -117,7 +132,7 @@ def failed_jobs_block(project: Project, jobs: Sequence[RunJob]) -> str | None:
     for entry in entries[:BLOCK_MAX_LINES]:
         text = (
             _group_entry(entry)
-            if exception_line(entry[0].traceback) is not None
+            if failure_line(entry[0]) is not None
             else _unexplained_entry(project, entry[0])
         )
         lines.append(f"- {text}")

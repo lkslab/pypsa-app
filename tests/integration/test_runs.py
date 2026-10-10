@@ -127,8 +127,11 @@ def test_failing_run_reaches_a_failed_status(
     assert failed_job is not None, body
     assert failed_job["rule"] == "write_output", failed_job
     assert failed_job["error_message"], failed_job
-    # A shell exit pairs no traceback, so the event falls back to this log.
-    assert failed_job["traceback"] is None, failed_job
+    # A shell exit pairs no traceback, so the monitor tails the rule's log
+    # into the traceback instead, under a root-relative header.
+    traceback = failed_job["traceback"] or ""
+    assert "== tail of logs/write_output.log" in traceback, failed_job
+    assert "fixture workflow: failing on purpose" in traceback, failed_job
     assert failed_job["log_path"] == "logs/write_output.log", failed_job
     job_log = api.get(
         f"/api/v1/projects/{project['id']}/workdir/{failed_job['log_path']}",

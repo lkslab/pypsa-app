@@ -20,8 +20,13 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.record import RecordError, write_network_record
+from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.services.record import RecordError, record_sql
+from pypsa_app.backend.services.map.metrics import (
+    bus_energy_unit,
+    transmission_carriers,
+)
 from tests.helpers.networks import (
     sited_network,
     solved,
@@ -723,3 +728,33 @@ def test_capex_annuitizes_over_the_objective_weighting_not_another_column(
     annuity = rate / (1 - (1 + rate) ** -life)
     expected = store["e_nom_opt"] * store["overnight_cost"] * annuity * n.nyears
     assert capex == pytest.approx(expected, abs=1e-6)
+
+
+def _blank_values_network() -> pypsa.Network:
+    """AC buses of units "", "MWh_el" and a second real one, a link with no carrier."""
+    n = pypsa.Network()
+    n.add("Carrier", ["AC", "H2", "DC"])
+    n.add("Bus", "blank", carrier="AC", unit="")
+    n.add("Bus", "el", carrier="AC", unit="MWh_el")
+    n.add("Bus", "h0", carrier="H2", unit="MWh_H2")
+    n.add("Bus", "h1", carrier="H2", unit="kg")
+    n.add("Link", "named", bus0="blank", bus1="el", carrier="DC", p_nom=1.0)
+    n.add("Link", "unnamed", bus0="el", bus1="blank", p_nom=1.0)
+    return n
+
+
+def test_bus_energy_unit_ignores_blank_units(tmp_path: Path) -> None:
+    record = tmp_path / "record"
+    write_network_record(_blank_values_network(), record)
+    with record_sql(record) as sql:
+        assert bus_energy_unit(sql, "AC") == "MWh_el"
+        assert bus_energy_unit(sql, "H2") == "MWh"  # two real units: the default
+        assert bus_energy_unit(sql, "H2", default="x") == "x"
+        assert bus_energy_unit(sql, "absent") == "MWh"
+
+
+def test_transmission_carriers_leave_out_a_blank_carrier(tmp_path: Path) -> None:
+    record = tmp_path / "record"
+    write_network_record(_blank_values_network(), record)
+    with record_sql(record) as sql:
+        assert transmission_carriers(sql, "AC") == ["DC"]

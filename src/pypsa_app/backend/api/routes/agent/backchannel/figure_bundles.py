@@ -8,21 +8,18 @@ VM script runner is what runs it; an app-drawn bundle has none.
 """
 
 from typing import Annotated
-from uuid import UUID
 
-from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Form, UploadFile
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.api.routes.agent.backchannel.auth import (
+from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
     require_editor,
 )
-from pypsa_app.backend.models import Network
+from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.agent import (
     AgentDrawFigureRequest,
     AgentDrawnFigureResponse,
@@ -36,7 +33,7 @@ from pypsa_app.backend.schemas.figures import (
 )
 from pypsa_app.backend.services.agent.figure_draw import draw_and_store
 from pypsa_app.backend.services.agent.figure_templates import GUIDANCE
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FIGURE_JSON_MAX_BYTES,
     SCRIPT_MAX_CHARS,
     FigureMeta,
@@ -46,27 +43,9 @@ from pypsa_app.backend.services.figure_bundles import (
     read_bundle,
     replace_figure_json,
 )
+from pypsa_app.backend.services.networks.queries import resolve_figure_networks
 
 router = APIRouter()
-
-
-def _resolve_networks(
-    db: Session, project_id: UUID, network_ids: list[UUID]
-) -> list[UUID] | str:
-    """Every id must belong to the caller's project. An empty list is the
-    "custom" sentinel a script-authored figure with no source network uses."""
-    if not network_ids:
-        return "custom"
-    found = set(
-        db.scalars(
-            select(Network.id).where(
-                Network.id.in_(network_ids), Network.project_id == project_id
-            )
-        )
-    )
-    if any(nid not in found for nid in network_ids):
-        raise HTTPException(404, "Network not found")
-    return network_ids
 
 
 @router.post("/project-figures", status_code=201)
@@ -100,7 +79,7 @@ def create_project_figure_bundle(
                 for e in exc.errors(include_url=False)
             ]
         ) from exc
-    networks = _resolve_networks(db, context.project.id, body.networks)
+    networks = resolve_figure_networks(db, context.project.id, body.networks)
     figure_json = file.file.read(FIGURE_JSON_MAX_BYTES + 1)
     figure_id = create_bundle(
         context.project,

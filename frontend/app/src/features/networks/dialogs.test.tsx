@@ -388,7 +388,7 @@ describe("UploadNetworkDialog in local mode", () => {
       ]),
     )
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(toast.success).toHaveBeenCalledWith("2 networks imported")
+    expect(toast.success).toHaveBeenCalledWith("2 networks imported", { description: undefined })
   })
 
   it("sends an edited name, and a blank one blocks the import", async () => {

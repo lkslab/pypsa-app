@@ -34,6 +34,18 @@ from sqlalchemy.sql import false, func, text, true
 from pypsa_app.backend.database import Base
 
 
+def utcnow() -> datetime:
+    """Naive UTC, matching the TIMESTAMP WITHOUT TIME ZONE columns.
+
+    Stamped in Python rather than by the server, because a report's updated_at is
+    its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
+    second resolution — two saves in the same second would look like one. Also
+    Prefect's server import recompiles SQLite's ``func.now()`` with
+    literal-execute binds, which a multi-row flush cannot carry.
+    """
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
 def str_enum(enum_cls: type[enum.Enum], name: str) -> Enum:
     """Create SQLAlchemy Enum that stores enum values as native PostgreSQL enum."""
     return Enum(
@@ -74,18 +86,6 @@ class BackendType(enum.StrEnum):
     SLURM_SSH = "slurm-ssh"
 
 
-def utcnow() -> datetime:
-    """Naive UTC, matching the TIMESTAMP WITHOUT TIME ZONE columns.
-
-    Stamped in Python rather than by the server, because a report's updated_at is
-    its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
-    second resolution — two saves in the same second would look like one. Also
-    Prefect's server import recompiles SQLite's ``func.now()`` with
-    literal-execute binds, which a multi-row flush cannot carry.
-    """
-    return datetime.now(UTC).replace(tzinfo=None)
-
-
 class ComputeBackendRow(Base):
     """A registered compute backend (`local` or `slurm-ssh`).
 
@@ -108,8 +108,8 @@ class ComputeBackendRow(Base):
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )
-    # Python-side onupdate: Prefect's server overrides func.now() on SQLite with
-    # a literal_execute bind, which breaks a flush batching two row updates.
+    # Stamped in Python: Prefect compiles SQLite's now() with literal_execute
+    # params, which breaks the ORM's batched executemany UPDATE of two rows.
     updated_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now(), onupdate=utcnow
     )
@@ -239,6 +239,8 @@ class Network(Base):
     record_path: Mapped[str] = mapped_column(Text, unique=True, index=True)
     source_path: Mapped[str | None] = mapped_column(Text)
     record_size: Mapped[int | None] = mapped_column(BigInteger)
+    # Per-type counts of the names pypsa's loader suffixed, NULL when nothing clashed.
+    rename_note: Mapped[str | None] = mapped_column(Text)
 
     # Metadata from PyPSA Network
     name: Mapped[str | None] = mapped_column(String(255))
@@ -369,6 +371,19 @@ class Report(Base):
 DEFAULT_SESSION_NAME = "New session"
 
 
+class TitleSource(enum.StrEnum):
+    """Who last set an ``AgentSession``'s name, stored as a native enum.
+
+    DERIVED is the app's own naming (the default or the first message,
+    truncated), GENERATED a model-written title, USER an explicit name that
+    automatic titling never overwrites.
+    """
+
+    DERIVED = "derived"
+    GENERATED = "generated"
+    USER = "user"
+
+
 class AgentSession(Base):
     """One assistant conversation. Messages are the content, this is the handle."""
 
@@ -391,6 +406,14 @@ class AgentSession(Base):
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255), default=DEFAULT_SESSION_NAME)
+    title_source: Mapped[TitleSource] = mapped_column(
+        str_enum(TitleSource, "title_source"),
+        default=TitleSource.DERIVED,
+        server_default=TitleSource.DERIVED.value,
+        nullable=False,
+    )
+    # When a generated title was last written, null until one is.
+    title_set_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
     # Null means the instance default model.
     model: Mapped[str | None] = mapped_column(String(255), default=None)
     # Extra instructions folded into the agent's dynamic system prompt for this session.
@@ -813,6 +836,8 @@ class Run(Base):
     # backend allows. Meaningful only to a backend that pulls outputs back to
     # the hub on collect (see services/runs/compute). No-op elsewhere.
     pull: Mapped[Any | None] = mapped_column(JSON)
+    # The `keep` patterns of the workflow's pypsa-app.yaml, workdir-relative.
+    keep: Mapped[Any | None] = mapped_column(JSON)
     # The config file this run launched with. Deferred so list queries never
     # ship the text, and paired with a SQL-computed presence flag.
     config_snapshot: Mapped[str | None] = mapped_column(Text, deferred=True)
@@ -861,19 +886,6 @@ class Run(Base):
     jobs: Mapped[list["RunJob"]] = relationship(
         cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
     )
-
-    @property
-    def failed_job(self) -> "RunJob | None":
-        """The run's earliest failed job, over the already-loaded ``jobs``.
-
-        Delegates to ``record.failed_job_of`` rather than duplicating its
-        tie-break rule. Imported lazily: ``services/runs/record.py`` imports
-        this module at its own top level, so a top-level import back the
-        other way would be a cycle.
-        """
-        from pypsa_app.backend.services.runs import record  # noqa: PLC0415
-
-        return record.failed_job_of(self)
 
 
 class TaskOwner(Base):

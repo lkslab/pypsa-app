@@ -16,13 +16,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
-from pypsa_app.backend.models import Project, ProjectRole, User
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     PROJECT_FIGURES_DIR,
     ensure_app_dir,
     project_figure_dir,
     project_figure_json_path,
 )
+from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.utils.validation import InvalidPathError
 from tests.helpers.users import (
     add_member,

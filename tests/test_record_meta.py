@@ -14,16 +14,19 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.services.record import (
+from pypsa_app.backend.kernel.record import (
     CorruptRecordError,
+    open_record,
+    write_network_record,
+)
+from pypsa_app.backend.kernel.record_views import (
     PeriodWeighting,
     RecordMeta,
     ScenarioWeight,
-    open_record,
     record_meta,
     record_sql,
-    write_network_record,
 )
+from tests.helpers.networks import example_network
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -107,7 +110,7 @@ def test_two_period_network_yields_its_periods(tmp_path: Path) -> None:
 
 
 def test_stochastic_example_yields_scenarios(tmp_path: Path) -> None:
-    n = pypsa.examples.stochastic_network()
+    n = example_network("stochastic_network")
     path = _record(n, tmp_path)
 
     meta = record_meta(path)

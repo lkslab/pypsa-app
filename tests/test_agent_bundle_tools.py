@@ -13,11 +13,10 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from pydantic_ai import ModelRetry
 
 from agent import bundle_tools, tools
 from agent.deps import TurnDeps
-from agent.schemas import ProjectDirInfo
+from agent_contract.schemas import ProjectDirInfo
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 
@@ -44,7 +43,7 @@ SUCCESS_BODY = {
         "unshared_keys": [],
     },
     "manifest_path": "runs/1/manifest.json",
-    "overlay_files": [],
+    "staged_files": [],
     "monitor_id": "mon-1",
 }
 
@@ -124,17 +123,18 @@ async def test_submit_bundle_success_hides_every_tool(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_submit_bundle_422_raises_model_retry_with_detail(
+async def test_submit_bundle_422_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
     respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            422, json={"detail": "bundle.yaml: [FAIL] overlay-registered-project"}
+            422, json={"detail": "bundle.yaml: [FAIL] core-file-change"}
         )
     )
 
-    with pytest.raises(ModelRetry, match="overlay-registered-project"):
-        await bundle_tools.submit_bundle_impl(deps)
+    result = await bundle_tools.submit_bundle_impl(deps)
+
+    assert result == {"error": "bundle.yaml: [FAIL] core-file-change"}
 
 
 @respx.mock
@@ -165,7 +165,7 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
     from pydantic_ai.models.function import AgentInfo, FunctionModel
 
     from agent.loop import turn_events
-    from agent.schemas import AppConfig, ModelConfig, TurnRequest
+    from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
 
     received: list[list] = []
 
@@ -178,11 +178,13 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
         message_id="m1",
         user_id="u1",
         prompt="submit the bundle",
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
         skills={"study"},

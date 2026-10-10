@@ -22,15 +22,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
-from agent.errors import ErrorCode
+from agent_contract.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import BackendType, ComputeBackendRow, Project
 from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.projects.workflow import (
     WorkflowRequestError,
     clone_workflow,

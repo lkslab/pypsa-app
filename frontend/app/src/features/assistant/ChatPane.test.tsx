@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { keys } from "@/lib/api/queries"
 import { Confirmation } from "./ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth-provider"
+import { clearChatDraft, sessionDraftKey } from "@/stores/chat-drafts"
 import { useTabStore } from "@/stores/tabs"
 import type { components } from "@/lib/api/schema"
 import {
@@ -48,6 +49,8 @@ afterEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
   restoreClipboard?.()
   restoreClipboard = undefined
+  // The draft stash outlives the pane, so tests sharing session s1 must not inherit text.
+  clearChatDraft(sessionDraftKey("s1"))
   // The monitor card persists its collapse toggle per session, so a test that
   // collapses it must not leave the key set for the next one.
   localStorage.clear()
@@ -156,7 +159,7 @@ const setup = ({
       </AuthProvider>
     </Wrapper>,
   )
-  return { client, view }
+  return { client, view, Wrapper }
 }
 
 describe("ChatPane", () => {
@@ -452,26 +455,24 @@ describe("ChatPane tool calls", () => {
 const streamingMessage = assistantMessage({ id: "m2", status: "streaming" })
 
 describe("ChatPane live turn", () => {
-  const roller = () => screen.getByRole("status", { name: "Thinking" }).lastElementChild!
+  const logo = () => document.querySelector('[data-slot="thinking-logo"]')!
 
-  it("rolls the logo until the turn has something to show, then lands it", async () => {
+  it("pulses the logo until the turn has something to show, then spins it once", async () => {
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
 
     act(() => ScriptedEventSource.instances[0].emit("text-delta", { delta: "Two networks." }))
-    // The text never waits for the landing.
+    // The text and the spin start together.
     expect(await screen.findByText("Two networks.")).toBeTruthy()
-    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
-
-    fireEvent.animationEnd(roller())
-    fireEvent.animationIteration(roller())
-    expect(roller().className).toContain("animate-thinking-landing")
-    fireEvent.animationEnd(roller())
     expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
+    expect(logo()).toHaveClass("animate-logo-spin")
+
+    fireEvent.animationEnd(logo())
+    expect(logo()).not.toHaveClass("animate-logo-spin")
   })
 
-  it("finishes the landing after the turn hands over to its persisted row", async () => {
+  it("finishes the spin after the turn hands over to its persisted row", async () => {
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
 
@@ -489,15 +490,13 @@ describe("ChatPane live turn", () => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     })
 
-    // Still mid-roll, a remount would have snapped it to rest.
-    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
-    fireEvent.animationEnd(roller())
-    fireEvent.animationIteration(roller())
-    fireEvent.animationEnd(roller())
-    expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
+    // Still mid-spin, a remount would have snapped it to rest.
+    expect(logo()).toHaveClass("animate-logo-spin")
+    fireEvent.animationEnd(logo())
+    expect(logo()).not.toHaveClass("animate-logo-spin")
   })
 
-  it("keeps rolling through tool calls alone", async () => {
+  it("keeps pulsing through tool calls alone", async () => {
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
 
@@ -505,10 +504,9 @@ describe("ChatPane live turn", () => {
       ScriptedEventSource.instances[0].emit("tool-call", { id: "t1", name: "list_networks", args: {} }),
     )
     await screen.findByText("Tools used (1)")
-    fireEvent.animationEnd(roller())
-    expect(roller().className).toContain("animate-thinking-loop")
-    fireEvent.animationIteration(roller())
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
+    expect(document.querySelector('[data-slot="thinking-pulse"]')).not.toBeNull()
+    expect(logo()).not.toHaveClass("animate-logo-spin")
   })
 
   it("offers a stop control while streaming and cancels the session with it", async () => {
@@ -1378,6 +1376,105 @@ describe("ChatPane conversation", () => {
     expect(screen.getByPlaceholderText(/ask/i)).toBeTruthy()
     expect(screen.queryByRole("heading", { name: "Where would you like to start?" })).toBeNull()
     expect(screen.queryByRole("link", { name: "Browse networks" })).toBeNull()
+  })
+})
+
+describe("ChatPane draft stash", () => {
+  // The stash is module-level, so each test owns its session ids.
+  const mount = (prefix: string) => {
+    for (const id of [`${prefix}-a`, `${prefix}-b`]) {
+      http.route(`/api/v1/agent/sessions/${id}`, session({ id }), 200)
+      http.route(`/api/v1/agent/sessions/${id}/messages`, [], 200)
+    }
+    http.route("/api/v1/version/", VERSION)
+    http.route("/api/v1/auth/me", ME)
+    const Wrapper = wrapper(testQueryClient())
+    const ui = (id: string) => (
+      <Wrapper>
+        <AuthProvider>
+          <ChatPane key={id} sessionId={id} projectId="p1" />
+        </AuthProvider>
+      </Wrapper>
+    )
+    const view = render(ui(`${prefix}-a`))
+    return { view, ui, a: `${prefix}-a`, b: `${prefix}-b` }
+  }
+
+  it("restores the draft after switching to another session and back", async () => {
+    const { view, ui, a, b } = mount("draft-switch")
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "Half a thought")
+
+    view.rerender(ui(b))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("")
+
+    view.rerender(ui(a))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Half a thought")
+  })
+
+  it("clears the draft on a send that lands", async () => {
+    const { view, ui, a } = mount("draft-sent")
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ message_id: "m9" })
+    await userEvent.type(box, "Sent text")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(box).toHaveValue(""))
+
+    view.unmount()
+    render(ui(a))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("")
+  })
+
+  it("clears the draft when the pane unmounts before the send lands", async () => {
+    const { view, ui, a } = mount("draft-midflight")
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ message_id: "m9" })
+    await userEvent.type(box, "In flight")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    view.unmount()
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path.endsWith(`${a}/messages`)),
+      ).toBe(true),
+    )
+
+    render(ui(a))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("")
+  })
+
+  it("keeps the draft across a remount when the send is rejected", async () => {
+    const { view, ui, a } = mount("draft-rejected")
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ detail: "A turn is already running" }, 409)
+    await userEvent.type(box, "Not sent")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path.endsWith(`${a}/messages`)),
+      ).toBe(true),
+    )
+
+    view.unmount()
+    render(ui(a))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Not sent")
+  })
+})
+
+describe("ChatPane composer focus", () => {
+  it("focuses the composer when fill flips on for an already-mounted pane", async () => {
+    const { view, Wrapper } = setup({ fill: false })
+    const box = await screen.findByPlaceholderText(/ask/i)
+    expect(document.activeElement).not.toBe(box)
+    view.rerender(
+      <Wrapper>
+        <AuthProvider>
+          <ChatPane sessionId="s1" projectId="p1" fill />
+        </AuthProvider>
+      </Wrapper>,
+    )
+    await waitFor(() => expect(document.activeElement).toBe(box))
   })
 })
 

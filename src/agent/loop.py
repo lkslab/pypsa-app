@@ -1,9 +1,8 @@
 """Translate one PydanticAI run into the turn event protocol.
 
-`turn_events` yields `(event, data)` pairs so an in-process caller (local mode)
-can consume them as they are produced; `turn_sse` frames the same stream as SSE
-for the HTTP service. An ASGI-transport hop would buffer the whole body, so the
-in-process path must never go through the HTTP app.
+`turn_events` yields `(event, data)` pairs as they are produced; `turn_sse`
+frames the same stream as SSE for the agent's HTTP app, the one path the
+backend reaches it by in both modes.
 """
 
 import asyncio
@@ -36,15 +35,16 @@ from agent.events import (
     stream_nodes,
     usage_event,
 )
-from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
-from agent.schemas import (
+from agent.tools import TOOL_CALL_BUDGET, agent
+from agent_contract.schemas import (
     HistoryEntry,
     RecordedEntry,
     TextEntry,
     TurnRequest,
+    role_config,
 )
-from agent.tools import TOOL_CALL_BUDGET, agent
+from runner.percall.executor import Executor, LocalExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +144,7 @@ def _turn_deps(
         backends=request.backends,
         local_mode=request.local_mode,
         executor=executor or LocalExecutor(),
+        roles=request.roles,
     )
 
 
@@ -167,16 +168,16 @@ async def turn_events(
 
     Building the model from the per-turn config runs inside the try along with the
     run itself, so a bad config (e.g. no API key) becomes an `error` event instead of
-    an unhandled exception on the stream. `executor` is the seam the HTTP service
-    injects a runtime-built executor through; local mode leaves it unset, which
-    defaults to the in-process `LocalExecutor`.
+    an unhandled exception on the stream. `executor` is the seam the agent's
+    HTTP app injects its runtime-built executor through; left unset (tests,
+    evals), it defaults to the in-process `LocalExecutor`.
     """
     telemetry.configure()
     with telemetry.turn_span(request.session_id, request.message_id) as span:
         async with httpx.AsyncClient(timeout=30.0) as http:
             deps = _turn_deps(request, http, executor)
             try:
-                model = build_model(request.model)
+                model = build_model(role_config(request.roles, "chat"))
                 deps.model = model
                 history = _to_history(request.history)
                 budget_message: str | None = None

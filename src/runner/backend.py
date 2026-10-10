@@ -18,6 +18,7 @@ from runner import control
 from runner.caching import storage_prefix_path
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.transports.process import ProcessTransport
 from runner.vmhost import host_memory_mib
 from runner.wrapper import build_wrapper_script
@@ -160,6 +161,16 @@ class ShellBackend:
         git_sha = sha_result.stdout.strip()
         git_dirty = any(line.strip() for line in status_result.stdout.splitlines())
 
+        try:
+            snakemake_args = render(
+                merge(
+                    parse(self._config.default_snakemake_args),
+                    parse(spec.snakemake_args),
+                )
+            )
+        except SnakemakeArgsError as exc:
+            raise LaunchError(str(exc)) from exc
+
         await self._transport.write_file(
             str(control.control_file(workdir, job_id, control.GIT_FILE)),
             json.dumps({"sha": git_sha, "dirty": git_dirty}),
@@ -177,10 +188,7 @@ class ShellBackend:
             pixi_path=self._config.pixi_path,
             control_dir=control_dir,
             configfile=spec.configfile,
-            snakemake_args=[
-                *self._config.default_snakemake_args,
-                *(spec.snakemake_args or []),
-            ],
+            snakemake_args=snakemake_args,
             job_id=job_id,
             cache_dir=self._config.cache_dir,
         )

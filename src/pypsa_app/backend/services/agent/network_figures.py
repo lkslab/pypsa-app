@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.kernel.record_views import has_results
 from pypsa_app.backend.services.agent.figure_draw import draw_and_store
 from pypsa_app.backend.services.agent.network_charts import (
     ChartDataError,
@@ -32,8 +33,7 @@ from pypsa_app.backend.services.agent.network_charts import (
     energy_flows_data,
 )
 from pypsa_app.backend.services.agent.network_data import project_network
-from pypsa_app.backend.services.figure_bundles import figure_directive
-from pypsa_app.backend.services.record import has_results
+from pypsa_app.backend.services.figures.bundles import figure_directive
 
 if TYPE_CHECKING:
     import uuid

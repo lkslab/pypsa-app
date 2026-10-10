@@ -126,7 +126,7 @@ class RunJobFailure(BaseModel):
     """Summary of a run's earliest failed job, surfaced on ``RunResponse``.
 
     ``from_attributes`` so it validates straight off a ``RunJob`` ORM row
-    (``Run.failed_job``'s return type), field-for-field the same names as
+    (``record.failed_job_of``'s return type), field-for-field the same names as
     ``RunJobResponse``.
     """
 
@@ -195,6 +195,7 @@ class RunResponse(RunSummary):
 
     snakemake_args: list[str] | None = None
     pull: list[str] | None = None
+    keep: list[str] = []
     callback_url: str | None = None
     networks: list[RunNetworkSummary] = []
     # The workflow-level failure message, null unless the run's `error` event fired.

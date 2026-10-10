@@ -34,6 +34,8 @@ from pydantic_ai.agent import InstrumentationSettings
 TURN_SPAN_NAME = "turn"
 ATTR_SESSION_ID = "pypsa_app.session_id"
 ATTR_MESSAGE_ID = "pypsa_app.message_id"
+ATTR_ROLE = "pypsa_app.role"
+ATTR_DECISION_COST = "pypsa_app.decision_cost"
 TRACER_NAME = "pypsa_app.agent"
 
 _DEFAULT_SERVICE_NAME = "pypsa-app"
@@ -112,8 +114,18 @@ def turn_span(session_id: str, message_id: str) -> AbstractContextManager[Span]:
     attributes: dict[str, str] = {
         ATTR_SESSION_ID: session_id,
         ATTR_MESSAGE_ID: message_id,
+        ATTR_ROLE: "chat",
     }
     return tracer.start_as_current_span(TURN_SPAN_NAME, attributes=attributes)
+
+
+def role_span(role: str) -> AbstractContextManager[Span]:
+    """A span for one non-turn model call tagged with its role, or a no-op
+    when tracing is off (same shape as `turn_span`)."""
+    if _state.provider is None:
+        return contextlib.nullcontext(trace.INVALID_SPAN)
+    tracer = _state.provider.get_tracer(TRACER_NAME)
+    return tracer.start_as_current_span(role, attributes={ATTR_ROLE: role})
 
 
 def reset() -> None:

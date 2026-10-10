@@ -23,8 +23,8 @@ from pypsa_app.backend.schemas.statistics import (
     MAX_BATCH_SPECS,
 )
 from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
-from pypsa_app.backend.services.refs import network_ref, report_ref, run_ref
 from pypsa_app.backend.utils.allowlists import StatisticName
+from pypsa_app.backend.utils.refs import network_ref, report_ref, run_ref
 
 
 class TextPart(BaseModel):
@@ -396,15 +396,14 @@ class AgentSharedResources(BaseModel):
     unshared_keys: list[str] = Field(default_factory=list)
 
 
-class AgentOverlayFile(BaseModel):
-    """One file a submission stitches onto the checkout: a method payload's
+class AgentStagedFile(BaseModel):
+    """One file a submission stages in its own directory: a method payload's
     rule or script, or the bundle's own code, rule or data change."""
 
-    # Workdir-relative.
+    # Relative to the submission's staging directory.
     path: str
-    # "added" when the pinned commit has no such file, "modified" when it
-    # replaces one.
-    mode: str
+    # What the file is for (rule, script, data, ...).
+    role: str
     # "methods/<id>/payload" or the bundle address of the change.
     origin: str
 
@@ -464,9 +463,9 @@ class AgentRunStatusResponse(BaseModel):
     configfile: str | None = None
     scenarios_file: str | None = None
     shared_resources: AgentSharedResources | None = None
-    # The files the submission stitched onto the checkout; empty for a
+    # The files the submission staged in its directory; empty for a
     # config-only submission and for any other run.
-    overlay_files: list[AgentOverlayFile] = Field(default_factory=list)
+    staged_files: list[AgentStagedFile] = Field(default_factory=list)
     # Set only when a forced terminal fires, null for a run that ended
     # through its own natural report.
     status_reason: str | None = None
@@ -495,6 +494,7 @@ class AgentRunStatusResponse(BaseModel):
 class AgentNetworkPromotedResponse(BaseModel):
     network_id: UUID
     name: str
+    rename_note: str | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -895,7 +895,7 @@ class AgentBundleSubmitResponse(BaseModel):
     targets: list[str]
     shared_resources: AgentSharedResources
     manifest_path: str
-    overlay_files: list[AgentOverlayFile] = Field(default_factory=list)
+    staged_files: list[AgentStagedFile] = Field(default_factory=list)
     # The run monitor armed on the dispatched run, which wakes the session.
     monitor_id: UUID
 
@@ -932,5 +932,5 @@ class AgentBundlePreviewResponse(BaseModel):
     verify: dict[str, list[AgentVerifyPath]] = Field(default_factory=dict)
     shared_resources: AgentSharedResources | None = None
     snakemake_args: list[str] = Field(default_factory=list)
-    # The files submit would stitch onto the checkout before dispatching.
-    overlay_files: list[AgentOverlayFile] = Field(default_factory=list)
+    # The files submit would stage in the submission directory.
+    staged_files: list[AgentStagedFile] = Field(default_factory=list)

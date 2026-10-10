@@ -3,8 +3,9 @@
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.context import LOAD_TOOL_NAME, TREE
+from agent.context import TREE
 from agent.deps import TurnDeps
+from agent_contract.skills import LOAD_TOOL_NAME
 
 skill_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

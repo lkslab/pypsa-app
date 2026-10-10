@@ -83,6 +83,8 @@ class RulePayload(_Strict):
 class DataPayload(_Strict):
     target: str
     source: str
+    # The dotted config key the fold points at the staged file.
+    key: str | None = None
 
 
 class ConfigChange(_Strict):
@@ -215,8 +217,9 @@ def is_run_key(key: str) -> bool:
     """Whether a dotted config key lands in pypsa-eur's `run:` block, which
     the harness owns: `run.name` lists the submission's scenarios,
     `run.scenarios` points at the scenarios file the fold writes, and
-    `run.shared_resources` is the harness's sharing decision."""
-    return key == "run" or key.startswith("run.")
+    `run.shared_resources` is the harness's sharing decision. `custom_rules`
+    is harness-owned too: it lists the staged rule files."""
+    return key in ("run", "custom_rules") or key.startswith(("run.", "custom_rules."))
 
 
 # Keys pypsa-eur fixes for a whole submission: the DAG and its collection
@@ -314,6 +317,13 @@ def _check_cross_field(bundle: Bundle, verdict: Verdict) -> None:
             if isinstance(change, ConfigChange) and is_run_key(change.payload.key):
                 verdict.fail("run-key-reserved", _run_key_msg(addr, change))
 
+            if (
+                isinstance(change, DataChange)
+                and change.payload.key is not None
+                and is_run_key(change.payload.key)
+            ):
+                verdict.fail("run-key-reserved", _run_key_msg(addr, change))
+
             if isinstance(change, (CodeChange, RuleChange)):
                 touched = change.payload.file
                 prior = file_history.get(touched, [])
@@ -331,11 +341,10 @@ def _check_cross_field(bundle: Bundle, verdict: Verdict) -> None:
         _check_scenarios(iteration, verdict)
 
 
-def _run_key_msg(addr: str, change: ConfigChange) -> str:
+def _run_key_msg(addr: str, change: ConfigChange | DataChange) -> str:
     return (
         f"{addr}: '{change.payload.key}' is set by the harness for the "
-        "submission (run.name, run.scenarios, run.shared_resources), never by "
-        "a bundle"
+        "submission (run.*, custom_rules), never by a bundle"
     )
 
 

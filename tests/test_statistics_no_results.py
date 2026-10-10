@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.networks.statistics import (
     NoResultsError,
     get_statistics,
     get_statistics_batch,
 )
-from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import settings
 from tests.helpers.networks import dispatch_network, solved
 

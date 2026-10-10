@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createAgentSession, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
+import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { NewChatComposer } from "./NewChatComposer"
 import { STUDY_TYPES } from "./study-types"
@@ -63,6 +64,7 @@ function focusReportTab(reportId: string) {
 const createProjectMutateAsync = vi.fn()
 
 beforeEach(() => {
+  useDialogStore.setState({ open: null })
   agentModels = ["model-a", "model-b"]
   canConfigureModels = false
   deploymentMode = "server"
@@ -104,12 +106,14 @@ describe("NewChatComposer", () => {
     expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute("href", "/admin/models")
   })
 
-  it("points a local-mode user to Settings, and anyone else to an admin", () => {
+  it("points a local-mode user to Settings, and anyone else to an admin", async () => {
     agent = "unconfigured"
     deploymentMode = "local"
     canConfigureModels = true
     const { unmount } = renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
-    expect(screen.getByRole("link", { name: "Manage models" })).toHaveAttribute("href", "/settings")
+    expect(screen.queryByRole("link", { name: "Manage models" })).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Manage models" }))
+    expect(useDialogStore.getState().open).toEqual({ kind: "settings", section: "assistant-model" })
     unmount()
 
     deploymentMode = "server"
@@ -252,6 +256,52 @@ describe("NewChatComposer", () => {
       "href",
       "/admin/models",
     )
+  })
+})
+
+describe("NewChatComposer draft stash", () => {
+  // The stash is module-level, so each test owns its project ids.
+  it("keeps a draft per project across a switch and back", async () => {
+    const onStarted = vi.fn()
+    const view = renderComposer({ projectId: "dp-a", onStarted })
+    await userEvent.type(screen.getByPlaceholderText(/ask/i), "For project A")
+
+    view.rerender(
+      <MemoryRouter>
+        <NewChatComposer key="dp-b" projectId="dp-b" onStarted={onStarted} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("")
+
+    view.rerender(
+      <MemoryRouter>
+        <NewChatComposer key="dp-a" projectId="dp-a" onStarted={onStarted} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("For project A")
+  })
+
+  it("clears the draft once the session is created", async () => {
+    const view = renderComposer({ projectId: "dp-sent", onStarted: vi.fn() })
+    await userEvent.type(screen.getByPlaceholderText(/ask/i), "Goes out")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(created).toHaveBeenCalled())
+    view.unmount()
+
+    renderComposer({ projectId: "dp-sent", onStarted: vi.fn() })
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("")
+  })
+
+  it("keeps the draft when the create fails", async () => {
+    created.mockRejectedValueOnce(new Error("boom"))
+    const view = renderComposer({ projectId: "dp-fail", onStarted: vi.fn() })
+    await userEvent.type(screen.getByPlaceholderText(/ask/i), "Retry me")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(errored).toHaveBeenCalled())
+    view.unmount()
+
+    renderComposer({ projectId: "dp-fail", onStarted: vi.fn() })
+    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue("Retry me")
   })
 })
 

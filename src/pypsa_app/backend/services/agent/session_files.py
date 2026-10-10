@@ -2,8 +2,8 @@
 
 A bundle's `data` change replaces a model input wholesale with a file the
 Runner wrote, named under `source` relative to the session's `files/` dir
-(`project_workdir.session_files_dir`). The overlay copies it onto the
-change's `target` when the submission is applied. Plain text only, capped
+(`project_workdir.session_files_dir`). The submission stages it at the
+change's `target` under its own directory. Plain text only, capped
 by `agent_session_file_max_bytes`; the path rules are
 `project_workdir.session_file_path`'s.
 """
@@ -14,7 +14,7 @@ import os
 from typing import TYPE_CHECKING, NamedTuple
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     session_file_path,
     session_files_dir,
 )

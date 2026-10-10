@@ -80,7 +80,13 @@ repos:
     entry: uv run python scripts/generate_architecture_docs.py
     language: system
     pass_filenames: false
-    files: ^(src/(pypsa_app|agent|runner)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|scripts/generate_architecture_docs\.py)$
+    files: ^(src/(pypsa_app|agent|runner)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|scripts/generate_architecture_docs\.py|pyproject\.toml)$
+  - id: route-thinness
+    name: routes hold no ORM or session work
+    entry: uv run python scripts/check_route_thinness.py
+    language: system
+    files: ^src/pypsa_app/backend/api/routes/.*\.py$
+    pass_filenames: true
   - id: dump-openapi
     name: openapi.json is current
     entry: uv run python scripts/dump_openapi.py

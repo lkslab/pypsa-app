@@ -50,7 +50,6 @@ from pypsa_app.backend.services.plots.options import (
     heatmap,
     time_series,
 )
-from pypsa_app.backend.services.statistics.metrics import RESULT_OUTPUTS
 from pypsa_app.backend.services.statistics.sources import (
     ResolvedSource,
     broadcast_values,
@@ -63,6 +62,7 @@ from pypsa_app.backend.services.statistics.sources import (
     time_varying_values,
     weight_crumb_threshold,
 )
+from pypsa_app.backend.services.statistics.support import RESULT_OUTPUTS
 from pypsa_app.backend.services.statistics.time import (
     Step,
     Window,
@@ -73,7 +73,7 @@ from pypsa_app.backend.services.statistics.time import (
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.services.record import RecordSQL
+    from pypsa_app.backend.kernel.record_views import RecordSQL
 
 __all__ = ["AttributeKind"]
 

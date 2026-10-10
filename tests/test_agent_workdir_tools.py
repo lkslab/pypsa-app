@@ -12,16 +12,27 @@ from pydantic_ai.models.test import TestModel
 
 from agent import exec_tools, tools, workdir
 from agent.back_channel import workflow_not_ready
-from agent.errors import ErrorCode
-from agent.executor import ExecResult, LocalExecutor, VmBusyError, WriteRefusedError
 from agent.figure_tools import attach_figure_impl
 from agent.prompt import compose, project_instructions_text
-from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
+from agent_contract.errors import ErrorCode
+from agent_contract.schemas import (
+    ArmedMonitor,
+    ExecConfig,
+    MonitorContext,
+    ProjectDirInfo,
+)
+from runner.percall.executor import (
+    ExecResult,
+    LocalExecutor,
+    VmBusyError,
+    WriteRefusedError,
+)
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
+NOTE = "1 clashing name was suffixed with its component type: Load 1."
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKFLOW_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow"
 WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
@@ -466,6 +477,69 @@ async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
     assert argv == ["pixi", "run", "snakemake", "-n", "--forceall", "--cores", "8"]
 
 
+async def test_snakemake_dry_run_merges_repeated_sticky_flags(
+    deps: TurnDeps,
+) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+
+    await exec_tools.snakemake_impl(
+        deps,
+        targets=["all"],
+        extra_args=[
+            "--set-resources",
+            "a:mem_mb=1",
+            "--set-resources",
+            "b:mem_mb=2",
+            "--",
+            "extra",
+        ],
+    )
+
+    assert rec.calls[0]["argv"] == [
+        "pixi",
+        "run",
+        "snakemake",
+        "-n",
+        "--set-resources",
+        "a:mem_mb=1",
+        "b:mem_mb=2",
+        "--",
+        "extra",
+        "all",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "named"),
+    [
+        (["--unlock"], ["--unlock"]),
+        (["--touch"], ["--touch"]),
+        (["-n"], ["--dry-run"]),
+        (["--profile", "p"], ["--profile", "compute backend"]),
+        (["--configfile", "c.yaml"], ["--configfile", "run request"]),
+        (["-e", "slurm"], ["--executor", "compute backend"]),
+    ],
+)
+@pytest.mark.parametrize("execute", [False, True])
+async def test_snakemake_refuses_listed_flag_before_any_side_effect(
+    deps: TurnDeps, extra_args: list[str], named: list[str], *, execute: bool
+) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+    with respx.mock(assert_all_called=False) as router:
+        route = router.post(RUNS_BACKCHANNEL)
+
+        result = await exec_tools.snakemake_impl(
+            deps, extra_args=extra_args, execute=execute
+        )
+
+    for fragment in named:
+        assert fragment in result["error"]
+    assert rec.calls == []
+    assert not route.called
+
+
 async def test_snakemake_dry_run_uses_dryrun_timeout_and_job_class(
     deps: TurnDeps,
 ) -> None:
@@ -555,7 +629,9 @@ async def test_promote_network_dispatches_and_returns_reference(
 ) -> None:
     network_id = "22222222-3333-4444-5555-666666666666"
     route = respx.post(PROMOTE_BACKCHANNEL).mock(
-        return_value=httpx.Response(201, json={"network_id": network_id, "name": "net"})
+        return_value=httpx.Response(
+            201, json={"network_id": network_id, "name": "net", "rename_note": NOTE}
+        )
     )
 
     result = await workdir.promote_network_impl(deps, "data/net.nc", run_id="r1")
@@ -563,19 +639,20 @@ async def test_promote_network_dispatches_and_returns_reference(
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"path": "data/net.nc", "run_id": "r1"}
-    assert result == {"network_id": network_id, "name": "net"}
+    assert result == {"network_id": network_id, "name": "net", "rename_note": NOTE}
 
 
 @respx.mock
-async def test_promote_network_422_is_model_retry(deps: TurnDeps) -> None:
+async def test_promote_network_422_returns_the_detail_as_an_error(
+    deps: TurnDeps,
+) -> None:
     respx.post(PROMOTE_BACKCHANNEL).mock(
         return_value=refusal(422, "Only .h5, .nc, .xlsx files are accepted")
     )
 
     result = await workdir.promote_network_impl(deps, "data/foo.txt")
 
-    assert "error" in result
-    assert ".nc" in result["error"]
+    assert result == {"error": "Only .h5, .nc, .xlsx files are accepted"}
 
 
 @respx.mock
@@ -1016,13 +1093,16 @@ async def test_clone_workflow_surfaces_refusal(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_clone_workflow_422_is_model_retry(deps: TurnDeps) -> None:
+async def test_clone_workflow_422_returns_the_detail_as_an_error(
+    deps: TurnDeps,
+) -> None:
     respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=refusal(422, "workflow must be an http(s) git URL")
     )
 
-    with pytest.raises(ModelRetry, match="http"):
-        await workdir.clone_workflow_impl(deps, url="bad")
+    result = await workdir.clone_workflow_impl(deps, url="bad")
+
+    assert result == {"error": "workflow must be an http(s) git URL"}
 
 
 @respx.mock
@@ -1231,7 +1311,9 @@ async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> N
 
 
 @respx.mock
-async def test_query_network_422_is_model_retry_with_detail(deps: TurnDeps) -> None:
+async def test_query_network_422_returns_the_detail_as_an_error(
+    deps: TurnDeps,
+) -> None:
     network_id = "22222222-3333-4444-5555-666666666666"
     respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
         return_value=refusal(422, "only SELECT/WITH/DESCRIBE/SHOW statements allowed")

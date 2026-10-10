@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import type { SettingsSectionId } from "@/lib/settings-sections"
 
 /**
  * App-level dialogs, so every surface (palette, list page, tool, admin) opens the
@@ -59,6 +60,8 @@ export type DialogRequest =
   | { kind: "edit-project"; projectId: string; tab?: "general" | "members" }
   | { kind: "delete-project"; projectId: string }
   | { kind: "feedback" }
+  /** Omitted, `section` reopens the last one used this session, General at first. */
+  | { kind: "settings"; section?: SettingsSectionId }
 
 interface DialogStore {
   open: DialogRequest | null
@@ -73,3 +76,5 @@ export const useDialogStore = create<DialogStore>((set) => ({
 }))
 
 export const showDialog = (dialog: DialogRequest) => useDialogStore.getState().show(dialog)
+
+export const openSettings = (section?: SettingsSectionId) => showDialog({ kind: "settings", section })

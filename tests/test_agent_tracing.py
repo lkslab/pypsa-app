@@ -18,12 +18,12 @@ from pydantic_ai.models.test import TestModel
 
 from agent import telemetry
 from agent.loop import turn_events
-from agent.schemas import (
+from agent.tools import agent
+from agent_contract.schemas import (
     AppConfig,
     ModelConfig,
     TurnRequest,
 )
-from agent.tools import agent
 
 
 @pytest.fixture(autouse=True)
@@ -45,11 +45,13 @@ def _request(prompt: str = "list my networks") -> TurnRequest:
         user_id="u1",
         prompt=prompt,
         skills=["study"],
-        model=ModelConfig(
-            model="claude-sonnet-4-5",
-            api_key="k",
-            base_url="https://api.anthropic.com/v1/",
-        ),
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
 

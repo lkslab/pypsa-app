@@ -15,7 +15,7 @@ here — it surfaces as a FAILED/CRASHED run once the flow gets to it.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import httpx
@@ -24,19 +24,21 @@ from prefect.exceptions import ObjectNotFound
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.errors import TaskBackendUnavailableError
-from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
-from pypsa_app.backend.services.projects.config_snapshot import run_config_snapshot
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
     has_workflow,
+    read_workflow_layout,
 )
+from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
 from pypsa_app.backend.services.runs.access import (
     RunRequestError,
     get_user_backends,
     select_backend,
 )
+from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
 from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
+from runner.snakemake_args import SnakemakeArgsError, parse, parse_client_args
 
 if TYPE_CHECKING:
     import uuid
@@ -63,7 +65,13 @@ class RunCreateParams:
     workflow: str
     configfile: str | None = None
     snakemake_args: list[str] | None = None
+    # True when the app itself composed ``snakemake_args`` (the bundle
+    # service's model profile): the reserved tier is the app's own to set
+    # there, while the denied tier still refuses. Client routes never set it.
+    trusted_args: bool = False
     pull: list[str] | None = None
+    # Appended to the layout file's `pull` when it declares one (bundle verify paths).
+    pull_extra: tuple[str, ...] = ()
     callback_url: str | None = None
     agent_session_id: uuid.UUID | None = None
     kind: RunKind = "study"
@@ -114,6 +122,7 @@ def _insert_run(
     backend: ComputeBackendRow,
     params: RunCreateParams,
     config_snapshot: str | None,
+    keep: list[str],
 ) -> Run:
     """Blocking insert of the row the flow will load by its own id.
 
@@ -128,7 +137,8 @@ def _insert_run(
         workflow=params.workflow,
         configfile=params.configfile,
         snakemake_args=params.snakemake_args,
-        pull=list(DEFAULT_PULL) if params.pull is None else params.pull,
+        pull=params.pull,
+        keep=keep,
         callback_url=params.callback_url,
         config_snapshot=config_snapshot,
         status=RunStatus.QUEUED,
@@ -149,6 +159,19 @@ async def dispatch_run(
     params: RunCreateParams,
 ) -> Run:
     """Submit the run flow for ``backend`` and insert the row it will load by its id."""
+    # First, so a denied or malformed flag refuses before any side effect.
+    validate = parse if params.trusted_args else parse_client_args
+    try:
+        validate(params.snakemake_args)
+    except SnakemakeArgsError as e:
+        raise RunRequestError(422, str(e)) from e
+    # Read before any flow run exists, so a malformed file refuses the create.
+    layout = await run_in_threadpool(read_workflow_layout, project)
+    pull = params.pull
+    if pull is None and layout is not None and layout.pull is not None:
+        pull = [*layout.pull, *params.pull_extra]
+    keep = layout.keep if layout is not None else []
+
     # Captured before submission: the flow's own _load_spec retries for the
     # committed row for only ~5s, and the snapshot fetch can itself take up to
     # 5s, so fetching it after the flow is already running risks losing that
@@ -180,8 +203,9 @@ async def dispatch_run(
         flow_run_id=flow_run.id,
         project=project,
         backend=backend,
-        params=params,
+        params=replace(params, pull=pull),
         config_snapshot=config_snapshot,
+        keep=keep,
     )
 
     logger.info(

@@ -2,11 +2,12 @@
 
 from typing import Any, ClassVar
 
-from agent.contract import ErrorCode
+from agent_contract.errors import ErrorCode
 
 __all__ = [
     "DomainError",
     "ErrorCode",
+    "NotFoundError",
     "PayloadTooLargeError",
     "RegistrationError",
     "SharingDisabledError",
@@ -34,6 +35,12 @@ class DomainError(Exception):
         if self.code is not None:
             body["code"] = self.code
         return body
+
+
+class NotFoundError(DomainError):
+    """A looked-up resource does not exist, or is not the caller's to see."""
+
+    status_code = 404
 
 
 class RegistrationError(DomainError):

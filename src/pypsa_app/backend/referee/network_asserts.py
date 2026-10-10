@@ -22,7 +22,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Literal
 
-from agent.knowledge import CARRIER_BOOKS
+from agent_contract.knowledge import CARRIER_BOOKS
 from pypsa_app.backend.referee.bundle import Bundle, Change, ModelName, Rung, fold
 from pypsa_app.backend.referee.citations import (
     knowledge_available,

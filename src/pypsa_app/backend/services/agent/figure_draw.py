@@ -16,16 +16,16 @@ import json
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.services.agent.figure_templates import (
     FigureTemplateError,
     draw_with_notes,
 )
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FigureMeta,
     create_bundle,
     replace_figure_json,
 )
-from pypsa_app.backend.services.projects.workdir import project_dir
 
 if TYPE_CHECKING:
     import uuid

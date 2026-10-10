@@ -5,6 +5,7 @@ They live apart from `agent.tools` so a subagent can call them without a cycle.
 
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -12,13 +13,14 @@ from pydantic_ai import ModelRetry
 
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, halt_turn, json_dict
-from agent.executor import ExecResult, ExecutorError, JobClass, stage_path
 from agent.project_dir import live_run_or_error
-from agent.project_dir import open_verified as _open_verified
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_read_path as _safe_read_path
 from agent.project_dir import safe_write_path as _safe_write_path
-from agent.schemas import ExecConfig
+from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
+from runner.percall.files import open_verified as _open_verified
+from runner.percall.models import ExecConfig
+from runner.snakemake_args import SnakemakeArgsError, parse_client_args, render
 
 
 def _exec_result(result: ExecResult) -> dict[str, Any]:
@@ -99,16 +101,22 @@ async def snakemake_impl(
     """Dry-run snakemake locally, or dispatch a real run through the app.
 
     A dry run always executes locally, so it ignores ``backend``.
+
+    ``extra_args`` is validated on both paths, but only a dry run renders it.
     """
+    try:
+        parsed = parse_client_args(extra_args)
+    except SnakemakeArgsError as e:
+        return {"error": str(e)}
     if not execute:
         exec_config, root = await _require_project_dir(deps)
-        # -n is prepended so a dry-run call can never become a real run. The
-        # "--" keeps targets out of a preceding nargs flag such as --configfile.
+        # -n is prepended so a dry-run call can never become a real run. Targets
+        # join the positionals in one "--" group, clear of any preceding nargs flag.
+        parsed = replace(parsed, positionals=(*parsed.positionals, *(targets or ())))
         argv = (
             ["pixi", "run", "snakemake", "-n"]
             + (["--configfile", configfile] if configfile else [])
-            + (extra_args or [])
-            + (["--", *targets] if targets else [])
+            + render(parsed)
         )
         return await _run_exec(
             deps,

@@ -467,16 +467,15 @@ def test_a_method_with_a_payload_entry_folds_its_config_entries(
     assert "method-ok" in [f.code for f in verdict.findings if f.level == "pass"]
 
 
-def test_overlay_texts_shadow_the_checkout_for_keys_and_consumers(
+def test_layers_and_consumers_make_payload_keys_and_readers_visible(
     model_root: Path,
 ) -> None:
-    """A payload that patches the default config and ships a rule makes a
-    key exist and a consumer live that the checkout alone lacks."""
-    patched_default = (model_root / "config" / "config.default.yaml").read_text()
-    patched_default += "zygon_extra:\n  window: none\n"
-    overlay = {
-        "config/config.default.yaml": patched_default,
+    """A staged submission's config fragment introduces a key and its staged
+    rule text reads it, neither of which the checkout alone has."""
+    layers = [{"zygon_extra": {"window": "none"}}]
+    consumers = {
         "rules/zygon_extra.smk": 'w = config["zygon_extra"]["window"]\n',
+        "docs/notes.md": "window window window\n",
     }
     bundle = _bundle(
         [
@@ -490,16 +489,25 @@ def test_overlay_texts_shadow_the_checkout_for_keys_and_consumers(
     )
 
     without = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
-    with_overlay = check_config_static(
-        bundle, model_root, KNOWLEDGE_ROOT, overlay=overlay
+    staged = check_config_static(
+        bundle, model_root, KNOWLEDGE_ROOT, layers=layers, consumers=consumers
+    )
+    layer_only = check_config_static(bundle, model_root, KNOWLEDGE_ROOT, layers=layers)
+    non_consumer = check_config_static(
+        bundle,
+        model_root,
+        KNOWLEDGE_ROOT,
+        layers=layers,
+        consumers={"docs/notes.md": "window\n"},
     )
 
     assert "key-not-in-schema" in _fail_codes(without)
-    assert "key-not-in-schema" not in _fail_codes(with_overlay)
-    assert "dead-key" not in _fail_codes(with_overlay)
-    assert "live-consumer" in [
-        f.code for f in with_overlay.findings if f.level == "pass"
-    ]
+    assert "key-not-in-schema" not in _fail_codes(staged)
+    assert "dead-key" not in _fail_codes(staged)
+    assert "live-consumer" in [f.code for f in staged.findings if f.level == "pass"]
+    assert "key-not-in-schema" not in _fail_codes(layer_only)
+    assert "dead-key" in _fail_codes(layer_only)
+    assert "dead-key" in _fail_codes(non_consumer)
 
 
 def test_anchor_mismatch_warns_when_the_checkout_differs(model_root: Path) -> None:

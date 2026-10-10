@@ -30,7 +30,7 @@ from agent.policy_researcher import (
     run_policy_researcher,
 )
 from agent.registry import record_ids
-from agent.schemas import KnowledgeConfig, ProjectDirInfo
+from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 PROJECT = ProjectDirInfo(

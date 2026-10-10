@@ -7,6 +7,12 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend import runtime_settings
+from pypsa_app.backend.kernel.workdir import (
+    create_session_dir,
+    project_dir,
+    submission_file_relpath,
+)
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -18,15 +24,9 @@ from pypsa_app.backend.models import (
     UserRole,
 )
 from pypsa_app.backend.referee.specs import specs_scaffold
-from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm, turns
 from pypsa_app.backend.services.agent.stage import session_stage, study_stage
 from pypsa_app.backend.services.agent.turn_spec import build_turn_request
-from pypsa_app.backend.services.projects.workdir import (
-    create_session_dir,
-    project_dir,
-    submission_file_relpath,
-)
 from tests.helpers.agent import make_turn_spec
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.test_referee_specs import GOOD_SPECS

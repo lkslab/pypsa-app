@@ -32,6 +32,7 @@ export interface Maplibre {
   // letting it escape to the shell's error boundary, which would take the
   // whole tab with it.
   failure: string | null
+  mapGeneration: number // bumps per created map; layers built for an earlier one are dead in the new WebGL context
   zoom: number
   viewBounds: [[number, number], [number, number]] | null
   fit(): void
@@ -49,9 +50,10 @@ export function useMaplibre(args: {
   const overlayRef = useRef<MapboxOverlay | null>(null)
   const [mapReady, setMapReady] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const [mapGeneration, setMapGeneration] = useState(0)
   const [zoom, setZoom] = useState(0)
   const [viewBounds, setViewBounds] = useState<[[number, number], [number, number]] | null>(null)
-  const firstFit = useRef(false)
+  const fittedGeneration = useRef(0) // the map generation the first fit ran for
   // Read by the creation effect below, which intentionally excludes `style`
   // from its own deps (a style change reloads in place via the next effect
   // rather than recreating the map) - kept current every render so the
@@ -90,12 +92,12 @@ export function useMaplibre(args: {
     mapRef.current = map
     overlayRef.current = overlay
     setMapReady(true)
+    setMapGeneration((g) => g + 1)
     return () => {
       map.remove()
       mapRef.current = null
       overlayRef.current = null
       setMapReady(false)
-      firstFit.current = false
     }
   }, [version])
 
@@ -114,7 +116,11 @@ export function useMaplibre(args: {
 
   useEffect(() => {
     if (!mapReady || !containerRef.current) return
-    const observer = new ResizeObserver(() => mapRef.current?.resize())
+    const observer = new ResizeObserver(() => {
+      mapRef.current?.resize()
+      // A map born at 0x0 skipped its first fit; do it now it has a size.
+      firstFitRef.current()
+    })
     observer.observe(containerRef.current)
     return () => observer.disconnect()
   }, [mapReady])
@@ -156,14 +162,28 @@ export function useMaplibre(args: {
     mapRef.current.fitBounds(b, { padding: 48, duration: 0 })
   }, [geo])
 
-  useEffect(() => {
-    if (geo && mapReady && !firstFit.current) {
-      fit()
-      firstFit.current = true
-    }
-  }, [geo, mapReady, fit])
+  // Fits once, and only when the container has a size: a map created while its
+  // pane is 0x0 (Activity-hidden, or not yet laid out) would compute a
+  // world-zoom camera that `resize()` never corrects.
+  const firstFitIfSized = useCallback(() => {
+    const el = containerRef.current
+    if (!geo || !mapReady || fittedGeneration.current === mapGeneration || !el) return
+    if (el.clientWidth === 0 || el.clientHeight === 0) return
+    // The container may already be final while maplibre's transform still holds
+    // the size it was created with; sync it so fitBounds sees the real viewport.
+    mapRef.current?.resize()
+    fit()
+    fittedGeneration.current = mapGeneration
+  }, [geo, mapReady, mapGeneration, fit])
+  // The resize observer outlives renders, so it calls through a ref.
+  const firstFitRef = useRef(firstFitIfSized)
+  firstFitRef.current = firstFitIfSized
 
-  return { containerRef, mapRef, overlayRef, mapReady, failure, zoom, viewBounds, fit }
+  useEffect(() => {
+    firstFitIfSized()
+  }, [firstFitIfSized])
+
+  return { containerRef, mapRef, overlayRef, mapReady, failure, mapGeneration, zoom, viewBounds, fit }
 }
 
 /** Pushes layers and pick handlers onto the overlay once the map is ready. Separate from useMaplibre so the layers, which need zoom and viewBounds, can be computed after the map exists. */

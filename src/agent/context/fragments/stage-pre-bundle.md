@@ -21,15 +21,15 @@ agreed policy fact the runs must respect). The Runner reads the specs
 and the cards, writes the bundle, checks it against the referee and the
 fold, and returns a brief: the frame in words, each scenario's changes
 with the card behind each, the methods, how each note was handled, the
-files it stitches onto the workflow checkout (a method's own rule and
+files it stages in the submission directory (a method's own rule and
 scripts, a replaced input, a constraint file), the targets, the sharing
 policy and why, and what is still open. Relay it in plain words, never
 the YAML: the frame as the study's settings, the levers as the question's
-moves, per scenario, the stitched files as what the workflow gains. A
-finding the Runner could not clear (a payload that does not fit this
-checkout, a method the card only describes in prose, a registered
-directory nothing stitches into) is a limit to state plainly, with the
-choice of dropping the method or simplifying. A BundleFailure names a specs key
+moves, per scenario, the staged files as what the submission adds to the
+workflow. A finding the Runner could not clear (a payload in an old format,
+a change that can only be an edit of a core file of the fork, a method the card
+only describes in prose) is a limit to state plainly, with the choice of
+dropping the method or simplifying. A BundleFailure names a specs key
 to settle first: settle it with the user and dispatch again. Call
 `submit_bundle` only once the user confirms the presented bundle; it
 submits one run for the whole set. End the turn right after submitting:

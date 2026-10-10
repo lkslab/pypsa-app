@@ -21,8 +21,14 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import select
 
+from pypsa_app.backend import runtime_settings
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
+from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.workdir import (
+    create_session_dir,
+    read_report_file,
+)
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -39,19 +45,13 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.figure_bundles import (
+from pypsa_app.backend.services.figures.bundles import (
     FigureMeta,
     create_bundle,
     read_bundle,
 )
 from pypsa_app.backend.services.projects.project import create_project
-from pypsa_app.backend.services.projects.workdir import (
-    create_session_dir,
-    read_report_file,
-)
-from pypsa_app.backend.services.record import write_network_record
-from pypsa_app.backend.services.report import create_report
+from pypsa_app.backend.services.reports.report import create_report
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.scenarios.manifest import (
     ROWS_FILE,

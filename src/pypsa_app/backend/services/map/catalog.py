@@ -4,7 +4,7 @@ Pure metadata, built from the record's manifest (`RecordSQL.attribute_specs`,
 `RecordSQL.static_columns`) and pypsa's own component-attrs registry, reached
 through `statistics/sources.py`'s component-agnostic resolution and value
 machinery. A "source" is one attribute a map layer can bind to: a fixed
-capacity/flow statistic (still served by `statistics.metrics`/`statistics.frames`), a
+capacity/flow statistic (served by `map.metrics`/`map.frames`), a
 static or manifest-declared input attribute, or a numeric output attribute
 the record actually holds.
 
@@ -24,9 +24,9 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 import pandas as pd
 
-from pypsa_app.backend.services.record import ComponentNotFoundError, record_sql
+from pypsa_app.backend.kernel.record import ComponentNotFoundError
+from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.statistics import time
-from pypsa_app.backend.services.statistics.metrics import RESULT_OUTPUTS, UNITS
 from pypsa_app.backend.services.statistics.sources import (
     RegistryAttr,
     duckdb_kind,
@@ -39,7 +39,11 @@ from pypsa_app.backend.services.statistics.sources import (
     static_values,
     time_varying_values,
 )
-from pypsa_app.backend.services.statistics.support import require_flat_record
+from pypsa_app.backend.services.statistics.support import (
+    RESULT_OUTPUTS,
+    UNITS,
+    require_flat_record,
+)
 from pypsa_app.backend.services.statistics.time import (
     MapFrameSteps,
     MapHorizon,
@@ -52,7 +56,7 @@ if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.services.record import RecordSQL, SourceSpec
+    from pypsa_app.backend.kernel.record_views import RecordSQL, SourceSpec
 
 # The map's node type and its three branch types, the only ones the map lens
 # renders.

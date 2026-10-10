@@ -555,13 +555,6 @@
       ],
       "title": "Model"
      },
-     "overlay_files": {
-      "items": {
-       "$ref": "#/components/schemas/AgentOverlayFile"
-      },
-      "title": "Overlay Files",
-      "type": "array"
-     },
      "passed": {
       "title": "Passed",
       "type": "boolean"
@@ -599,6 +592,13 @@
        "type": "string"
       },
       "title": "Snakemake Args",
+      "type": "array"
+     },
+     "staged_files": {
+      "items": {
+       "$ref": "#/components/schemas/AgentStagedFile"
+      },
+      "title": "Staged Files",
       "type": "array"
      },
      "submission": {
@@ -682,13 +682,6 @@
       "title": "Name",
       "type": "string"
      },
-     "overlay_files": {
-      "items": {
-       "$ref": "#/components/schemas/AgentOverlayFile"
-      },
-      "title": "Overlay Files",
-      "type": "array"
-     },
      "ref": {
       "readOnly": true,
       "title": "Ref",
@@ -712,6 +705,13 @@
      },
      "shared_resources": {
       "$ref": "#/components/schemas/AgentSharedResources"
+     },
+     "staged_files": {
+      "items": {
+       "$ref": "#/components/schemas/AgentStagedFile"
+      },
+      "title": "Staged Files",
+      "type": "array"
      },
      "status": {
       "$ref": "#/components/schemas/RunStatus"
@@ -1218,6 +1218,17 @@
       "title": "Configured",
       "type": "boolean"
      },
+     "decision_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision Model"
+     },
      "has_api_key": {
       "title": "Has Api Key",
       "type": "boolean"
@@ -1237,6 +1248,7 @@
      "base_url",
      "has_api_key",
      "configured",
+     "decision_model",
      "test"
     ],
     "title": "AgentLLMSaveResponse",
@@ -1252,6 +1264,17 @@
       "title": "Configured",
       "type": "boolean"
      },
+     "decision_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision Model"
+     },
      "has_api_key": {
       "title": "Has Api Key",
       "type": "boolean"
@@ -1260,7 +1283,8 @@
     "required": [
      "base_url",
      "has_api_key",
-     "configured"
+     "configured",
+     "decision_model"
     ],
     "title": "AgentLLMSettingsResponse",
     "type": "object"
@@ -1288,6 +1312,17 @@
        }
       ],
       "title": "Base Url"
+     },
+     "decision_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decision Model"
      }
     },
     "title": "AgentLLMSettingsUpdate",
@@ -2177,6 +2212,17 @@
       "readOnly": true,
       "title": "Ref",
       "type": "string"
+     },
+     "rename_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rename Note"
      }
     },
     "required": [
@@ -2336,30 +2382,6 @@
      "results"
     ],
     "title": "AgentNetworkStatisticsResponse",
-    "type": "object"
-   },
-   "AgentOverlayFile": {
-    "description": "One file a submission stitches onto the checkout: a method payload's\nrule or script, or the bundle's own code, rule or data change.",
-    "properties": {
-     "mode": {
-      "title": "Mode",
-      "type": "string"
-     },
-     "origin": {
-      "title": "Origin",
-      "type": "string"
-     },
-     "path": {
-      "title": "Path",
-      "type": "string"
-     }
-    },
-    "required": [
-     "path",
-     "mode",
-     "origin"
-    ],
-    "title": "AgentOverlayFile",
     "type": "object"
    },
    "AgentPlotRenderResponse": {
@@ -2879,13 +2901,6 @@
       ],
       "title": "Model"
      },
-     "overlay_files": {
-      "items": {
-       "$ref": "#/components/schemas/AgentOverlayFile"
-      },
-      "title": "Overlay Files",
-      "type": "array"
-     },
      "recent_jobs": {
       "items": {
        "$ref": "#/components/schemas/AgentRunJob"
@@ -2937,6 +2952,13 @@
         "type": "null"
        }
       ]
+     },
+     "staged_files": {
+      "items": {
+       "$ref": "#/components/schemas/AgentStagedFile"
+      },
+      "title": "Staged Files",
+      "type": "array"
      },
      "status": {
       "title": "Status",
@@ -3312,6 +3334,30 @@
     "title": "AgentSharedResources",
     "type": "object"
    },
+   "AgentStagedFile": {
+    "description": "One file a submission stages in its own directory: a method payload's\nrule or script, or the bundle's own code, rule or data change.",
+    "properties": {
+     "origin": {
+      "title": "Origin",
+      "type": "string"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     },
+     "role": {
+      "title": "Role",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "role",
+     "origin"
+    ],
+    "title": "AgentStagedFile",
+    "type": "object"
+   },
    "AgentStatisticSpec": {
     "description": "One statistic of a batch, keyed by the caller; `resample` a pandas rule.\n\n`drop` leaves the listed carriers' rows out; `groups` sums the rows into\nnamed groups by carrier, or, as `\"use_sector\"`, into the sector each\ncarrier serves on the `bus_carrier` the parameters name (its consumers,\nwith the fuel's own transport, storage and supply left out).",
     "properties": {
@@ -3405,6 +3451,69 @@
      "statistic"
     ],
     "title": "AgentStatisticSpec",
+    "type": "object"
+   },
+   "AgentStatisticsResponse": {
+    "description": "The statistics response for the agent: the first rows and the full count.",
+    "properties": {
+     "columns": {
+      "additionalProperties": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Columns",
+      "type": "object"
+     },
+     "dimensions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Dimensions",
+      "type": "array"
+     },
+     "metric": {
+      "title": "Metric",
+      "type": "string"
+     },
+     "total_rows": {
+      "title": "Total Rows",
+      "type": "integer"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "metric",
+     "unit",
+     "dimensions",
+     "columns",
+     "total_rows"
+    ],
+    "title": "AgentStatisticsResponse",
     "type": "object"
    },
    "AgentVerifyPath": {
@@ -5458,7 +5567,7 @@
     "type": "object"
    },
    "MapFramesResponse": {
-    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.statistics.frames.network_map_frames`.",
+    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.map.frames.network_map_frames`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapFrameBranches"
@@ -5697,7 +5806,7 @@
     "type": "object"
    },
    "MapMetricsResponse": {
-    "description": "Capacity statistics for one bus carrier.\n\nSee `services.statistics.metrics.network_map_metrics`.",
+    "description": "Capacity statistics for one bus carrier.\n\nSee `services.map.metrics.network_map_metrics`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapBranchMetrics"
@@ -6141,6 +6250,17 @@
        }
       ],
       "title": "Record Size"
+     },
+     "rename_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rename Note"
      },
      "source_run_id": {
       "anyOf": [
@@ -7876,7 +7996,7 @@
     "type": "string"
    },
    "RunJobFailure": {
-    "description": "Summary of a run's earliest failed job, surfaced on ``RunResponse``.\n\n``from_attributes`` so it validates straight off a ``RunJob`` ORM row\n(``Run.failed_job``'s return type), field-for-field the same names as\n``RunJobResponse``.",
+    "description": "Summary of a run's earliest failed job, surfaced on ``RunResponse``.\n\n``from_attributes`` so it validates straight off a ``RunJob`` ORM row\n(``record.failed_job_of``'s return type), field-for-field the same names as\n``RunJobResponse``.",
     "properties": {
      "error_message": {
       "anyOf": [
@@ -8504,6 +8624,14 @@
       ],
       "title": "Jobs Finished"
      },
+     "keep": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Keep",
+      "type": "array"
+     },
      "kind": {
       "default": "study",
       "enum": [
@@ -8948,6 +9076,38 @@
     "title": "SharingCapabilities",
     "type": "object"
    },
+   "SnapshotWindow": {
+    "additionalProperties": false,
+    "description": "A snapshot range to restrict a time metric to.\n\nAn app extension on top of pypsa's statistics, so it is not parity-gated.",
+    "properties": {
+     "end": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start"
+     }
+    },
+    "title": "SnapshotWindow",
+    "type": "object"
+   },
    "SourceEntry": {
     "description": "One selectable map source, catalog metadata only - no values.\n\nSee `services.map.catalog.SourceEntry`.",
     "properties": {
@@ -9165,6 +9325,311 @@
      "values"
     ],
     "title": "SourceValuesResponse",
+    "type": "object"
+   },
+   "StatisticsFilters": {
+    "additionalProperties": false,
+    "description": "Which assets a statistic counts.",
+    "properties": {
+     "at_port": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "const": "all",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At Port"
+     },
+     "bus_carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bus Carrier"
+     },
+     "carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Carrier"
+     },
+     "components": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Components"
+     }
+    },
+    "title": "StatisticsFilters",
+    "type": "object"
+   },
+   "StatisticsQuery": {
+    "additionalProperties": false,
+    "description": "One statistics request: a metric over one or several networks.",
+    "properties": {
+     "cost_types": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "marginal_cost",
+          "marginal_cost_quadratic",
+          "marginal_cost_storage",
+          "spill_cost",
+          "start_up_cost",
+          "shut_down_cost",
+          "stand_by_cost"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cost Types"
+     },
+     "direction": {
+      "anyOf": [
+       {
+        "enum": [
+         "supply",
+         "withdrawal",
+         "both",
+         "input",
+         "output"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Direction"
+     },
+     "drop_zero": {
+      "default": true,
+      "title": "Drop Zero",
+      "type": "boolean"
+     },
+     "filters": {
+      "$ref": "#/components/schemas/StatisticsFilters"
+     },
+     "groupby": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "const": false,
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Groupby"
+     },
+     "groupby_time": {
+      "anyOf": [
+       {
+        "enum": [
+         "sum",
+         "mean",
+         "none"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Groupby Time"
+     },
+     "metric": {
+      "enum": [
+       "system_cost",
+       "capex",
+       "installed_capex",
+       "expanded_capex",
+       "overnight_cost",
+       "fom",
+       "optimal_capacity",
+       "installed_capacity",
+       "expanded_capacity",
+       "opex",
+       "supply",
+       "withdrawal",
+       "transmission",
+       "energy_balance",
+       "curtailment",
+       "capacity_factor",
+       "revenue",
+       "market_value",
+       "prices"
+      ],
+      "title": "Metric",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "step": {
+      "anyOf": [
+       {
+        "enum": [
+         "M",
+         "W",
+         "D",
+         "snapshot"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Step"
+     },
+     "storage": {
+      "default": false,
+      "title": "Storage",
+      "type": "boolean"
+     },
+     "weighting": {
+      "default": "load",
+      "enum": [
+       "load",
+       "time"
+      ],
+      "title": "Weighting",
+      "type": "string"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SnapshotWindow"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "metric",
+     "networks"
+    ],
+    "title": "StatisticsQuery",
+    "type": "object"
+   },
+   "StatisticsResponse": {
+    "description": "A statistic as columns of equal length.\n\n`dimensions` names the leading columns, `value` is the last. Snapshots\nand steps are ISO strings, and a NaN or infinite value is null.",
+    "properties": {
+     "columns": {
+      "additionalProperties": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Columns",
+      "type": "object"
+     },
+     "dimensions": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Dimensions",
+      "type": "array"
+     },
+     "metric": {
+      "title": "Metric",
+      "type": "string"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "metric",
+     "unit",
+     "dimensions",
+     "columns"
+    ],
+    "title": "StatisticsResponse",
     "type": "object"
    },
    "SubagentSummary": {
@@ -14404,6 +14869,59 @@
     ]
    }
   },
+  "/api/v1/agent/statistics": {
+   "post": {
+    "description": "The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.\n\n404, same message either way, when a network is not in the session's\nproject or its record has gone from disk, as in `query_agent_network`.",
+    "operationId": "agent_statistics_api_v1_agent_statistics_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StatisticsQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentStatisticsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Agent Statistics",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/workdir/live-run": {
    "get": {
     "description": "The run blocking workdir writes on the session's project, if any.",
@@ -18249,7 +18767,7 @@
     ]
    },
    "put": {
-    "description": "Set or clear each override. A null field clears it back to env.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider. A failing connection test never refuses the save.",
+    "description": "Set or clear each override. A null field clears it back to env.\nThe decision model has no env default; clearing it unsets it.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider. A failing connection test never refuses the save.",
     "operationId": "update_agent_llm_settings_api_v1_settings_agent_llm_put",
     "requestBody": {
      "content": {
@@ -18412,6 +18930,48 @@
     "summary": "Patch Agent Model",
     "tags": [
      "settings"
+    ]
+   }
+  },
+  "/api/v1/statistics": {
+   "post": {
+    "description": "A statistic computed fresh from the networks' records.\n\n404 for an unknown network, one the caller may not view, or one whose\nrecord has gone from disk.",
+    "operationId": "post_statistics_api_v1_statistics_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StatisticsQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StatisticsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Statistics",
+    "tags": [
+     "statistics"
     ]
    }
   },

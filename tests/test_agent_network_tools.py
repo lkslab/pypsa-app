@@ -9,7 +9,7 @@ from pydantic_ai.usage import RunUsage
 from agent.deps import TurnDeps
 from agent.network_analyst import network_agent
 from agent.network_tools import plot_network
-from agent.schemas import ProjectDirInfo
+from agent_contract.schemas import ProjectDirInfo
 from tests.helpers.agent import tool_names
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"

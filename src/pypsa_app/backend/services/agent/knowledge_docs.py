@@ -26,10 +26,8 @@ import yaml
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from agent import knowledge
 from agent.deps import TurnDeps
 from agent.inventory import ToolSpec, subagent_tools, visible_tools
-from agent.knowledge import CarrierBook, Model
 from agent.nested_agents import SUBAGENTS, SubagentSpec
 from agent.prompt import compose
 from agent.registry import (
@@ -39,20 +37,23 @@ from agent.registry import (
     coverage,
     query,
 )
-from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
+from agent_contract import knowledge
+from agent_contract.knowledge import CarrierBook, Model
+from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import AgentSession
-from pypsa_app.backend.referee.verdict import Stage
-from pypsa_app.backend.services.agent.landing import landing_state
-from pypsa_app.backend.services.projects.workdir import (
+from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
     project_dir,
 )
+from pypsa_app.backend.models import AgentSession
+from pypsa_app.backend.referee.verdict import Stage
+from pypsa_app.backend.services.agent.landing import landing_state
 from pypsa_app.backend.services.projects.workflow import (
     default_workflow_url,
     workflow_status,
 )
 from pypsa_app.backend.settings import settings
+from runner.percall.models import ExecConfig
 
 logger = logging.getLogger(__name__)
 

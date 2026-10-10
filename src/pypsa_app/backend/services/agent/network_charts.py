@@ -6,7 +6,7 @@ figure template of that kind (`figure_templates`), so no multi-thousand-number
 payload passes through the model. Each builder returns the template's `data`
 plus a small `summary` the analyst quotes from and `notes` on what was
 folded or dropped. Everything is read off the record through
-`services.record`'s SQL door and the map services rather than a rebuilt
+`kernel.record`'s SQL door and the map services rather than a rebuilt
 pypsa network: a chart needs one aggregate per carrier, which DuckDB
 computes over the record's output frames without materialising every
 per-snapshot table the way `build_network` does. The sign conventions
@@ -25,27 +25,21 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.agent.figure_templates import kept_areas
-from pypsa_app.backend.services.figure_spec import MAX_SERIES
-from pypsa_app.backend.services.record import (
+from pypsa_app.backend.kernel.record_views import (
+    RESULT_OUTPUTS,
     RecordSQL,
     connection_table,
     record_sql,
     static_table,
 )
+from pypsa_app.backend.services.agent.figure_templates import kept_areas
+from pypsa_app.backend.services.figures.spec import MAX_SERIES
+from pypsa_app.backend.services.map.metrics import network_map_metrics
+from pypsa_app.backend.services.statistics.costs import HOURS_PER_YEAR
 from pypsa_app.backend.services.statistics.geo import (
     UnknownBusCarrierError,
     resolve_bus_carrier,
     resolve_bus_locations,
-)
-from pypsa_app.backend.services.statistics.metrics import (
-    COST_COLUMNS,
-    HOURS_PER_YEAR,
-    PIECEWISE_ATTRIBUTE,
-    RESULT_OUTPUTS,
-    network_map_metrics,
-    opt_column,
-    periodized_cost,
 )
 
 if TYPE_CHECKING:
@@ -1087,6 +1081,51 @@ def _link_ports(sql: RecordSQL) -> pd.DataFrame:
     return conns[["name", "bus", "port"]]
 
 
+# Static cost columns read for the periodized-cost formula, present on every
+# one-port and branch component's static frame.
+_COST_COLUMNS = ("capital_cost", "overnight_cost", "discount_rate", "lifetime")
+
+# The output attribute a member's realised piecewise capital cost lives under,
+# summed into `capex` alongside its linear `cost`. Absent for a record with no
+# piecewise costs, so `RecordSQL.output` hands back its own empty view.
+_PIECEWISE_ATTRIBUTE = "capital_cost_piecewise_opt"
+
+
+def _opt_column(sql: RecordSQL, attribute: str, names: pd.Series) -> pd.Series:
+    """`coalesce(value, 0)` from the `output_<attribute>` view, aligned to `names`.
+
+    A member with no row in the output frame - the record has no results, or
+    its optimum never differed from the attribute's own default - reads as 0,
+    never a missing value. `RecordSQL.output` hands back an empty (but
+    DOUBLE-typed) view when the record holds no such output, so this never
+    raises and never produces a non-numeric column.
+    """
+    view = sql.output(attribute)
+    query = f"SELECT name, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608
+    frame = sql.query(query)
+    by_name = frame.groupby("name")["value"].sum()
+    return names.map(by_name).fillna(0.0)
+
+
+def _periodized_cost(static: pd.DataFrame, nyears: float) -> pd.Series:
+    """Annuitized capital cost per unit of capacity.
+
+    Mirrors `pypsa.costs.periodized_cost`. A null or NaN `overnight_cost`
+    falls back to `capital_cost` as-is (already scaled to the model horizon).
+    Otherwise the overnight cost is annuitized
+    over `discount_rate` and `lifetime` and scaled by `nyears`. No fom_cost
+    term - the record carries none.
+    """
+    rate = static["discount_rate"]
+    lifetime = static["lifetime"]
+    zero_rate = rate == 0
+    simple = 1.0 / lifetime
+    standard = rate / (1.0 - (1.0 + rate) ** (-lifetime))
+    annuity = standard.where(~zero_rate, simple)
+    annuitized = static["overnight_cost"] * annuity * nyears
+    return annuitized.where(static["overnight_cost"].notna(), static["capital_cost"])
+
+
 def _member_capex(sql: RecordSQL, nyears: float) -> pd.DataFrame:
     """`(component, name, carrier, bus, capex)` per costed member, EUR/a."""
     frames = []
@@ -1094,16 +1133,16 @@ def _member_capex(sql: RecordSQL, nyears: float) -> pd.DataFrame:
         if component not in sql.components or component not in sql.connections:
             continue
         static_view = sql.static(component)
-        cost_columns = ", ".join(COST_COLUMNS)
+        cost_columns = ", ".join(_COST_COLUMNS)
         statics = sql.query(
             f"SELECT name, carrier, {cost_columns} FROM {static_view}"  # noqa: S608
         )
         if statics.empty:
             continue
-        statics["nom_opt"] = opt_column(sql, f"{nom}_opt", statics["name"])
-        piecewise = opt_column(sql, PIECEWISE_ATTRIBUTE, statics["name"])
+        statics["nom_opt"] = _opt_column(sql, f"{nom}_opt", statics["name"])
+        piecewise = _opt_column(sql, _PIECEWISE_ATTRIBUTE, statics["name"])
         statics["capex"] = statics["nom_opt"] * (
-            periodized_cost(statics, nyears) + piecewise
+            _periodized_cost(statics, nyears) + piecewise
         )
         conn_view = sql.connections_of(component)
         if component == "Link":

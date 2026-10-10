@@ -1,7 +1,7 @@
 """Shared window/step machinery for the map lens' time-varying queries.
 
-Bucketing, windowing and step-selection helpers used by both `frames` and
-`map.catalog`, kept in one module so they share one definition of a step, a
+Bucketing, windowing and step-selection helpers used by `map.frames`, the plot
+kinds and `map.catalog`, kept in one module so they share one definition of a step, a
 window and a horizon. `network_map_snapshots` also serves the
 `/map/snapshots` route directly, the whole axis the map's time strip scrubs
 over.
@@ -20,14 +20,14 @@ from typing import TYPE_CHECKING, Literal, TypedDict
 
 import pandas as pd
 
-from pypsa_app.backend.services.record import record_sql
+from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.statistics.support import require_flat_record
 
 if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.services.record import RecordSQL
+    from pypsa_app.backend.kernel.record_views import RecordSQL
 
 __all__ = [
     "MapFrameSteps",

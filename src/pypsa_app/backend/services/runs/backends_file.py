@@ -19,6 +19,7 @@ from pydantic import (
 )
 
 from pypsa_app.backend.errors import DomainError
+from runner.snakemake_args import parse as parse_snakemake_args
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +95,6 @@ class SlurmSshBackendSpec(BaseModel):
     pixi_cache_dir: str | None = None
     profile: str = Field(default="slurm", min_length=1)
     snakemake_args: list[str] = Field(default_factory=list)
-    pull_exclude: list[str] = Field(default_factory=list)
     # Workflow config a study submission on this backend starts from: the
     # facts of the cluster (its licensed solver, the cores and memory a
     # solve should ask for), layered over the model profile's own.
@@ -118,7 +118,7 @@ class SlurmSshBackendSpec(BaseModel):
             )
         self.profile = _expand_env_refs(self.profile)
         self.snakemake_args = [_expand_env_refs(arg) for arg in self.snakemake_args]
-        self.pull_exclude = [_expand_env_refs(arg) for arg in self.pull_exclude]
+        parse_snakemake_args(self.snakemake_args)
         return self
 
 

@@ -7,25 +7,28 @@ this hides that async surface behind one private event loop rather than an
 `asyncio.run` per call, which would tear down and rebuild the loop (and,
 for a real transport, whatever it holds open) on every single method call.
 
-The only module under `pypsa_app` allowed to import `runner.backend`,
-`runner.transports` or `runner.config` (the `runner-internals-confined`
-import-linter contract). Everywhere else reaches runner only through the
-`ComputeBackend` seam.
+The only module under `pypsa_app` allowed to import runner's forbidden
+internals (the `runner-toolkit` import-linter contract lists them).
+Everywhere else reaches runner only through the `ComputeBackend` seam.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import posixpath
 import threading
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pypsa_app.backend.services.projects.workdir import snakemake_cache_dir
+from pypsa_app.backend.kernel.workdir import snakemake_cache_dir
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeError,
     JobNotFoundError,
+    contained_path,
     require_valid_job_id,
     require_valid_workdir,
 )
@@ -170,7 +173,12 @@ class LocalComputeBackend:
         """Nothing: the model profile already describes this deployment."""
         return {}
 
-    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+    def create(
+        self,
+        job_id: str,
+        spec: JobCreate,
+        keep: list[str],  # noqa: ARG002 - the in-process shell has no mirror to protect
+    ) -> JobStatusResponse:
         """Launch `job_id`, starting the shell first if this is its first call.
 
         A fresh `LocalComputeBackend` is built per flow run in the worker
@@ -208,6 +216,27 @@ class LocalComputeBackend:
             return self._loop.run_until_complete(
                 self._shell.tail(job_id, workdir, stream, offset, limit)
             )
+
+    def workdir_relative(self, workdir: str, path: str) -> str | None:
+        require_valid_workdir(workdir)
+        resolved = contained_path(workdir, path)
+        if resolved is None:
+            return None
+        return posixpath.relpath(resolved, posixpath.normpath(workdir))
+
+    def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
+        require_valid_workdir(workdir)
+        resolved = contained_path(workdir, path)
+        if resolved is None:
+            return None
+        try:
+            with Path(resolved).open("rb") as handle:
+                size = handle.seek(0, os.SEEK_END)
+                handle.seek(max(0, size - limit))
+                raw = handle.read(limit)
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+            return None
+        return raw.decode("utf-8", errors="replace")
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         require_valid_workdir(workdir)

@@ -9,18 +9,23 @@ non-`__init__` Python module under the three roots, and every feature
 barrel, must carry the text this reads from, or generation raises
 `MissingDocstringError` naming the offending path, so this doubles as a
 docstring/barrel-comment freshness check.
+
+Also renders every contract declared under `[tool.importlinter]` in
+`pyproject.toml` (name, type, shape, every `ignore_imports` entry verbatim) as
+an `## Import contracts` section, so a contract edit shows up as a doc diff.
 """
 
 import ast
 import logging
 import os
 import re
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 logger = logging.getLogger(__name__)
 
-PY_ROOTS = ["src/pypsa_app", "src/agent", "src/runner"]
+PY_ROOTS = ["src/pypsa_app", "src/agent", "src/agent_contract", "src/runner"]
 SKIP_DIR_PREFIXES = ("src/pypsa_app/knowledge", "src/pypsa_app/backend/alembic")
 FEATURES_ROOT = "frontend/app/src/features"
 
@@ -124,8 +129,76 @@ def _frontend_section(root: Path) -> list[str]:
     return lines
 
 
+def _code_list(items: list[str]) -> str:
+    return ", ".join(f"`{item}`" for item in items)
+
+
+def _open_surface(root: Path, forbidden: list[str]) -> list[str] | None:
+    """Direct children of the forbidden modules' shared parent, minus those modules.
+
+    None unless every forbidden module is `<parent>.<child>` with one common
+    internal parent package found under `src/`.
+    """
+    parents = {mod.rpartition(".")[0] for mod in forbidden}
+    if len(parents) != 1 or "" in parents:
+        return None
+    parent = parents.pop()
+    parent_dir = root / "src" / parent.replace(".", "/")
+    if not parent_dir.is_dir():
+        return None
+    children = set()
+    for entry in parent_dir.iterdir():
+        if entry.name == "__pycache__" or entry.name.startswith("__init__"):
+            continue
+        if entry.suffix == ".py":
+            children.add(f"{parent}.{entry.stem}")
+        elif entry.is_dir() and (entry / "__init__.py").exists():
+            children.add(f"{parent}.{entry.name}")
+    return sorted(children - set(forbidden))
+
+
+def _contract_shape(root: Path, contract: dict) -> list[str]:
+    kind = contract["type"]
+    lines: list[str] = []
+    if kind == "layers":
+        if containers := contract.get("containers"):
+            lines.append(f"- Containers: {_code_list(containers)}")
+        lines.append("- Layers, highest first:")
+        lines += [f"  {i}. `{layer}`" for i, layer in enumerate(contract["layers"], 1)]
+    elif kind == "forbidden":
+        forbidden = contract["forbidden_modules"]
+        lines.append(f"- Source: {_code_list(contract['source_modules'])}")
+        lines.append(f"- Forbidden: {_code_list(forbidden)}")
+        surface = _open_surface(root, forbidden)
+        if surface is not None:
+            lines.append(f"- Open surface: {_code_list(surface)}")
+    else:
+        msg = f"unknown import-linter contract type {kind!r} in {contract['name']!r}"
+        raise ValueError(msg)
+    return lines
+
+
+def _contracts_section(root: Path) -> list[str]:
+    config = tomllib.loads((root / "pyproject.toml").read_text())
+    contracts = config.get("tool", {}).get("importlinter", {}).get("contracts")
+    if not contracts:
+        msg = "pyproject.toml has no [tool.importlinter] contracts to render"
+        raise ValueError(msg)
+    lines = ["## Import contracts", ""]
+    for contract in contracts:
+        lines += [f"### {contract['name']}", "", f"- Type: `{contract['type']}`"]
+        lines += _contract_shape(root, contract)
+        ignores = contract.get("ignore_imports", [])
+        if ignores:
+            lines.append("- Ignored imports:")
+            lines += [f"  - `{entry}`" for entry in ignores]
+        lines.append("")
+    return lines
+
+
 def generate_architecture_docs(root: Path = ROOT) -> str:
     lines = ["# Architecture", "", REGEN_NOTE, ""]
+    lines += _contracts_section(root)
     for py_root in PY_ROOTS:
         lines += _py_section(root, py_root)
     lines += _frontend_section(root)

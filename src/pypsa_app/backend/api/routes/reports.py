@@ -8,9 +8,8 @@ workdir file the caller only pays for when it's actually asked for
 import logging
 from typing import Annotated, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
     Authorized,
@@ -21,9 +20,7 @@ from pypsa_app.backend.api.deps import (
     require_report,
     resolve_access,
 )
-from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
-from pypsa_app.backend.policy import effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import (
     ReportCreate,
@@ -34,10 +31,9 @@ from pypsa_app.backend.schemas.report import (
     ReportRunStart,
     ReportUpdate,
 )
-from pypsa_app.backend.services import report as report_service
-from pypsa_app.backend.services import report_runs
-from pypsa_app.backend.services.report_runs import ReportRunRegistry
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.services.reports import cell_runs as report_runs
+from pypsa_app.backend.services.reports import report as report_service
+from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -52,24 +48,7 @@ def list_reports(
     """Reports visible to the caller, newest first. No file reads: a list
     never carries the markdown body.
     """
-    visible_enabled = settings.sharing_instance_visible_enabled
-    query = (
-        select(Report)
-        .join(Project, Report.project_id == Project.id)
-        .options(joinedload(Report.project).selectinload(Project.members))
-        .where(visible_projects_clause(user, instance_visible_enabled=visible_enabled))
-    )
-    query = apply_filter_to_query(
-        query, filter_q, {"project": FieldSpec(Report.project_id, project_coercer)}
-    )
-    reports = db.scalars(query.order_by(Report.updated_at.desc())).unique().all()
-    return [
-        report_service.report_list_item(
-            r,
-            effective_role(user, r.project, instance_visible_enabled=visible_enabled),
-        )
-        for r in reports
-    ]
+    return report_service.list_visible_reports(db, user, filter_q)
 
 
 @router.post("/", status_code=201)
@@ -119,26 +98,14 @@ def save_report(
     rather than only that it lost.
     """
 
-    def conflict(current: Report) -> Exception:
-        return HTTPException(
-            409,
-            detail={
-                "message": "This report changed since you opened it.",
-                "report": report_service.report_response(
-                    current, auth.access
-                ).model_dump(mode="json"),
-            },
-        )
-
-    report = report_service.save_report(
+    return report_service.save_report_checked(
         db,
         auth.model,
+        auth.access,
         expected=body.updated_at,
         name=body.name,
         markdown=body.markdown,
-        conflict=conflict,
     )
-    return report_service.report_response(report, auth.access)
 
 
 @router.delete("/{report_id}")

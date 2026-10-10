@@ -24,7 +24,6 @@ from pydantic_ai.usage import RunUsage
 
 from agent.artifact_tools import SPECS_HEADING
 from agent.deps import TurnDeps
-from agent.executor import ExecResult
 from agent.nested_agents import SUBAGENTS
 from agent.results_analyst import (
     RESULTS_INSTRUCTIONS,
@@ -33,7 +32,8 @@ from agent.results_analyst import (
     results_agent,
     run_results_analyst,
 )
-from agent.schemas import ExecConfig, ProjectDirInfo
+from agent_contract.schemas import ExecConfig, ProjectDirInfo
+from runner.percall.executor import ExecResult
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"

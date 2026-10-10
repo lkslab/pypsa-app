@@ -51,16 +51,15 @@ binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` f
 | `known_hosts` | no | A `known_hosts` file the connection is verified against (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection rather than prompting or trusting it. The hostname recorded in this file must match `host` exactly, since that is the name ssh looks up in it (for an ssh config alias, its `HostName`, see Local mode). Absent, ssh's own config and default known_hosts decide, under `BatchMode`. A leading `~` expands on the app host, alongside `${VAR}`. |
 | `remote_root` | no (default `~/pypsa-app`) | Directory on the login node under which each project workdir is mirrored, one subdirectory per workdir named `<basename>-<8 hex digest of the hub path>`, so two checkouts sharing a name never collide and a directory registered again at the same path reuses its mirror. A moved directory gets a fresh mirror, and the app never prunes the old one. An absolute path writable by the cluster account, or one starting with `~`: `~` is resolved once against the login node's home, and every command the app sends then quotes the resolved path. A relative path fails the file load. |
 | `pixi_cache_dir` | no | Shared package cache for the install job. Absent, the cache is node-local `/tmp`, because pixi's cache locks hang on BeeGFS. Set it on clusters with per-job tmpfs and a POSIX scratch (z3). Absolute or `~`-rooted like `remote_root`. |
-| `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments prepended ahead of the run's own. Placed after `--profile <name>`. The backend never injects `--executor slurm`, `--jobs N` or a partition or account itself; those come from the profile. |
+| `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments merged with the run's own. Sticky flags (`--set-resources`, `--set-threads`, `--set-scatter`, `--set-resource-scopes`, `--config`) merge per key, the run's value winning; everything else is passed through in order, the backend's ahead of the run's, after `--profile <name>`. The backend never injects `--executor slurm`, `--jobs N` or a partition or account itself; those come from the profile. A destructive or state-faking flag (`--unlock`, `--delete-*-output`, `--cleanup-*`, `--touch`, `--dry-run`, `--directory`) fails the file load; `--profile`, `--workflow-profile`, `--executor`, `--configfile` and `--logger`, which a run request may not carry, stay the backend's to set here. |
 | `profile` | no (default `slurm`) | Name of the Snakemake profile on the cluster account, passed to Snakemake as `--profile <name>`. Resolved on the login node as `~/.config/snakemake/<name>` (honouring `XDG_CONFIG_HOME`), then `/etc/xdg/snakemake/<name>`; the first directory holding a `config.v8+.yaml` or `config.yaml` wins, `config.v8+.yaml` first as Snakemake 8 does. A profile shipped in the workflow goes through `snakemake_args: ["--workflow-profile", ...]` instead. See Snakemake profile below. |
 | `default` | no (default `false`) | Marks the backend a run lands on when the request names none, on at most one entry. Without it, a run with several non-local backends must name one (see Choosing a backend from chat). |
-| `pull_exclude` | no (default `[]`) | Extra rsync filter patterns excluded from a run's pull-back, on top of the fixed excludes below. The push protects the same patterns from its `--delete`, so what a run left on the cluster under them survives the next run (a `dir/` pattern covers everything inside it). |
 | `config` | no (default `{}`) | Workflow config a study submission on this backend starts from, layered over the model profile's own and under the study's: the cluster's facts, such as its licensed solver and the threads, memory and runtime a solve should request. A study on a cluster also drops the profile's local `--cores 1`, leaving job and core counts to the Snakemake profile. Plain runs do not read it. |
 
 ### `${VAR}` environment references
 
 `host`, `user`, `key_path`, `known_hosts`, `remote_root`, `pixi_cache_dir`, `profile`, and
-every element of `snakemake_args` and `pull_exclude` may reference
+every element of `snakemake_args` may reference
 `${NAME}` environment variables (e.g. `user: ${HPC_USER}`), expanded from the app
 process's own environment once the file is parsed. A reference to a variable that is not
 set fails the file load, and so fails boot the same way a malformed entry does. `key_path`
@@ -104,6 +103,11 @@ default-resources:
 A profile found nowhere refuses the run with 422 before the push, with the reason
 `Snakemake profile 'slurm' not found on <host>: create ~/.config/snakemake/slurm/config.yaml
 under the cluster account, for example:` followed by a starter profile like the one above.
+
+The CLI beats the profile, and per flag rather than per key: Snakemake turns profile entries
+into argparse defaults, so a run's `--set-resources` replaces the profile's `set-resources`
+list entirely, including its other keys. The app merges only its own two layers (the backend's
+`snakemake_args` and the run's), never the profile's.
 
 ### Environment bootstrap
 
@@ -154,7 +158,7 @@ failure ends the run as failed with one of these reasons:
 ### Sync excludes, both directions
 
 Every push (workdir to mirror) and pull (mirror back to workdir) excludes the same fixed,
-root-anchored set of paths, regardless of `pull`/`pull_exclude`:
+root-anchored set of paths, regardless of `pull`:
 
 ```
 /.pixi/
@@ -200,26 +204,48 @@ so upstream and a fork both match.
 A workdir whose `origin` matches no catalog workflow, or that has none, keeps the full
 round trip.
 
-### `pull` and `pull_exclude`
+### `pull`
 
-A run that names no `pull` of its own brings back `/results/**` and `/logs/**` only: the
-outputs and logs the hub reads afterwards. Downloads and intermediates (`data/`,
-`resources/`, a weather cutout) stay on the cluster, where a cache hit is a symlink that
-the pull would otherwise copy in full. A run that needs more lists it (a study submission
-adds its scenarios' verify paths), and `pull: ["**"]` brings everything back. So that a
-results-only pull does not cost the next run its inputs, the push never deletes under
-`data/`, `resources/`, `benchmarks/`, `cutouts/` or `.snakemake/` on the mirror; hub files
-under those paths still push.
-
-Pulling a run's outputs back to the hub always excludes the fixed list above plus the
-backend's own `pull_exclude` patterns. When a run asks for specific paths, those turn into
+Pulling a run's outputs back to the hub always excludes the fixed list above. When a run asks for specific paths, those turn into
 an rsync include allowlist (`--include=*/` plus one `--include=<pattern>` per requested
 path, then a trailing `--exclude=*`) layered after the exclude list, so a requested path
-still cannot reach around `pull_exclude` or the fixed excludes -- earlier rsync filter
+still cannot reach around the fixed excludes -- earlier rsync filter
 rules win. The pull itself runs with `--update`: the hub's own copy of a path wins whenever
 it is newer than the mirror's, and every such path is left alone rather than overwritten.
 Those hub-newer paths come back as `skipped_paths` on the run, so which files were kept in
 place is visible after the fact instead of silently discarded.
+
+## Workflow layout: `pypsa-app.yaml`
+
+A workflow repo can declare which of its trees matter to the app in a root `pypsa-app.yaml`,
+tracked alongside the workflow. It is read from the project's checkout when a run is created
+and both lists are stored on the run. Two optional keys, each a list of strings; unknown keys
+and wrong types are errors.
+
+```yaml
+pull:
+  - /results/**
+  - /logs/**
+keep:
+  - /benchmarks/
+  - /.snakemake/
+```
+
+- `pull`: what a remote run brings back to the hub. Patterns use the same syntax as a run's
+  `pull` (see [`pull`](#pull)), and the fixed sync excludes still apply first.
+- `keep`: trees the cluster owns. The push protects each from its `--delete`, so a generated
+  cache such as `benchmarks/` or `.snakemake/` survives the next push instead of being pruned
+  because the hub never pulled it.
+
+Precedence for `pull`: the run request's own `pull`, then the file's, then everything. `keep`
+comes only from the file. With no file a run pulls everything and protects nothing. A file
+that is malformed (invalid YAML, an unknown key, a non-list or non-string entry) refuses the
+run with a 422 naming `pypsa-app.yaml` and the key, on every backend. The file is read and
+stored on every run; the local backend stores the lists but acts on neither, since it has no
+mirror to protect and nothing to pull.
+
+A file the hub deletes under a `keep` tree stays on the mirror, since the push never prunes
+there.
 
 ## Remote host requirements
 
@@ -302,7 +328,7 @@ pushed as-is, and after the run the app writes back what the cluster produced: t
 newer-local-wins (`--update`), so a file changed locally since the push is left alone and
 listed as skipped, and it never deletes a local file. `.pypsa-app/` crosses in neither
 direction. Retrieved inputs stay on the cluster as described above, built in for catalog
-workflows; `pull_exclude` remains for extra site tuning.
+workflows.
 
 ### Pinning the key and host explicitly
 
@@ -319,7 +345,6 @@ backends:
   key_path: ~/.ssh/id_ed25519
   known_hosts: ~/.ssh/known_hosts_hpc
   remote_root: /scratch/jdoe/pypsa-app
-  pull_exclude: [".snakemake/"]
 ```
 
 With an ssh config alias as `host`, the pinned `known_hosts` carries the login node's key
@@ -361,7 +386,6 @@ backends:
   known_hosts: /etc/pypsa-app/cluster/known_hosts
   remote_root: /scratch/pypsa-app
   profile: slurm
-  pull_exclude: ["resources/**"]
 ```
 
 The key must be readable by the container's `appuser`: a bind mount keeps the host file's

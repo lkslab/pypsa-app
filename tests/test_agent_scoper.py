@@ -23,7 +23,6 @@ from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
 from agent.nested_agents import SUBAGENTS
-from agent.schemas import KnowledgeConfig
 from agent.scoper import (
     ScoperDeps,
     ScopingBrief,
@@ -32,6 +31,7 @@ from agent.scoper import (
     run_scoper,
     scoper_agent,
 )
+from agent_contract.schemas import KnowledgeConfig
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 

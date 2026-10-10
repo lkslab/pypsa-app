@@ -61,6 +61,11 @@ function PromptInput({
     onSubmit(value.trim())
   }
 
+  // Native autoFocus only acts at mount; a kept-mounted pane gaining it later needs a nudge.
+  useEffect(() => {
+    if (autoFocus) textareaRef.current?.focus()
+  }, [autoFocus])
+
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // IME candidate selection also fires Enter, so let composition finish first.
     if (event.nativeEvent.isComposing) return

@@ -110,7 +110,7 @@ const nameFor = (c: string): string => c
 
 function renderLayers(encoding: MapEncoding) {
   return renderHook(
-    ({ zoom }: { zoom: number }) =>
+    ({ zoom, mapGeneration }: { zoom: number; mapGeneration: number }) =>
       useMapLayers({
         geo,
         tables,
@@ -120,22 +120,36 @@ function renderLayers(encoding: MapEncoding) {
         pathGeometry: false,
         zoom,
         viewBounds: null,
+        mapGeneration,
         isDark: false,
         colorFor,
         nameFor,
       }),
-    { initialProps: { zoom: 4 } },
+    { initialProps: { zoom: 4, mapGeneration: 1 } },
   )
 }
 
 const byId = (layers: Layer[], id: string): Layer => layers.find((l) => l.id === id)!
+
+describe("useMapLayers across a recreated map", () => {
+  it("rebuilds every layer instance when the map generation advances", () => {
+    const { result, rerender } = renderLayers(encodingFlowOn)
+    const before = result.current.layers
+    rerender({ zoom: 4, mapGeneration: 1 })
+    expect(result.current.layers).toBe(before)
+    rerender({ zoom: 4, mapGeneration: 2 })
+    for (const id of ["edges", "dots", "selected", "pies", "flows"]) {
+      expect(byId(result.current.layers, id)).not.toBe(byId(before, id))
+    }
+  })
+})
 
 describe("useMapLayers under a zoom gesture", () => {
   it("keeps edge, dot and selection data identical across every 0.1 step while pies and flows rebuild", () => {
     const { result, rerender } = renderLayers(encodingFlowOn)
     let prev = result.current.layers
     for (let step = 41; step <= 60; step++) {
-      rerender({ zoom: step / 10 })
+      rerender({ zoom: step / 10, mapGeneration: 1 })
       const next = result.current.layers
       for (const id of ["edges", "dots", "selected"]) {
         expect(byId(next, id).props.data).toBe(byId(prev, id).props.data)
@@ -150,7 +164,7 @@ describe("useMapLayers under a zoom gesture", () => {
     const { result, rerender } = renderLayers(encodingBase)
     expect(result.current.layers.map((l) => l.id)).toEqual(["edges", "pies", "dots", "selected"])
     const before = result.current.layers
-    rerender({ zoom: 4.1 })
+    rerender({ zoom: 4.1, mapGeneration: 1 })
     expect(result.current.layers.map((l) => l.id)).toEqual(["edges", "pies", "dots", "selected"])
     expect(byId(result.current.layers, "edges").props.data).toBe(byId(before, "edges").props.data)
   })
