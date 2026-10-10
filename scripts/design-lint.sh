@@ -15,8 +15,8 @@ repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 SRC=${SRC:-"$repo_root/frontend/app/src"}
 cd "$SRC"
 
-# Test files and the three exempt component dirs never count toward a rule.
-EXCLUDE='components/ui/|components/niko-table/|features/assistant/ai-elements/|\.test\.(ts|tsx):'
+# Test files and the two exempt component dirs never count toward a rule.
+EXCLUDE='components/ui/|features/assistant/ai-elements/|\.test\.(ts|tsx):'
 
 fail=0
 
@@ -43,8 +43,8 @@ rule "text-3xl and up" '\btext-[3-9]xl\b'
 rule "rounded-xl and up in feature code" '\brounded-(xl|[2-9]xl)\b'
 rule "bare rounded" "[\"' ]rounded[\"' ]"
 rule "sm/xl/2xl breakpoint" '\b(sm|xl|2xl):[a-z-]'
-# react-hooks/exhaustive-deps is enforced outside niko-table, so these nine
-# pragmas across seven files are load-bearing, npm run lint fails without them,
+# react-hooks/exhaustive-deps is enforced repo-wide, so these nine pragmas
+# across seven files are load-bearing, npm run lint fails without them,
 # and are excluded here rather than deleted.
 PRAGMA_FILES=(
   "components/shell/UrlSync.tsx"
@@ -56,7 +56,7 @@ PRAGMA_FILES=(
   "stores/use-list-state.ts"
 )
 PRAGMA_SITES=$(IFS='|'; echo "${PRAGMA_FILES[*]//./\\.}")
-rule "eslint-disable outside niko-table" '\beslint-disable\b' "$PRAGMA_SITES"
+rule "eslint-disable outside the pinned files" '\beslint-disable\b' "$PRAGMA_SITES"
 
 # The exclusion above is file-scoped, so a new eslint-disable added inside one of
 # the pinned files would pass silently and a cleanup that drops a pragma there
