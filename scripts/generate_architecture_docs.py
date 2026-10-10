@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 logger = logging.getLogger(__name__)
 
-PY_ROOTS = ["src/pypsa_app", "src/agent", "src/runner"]
+PY_ROOTS = ["src/pypsa_app", "src/agent", "src/agent_contract", "src/runner"]
 SKIP_DIR_PREFIXES = ("src/pypsa_app/knowledge", "src/pypsa_app/backend/alembic")
 FEATURES_ROOT = "frontend/app/src/features"
 

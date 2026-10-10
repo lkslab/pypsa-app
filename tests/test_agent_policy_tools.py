@@ -17,7 +17,7 @@ from pydantic_ai.models.test import TestModel
 
 from agent import policy_tools, projections, tools
 from agent.deps import TurnDeps
-from agent.schemas import KnowledgeConfig
+from agent_contract.schemas import KnowledgeConfig
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 

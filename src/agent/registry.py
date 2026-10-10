@@ -18,7 +18,7 @@ from functools import cache
 from pathlib import Path
 from typing import Literal, cast
 
-from agent import knowledge
+from agent_contract import knowledge
 
 Table = Literal["targets", "assets", "subsidies", "regulation"]
 TABLES: tuple[Table, ...] = ("assets", "targets", "subsidies", "regulation")

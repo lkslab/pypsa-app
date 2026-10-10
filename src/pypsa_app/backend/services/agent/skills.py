@@ -5,7 +5,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from agent.contract import LOAD_TOOL_NAME, STUDY_SKILL, skill_names
+from agent_contract.skills import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
 from pypsa_app.backend.models import AgentSession, Run
 
 
@@ -21,7 +21,6 @@ def _was_noop(part: dict[str, Any]) -> bool:
 def loaded_skills(parts: list[dict[str, Any]]) -> set[str]:
     """Skills a turn's own `load_skill` calls put into effect: delegated calls
     and repeats of an in-effect skill are excluded."""
-    known = skill_names()
     loaded: set[str] = set()
     for part in parts:
         if part.get("type") != "tool-call" or "agent" in part:
@@ -31,7 +30,7 @@ def loaded_skills(parts: list[dict[str, Any]]) -> set[str]:
         if _was_noop(part):
             continue
         args = part.get("args")
-        if isinstance(args, dict) and args.get("skill") in known:
+        if isinstance(args, dict) and args.get("skill") in SKILL_NAMES:
             loaded.add(args["skill"])
     return loaded
 

@@ -6,8 +6,8 @@ import respx
 
 from agent.back_channel import BackChannelRefusal, back_channel, send
 from agent.deps import TurnDeps
-from agent.errors import ErrorCode
-from agent.schemas import ArmedMonitor, MonitorContext
+from agent_contract.errors import ErrorCode
+from agent_contract.schemas import ArmedMonitor, MonitorContext
 from tests.helpers.back_channel import refusal
 
 BASE_URL = "http://app:8000"

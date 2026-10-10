@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 import pypsa_app.backend.services.agent.retitle as retitle
 import pypsa_app.backend.services.agent.turns as turns
-from agent.contract import ModelConfig
+from agent_contract.schemas import ModelConfig
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,

@@ -54,3 +54,11 @@ class AgentSettings(BaseSettings):
         ),
         json_schema_extra={"category": _CATEGORY},
     )
+    parent_pid: int | None = Field(
+        default=None,
+        description=(
+            "Pid of the process that spawned the agent. Once set, the agent "
+            "exits when its parent changes, so it never outlives the api."
+        ),
+        json_schema_extra={"category": _CATEGORY},
+    )

@@ -7,10 +7,13 @@ process is configured to expect.
 mismatch, never for an agent that simply isn't reachable yet.
 """
 
+from collections.abc import Iterator
+
 import httpx
 import pytest
 import respx
 
+from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.runs.spawners import (
     SpawnerHealth,
     SpawnerMismatchError,
@@ -20,6 +23,13 @@ from pypsa_app.backend.services.runs.spawners import (
 from pypsa_app.backend.settings import Settings
 
 AGENT_URL = "http://agent:9000"
+
+
+@pytest.fixture(autouse=True)
+def _agent_endpoint() -> Iterator[None]:
+    endpoint.configure(AGENT_URL)
+    yield
+    endpoint.reset()
 
 
 def _server_settings(**overrides: object) -> Settings:
@@ -38,7 +48,6 @@ def _server_settings(**overrides: object) -> Settings:
 
 
 async def test_probe_agent_parses_a_reachable_payload() -> None:
-    settings = _server_settings()
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(
             return_value=httpx.Response(
@@ -51,18 +60,33 @@ async def test_probe_agent_parses_a_reachable_payload() -> None:
                 },
             )
         )
-        probe = await probe_agent(settings)
+        probe = await probe_agent()
 
     assert probe.reachable is True
     assert probe.health == SpawnerHealth(status="ok", runtime="unsafe-process")
     assert probe.error == ""
 
 
+async def test_probe_agent_goes_through_the_endpoint(agent_asgi: None) -> None:
+    probe = await probe_agent()
+
+    assert probe.reachable is True
+    assert probe.health is not None
+    assert probe.health.runtime == "unsafe-process"
+
+
+async def test_probe_agent_unconfigured_is_unreachable() -> None:
+    endpoint.reset()
+    probe = await probe_agent()
+
+    assert probe.reachable is False
+    assert "not running" in probe.error
+
+
 async def test_probe_agent_connect_error_is_unreachable() -> None:
-    settings = _server_settings()
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(side_effect=httpx.ConnectError("refused"))
-        probe = await probe_agent(settings)
+        probe = await probe_agent()
 
     assert probe.reachable is False
     assert probe.health is None
@@ -70,12 +94,11 @@ async def test_probe_agent_connect_error_is_unreachable() -> None:
 
 
 async def test_probe_agent_unparseable_payload_reports_no_health() -> None:
-    settings = _server_settings()
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(
             return_value=httpx.Response(200, json={"nonsense": True})
         )
-        probe = await probe_agent(settings)
+        probe = await probe_agent()
 
     assert probe.reachable is True
     assert probe.health is None
@@ -86,12 +109,11 @@ async def test_probe_agent_non_json_body_reports_no_health() -> None:
     """A 200 with a non-JSON body (`response.json()` raising a bare
     `json.JSONDecodeError`, not a pydantic `ValidationError`) must still come
     back as a value, never propagate out of `probe_agent`."""
-    settings = _server_settings()
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(
             return_value=httpx.Response(200, text="not json at all")
         )
-        probe = await probe_agent(settings)
+        probe = await probe_agent()
 
     assert probe.reachable is True
     assert probe.health is None
@@ -99,12 +121,6 @@ async def test_probe_agent_non_json_body_reports_no_health() -> None:
 
 
 # --- verify_agent_runtime --------------------------------------------------------
-
-
-async def test_verify_agent_runtime_noop_in_local_mode() -> None:
-    settings = Settings(mode="local")
-    # No respx mock installed at all: a request would raise, proving none is made.
-    await verify_agent_runtime(settings)
 
 
 async def test_verify_agent_runtime_noop_when_agent_not_enabled() -> None:

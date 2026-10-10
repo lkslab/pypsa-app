@@ -14,7 +14,7 @@ from pydantic_ai import ModelRetry
 
 from agent import knowledge_tools
 from agent.deps import TurnDeps
-from agent.schemas import KnowledgeConfig
+from agent_contract.schemas import KnowledgeConfig
 from tests.helpers.agent import tool_names
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"

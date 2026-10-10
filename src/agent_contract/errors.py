@@ -1,7 +1,6 @@
 """The codes a back-channel refusal carries when its status alone is ambiguous.
 
-A leaf module, stdlib only, so any agent module can import it without cycling
-through `agent.contract`, which is how the backend reaches it.
+A leaf module, stdlib only, shared by the agent and the backend.
 """
 
 from enum import StrEnum

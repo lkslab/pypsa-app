@@ -136,7 +136,7 @@ def test_health_endpoint_reports_the_disabled_runtime(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
-    with TestClient(agent_main.app) as client:
+    with TestClient(agent_main.create_app()) as client:
         response = client.get("/health")
     assert response.json() == {
         "status": "ok",
@@ -177,7 +177,10 @@ def test_turns_hides_exec_tools_when_runtime_disabled(
 ) -> None:
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
     model = TestModel(call_tools=[], custom_output_text="ok")
-    with pydantic_agent.override(model=model), TestClient(agent_main.app) as client:
+    with (
+        pydantic_agent.override(model=model),
+        TestClient(agent_main.create_app()) as client,
+    ):
         response = client.post("/turns", json=_turn_body(with_exec=True))
         assert response.status_code == 200
 
@@ -202,7 +205,7 @@ def test_turns_wires_the_disabled_executor_when_runtime_disabled(
         yield "data: {}\n\n"
 
     monkeypatch.setattr(agent_main, "turn_sse", fake_turn_sse)
-    with TestClient(agent_main.app) as client:
+    with TestClient(agent_main.create_app()) as client:
         response = client.post("/turns", json=_turn_body(with_exec=True))
         assert response.status_code == 200
 
@@ -215,7 +218,10 @@ def test_turns_exposes_exec_tools_when_runtime_allows_exec(
 ) -> None:
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "unsafe-process")
     model = TestModel(call_tools=[], custom_output_text="ok")
-    with pydantic_agent.override(model=model), TestClient(agent_main.app) as client:
+    with (
+        pydantic_agent.override(model=model),
+        TestClient(agent_main.create_app()) as client,
+    ):
         response = client.post("/turns", json=_turn_body(with_exec=True))
         assert response.status_code == 200
 
@@ -248,5 +254,5 @@ def test_lifespan_start_failure_fails_test_client_entry(
     monkeypatch.setattr(
         agent_main, "build_runtime", lambda name, vm, admission: _FailingRuntime()
     )
-    with pytest.raises(RuntimeUnavailableError), TestClient(agent_main.app):
+    with pytest.raises(RuntimeUnavailableError), TestClient(agent_main.create_app()):
         pass

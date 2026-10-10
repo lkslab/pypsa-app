@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from agent.contract import role_config
+from agent_contract.schemas import role_config
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,

@@ -8,13 +8,10 @@ import respx
 from pydantic_ai.models.test import TestModel
 
 import pypsa_app.backend.settings as settings_module
-from agent.contract import TurnRequest
 from agent.title import title_agent
-from pypsa_app.backend.services.agent.client import (
-    AgentServiceError,
-    request_title,
-    stream_turn,
-)
+from agent_contract.schemas import TurnRequest
+from pypsa_app.backend.services.agent.client import request_title, stream_turn
+from pypsa_app.backend.services.agent.errors import AgentServiceError
 
 SSE_BODY = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n\n'
 
@@ -111,10 +108,8 @@ def _title_payload() -> dict:
     }
 
 
-async def test_request_title_local_runs_through_title_agent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
+@pytest.mark.usefixtures("agent_asgi")
+async def test_request_title_runs_through_the_agent_titles_route() -> None:
     with title_agent.override(model=TestModel(custom_output_text='"Storage Needs."')):
         title = await request_title(_title_payload())
 

@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from agent import knowledge
-from agent.knowledge import (
+from agent_contract import knowledge
+from agent_contract.knowledge import (
     KnowledgeError,
     is_available,
     list_carriers,

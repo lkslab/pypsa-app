@@ -18,12 +18,12 @@ from pydantic_ai.models.test import TestModel
 
 from agent import telemetry
 from agent.loop import turn_events
-from agent.schemas import (
+from agent.tools import agent
+from agent_contract.schemas import (
     AppConfig,
     ModelConfig,
     TurnRequest,
 )
-from agent.tools import agent
 
 
 @pytest.fixture(autouse=True)

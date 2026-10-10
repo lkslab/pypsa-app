@@ -9,8 +9,8 @@ import pytest
 import respx
 
 from agent.plot_tools import list_plots_impl, render_plot_impl
-from agent.schemas import ProjectDirInfo
 from agent.tools import TurnDeps
+from agent_contract.schemas import ProjectDirInfo
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 

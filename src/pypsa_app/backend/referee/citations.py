@@ -2,7 +2,7 @@
 
 Retrieval and every post-run checker resolve a bundle's `justified_by`
 through this module. A citation names a book, a carrier (or method) slug,
-and a rung. Resolving it loads the card via agent.knowledge and checks
+and a rung. Resolving it loads the card via agent_contract.knowledge and checks
 that rung against the carrier's boundary ladder for the bundle's model.
 Every failure and warning lands on the caller's Verdict, never raised
 past this module.
@@ -12,8 +12,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from agent import knowledge
-from agent.knowledge import (
+from agent_contract import knowledge
+from agent_contract.knowledge import (
     CARRIER_BOOKS,
     CarrierSection,
     KnowledgeError,

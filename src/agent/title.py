@@ -14,7 +14,7 @@ from pydantic_ai import Agent
 from agent import telemetry
 from agent.context import TREE
 from agent.llm import build_model
-from agent.schemas import ModelConfig
+from agent_contract.schemas import ModelConfig
 
 # Chars kept from each message before it reaches the model, a hard ceiling
 # so a long first exchange never blows the title prompt's budget.

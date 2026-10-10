@@ -168,7 +168,7 @@ python_version = "3.13"
 # os.sched_getaffinity) resolved the same way on every contributor's machine
 # and in CI, regardless of what OS mypy itself happens to run on.
 platform = "linux"
-files = ["src/pypsa_app", "src/agent", "src/runner"]
+files = ["src/pypsa_app", "src/agent", "src/agent_contract", "src/runner"]
 exclude = ["src/pypsa_app/knowledge/"]
 strict = true
 ignore_missing_imports = true
@@ -195,7 +195,7 @@ addopts = "-m 'not integration and not eval and not scale'"
 
 [tool.coverage.run]
 branch = true
-source = ["pypsa_app", "agent", "runner"]
+source = ["pypsa_app", "agent", "agent_contract", "runner"]
 omit = ["tests/*", "src/pypsa_app/backend/alembic/*"]
 
 [tool.coverage.report]
@@ -211,7 +211,7 @@ exclude_also = [
 # src/pypsa_app/knowledge/{toymodels,policy/tools,archive}/**. None of them
 # import fastapi, pypsa_app.backend.api, agent or runner, so no contract below
 # needs to carve them out.
-root_packages = ["pypsa_app", "agent", "runner"]
+root_packages = ["pypsa_app", "agent", "agent_contract", "runner"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -243,7 +243,7 @@ forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
 [[tool.importlinter.contracts]]
 name = "only-record-imports-datarecord"
 type = "forbidden"
-source_modules = ["pypsa_app", "agent", "runner"]
+source_modules = ["pypsa_app", "agent", "agent_contract", "runner"]
 forbidden_modules = ["datarecord"]
 ignore_imports = ["pypsa_app.backend.kernel.record -> datarecord"]
 
@@ -259,12 +259,12 @@ allow_indirect_imports = true
 name = "runner-standalone"
 type = "forbidden"
 source_modules = ["runner"]
-forbidden_modules = ["pypsa_app", "agent"]
+forbidden_modules = ["pypsa_app", "agent", "agent_contract"]
 
 [[tool.importlinter.contracts]]
 name = "runner-toolkit"
 type = "forbidden"
-source_modules = ["pypsa_app", "agent"]
+source_modules = ["pypsa_app", "agent", "agent_contract"]
 forbidden_modules = [
     "runner.backend",
     "runner.transport",
@@ -280,22 +280,27 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "backend-imports-agent-via-contract"
+name = "backend-never-imports-agent"
 type = "forbidden"
 source_modules = ["pypsa_app"]
 forbidden_modules = ["agent"]
-# Chat-shaped lazy edges plus agent.contract as the eager surface.
-ignore_imports = [
-    "pypsa_app.backend.services.agent.client -> agent.loop",
-    "pypsa_app.backend.services.agent.client -> agent.contract",
-    "pypsa_app.backend.services.agent.client -> agent.title",
-    "pypsa_app.backend.services.agent.client -> agent.decide",
-    "pypsa_app.backend.services.agent.retitle -> agent.contract",
-    "pypsa_app.backend.services.agent.skills -> agent.contract",
-    "pypsa_app.backend.services.agent.turn_spec -> agent.contract",
-    "pypsa_app.backend.services.agent.turns -> agent.contract",
-    "pypsa_app.backend.errors -> agent.contract",
-    "pypsa_app.backend.referee.citations -> agent.knowledge",
+
+[[tool.importlinter.contracts]]
+name = "contract-standalone"
+type = "forbidden"
+source_modules = ["agent_contract"]
+forbidden_modules = [
+    "pypsa_app",
+    "agent",
+    "pydantic_ai",
+    "sqlalchemy",
+    "fastapi",
+    "httpx",
+    "prefect",
+    "runner.backend",
+    "runner.transport",
+    "runner.transports",
+    "runner.config",
 ]
 
 [[tool.importlinter.contracts]]

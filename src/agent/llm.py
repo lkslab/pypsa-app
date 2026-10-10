@@ -8,7 +8,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from agent.schemas import ModelConfig
+from agent_contract.schemas import ModelConfig
 
 
 def build_model(config: ModelConfig) -> Model:

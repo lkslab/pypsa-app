@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from agent.schemas import (
+from agent_contract.schemas import (
     ExecConfig,
     KnowledgeConfig,
     ModelConfig,

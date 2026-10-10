@@ -1,7 +1,7 @@
 """services/execution: the backend's client of runner's per-call shape.
 
-Local mode runs the figure/cell machinery in-process through `LocalExecutor`;
-server mode talks HTTP to the execution host (the agent service container)."""
+Every call goes over HTTP to the execution host: the real agent app over ASGI
+(`agent_asgi`) for the end-to-end tests, a mocked URL for the error mapping."""
 
 import hashlib
 import json
@@ -23,6 +23,7 @@ from pypsa_app.backend.services.execution import (
 from runner.percall.cell_run import CellRunRequest, CellSpec
 from runner.percall.figure_run import FigureRunRequest, FigureRunResult
 from runner.percall.models import ExecConfig, ExecProject
+from runner.percall.runtime import ProcessRuntime
 
 HOST = "http://agent:8000"
 
@@ -75,10 +76,10 @@ def _cells_request(tmp_path: Path, codes: list[str]) -> CellRunRequest:
 # ---------------------------------------------------------------------------
 
 
-async def test_run_figure_script_local_runs_a_real_script_through_local_executor(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.usefixtures("agent_asgi")
+async def test_run_figure_script_reaches_the_agent_figures_route(
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
     script = (
         "import json\nimport sys\n"
         "with open(sys.argv[1], 'w') as f:\n"
@@ -128,6 +129,59 @@ async def test_run_figure_script_unreachable_maps_to_503(tmp_path: Path) -> None
     assert err.value.status_code == 503
 
 
+@pytest.mark.usefixtures("agent_asgi")
+async def test_run_figure_script_executor_error_maps_to_503(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A busy or failed-to-start VM on `/figures/run` keeps its own detail."""
+
+    async def _boom(*args: object, **kwargs: object) -> FigureRunResult:
+        msg = "VM busy"
+        raise executor_module.ExecutorError(msg)
+
+    import agent.main as agent_main
+
+    monkeypatch.setattr(agent_main, "run_figure_script", _boom)
+    with pytest.raises(ExecutionHostError) as err:
+        await run_figure_script(_figure_request(tmp_path))
+    assert err.value.status_code == 503
+    assert err.value.detail == "VM busy"
+
+
+@pytest.mark.usefixtures("agent_asgi")
+async def test_run_figure_script_exec_disabled_maps_to_503(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(ProcessRuntime, "exec_allowed", False)
+    with pytest.raises(ExecutionHostError) as err:
+        await run_figure_script(_figure_request(tmp_path))
+    assert err.value.status_code == 503
+    assert err.value.detail == "Code execution is disabled on this instance"
+
+
+@respx.mock
+async def test_run_figure_script_non_json_503_falls_back_to_the_body_text(
+    tmp_path: Path,
+) -> None:
+    respx.post(f"{HOST}/figures/run").mock(
+        return_value=httpx.Response(503, text="upstream gone")
+    )
+    with pytest.raises(ExecutionHostError) as err:
+        await run_figure_script(_figure_request(tmp_path))
+    assert err.value.status_code == 503
+    assert err.value.detail == "upstream gone"
+
+
+async def test_run_figure_script_without_an_endpoint_maps_to_503(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "agent_service_url", None)
+    with pytest.raises(ExecutionHostError) as err:
+        await run_figure_script(_figure_request(tmp_path))
+    assert err.value.status_code == 503
+    assert err.value.detail == "Execution host is unreachable"
+
+
 @respx.mock
 async def test_run_figure_script_upstream_error_maps_to_502(tmp_path: Path) -> None:
     respx.post(f"{HOST}/figures/run").mock(
@@ -174,11 +228,8 @@ async def test_run_figure_script_malformed_result_maps_to_502(tmp_path: Path) ->
 # ---------------------------------------------------------------------------
 
 
-async def test_stream_cell_run_local_runs_two_cells_through_local_executor(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
-
+@pytest.mark.usefixtures("agent_asgi")
+async def test_stream_cell_run_reaches_the_agent_cells_route(tmp_path: Path) -> None:
     events = [
         e
         async for e in stream_cell_run(
@@ -192,12 +243,12 @@ async def test_stream_cell_run_local_runs_two_cells_through_local_executor(
     assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
 
 
-async def test_stream_cell_run_local_executor_error_maps_to_503(
+@pytest.mark.usefixtures("agent_asgi")
+async def test_stream_cell_run_executor_error_maps_to_503(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A busy or failed-to-start VM (`ExecutorError`) maps to 503 with its own
-    detail, mirroring the agent service's `/cells/run` route."""
-    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    """A busy or failed-to-start VM (`ExecutorError`) maps to the agent's 503
+    and keeps its own detail."""
 
     async def _boom(
         *args: object, **kwargs: object
@@ -206,9 +257,9 @@ async def test_stream_cell_run_local_executor_error_maps_to_503(
         raise executor_module.ExecutorError(msg)
         yield  # pragma: no cover - unreachable, keeps this an async generator
 
-    import pypsa_app.backend.services.execution as execution
+    import agent.main as agent_main
 
-    monkeypatch.setattr(execution, "run_cells", _boom)
+    monkeypatch.setattr(agent_main, "run_cells", _boom)
 
     with pytest.raises(ExecutionHostError) as err:
         _ = [e async for e in stream_cell_run(_cells_request(tmp_path, []))]

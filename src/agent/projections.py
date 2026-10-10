@@ -1,6 +1,6 @@
 """What of a knowledge card or a policy table the model is allowed to see.
 
-`agent.knowledge` hands back whole typed cards and `agent.registry` whole CSV
+`agent_contract.knowledge` hands back whole typed cards and `agent.registry` whole CSV
 tables. These pure functions project them into the dicts the retrieval tools
 return, under two rules. One card per call, never a top-k dump, so the model
 reads what it retrieved instead of skimming ten near-matches. And the honest
@@ -20,8 +20,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from agent import knowledge
-from agent.knowledge import CARRIER_BOOKS, CarrierBook, KnowledgeError, Model
 from agent.registry import (
     RegistryError,
     Table,
@@ -29,6 +27,8 @@ from agent.registry import (
     query,
     resolve_technology,
 )
+from agent_contract import knowledge
+from agent_contract.knowledge import CARRIER_BOOKS, CarrierBook, KnowledgeError, Model
 
 ROW_CAP = 40
 
