@@ -63,7 +63,7 @@ def claim_due_leases(
     *,
     limit: int | None = None,
 ) -> dict[uuid.UUID, datetime]:
-    """Lease the due rows matching ``where``, returning ``{id: lease token}``, committed.
+    """Lease the due rows matching ``where``, returning ``{id: token}``, committed.
 
     A row is due when ``column`` is NULL or not after the DB clock. The lease is
     stamped into ``column`` in the same statement, then committed at once: a lease
