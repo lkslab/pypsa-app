@@ -139,6 +139,14 @@ async def test_start_agent_turn_timeout_maps_to_504() -> None:
     assert err.value.status_code == 504
 
 
+@respx.mock
+async def test_start_agent_turn_other_transport_errors_map_to_503() -> None:
+    respx.post("http://agent:8000/turns").mock(side_effect=httpx.ReadError("reset"))
+    with pytest.raises(AgentServiceError) as err:
+        await start_agent_turn(_turn_request())
+    assert err.value.status_code == 503
+
+
 @pytest.mark.parametrize("status", [200, 500, 503], ids=["ok", "boom", "draining"])
 @respx.mock
 async def test_start_agent_turn_non_202_maps_to_502(status: int) -> None:

@@ -55,6 +55,8 @@ class LocalAgentProcess:
             env={
                 "AGENT_EXEC_RUNTIME": "unsafe-process",
                 "AGENT_PARENT_PID": str(os.getpid()),
+                # Inside _STOP_TIMEOUT, or the SIGKILL lands mid-drain.
+                "AGENT_DRAIN_GRACE": str(_STOP_TIMEOUT - 3),
             },
         )
 

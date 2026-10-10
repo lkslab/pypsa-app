@@ -108,7 +108,8 @@ class Pusher:
         self._keepalive = keepalive
         self._deadline = deadline
         self._events: list[PushEvent] = []
-        # Highest seq any batch has carried: text merges only above it.
+        # Highest seq any batch has been built with, set before the push
+        # awaits: text merges only above it, never into an in-flight event.
         self._sent_max = 0
         self._acked = 0
         self._ready_at: float | None = None
@@ -140,6 +141,10 @@ class Pusher:
         self._ensure_started()
         self._wake.set()
 
+    def start(self) -> None:
+        """Start the flush loop now, so keepalives flow before the first event."""
+        self._ensure_started()
+
     def _ensure_started(self) -> None:
         if self._task is None:
             self._finished = asyncio.get_running_loop().create_future()
@@ -151,7 +156,8 @@ class Pusher:
         self._ensure_started()
         self._wake.set()
         assert self._finished is not None  # noqa: S101 set by _ensure_started
-        return await self._finished
+        # Shielded: cancelling the caller must not cancel the loop's result.
+        return await asyncio.shield(self._finished)
 
     async def aclose(self) -> None:
         """Stop the flush loop without a terminal push."""
@@ -193,19 +199,23 @@ class Pusher:
                         continue
                     # idle: fall through to send an empty keepalive batch
                 if not await self._send_one(loop):
-                    self._finished.set_result(False)
+                    self._settle(False)
                     return
                 if (
                     self._final is not None
                     and self._acked >= len(self._events)
                     and self._final_sent
                 ):
-                    self._finished.set_result(True)
+                    self._settle(True)
                     return
         except BaseException:
-            if not self._finished.done():
-                self._finished.set_result(False)
+            self._settle(False)
             raise
+
+    def _settle(self, result: bool) -> None:  # noqa: FBT001 a private result setter
+        assert self._finished is not None  # noqa: S101 set before the task starts
+        if not self._finished.done():
+            self._finished.set_result(result)
 
     async def _send_one(self, loop: asyncio.AbstractEventLoop) -> bool:
         """One batch, retried until acked; False when the turn is lost."""
@@ -215,6 +225,8 @@ class Pusher:
             closing = self._final is not None and (
                 self._acked + len(events) >= len(self._events)
             )
+            if events:
+                self._sent_max = max(self._sent_max, events[-1].seq)
             batch = PushBatch(events=events, final=self._final if closing else None)
             try:
                 ack = await self._sink.push(batch)
@@ -229,8 +241,6 @@ class Pusher:
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, BACKOFF_CAP)
                 continue
-            if events:
-                self._sent_max = max(self._sent_max, events[-1].seq)
             self._acked = min(max(ack.acked_seq, 0), len(self._events))
             if ack.cancel:
                 self.cancelled.set()

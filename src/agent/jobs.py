@@ -80,6 +80,7 @@ async def _run_job(
     loop = asyncio.get_running_loop()
     pusher = Pusher(sink, deadline=loop.time() + request.timeout + DEADLINE_SLACK)
     run = _Run()
+    pusher.start()
     child = asyncio.create_task(_forward(request, executor, pusher, run))
     stoppers = [
         asyncio.create_task(pusher.cancelled.wait()),
@@ -115,10 +116,12 @@ async def _run_job(
         for task in (child, *stoppers):
             task.cancel()
         await asyncio.gather(child, *stoppers, return_exceptions=True)
-        await pusher.aclose()
-        aclose = getattr(sink, "aclose", None)
-        if aclose is not None:
-            await aclose()
+        try:
+            await pusher.aclose()
+        finally:
+            aclose = getattr(sink, "aclose", None)
+            if aclose is not None:
+                await aclose()
 
 
 class TurnJobs:

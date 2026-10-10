@@ -70,6 +70,8 @@ async def start_agent_turn(request: "TurnRequest") -> None:
         raise AgentServiceError(503, "Agent service is unreachable") from e
     except httpx.TimeoutException as e:
         raise AgentServiceError(504, "Agent service request timed out") from e
+    except httpx.TransportError as e:
+        raise AgentServiceError(503, "Agent service is unreachable") from e
     if response.status_code != HTTPStatus.ACCEPTED:
         raise AgentServiceError(502, f"Agent service error: {response.text[:500]}")
 

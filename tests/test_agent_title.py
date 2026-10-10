@@ -241,3 +241,18 @@ async def test_title_turn_failure_returns_none_and_warns(
     assert proposals is None
     (record,) = [r for r in caplog.records if r.name == "agent.title"]
     assert record.session_id == "sess-1"
+
+
+async def test_title_turn_keeps_the_session_title_when_only_the_project_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    plan = TitlePlan(kind="first", user_text="Storage?", name_project=True)
+    with (
+        title_agent.override(model=TestModel(custom_output_text="Storage Needs")),
+        project_title_agent.override(model=_failing_model()),
+        caplog.at_level(logging.WARNING, logger="agent.title"),
+    ):
+        proposals = await title_turn(plan, _roles(), "It depends.", session_id="s1")
+
+    assert proposals == {"session_title": "Storage Needs", "project_name": None}
+    assert [r.session_id for r in caplog.records if r.name == "agent.title"] == ["s1"]

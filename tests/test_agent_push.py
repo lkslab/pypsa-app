@@ -78,6 +78,31 @@ async def test_a_sent_text_delta_is_never_merged_into() -> None:
     assert sink.events == [(1, "text-delta"), (2, "text-delta")]
 
 
+async def test_a_delta_arriving_while_a_batch_is_in_flight_is_not_lost() -> None:
+    held: list[PushBatch] = []
+    in_flight = asyncio.Event()
+    release = asyncio.Event()
+
+    class HoldingSink(FakeSink):
+        async def push(self, batch: PushBatch) -> PushAck:
+            held.append(batch.model_copy(deep=True))
+            in_flight.set()
+            await release.wait()
+            return await super().push(batch)
+
+    sink = HoldingSink()
+    pusher = _pusher(sink)
+    pusher.put("text-delta", {"delta": "a"})
+    await asyncio.wait_for(in_flight.wait(), 1)
+    pusher.put("text-delta", {"delta": "b"})
+    release.set()
+    assert await pusher.finish("complete")
+
+    assert held[0].events[0].data == {"delta": "a"}
+    assert sink.events == [(1, "text-delta"), (2, "text-delta")]
+    assert [e.data["delta"] for e in held[-1].events] == ["b"]
+
+
 async def test_a_failing_sink_is_retried_with_backoff() -> None:
     sink = FakeSink(failing(3))
     times: list[float] = []
@@ -144,6 +169,24 @@ async def test_keepalives_are_sent_while_idle() -> None:
 
     keepalives = [b for b in sink.batches if not b.events and b.final is None]
     assert len(keepalives) >= 2
+
+
+async def test_keepalives_flow_before_the_first_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(push_module, "PUSH_KEEPALIVE", 0.03)
+    sink = FakeSink()
+    pusher = Pusher(
+        sink,
+        window=0.01,
+        keepalive=push_module.PUSH_KEEPALIVE,
+        deadline=asyncio.get_running_loop().time() + 5,
+    )
+    pusher.start()
+    await asyncio.sleep(0.2)
+    await pusher.aclose()
+
+    assert len([b for b in sink.batches if not b.events and b.final is None]) >= 2
 
 
 async def test_a_gap_ack_resends_from_the_acked_seq() -> None:

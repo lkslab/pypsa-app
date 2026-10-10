@@ -138,6 +138,20 @@ async def _drifted(
     return isinstance(answer, NoulAnswer) and answer.p_yes > RETITLE_THRESHOLD
 
 
+def _kept(result: str | None | BaseException, kind: str, session_id: str) -> str | None:
+    """One title of a concurrent pair: its value, or None after a WARNING."""
+    if isinstance(result, asyncio.CancelledError):
+        raise result
+    if isinstance(result, BaseException):
+        logger.warning(
+            "Title failed",
+            extra={"session_id": session_id, "kind": kind},
+            exc_info=result,
+        )
+        return None
+    return result
+
+
 async def title_turn(
     plan: TitlePlan,
     roles: Mapping[str, ModelConfig],
@@ -160,9 +174,14 @@ async def title_turn(
             session_title = await _generate(roles, plan, assistant_text, "session")
             project_name = None
         elif plan.name_project:
-            session_title, project_name = await asyncio.gather(
+            results = await asyncio.gather(
                 _generate(roles, plan, assistant_text, "session"),
                 _generate(roles, plan, assistant_text, "project"),
+                return_exceptions=True,
+            )
+            session_title, project_name = (
+                _kept(r, kind, session_id)
+                for r, kind in zip(results, ("session", "project"), strict=True)
             )
         else:
             session_title = await _generate(roles, plan, assistant_text, "session")
