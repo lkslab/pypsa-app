@@ -146,7 +146,7 @@ async def run_cells(
     than failing the whole run, and counted as a missing report by
     `_reduce_outcome`). Exactly one terminal `end` event follows.
     """
-    networks = {n.name: n.record_path for n in project.networks if n.name}
+    networks = {n.path: n.record_path for n in project.networks}
     driver_input = json.dumps(
         {"cells": [c.model_dump() for c in cells], "networks": networks}
     )

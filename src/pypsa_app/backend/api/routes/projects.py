@@ -45,6 +45,7 @@ from pypsa_app.backend.policy import Access
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.figures import FigureListItemResponse
 from pypsa_app.backend.schemas.project import (
+    CloseStudyRequest,
     DirectoryListingResponse,
     ProjectContentsResponse,
     ProjectCreate,
@@ -59,9 +60,11 @@ from pypsa_app.backend.schemas.project import (
     WorkflowStatusResponse,
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
+from pypsa_app.backend.services.agent.skills import close_study_for_run
 from pypsa_app.backend.services.figures.bundles import (
     FigureBundleError,
     FigureNotFoundError,
+    figure_meta_response,
     list_bundles,
     read_bundle,
 )
@@ -271,6 +274,20 @@ async def get_project_workflow(
     return WorkflowStatusResponse(**asdict(info))
 
 
+@router.post(
+    "/{project_id}/close-study",
+    status_code=204,
+    openapi_extra=SCOPED_CREDENTIAL_ROUTE,
+)
+def close_project_study(
+    body: CloseStudyRequest,
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    """End a completed bundle run's study once its specs settle `solved_network`."""
+    close_study_for_run(db, auth.model, body.run_id)
+
+
 @router.get("/{project_id}/workdir")
 def list_project_workdir(
     auth: Annotated[Authorized[Project], Depends(require_project())],
@@ -326,7 +343,10 @@ def list_project_figures(
 ) -> list[FigureListItemResponse]:
     """List a project's figure bundles, newest-updated first."""
     return [
-        FigureListItemResponse(figure_id=item.figure_id, **item.meta.model_dump())
+        FigureListItemResponse(
+            figure_id=item.figure_id,
+            **figure_meta_response(auth.model, item.meta).model_dump(),
+        )
         for item in list_bundles(auth.model)
     ]
 

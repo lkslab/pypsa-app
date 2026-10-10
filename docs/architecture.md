@@ -312,7 +312,6 @@ The map lens: what is lens-specific and nothing shared.
 Network import, loading, promotion and the read-only query door.
 
 - `export.py`: Exporting a network record back to a netCDF file on demand.
-- `queries.py`: Network rows: the row delete, and the project-scoped lookups still keyed on a row.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `store.py`: A project's networks, as the records its workdir holds.
 

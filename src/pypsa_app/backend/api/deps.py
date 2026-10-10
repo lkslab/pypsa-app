@@ -16,7 +16,6 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
     ComputeBackendRow,
-    Network,
     Permission,
     Project,
     ProjectRole,
@@ -260,137 +259,6 @@ def resolve_body_project(
     return cast("Project", project)
 
 
-def load_network(db: Session, network_id: UUID) -> Network | None:
-    """A network with its project's membership rows loaded."""
-    return db.scalars(
-        select(Network)
-        .options(joinedload(Network.project).selectinload(Project.members))
-        .where(Network.id == network_id)
-    ).first()
-
-
-def get_network_or_404(db: Session, network_id: UUID) -> Network:
-    """`load_network`, or a 404 for an unknown id."""
-    network = load_network(db, network_id)
-    if network is None:
-        msg = "Network not found"
-        raise NotFoundError(msg)
-    return network
-
-
-def require_network(
-    minimum: ProjectRole = ProjectRole.VIEWER,
-) -> Callable[..., Authorized[Network]]:
-    """Authenticate, fetch network, resolve access on its project.
-
-    404 on both a missing network and one whose project the caller holds no
-    role on, so a probe cannot tell them apart.
-    """
-
-    def _dep(
-        request: Request,
-        network_id: UUID = Path(..., description="Network UUID"),
-        db: Session = Depends(get_db),
-        user: User = Depends(get_active_user),
-    ) -> Authorized[Network]:
-        network = get_network_or_404(db, network_id)
-        access = resolve_access(
-            user,
-            network.project,
-            minimum,
-            not_found="Network not found",
-            request=request,
-        )
-        return Authorized(model=network, user=user, access=access)
-
-    return _dep
-
-
-def viewable_network(
-    db: Session, user: User, network_id: UUID, *, scope: UUID | None = None
-) -> Network | None:
-    """`network_id`'s row when `user` holds any role on its project, else `None`.
-
-    A trimmed `require_network`: no `Request`/audit-override machinery, and it
-    never raises - a missing network and one the caller is refused come back
-    identically as `None`, so a route calling it directly (`network_id`
-    usually comes from a request body here, not the path, so there is no
-    `Path`-bound dependency to hang this off) turns either into the same 404.
-    A `scope` (a scoped credential's project) hides every other project's
-    networks the same way.
-    """
-    network = load_network(db, network_id)
-    if network is None:
-        return None
-    access = effective_role(
-        user,
-        network.project,
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-        scope=scope,
-    )
-    if access.role is None:
-        return None
-    return network
-
-
-def get_viewable_network_or_404(
-    db: Session, user: User, network_id: UUID, *, scope: UUID | None = None
-) -> Network:
-    """`viewable_network`, or the same 404 whether it is missing or not the
-    caller's."""
-    network = viewable_network(db, user, network_id, scope=scope)
-    if network is None:
-        msg = "Network not found"
-        raise NotFoundError(msg)
-    return network
-
-
-def load_networks(
-    db: Session,
-    network_ids: list[str],
-    user: User,
-    *,
-    scope: UUID | None = None,
-) -> list[Network]:
-    """Load networks by id, checking VIEWER on each one's project.
-
-    Returned in the order of `network_ids`. Raises 404 if any id is malformed,
-    missing, or the caller lacks a role on its project. A plain helper, not a
-    dependency factory: the ids come from a request body, not the path, so
-    routes call it directly rather than declaring it.
-    """
-    # SQLite's Uuid bind processor expects uuid.UUID, not str.
-    try:
-        uuids = [UUID(nid) for nid in network_ids]
-    except ValueError as e:
-        raise HTTPException(404, "One or more networks not found") from e
-
-    by_id = {
-        network.id: network
-        for network in db.scalars(
-            select(Network)
-            .options(joinedload(Network.project).selectinload(Project.members))
-            .where(Network.id.in_(uuids))
-        ).all()
-    }
-
-    if not all(uuid in by_id for uuid in uuids):
-        raise HTTPException(404, "One or more networks not found")
-    networks = [by_id[uuid] for uuid in uuids]
-
-    for network in networks:
-        access = effective_role(
-            user,
-            network.project,
-            instance_visible_enabled=settings.sharing_instance_visible_enabled,
-            scope=scope,
-        )
-        if not satisfies(access, ProjectRole.VIEWER):
-            raise HTTPException(404, "One or more networks not found")
-
-    return networks
-
-
 def load_report(db: Session, report_id: UUID) -> Report | None:
     """A report with its project's membership rows."""
     return (
@@ -443,7 +311,6 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
             select(Run)
             .options(
                 joinedload(Run.backend),
-                joinedload(Run.networks),
                 joinedload(Run.project).selectinload(Project.members),
                 selectinload(Run.jobs),
             )
@@ -546,14 +413,11 @@ __all__ = [
     "get_turn_registry",
     "get_unscoped_user_optional",
     "get_user",
-    "load_networks",
     "load_project",
-    "require_network",
     "require_permission",
     "require_project",
     "require_report",
     "require_run",
     "resolve_access",
     "resolve_body_project",
-    "viewable_network",
 ]

@@ -233,6 +233,15 @@ KEYS: tuple[KeySpec, ...] = (
         ),
     ),
     KeySpec(
+        id="solved_network",
+        required_from=None,
+        type="str",
+        desc=(
+            "the record path of the solved network the study ends on, settled "
+            "before close_study"
+        ),
+    ),
+    KeySpec(
         id="runs",
         required_from=None,
         type="list-str",

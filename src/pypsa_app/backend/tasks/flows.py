@@ -193,7 +193,7 @@ def _regenerate_figure(
         if project is None:
             msg = "Project not found"
             raise DomainError(msg, status_code=404)
-        networks = project_networks_payload(db, project.id)
+        networks = project_networks_payload(project)
         live_id = live_run_id(db, project.id)
     meta = asyncio.run(
         regenerate_bundle(

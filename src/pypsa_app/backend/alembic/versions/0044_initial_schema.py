@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0043
+Revision ID: 0044
 Revises:
-Create Date: 2026-10-09 10:34:27.454483
+Create Date: 2026-10-10 18:12:54.859301
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0043"
+revision: str = "0044"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -510,44 +510,6 @@ def upgrade() -> None:
         op.f("ix_feedback_message_id"), "feedback", ["message_id"], unique=False
     )
     op.create_index(op.f("ix_feedback_user_id"), "feedback", ["user_id"], unique=False)
-    op.create_table(
-        "networks",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("project_id", sa.Uuid(), nullable=False),
-        sa.Column("source_run_id", sa.Uuid(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=True,
-        ),
-        sa.Column("update_history", sa.JSON(), nullable=True),
-        sa.Column("filename", sa.String(length=255), nullable=False),
-        sa.Column("record_path", sa.Text(), nullable=False),
-        sa.Column("source_path", sa.Text(), nullable=True),
-        sa.Column("record_size", sa.BigInteger(), nullable=True),
-        sa.Column("rename_note", sa.Text(), nullable=True),
-        sa.Column("name", sa.String(length=255), nullable=True),
-        sa.Column("dimensions", sa.JSON(), nullable=True),
-        sa.Column("components_count", sa.JSON(), nullable=True),
-        sa.Column("meta", sa.JSON(), nullable=True),
-        sa.Column("facets", sa.JSON(), nullable=True),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["source_run_id"], ["runs.id"], ondelete="SET NULL"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        op.f("ix_networks_created_at"), "networks", ["created_at"], unique=False
-    )
-    op.create_index(
-        op.f("ix_networks_project_id"), "networks", ["project_id"], unique=False
-    )
-    op.create_index(
-        op.f("ix_networks_record_path"), "networks", ["record_path"], unique=True
-    )
-    op.create_index(
-        op.f("ix_networks_source_run_id"), "networks", ["source_run_id"], unique=False
-    )
     op.create_table(
         "run_jobs",
         sa.Column("id", sa.Uuid(), nullable=False),

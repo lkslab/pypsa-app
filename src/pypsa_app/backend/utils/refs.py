@@ -23,8 +23,8 @@ def run_ref(run_id: UUID) -> str:
     return f':run{{id="{run_id}"}}'
 
 
-def network_ref(network_id: UUID) -> str:
-    return f':network{{id="{network_id}"}}'
+def network_ref(path: str) -> str:
+    return f':network{{id="{path}"}}'
 
 
 def report_ref(report_id: UUID) -> str:

@@ -60,10 +60,6 @@
       "title": "Name",
       "type": "string"
      },
-     "network_count": {
-      "title": "Network Count",
-      "type": "integer"
-     },
      "owners": {
       "items": {
        "$ref": "#/components/schemas/UserPublicResponse"
@@ -95,7 +91,6 @@
      "instance_visible",
      "owners",
      "member_count",
-     "network_count",
      "run_count",
      "report_count",
      "session_count",
@@ -2371,6 +2366,21 @@
     "title": "ClearCacheResponse",
     "type": "object"
    },
+   "CloseStudyRequest": {
+    "description": "The bundle run whose study to close.",
+    "properties": {
+     "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "run_id"
+    ],
+    "title": "CloseStudyRequest",
+    "type": "object"
+   },
    "ComponentDataResponse": {
     "properties": {
      "columns": {
@@ -2989,8 +2999,7 @@
       "anyOf": [
        {
         "items": {
-         "format": "uuid",
-         "type": "string"
+         "$ref": "#/components/schemas/FigureNetworkRef"
         },
         "type": "array"
        },
@@ -3078,8 +3087,7 @@
       "anyOf": [
        {
         "items": {
-         "format": "uuid",
-         "type": "string"
+         "$ref": "#/components/schemas/FigureNetworkRef"
         },
         "type": "array"
        },
@@ -3141,6 +3149,25 @@
      "updated_at"
     ],
     "title": "FigureMetaResponse",
+    "type": "object"
+   },
+   "FigureNetworkRef": {
+    "description": "A network a figure cites by record path, `missing` once its record is gone.",
+    "properties": {
+     "missing": {
+      "title": "Missing",
+      "type": "boolean"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "missing"
+    ],
+    "title": "FigureNetworkRef",
     "type": "object"
    },
    "FigurePart": {
@@ -5135,13 +5162,6 @@
    "ProjectContentsResponse": {
     "description": "Everything a project holds, the blast radius a delete would take.",
     "properties": {
-     "networks": {
-      "items": {
-       "$ref": "#/components/schemas/ProjectNetworkRef"
-      },
-      "title": "Networks",
-      "type": "array"
-     },
      "reports": {
       "items": {
        "$ref": "#/components/schemas/ProjectReportRef"
@@ -5165,7 +5185,6 @@
      }
     },
     "required": [
-     "networks",
      "runs",
      "reports",
      "sessions"
@@ -5340,55 +5359,6 @@
     "title": "ProjectNetworkListResponse",
     "type": "object"
    },
-   "ProjectNetworkRef": {
-    "properties": {
-     "created_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Created At"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Name"
-     },
-     "source_run_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Source Run Id"
-     }
-    },
-    "required": [
-     "id"
-    ],
-    "title": "ProjectNetworkRef",
-    "type": "object"
-   },
    "ProjectOpenFileRequest": {
     "description": "Open the network file at ``path`` as a new project. Synchronous, the\nfile must be an existing `.nc`, `.h5` or `.xlsx`.",
     "properties": {
@@ -5435,12 +5405,11 @@
       "title": "Name",
       "type": "string"
      },
-     "network_ids": {
+     "network_paths": {
       "items": {
-       "format": "uuid",
        "type": "string"
       },
-      "title": "Network Ids",
+      "title": "Network Paths",
       "type": "array"
      },
      "updated_at": {
@@ -5454,7 +5423,7 @@
      "name",
      "created_at",
      "updated_at",
-     "network_ids"
+     "network_paths"
     ],
     "title": "ProjectReportRef",
     "type": "object"
@@ -6714,48 +6683,6 @@
     "title": "RunListResponse",
     "type": "object"
    },
-   "RunNetworkSummary": {
-    "description": "Lightweight summary of a network imported by a run.",
-    "properties": {
-     "filename": {
-      "title": "Filename",
-      "type": "string"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Name"
-     },
-     "source_path": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Source Path"
-     }
-    },
-    "required": [
-     "id",
-     "filename"
-    ],
-    "title": "RunNetworkSummary",
-    "type": "object"
-   },
    "RunRefPart": {
     "properties": {
      "name": {
@@ -6937,14 +6864,6 @@
       "default": false,
       "title": "Monitored",
       "type": "boolean"
-     },
-     "networks": {
-      "default": [],
-      "items": {
-       "$ref": "#/components/schemas/RunNetworkSummary"
-      },
-      "title": "Networks",
-      "type": "array"
      },
      "project_id": {
       "format": "uuid",
@@ -12544,6 +12463,56 @@
     "tags": [
      "projects"
     ]
+   }
+  },
+  "/api/v1/projects/{project_id}/close-study": {
+   "post": {
+    "description": "End a completed bundle run's study once its specs settle `solved_network`.",
+    "operationId": "close_project_study_api_v1_projects__project_id__close_study_post",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CloseStudyRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Close Project Study",
+    "tags": [
+     "projects"
+    ],
+    "x-scoped-credential": true
    }
   },
   "/api/v1/projects/{project_id}/contents": {

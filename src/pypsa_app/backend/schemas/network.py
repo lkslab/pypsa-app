@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel
 
 from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.utils.validation import ExternalHttpUrl
@@ -21,44 +21,6 @@ class DimensionsInfo(BaseModel):
     timesteps: DimensionInfo
     periods: DimensionInfo
     scenarios: DimensionInfo
-
-
-class NetworkResponse(BaseModel):
-    """Network API response"""
-
-    id: UUID
-    created_at: datetime
-    update_history: list[Any] | None = None
-    filename: str
-    record_size: int | None = None
-    record_path: str | None = None
-    record_missing: bool = False
-
-    # PyPSA Network metadata
-    name: str | None = None
-    dimensions: DimensionsInfo | None = None
-    components_count: dict[str, int] | None = None
-    meta: dict[str, Any] | None = None
-    facets: dict[str, Any] | None = None
-    # Per-type counts of the clashing names pypsa suffixed, null when nothing clashed.
-    rename_note: str | None = None
-
-    # Provenance
-    source_run_id: UUID | None = None
-    project_id: UUID
-    # The caller's role on the network's project, stamped by the route/service
-    # that resolved it rather than recomputed from a raw project_id.
-    effective_role: ProjectRole
-
-    # Model properties
-    tags: list[str | dict[str, Any]] | None = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-    @model_validator(mode="after")
-    def _hide_internal_record_path(self) -> "NetworkResponse":
-        self.record_path = None
-        return self
 
 
 class ComponentDataResponse(BaseModel):

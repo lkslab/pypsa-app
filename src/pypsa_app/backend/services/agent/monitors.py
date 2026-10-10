@@ -54,6 +54,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.monitor_subjects import clear_monitor, json_safe
+from pypsa_app.backend.services.networks.store import run_networks
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
 from pypsa_app.backend.services.runs.record import failed_jobs_of
@@ -682,16 +683,16 @@ def _run_fired_text(db: Session, run: Run) -> str:
 
     The console tail only shows when no failed job carries an exception.
     """
-    networks = run.networks
+    networks = run_networks(run.project, run.id)
     listed = (
-        ", ".join(f"{network_ref(n.id)} ({n.name})" for n in networks)
+        ", ".join(f"{network_ref(n.path)} ({n.name})" for n in networks)
         if networks
         else "none"
     )
     status_line = f"Run {run.id} finished with status {run.status.value}"
     if run.exit_code is not None:
         status_line += f" (exit code {run.exit_code})"
-    lines = [f"{status_line}.", f"Imported networks: {listed}"]
+    lines = [f"{status_line}.", f"Networks from this run: {listed}"]
     if run.kind == "bundle":
         lines += ["", settle_bundle_run(db, run)]
     if run.status in _FAILURE_STATUSES:

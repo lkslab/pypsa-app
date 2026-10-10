@@ -17,7 +17,6 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 from sqlalchemy.orm import Session, object_session
 
 import pypsa_app.backend.api.routes.projects as projects_module
@@ -36,7 +35,6 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import (
     AgentSession,
-    Network,
     Project,
     ProjectRole,
     Report,
@@ -61,7 +59,7 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.workflow_catalog import CATALOG
 from tests.helpers.git import git, mark_checkout
-from tests.helpers.networks import add_network as _add_network_row
+from tests.helpers.networks import add_network
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -84,16 +82,6 @@ def app(app_factory) -> FastAPI:
         (projects_router, "/projects"),
         (project_networks_router, "/projects"),
     )
-
-
-def add_network(db: Session, project: Project, name: str = "net") -> Network:
-    """Like the shared factory, but with a real on-disk record (inside the
-    project's workdir, which delete removes) since this file's cascade tests
-    check that the file, not just the row, is cleaned up."""
-    path = project_dir(project) / "networks" / f"{uuid.uuid4().hex}.record"
-    path.mkdir(parents=True, exist_ok=True)
-    (path / "record.parquet").write_bytes(b"parquet-ish")
-    return _add_network_row(db, project, name=name, record_path=str(path))
 
 
 def add_run(db: Session, project: Project, workflow: str = "wf") -> Run:
@@ -553,28 +541,20 @@ def test_anonymous_gets_401(app: FastAPI, db: Session) -> None:
     assert client.get(f"/projects/{project.id}").status_code == 401
 
 
-def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
+def test_contents_lists_runs_reports_and_sessions(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
     other = add_project(db, owner, name="other")
-    network = add_network(db, project, name="in-net")
     run = add_run(db, project, workflow="in-wf")
     report = add_report(db, project, name="in-rep")
     session = add_session(db, owner, project, name="in-sess")
-    add_network(db, other, name="other-net")
+    add_run(db, other, workflow="other-wf")
 
     res = TestClient(app).get(f"/projects/{project.id}/contents")
 
     assert res.status_code == 200
     body = res.json()
-    assert len(body["networks"]) == 1
-    network_body = body["networks"][0]
-    assert network_body["created_at"]
-    assert {k: v for k, v in network_body.items() if k != "created_at"} == {
-        "id": str(network.id),
-        "name": "in-net",
-        "source_run_id": None,
-    }
+    assert "networks" not in body
     assert len(body["runs"]) == 1
     run_body = body["runs"][0]
     assert run_body["created_at"]
@@ -590,25 +570,8 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
     assert report_body["updated_at"]
     assert {
         k: v for k, v in report_body.items() if k not in {"created_at", "updated_at"}
-    } == {"id": str(report.id), "name": "in-rep", "network_ids": []}
+    } == {"id": str(report.id), "name": "in-rep", "network_paths": []}
     assert body["sessions"] == [{"id": str(session.id), "name": "in-sess"}]
-
-
-def test_contents_lists_networks_newest_first(app: FastAPI, db: Session) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    older = add_network(db, project, name="older-net")
-    older.created_at = utcnow() - timedelta(minutes=10)
-    db.commit()
-    newer = add_network(db, project, name="newer-net")
-
-    res = TestClient(app).get(f"/projects/{project.id}/contents")
-
-    assert res.status_code == 200
-    assert [entry["id"] for entry in res.json()["networks"]] == [
-        str(newer.id),
-        str(older.id),
-    ]
 
 
 def test_contents_lists_runs_and_reports_newest_first(
@@ -647,7 +610,7 @@ FIGURE_JSON = json.dumps(
 ).encode()
 
 
-def _bundle(project: Project, networks: list[uuid.UUID] | str) -> str:
+def _bundle(project: Project, networks: list[str] | str) -> str:
     return create_bundle(
         project,
         figure_json=FIGURE_JSON,
@@ -668,80 +631,46 @@ def _contents(app: FastAPI, project: Project) -> dict:
     return res.json()
 
 
-def _report_network_ids(app: FastAPI, project: Project, report: Report) -> list[str]:
+def _report_network_paths(app: FastAPI, project: Project, report: Report) -> list[str]:
     [entry] = [
         r for r in _contents(app, project)["reports"] if r["id"] == str(report.id)
     ]
-    return entry["network_ids"]
-
-
-def test_contents_promoted_network_carries_its_run_id(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, admin_user(db))
-    run = add_run(db, project)
-    network = _add_network_row(db, project, source_run_id=run.id)
-
-    [entry] = _contents(app, project)["networks"]
-
-    assert entry["id"] == str(network.id)
-    assert entry["source_run_id"] == str(run.id)
-
-
-def test_contents_network_source_run_id_is_null_for_uploads_and_deleted_runs(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, admin_user(db))
-    run = add_run(db, project)
-    upload = _add_network_row(db, project, name="upload")
-    promoted = _add_network_row(db, project, name="promoted", source_run_id=run.id)
-    # SQLite leaves foreign keys off by default; the SET NULL is the schema's.
-    db.execute(text("PRAGMA foreign_keys=ON"))
-    db.delete(run)
-    db.commit()
-    db.expire_all()
-
-    by_id = {n["id"]: n for n in _contents(app, project)["networks"]}
-
-    assert by_id[str(upload.id)]["source_run_id"] is None
-    assert by_id[str(promoted.id)]["source_run_id"] is None
+    return entry["network_paths"]
 
 
 def test_contents_report_lists_the_networks_of_its_figures(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
-    first = _add_network_row(db, project, name="a")
-    second = _add_network_row(db, project, name="b")
-    figure_id = _bundle(project, [first.id, second.id])
+    figure_id = _bundle(project, ["networks/a.record", "networks/b.record"])
     report = _report_with(db, project, f'::figure{{id="{figure_id}"}}\n')
 
-    assert _report_network_ids(app, project, report) == [str(first.id), str(second.id)]
+    assert _report_network_paths(app, project, report) == [
+        "networks/a.record",
+        "networks/b.record",
+    ]
 
 
 def test_contents_report_lists_inline_network_refs(app: FastAPI, db: Session) -> None:
     project = add_project(db, admin_user(db))
-    network = _add_network_row(db, project)
-    report = _report_with(db, project, f'See :network{{id="{network.id}"}} here.')
+    report = _report_with(db, project, 'See :network{id="networks/a.record"} here.')
 
-    assert _report_network_ids(app, project, report) == [str(network.id)]
+    assert _report_network_paths(app, project, report) == ["networks/a.record"]
 
 
 def test_contents_report_unions_figure_and_inline_networks_without_duplicates(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
-    first = _add_network_row(db, project, name="a")
-    second = _add_network_row(db, project, name="b")
-    figure_id = _bundle(project, [first.id])
+    figure_id = _bundle(project, ["a.record"])
     body = (
         f'::figure{{id="{figure_id}"}}\n\n'
-        f':network{{id="{first.id}"}} and :network{{id="{second.id}"}} '
-        f':network{{id="{second.id}"}}\n'
+        ':network{id="a.record"} and :network{id="b.record"} '
+        ':network{id="b.record"}\n'
     )
     report = _report_with(db, project, body)
 
-    assert _report_network_ids(app, project, report) == [str(first.id), str(second.id)]
+    assert _report_network_paths(app, project, report) == ["a.record", "b.record"]
 
 
 def test_contents_custom_figure_contributes_no_networks(
@@ -751,26 +680,16 @@ def test_contents_custom_figure_contributes_no_networks(
     figure_id = _bundle(project, "custom")
     report = _report_with(db, project, f'::figure{{id="{figure_id}"}}\n')
 
-    assert _report_network_ids(app, project, report) == []
+    assert _report_network_paths(app, project, report) == []
 
 
-def test_contents_report_drops_foreign_deleted_and_malformed_refs(
+def test_contents_report_keeps_refs_whose_record_is_gone(
     app: FastAPI, db: Session
 ) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    foreign = _add_network_row(db, add_project(db, owner, name="other"))
-    deleted = _add_network_row(db, project, name="gone")
-    deleted_id = deleted.id
-    db.delete(deleted)
-    db.commit()
-    body = (
-        f':network{{id="{foreign.id}"}} :network{{id="{deleted_id}"}} '
-        ':network{id="not-a-uuid"}'
-    )
-    report = _report_with(db, project, body)
+    project = add_project(db, admin_user(db))
+    report = _report_with(db, project, ':network{id="gone.record"}')
 
-    assert _report_network_ids(app, project, report) == []
+    assert _report_network_paths(app, project, report) == ["gone.record"]
 
 
 def test_contents_report_without_figures_or_refs_has_no_networks(
@@ -779,7 +698,7 @@ def test_contents_report_without_figures_or_refs_has_no_networks(
     project = add_project(db, admin_user(db))
     report = _report_with(db, project, "just prose\n")
 
-    assert _report_network_ids(app, project, report) == []
+    assert _report_network_paths(app, project, report) == []
 
 
 def test_contents_report_ignores_a_figure_without_a_bundle(
@@ -788,70 +707,64 @@ def test_contents_report_ignores_a_figure_without_a_bundle(
     project = add_project(db, admin_user(db))
     report = _report_with(db, project, f'::figure{{id="{"a" * 32}"}}\n')
 
-    assert _report_network_ids(app, project, report) == []
+    assert _report_network_paths(app, project, report) == []
 
 
 def test_contents_report_matches_figure_directives_with_attributes(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
-    first = _add_network_row(db, project, name="a")
-    second = _add_network_row(db, project, name="b")
-    one = _bundle(project, [first.id])
-    two = _bundle(project, [second.id])
+    one = _bundle(project, ["a.record"])
+    two = _bundle(project, ["b.record"])
     body = (
         f'::figure{{caption="Total cost" id="{one}"}}\n\n'
         f'::figure{{id="{two}" width="1/2" title="T"}}\n'
     )
     report = _report_with(db, project, body)
 
-    assert _report_network_ids(app, project, report) == [str(first.id), str(second.id)]
+    assert _report_network_paths(app, project, report) == ["a.record", "b.record"]
 
 
-def test_contents_report_network_ids_follow_document_order(
+def test_contents_report_network_paths_follow_document_order(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
-    inline = _add_network_row(db, project, name="inline")
-    figured = _add_network_row(db, project, name="figured")
-    figure_id = _bundle(project, [figured.id])
-    body = f':network{{id="{inline.id}"}}\n\n::figure{{id="{figure_id}"}}\n'
+    figure_id = _bundle(project, ["figured.record"])
+    body = f':network{{id="inline.record"}}\n\n::figure{{id="{figure_id}"}}\n'
     report = _report_with(db, project, body)
 
-    assert _report_network_ids(app, project, report) == [
-        str(inline.id),
-        str(figured.id),
+    assert _report_network_paths(app, project, report) == [
+        "inline.record",
+        "figured.record",
     ]
 
 
 def test_contents_report_skips_a_bundle_without_meta(app: FastAPI, db: Session) -> None:
     project = add_project(db, admin_user(db))
-    network = _add_network_row(db, project)
-    figure_id = _bundle(project, [network.id])
+    figure_id = _bundle(project, ["a.record"])
     (project_figure_dir(project, figure_id) / "meta.json").unlink()
     report = _report_with(db, project, f'::figure{{id="{figure_id}"}}\n')
 
-    assert _report_network_ids(app, project, report) == []
+    assert _report_network_paths(app, project, report) == []
 
 
 def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
-    network = add_network(db, project)
+    network = add_network(project)
     run = add_run(db, project)
     report = add_report(db, project)
     session = add_session(db, owner, project)
-    network_record = Path(network.record_path)
+    network_record = project_dir(project) / network
     project_workdir = project_dir(project)
     project_workdir.mkdir(parents=True, exist_ok=True)
-    network_id, run_id, report_id = network.id, run.id, report.id
+    run_id, report_id = run.id, report.id
     session_id, project_id = session.id, project.id
 
     res = TestClient(app).delete(f"/projects/{project_id}")
 
     assert res.status_code == 200
     with new_session() as fresh:
-        assert fresh.get(Network, network_id) is None
         assert fresh.get(Run, run_id) is None
         assert fresh.get(Report, report_id) is None
         assert fresh.get(AgentSession, session_id) is None
@@ -932,8 +845,7 @@ def test_delete_leaves_everything_outside_the_project_alone(
     owner = admin_user(db)
     project = add_project(db, owner)
     other = add_project(db, owner, name="other")
-    add_network(db, project)
-    elsewhere = add_network(db, other, name="elsewhere")
+    elsewhere = add_network(other, name="elsewhere")
     loose_run = add_run(db, other)
     loose_report = add_report(db, other)
     loose_session = add_session(db, owner, other)
@@ -941,8 +853,8 @@ def test_delete_leaves_everything_outside_the_project_alone(
     res = TestClient(app).delete(f"/projects/{project.id}")
 
     assert res.status_code == 200
+    assert (project_dir(other) / elsewhere).is_dir()
     with new_session() as fresh:
-        assert fresh.get(Network, elsewhere.id) is not None
         assert fresh.get(Run, loose_run.id) is not None
         assert fresh.get(Report, loose_report.id) is not None
         assert fresh.get(AgentSession, loose_session.id) is not None

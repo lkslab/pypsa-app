@@ -12,10 +12,6 @@ from pypsa_app.backend.services.agent.session import (
     get_session_for_admin,
     get_session_message,
 )
-from pypsa_app.backend.services.networks.queries import (
-    get_project_network,
-    require_project_networks,
-)
 
 
 def test_not_found_error_is_a_404_with_the_wire_shape() -> None:
@@ -39,13 +35,3 @@ def test_get_session_message_unknown_id(engine_db: Session) -> None:
     session = AgentSession(id=uuid.uuid4())
     with pytest.raises(NotFoundError, match="Message not found"):
         get_session_message(engine_db, session, uuid.uuid4())
-
-
-def test_get_project_network_unknown_id(engine_db: Session) -> None:
-    with pytest.raises(NotFoundError, match="Network not found"):
-        get_project_network(engine_db, uuid.uuid4(), uuid.uuid4())
-
-
-def test_require_project_networks_unknown_id(engine_db: Session) -> None:
-    with pytest.raises(NotFoundError, match="Network not found"):
-        require_project_networks(engine_db, uuid.uuid4(), [uuid.uuid4()])

@@ -509,7 +509,7 @@ async def start_run(
                 workdir=str(project_dir(project)),
                 networks=[
                     ProjectNetworkInfo.model_validate(n)
-                    for n in project_networks_payload(db, project.id)
+                    for n in project_networks_payload(project)
                 ],
                 live_run_id=live_run_id(db, project.id),
             ),

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import pypsa
 import pytest
 import respx
 from fastapi import FastAPI
@@ -34,7 +35,6 @@ from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
     MessageStatus,
-    Network,
     Project,
     ProjectMember,
     ProjectRole,
@@ -64,6 +64,7 @@ from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import make_turn_spec
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.networks import add_network
 from tests.helpers.users import add_project, admin_user
 from tests.test_agent_service_loop import _request
 
@@ -444,36 +445,29 @@ def test_build_turn_request_project_maps_fields(
     }
 
 
-def test_build_turn_request_networks_lists_present_records_and_skips_missing(
-    db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_build_turn_request_networks_lists_ready_records_keyed_by_path(
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     project = Project(name="p")
     db.add(project)
-    db.flush()
-    present_dir = tmp_path / "present"
-    present_dir.mkdir()
-    present = Network(
-        project_id=project.id,
-        filename="a.nc",
-        record_path=str(present_dir),
-        name="Present",
-    )
-    missing = Network(
-        project_id=project.id,
-        filename="b.nc",
-        record_path=str(tmp_path / "missing"),
-        name="Missing",
-    )
-    db.add_all([present, missing])
     db.commit()
+    path = add_network(project, name="Present")
+    # A source file whose record does not exist yet is converting, so unlisted.
+    pending = pypsa.Network()
+    pending.add("Bus", "b")
+    pending.export_to_netcdf(project_dir(project) / "pending.nc")
     _ready_model(db, monkeypatch)
 
     spec = make_turn_spec(project_id=project.id)
     request = build_turn_request(db, spec)
 
     assert [n.model_dump() for n in request.project.networks] == [
-        {"id": str(present.id), "name": "Present", "record_path": str(present_dir)}
+        {
+            "path": path,
+            "name": "Present",
+            "record_path": str(project_dir(project) / path),
+        }
     ]
 
 
@@ -795,7 +789,7 @@ def test_accumulator_folds_plot_event_into_plot_part() -> None:
             "plot",
             {
                 "kind": "capacity_mix",
-                "network_id": "n1",
+                "network": "n1",
                 "chart": "bar",
                 "params": {"step": "2030"},
                 "option": {},
@@ -810,7 +804,7 @@ def test_accumulator_folds_plot_event_into_plot_part() -> None:
         {
             "type": "plot",
             "kind": "capacity_mix",
-            "network_id": "n1",
+            "network": "n1",
             "params": {"step": "2030"},
             "directive": '::plot{kind="capacity_mix" network=n1}',
         }

@@ -28,12 +28,14 @@ from pypsa_app.backend.kernel.workdir import (
     write_project_figure_bundle,
 )
 from pypsa_app.backend.models import utcnow
+from pypsa_app.backend.schemas.figures import FigureMetaResponse, FigureNetworkRef
 from pypsa_app.backend.services import execution
 from pypsa_app.backend.services.figures.spec import (
     FigureSpecError,
     render_findings,
     validate_figure,
 )
+from pypsa_app.backend.services.networks.store import optional_network, require_network
 from runner.percall.figure_run import FigureRunRequest
 from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
 
@@ -73,7 +75,7 @@ class FigureMeta(BaseModel):
     subtitle: str | None = None
     caption: str | None = None
     source: str | None = None
-    networks: list[UUID] | Literal["custom"]
+    networks: list[str] | Literal["custom"]
     session_id: UUID | None = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
@@ -110,6 +112,34 @@ class FigureNotFoundError(DomainError):
 
     def __init__(self, detail: str = "Figure not found") -> None:
         super().__init__(detail, status_code=404)
+
+
+def resolve_figure_networks(
+    project: "Project", paths: list[str]
+) -> list[str] | Literal["custom"]:
+    """The networks a figure bundle cites, checked against the project.
+
+    An empty list is the "custom" sentinel for a figure with no source
+    network; otherwise 404 unless every path names a ready network.
+    """
+    if not paths:
+        return "custom"
+    for path in paths:
+        require_network(project, path)
+    return paths
+
+
+def figure_meta_response(project: "Project", meta: FigureMeta) -> FigureMetaResponse:
+    """`meta` as served, each cited path flagged when its record is gone."""
+    networks: list[FigureNetworkRef] | Literal["custom"] = (
+        "custom"
+        if meta.networks == "custom"
+        else [
+            FigureNetworkRef(path=path, missing=optional_network(project, path) is None)
+            for path in meta.networks
+        ]
+    )
+    return FigureMetaResponse(**{**meta.model_dump(), "networks": networks})
 
 
 def figure_directive(figure_id: str) -> str:
@@ -282,13 +312,12 @@ async def regenerate_bundle(
         # The host workdir path and each network's record path are
         # filesystem detail a DomainError detail must not carry (see
         # backend/errors.py). A traceback line naming either is relativised
-        # before the tail is kept. Record paths first: a promoted network's
-        # record lives under the workdir itself (.pypsa-app/networks/<id>),
-        # so relativising the workdir first would swallow its prefix and the
-        # record_path replace below would never match.
+        # before the tail is kept. Record paths first: a record lives under
+        # the workdir itself, so relativising the workdir first would swallow
+        # its prefix and the record_path replace below would never match.
         stderr = result.stderr
         for net in networks:
-            stderr = stderr.replace(net["record_path"], f"<record {net['id']}>")
+            stderr = stderr.replace(net["record_path"], f"<record {net['path']}>")
         stderr = stderr.replace(workdir, ".")
         tail = stderr[-STDERR_TAIL_CHARS:]
         detail = f"{error}\n{tail}"

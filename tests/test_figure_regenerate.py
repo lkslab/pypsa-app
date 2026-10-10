@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
-from pypsa_app.backend.kernel.workdir import app_dir
+from pypsa_app.backend.kernel.workdir import app_dir, project_dir
 from pypsa_app.backend.services import execution as execution_module
 from pypsa_app.backend.services.figures.bundles import (
     FigureMeta,
@@ -150,8 +150,8 @@ def test_flow_with_a_failing_result_relativises_the_workdir_and_record_paths(
     """A traceback naming the host workdir or a network's record path must
     not leak either into the client-facing error (see backend/errors.py).
 
-    A promoted network's record lives under the workdir itself
-    (`.pypsa-app/networks/<id>`), so the record_path replace must run before
+    A network's record lives under the workdir itself, so the record_path
+    replace must run before
     the workdir is relativised to ".": relativising the workdir first would
     already swallow the record path's prefix and the record_path replace
     would never match.
@@ -161,12 +161,8 @@ def test_flow_with_a_failing_result_relativises_the_workdir_and_record_paths(
     figure_id = create_bundle(
         project, figure_json=VALID_FIGURE_JSON, script=SCRIPT, meta=_meta()
     )
-    network = add_network(db, project)
-    record_dir = app_dir(project) / "networks" / str(network.id)
-    record_dir.mkdir(parents=True)
-    network.record_path = str(record_dir)
-    db.add(network)
-    db.commit()
+    path = add_network(project)
+    record_dir = project_dir(project) / path
 
     async def fake(_request: FigureRunRequest) -> FigureRunResult:
         return _canned_result(
@@ -187,8 +183,7 @@ def test_flow_with_a_failing_result_relativises_the_workdir_and_record_paths(
 
     assert result["status"] == "error"
     assert str(record_dir) not in result["error"]
-    assert f"<record {network.id}>" in result["error"]
-    assert "networks/" not in result["error"]
+    assert f"<record {path}>" in result["error"]
 
 
 def test_flow_with_an_invalid_canned_figure_json_yields_validator_findings(

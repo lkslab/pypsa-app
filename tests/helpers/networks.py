@@ -1,4 +1,4 @@
-"""Shared network-row and upload/import helpers for network tests."""
+"""Shared network-record and upload/import helpers for network tests."""
 
 from __future__ import annotations
 
@@ -19,9 +19,13 @@ from pypsa.network.names import unchecked_names
 from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.record import (
+    ConversionStamp,
+    _stamp_manifest,
+    write_network_record,
+)
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.models import Network, Project, User
+from pypsa_app.backend.models import Project, User
 from tests.helpers.users import add_project
 from tests.helpers.waiting import wait_for
 
@@ -333,41 +337,35 @@ def solved(network: pypsa.Network) -> pypsa.Network:
 
 
 def add_network(
-    db: Session,
     project: Project,
     *,
     name: str = "net",
-    record_path: str | None = None,
+    rel: str | None = None,
     source_run_id: uuid.UUID | None = None,
-    rename_note: str | None = None,
-) -> Network:
-    """A committed network row in ``project``.
+) -> str:
+    """A ready, app-stamped network record in ``project``'s workdir; returns its path.
 
-    ``record_path`` defaults to a fake, nonexistent path; pass a real one for
-    tests that exercise on-disk record cleanup.
+    The record is a one-bus network. ``source_run_id`` stamps it as a run's
+    output, so `run_networks` lists it.
     """
-    network = Network(
-        project_id=project.id,
-        filename=f"{name}.nc",
-        record_path=record_path or f"/nonexistent/{uuid.uuid4()}",
-        name=name,
-        source_run_id=source_run_id,
-        rename_note=rename_note,
+    rel = rel or f"networks/{name}-{uuid.uuid4().hex[:8]}.record"
+    n = pypsa.Network(name=name)
+    n.add("Bus", "b")
+    add_record_network(project, rel, n)
+    stamp_record(project, rel, name=name, run_id=source_run_id)
+    return rel
+
+
+def stamp_record(
+    project: Project, rel: str, *, name: str, run_id: uuid.UUID | None = None
+) -> None:
+    """Stamp the record at ``rel`` the way a conversion would."""
+    _stamp_manifest(
+        project_dir(project) / rel,
+        ConversionStamp(
+            name=name, origin="converted", run_id=str(run_id) if run_id else None
+        ),
     )
-    db.add(network)
-    db.commit()
-    db.refresh(network)
-    return network
-
-
-def add_recorded_network(
-    db: Session, project: Project, tmp_path: Path, network: pypsa.Network
-) -> Network:
-    """A network row in ``project`` with ``network`` recorded under ``tmp_path``."""
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    write_network_record(network, record_path)
-    return add_network(db, project, record_path=str(record_path))
 
 
 @dataclass(frozen=True)

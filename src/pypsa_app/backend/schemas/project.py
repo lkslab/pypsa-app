@@ -70,15 +70,6 @@ class ProjectUpdate(BaseModel):
     instance_visible: bool | None = None
 
 
-class ProjectNetworkRef(BaseModel):
-    id: UUID
-    name: str | None = None
-    created_at: datetime | None = None
-    source_run_id: UUID | None = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class ProjectRunRef(BaseModel):
     id: UUID
     workflow: str
@@ -94,7 +85,7 @@ class ProjectReportRef(BaseModel):
     name: str
     created_at: datetime
     updated_at: datetime
-    network_ids: list[UUID]
+    network_paths: list[str]
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -109,10 +100,15 @@ class ProjectSessionRef(BaseModel):
 class ProjectContentsResponse(BaseModel):
     """Everything a project holds, the blast radius a delete would take."""
 
-    networks: list[ProjectNetworkRef]
     runs: list[ProjectRunRef]
     reports: list[ProjectReportRef]
     sessions: list[ProjectSessionRef]
+
+
+class CloseStudyRequest(BaseModel):
+    """The bundle run whose study to close."""
+
+    run_id: UUID
 
 
 class WorkdirEntryResponse(BaseModel):
@@ -246,7 +242,6 @@ class AdminProjectResponse(BaseModel):
     instance_visible: bool
     owners: list[UserPublicResponse]
     member_count: int
-    network_count: int
     run_count: int
     report_count: int
     session_count: int

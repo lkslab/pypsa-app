@@ -3,13 +3,11 @@
 import enum
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     TIMESTAMP,
-    BigInteger,
     Boolean,
     Column,
     Enum,
@@ -203,65 +201,6 @@ class User(Base):
     def update_last_login(self) -> None:
         """Update last login timestamp to current time"""
         self.last_login = datetime.now(UTC)
-
-
-class Network(Base):
-    __tablename__ = "networks"
-
-    # Primary key
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-
-    # Every network lives in a project, so this cascades with it rather than
-    # detaching.
-    project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-    )
-    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
-
-    # Provenance
-    # link to the run that produced this network (if any)
-    source_run_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("runs.id", ondelete="SET NULL"),
-        index=True,
-    )
-    source_run: Mapped["Run | None"] = relationship(foreign_keys=[source_run_id])
-
-    # Timestamps
-    created_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP, server_default=func.now(), index=True
-    )
-    update_history: Mapped[list[Any] | None] = mapped_column(JSON, default=list)
-    # The datarecord directory the network lives in, plus the name of the
-    # source file it was converted from.
-    filename: Mapped[str] = mapped_column(String(255))
-    record_path: Mapped[str] = mapped_column(Text, unique=True, index=True)
-    source_path: Mapped[str | None] = mapped_column(Text)
-    record_size: Mapped[int | None] = mapped_column(BigInteger)
-    # Per-type counts of the names pypsa's loader suffixed, NULL when nothing clashed.
-    rename_note: Mapped[str | None] = mapped_column(Text)
-
-    # Metadata from PyPSA Network
-    name: Mapped[str | None] = mapped_column(String(255))
-    dimensions: Mapped[Any | None] = mapped_column(JSON)
-    components_count: Mapped[Any | None] = mapped_column(JSON)
-    meta: Mapped[Any | None] = mapped_column(JSON)
-    facets: Mapped[Any | None] = mapped_column(JSON)
-
-    @property
-    def tags(self) -> list[Any] | None:
-        tags = self.meta.get("tags") if self.meta else None
-        return tags if isinstance(tags, list) else None
-
-    @property
-    def record_missing(self) -> bool:
-        """Whether the stored record directory has gone from disk.
-
-        A real stat, because the UI badges networks on it. One per network per
-        serialization, against a local path the app itself wrote.
-        """
-        return not Path(self.record_path).exists()
 
 
 class Project(Base):
@@ -875,9 +814,6 @@ class Run(Base):
     # found nothing to skip.
     skipped_paths: Mapped[Any | None] = mapped_column(JSON)
 
-    networks: Mapped[list["Network"]] = relationship(
-        foreign_keys="Network.source_run_id", viewonly=True
-    )
     jobs: Mapped[list["RunJob"]] = relationship(
         cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
     )
