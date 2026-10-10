@@ -151,11 +151,15 @@ def gate_bundle(session: AgentSession) -> Bundle:
 
     if (
         _extraction_declared(bundle) or _network_asserts_declared(bundle, profile)
-    ) and not verify_pairs(profile, bundle.invocation):
+    ) and not any(
+        stage in _NETWORK_STAGES
+        for stage, _ in verify_pairs(profile, bundle.invocation)
+    ):
         verdict.fail(
             "verify-missing",
-            "the bundle declares extraction or network asserts but no verify "
-            "network is declared -- add verify_networks to the invocation",
+            "the bundle declares extraction or network asserts but no solved or "
+            "prepared verify network is declared -- add verify_networks to the "
+            "invocation",
         )
 
     verdict.merge(

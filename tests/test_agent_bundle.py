@@ -674,6 +674,33 @@ def test_gate_bundle_network_asserts_with_no_verify_network_fails(
         gate_bundle(session)
 
 
+def test_gate_bundle_collected_only_verify_network_fails(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    create_session_dir(project, session.id)
+    _write_passing_session(
+        db,
+        project,
+        session,
+        _bundle_text(
+            invocation={
+                "replace_verify_networks": [
+                    {"stage": "collected", "path": "results/collected.nc"}
+                ]
+            }
+        ),
+    )
+
+    with pytest.raises(BundleError, match="verify-missing"):
+        gate_bundle(session)
+
+
 def test_gate_bundle_nothing_network_dependent_passes_with_no_verify_network(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
