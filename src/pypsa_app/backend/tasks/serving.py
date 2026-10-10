@@ -25,6 +25,7 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.dispatch import DEPLOYMENT_NAME, RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.flows import (
     clone_workflow_flow,
+    convert_network_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
     regenerate_figure_flow,
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     clone_workflow_flow,
+    convert_network_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
     regenerate_figure_flow,

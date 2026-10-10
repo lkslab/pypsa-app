@@ -4342,6 +4342,90 @@
     "title": "MonitorResponse",
     "type": "object"
    },
+   "NetworkEntry": {
+    "description": "One network in a project's listing.\n\n`path` is the record path, or the source file's path while the network is\nconverting or failed and has no record yet.",
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "origin": {
+      "enum": [
+       "converted",
+       "upload",
+       "workflow"
+      ],
+      "title": "Origin",
+      "type": "string"
+     },
+     "path": {
+      "title": "Path",
+      "type": "string"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "source_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Path"
+     },
+     "state": {
+      "enum": [
+       "ready",
+       "converting",
+       "failed"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     }
+    },
+    "required": [
+     "path",
+     "state",
+     "name",
+     "origin"
+    ],
+    "title": "NetworkEntry",
+    "type": "object"
+   },
    "NetworkListMeta": {
     "description": "Extended pagination meta with network-specific fields",
     "properties": {
@@ -5365,6 +5449,22 @@
      "role"
     ],
     "title": "ProjectMemberRoleUpdate",
+    "type": "object"
+   },
+   "ProjectNetworkListResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/NetworkEntry"
+      },
+      "title": "Data",
+      "type": "array"
+     }
+    },
+    "required": [
+     "data"
+    ],
+    "title": "ProjectNetworkListResponse",
     "type": "object"
    },
    "ProjectNetworkRef": {
@@ -14108,6 +14208,53 @@
     "tags": [
      "projects"
     ]
+   }
+  },
+  "/api/v1/projects/{project_id}/networks": {
+   "get": {
+    "description": "List the project's networks, converting any new or changed network file.",
+    "operationId": "list_project_networks_api_v1_projects__project_id__networks_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectNetworkListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Project Networks",
+    "tags": [
+     "projects"
+    ],
+    "x-scoped-credential": true
    }
   },
   "/api/v1/projects/{project_id}/promote": {

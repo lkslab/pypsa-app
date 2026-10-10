@@ -358,7 +358,7 @@ def test_a_refresh_that_fails_after_writing_leaves_no_orphan_record(
         raise ValueError(msg)
 
     monkeypatch.setattr(
-        "pypsa_app.backend.services.projects.file_registration.extract_network_info",
+        "pypsa_app.backend.services.projects.file_registration.record_info",
         _boom,
     )
 

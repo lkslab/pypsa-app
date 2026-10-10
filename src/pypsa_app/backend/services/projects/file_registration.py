@@ -25,16 +25,16 @@ from pypsa_app.backend.kernel.record import (
     RecordWriteError,
     load_source_network,
     record_size,
+    rename_note,
 )
+from pypsa_app.backend.kernel.record_views import record_info
 from pypsa_app.backend.kernel.workdir import delete_project_dir
 from pypsa_app.backend.models import Network, ProjectMember, ProjectRole
 from pypsa_app.backend.services.networks.importer import (
     apply_network_info,
     import_network_file,
-    rename_note,
     write_record,
 )
-from pypsa_app.backend.services.networks.info import extract_network_info
 from pypsa_app.backend.services.projects.project import create_project
 
 if TYPE_CHECKING:
@@ -177,7 +177,7 @@ def _refresh_registered_network(network: Network, path: Path) -> Path:
     n, renames = load_source_network(path)
     dest = write_record(n, Path(network.record_path).parent, uuid.uuid4())
     try:
-        info = extract_network_info(n)
+        info = record_info(dest)
         size = record_size(dest)
     except Exception:
         shutil.rmtree(dest, ignore_errors=True)
@@ -186,7 +186,7 @@ def _refresh_registered_network(network: Network, path: Path) -> Path:
     network.record_path = str(dest)
     network.record_size = size
     network.rename_note = rename_note(renames)
-    apply_network_info(network, info)
+    apply_network_info(network, n.name, info)
     return dest
 
 

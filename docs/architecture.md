@@ -119,6 +119,7 @@ PyPSA App
 - `networks.py`: Network routes.
 - `plots.py`: The plot registry's two synchronous routes: discovery and render.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
+- `project_networks.py`: A project's network listing.
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
@@ -312,11 +313,11 @@ The map lens: what is lens-specific and nothing shared.
 Network import, loading, promotion and the read-only query door.
 
 - `importer.py`: Converting a source file into a record and filing the row for it.
-- `info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
 - `load.py`: Loading a `pypsa.Network` back out of a record.
 - `promote.py`: Promoting a produced workdir network file, shared by both promote routes.
 - `queries.py`: Listing, filtering, and deleting network rows.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
+- `store.py`: A project's networks, as the records its workdir holds.
 - `uploads.py`: Temp paths for an incoming network file before it is imported.
 
 ### src/pypsa_app/backend/services/plots
@@ -407,6 +408,7 @@ Record-backed statistics shared by the plot registry and the map lens.
 
 Background flows, their serving layer, and dispatch helpers.
 
+- `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
 - `dispatch.py`: Submitting background flows and answering status polls.
 - `flows.py`: Prefect flows for long-running PyPSA operations
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.

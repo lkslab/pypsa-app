@@ -32,6 +32,7 @@ from pypsa_app.backend.services.networks.importer import (
     commit_imported_network,
     import_network_file,
 )
+from pypsa_app.backend.services.networks.store import convert_project_source
 from pypsa_app.backend.services.networks.uploads import make_temp_path
 from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.settings import settings
@@ -194,6 +195,28 @@ def import_network_from_url_flow(
         url=url,
         user_id=user_id,
         project_id=project_id,
+    )
+
+
+def _convert_network(*, project_id: str, source_path: str) -> dict[str, Any]:
+    """Convert one workdir network file into its record, failing into a verdict."""
+    with new_session() as db:
+        project = db.get(Project, _uuid.UUID(project_id))
+        if project is None:
+            msg = "Project not found"
+            raise DomainError(msg, status_code=404)
+        convert_project_source(project, source_path)
+    return {"source_path": source_path}
+
+
+@flow(persist_result=True)
+def convert_network_flow(*, project_id: str, source_path: str) -> TaskResult:
+    """Convert a project's network file into a record next to it, in the background."""
+    return _execute(
+        "Network conversion",
+        _convert_network,
+        project_id=project_id,
+        source_path=source_path,
     )
 
 

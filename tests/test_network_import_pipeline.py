@@ -15,13 +15,14 @@ import sqlalchemy as sa
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
+from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.record_views import record_info
 from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.services.networks.importer import (
     check_source_suffix,
     commit_imported_network,
     import_network_file,
 )
-from pypsa_app.backend.services.networks.info import extract_network_info
 from pypsa_app.backend.services.networks.uploads import make_temp_path
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
@@ -100,17 +101,24 @@ def tiny_network() -> pypsa.Network:
     return n
 
 
-def test_extract_network_info_reports_name_and_components(
-    tiny_network: pypsa.Network,
+def _info(network: pypsa.Network, tmp_path: Path):
+    write_network_record(network, tmp_path / "rec")
+    return record_info(tmp_path / "rec")
+
+
+def test_record_info_reports_components(
+    tiny_network: pypsa.Network, tmp_path: Path
 ) -> None:
-    info = extract_network_info(tiny_network)
+    info = _info(tiny_network, tmp_path)
 
-    assert info["name"] == "tiny"
     assert info["components_count"]["Bus"] == 1
+    assert info["facets"]["carriers"] == {"AC": {}}
 
 
-def test_extract_dimensions_counts_snapshots(tiny_network: pypsa.Network) -> None:
-    dims = extract_network_info(tiny_network)["dimensions"]
+def test_record_dimensions_count_snapshots(
+    tiny_network: pypsa.Network, tmp_path: Path
+) -> None:
+    dims = _info(tiny_network, tmp_path)["dimensions"]
 
     assert dims["timesteps"]["count"] == 4
     assert "start" in dims["timesteps"]
@@ -249,7 +257,7 @@ def test_a_failed_row_build_takes_the_record_back_down(
         raise ValueError(msg)
 
     monkeypatch.setattr(
-        "pypsa_app.backend.services.networks.importer.extract_network_info", _boom
+        "pypsa_app.backend.services.networks.importer.record_info", _boom
     )
 
     with pytest.raises(ValueError, match="metadata parse failed"):

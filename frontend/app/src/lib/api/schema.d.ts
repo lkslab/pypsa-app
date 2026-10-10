@@ -1943,6 +1943,26 @@ export interface paths {
         patch: operations["update_project_member_role_api_v1_projects__project_id__members__user_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/networks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Networks
+         * @description List the project's networks, converting any new or changed network file.
+         */
+        get: operations["list_project_networks_api_v1_projects__project_id__networks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/promote": {
         parameters: {
             query?: never;
@@ -4147,6 +4167,37 @@ export interface components {
             subject_id: string;
         };
         /**
+         * NetworkEntry
+         * @description One network in a project's listing.
+         *
+         *     `path` is the record path, or the source file's path while the network is
+         *     converting or failed and has no record yet.
+         */
+        NetworkEntry: {
+            /** Error */
+            error?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "converted" | "upload" | "workflow";
+            /** Path */
+            path: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Source Path */
+            source_path?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "converting" | "failed";
+            /** Version */
+            version?: string | null;
+        };
+        /**
          * NetworkListMeta
          * @description Extended pagination meta with network-specific fields
          */
@@ -4562,6 +4613,11 @@ export interface components {
          */
         ProjectMemberRoleUpdate: {
             role: components["schemas"]["ProjectRole"];
+        };
+        /** ProjectNetworkListResponse */
+        ProjectNetworkListResponse: {
+            /** Data */
+            data: components["schemas"]["NetworkEntry"][];
         };
         /** ProjectNetworkRef */
         ProjectNetworkRef: {
@@ -9164,6 +9220,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectMemberResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_networks_api_v1_projects__project_id__networks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectNetworkListResponse"];
                 };
             };
             /** @description Validation Error */

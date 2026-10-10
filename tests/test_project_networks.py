@@ -1,0 +1,200 @@
+"""A project's networks are the datarecord directories its workdir holds.
+
+Drives the listing route: files dropped into a workdir convert into records
+next to them, and the listing is the only view of that.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import TYPE_CHECKING
+
+import pandas as pd
+import pypsa
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from pypsa_app.backend.api.routes.project_networks import router
+from pypsa_app.backend.kernel.workdir import project_dir
+from pypsa_app.backend.models import User
+from pypsa_app.backend.tasks import conversions
+from tests.helpers.git import mark_checkout
+from tests.helpers.networks import (
+    add_record_network,
+    cutout_stub_nc,
+    dtype_clash_network,
+)
+from tests.helpers.users import add_project
+from tests.helpers.waiting import wait_for
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.models import Project
+
+pytestmark = pytest.mark.prefect
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory((router, "/projects"))
+
+
+@pytest.fixture
+def env(app: FastAPI, db: Session) -> tuple[FastAPI, Project, Path]:
+    system = db.scalar(select(User).where(User.username == "system"))
+    project = add_project(db, system)
+    root = project_dir(project)
+    mark_checkout(root)
+    return app, project, root
+
+
+def tiny(name: str = "tiny", buses: int = 1) -> pypsa.Network:
+    n = pypsa.Network()
+    n.name = name
+    n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
+    for i in range(buses):
+        n.add("Bus", f"b{i}")
+    return n
+
+
+def write_nc(network: pypsa.Network, path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    network.export_to_netcdf(path)
+    return path
+
+
+def listing(client: TestClient, project: Project) -> dict[str, dict]:
+    res = client.get(f"/projects/{project.id}/networks")
+    assert res.status_code == 200, res.text
+    return {e["path"]: e for e in res.json()["data"]}
+
+
+def settled(client: TestClient, project: Project, path: str, state: str) -> dict:
+    def check() -> dict | None:
+        entry = listing(client, project).get(path)
+        return entry if entry and entry["state"] == state else None
+
+    return wait_for(
+        check, timeout=60, interval=0.3, message=f"{path} never reached {state}"
+    )
+
+
+def bump_mtime(path: Path) -> None:
+    stat = path.stat()
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+
+
+def test_dropped_in_file_converts_in_place(env) -> None:
+    app, project, root = env
+    write_nc(tiny("study"), root / "results" / "study.nc")
+    client = TestClient(app)
+
+    first = listing(client, project)
+    assert first["results/study.nc"]["state"] == "converting"
+
+    entry = settled(client, project, "results/study.record", "ready")
+    assert entry["name"] == "study"
+    assert entry["origin"] == "converted"
+    assert entry["source_path"] == "results/study.nc"
+    assert entry["version"]
+    assert (root / "results" / "study.record").is_dir()
+    assert "results/study.nc" not in listing(client, project)
+
+
+def test_a_rewritten_source_reconverts(env) -> None:
+    app, project, root = env
+    source = root / "study.nc"
+    write_nc(tiny(), source)
+    client = TestClient(app)
+    before = settled(client, project, "study.record", "ready")
+
+    write_nc(tiny(buses=3), source)
+    bump_mtime(source)
+    assert listing(client, project)["study.record"]["state"] == "converting"
+
+    def newer() -> dict | None:
+        entry = listing(client, project).get("study.record")
+        ok = entry and entry["state"] == "ready"
+        return entry if ok and entry["version"] != before["version"] else None
+
+    wait_for(newer, timeout=60, interval=0.3, message="record never followed source")
+
+
+def test_a_cutout_is_never_listed(env) -> None:
+    app, project, root = env
+    cutout_stub_nc(root / "cutouts" / "europe.nc")
+    write_nc(tiny(), root / "net.nc")
+    client = TestClient(app)
+
+    settled(client, project, "net.record", "ready")
+
+    assert all("europe" not in path for path in listing(client, project))
+
+
+def test_a_failed_conversion_is_not_retried_until_the_file_changes(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, project, root = env
+    queued: list[str] = []
+    real = conversions.queue_flow
+
+    async def spy(flow, **kwargs):
+        queued.append(kwargs["source_path"])
+        return await real(flow, **kwargs)
+
+    monkeypatch.setattr(conversions, "queue_flow", spy)
+    source = root / "bad.nc"
+    write_nc(dtype_clash_network(), source)
+    client = TestClient(app)
+
+    failed = settled(client, project, "bad.nc", "failed")
+    assert "voltage" in failed["error"]
+    settled_count = len(queued)
+    for _ in range(3):
+        assert listing(client, project)["bad.nc"]["state"] == "failed"
+    assert len(queued) == settled_count
+
+    bump_mtime(source)
+    assert listing(client, project)["bad.nc"]["state"] == "converting"
+    assert len(queued) == settled_count + 1
+
+
+def test_conversion_excludes_records_from_git(env) -> None:
+    app, project, root = env
+    write_nc(tiny(), root / "net.nc")
+    client = TestClient(app)
+
+    settled(client, project, "net.record", "ready")
+
+    exclude = (root / ".git" / "info" / "exclude").read_text().splitlines()
+    assert "*.record/" in exclude
+
+
+def test_two_sources_for_one_record_list_one_as_failed(env) -> None:
+    app, project, root = env
+    n = tiny()
+    write_nc(n, root / "net.nc")
+    n.export_to_hdf5(root / "net.h5")
+    client = TestClient(app)
+
+    settled(client, project, "net.record", "ready")
+
+    conflict = listing(client, project)["net.h5"]
+    assert conflict["state"] == "failed"
+    assert conflict["error"] == "another network file already converts to net.record"
+
+
+def test_a_workflow_record_lists_as_ready_with_origin_workflow(env) -> None:
+    app, project, _root = env
+    add_record_network(project, "results/base.record", tiny("base"))
+
+    entry = listing(TestClient(app), project)["results/base.record"]
+
+    assert entry["state"] == "ready"
+    assert entry["origin"] == "workflow"
+    assert entry["run_id"] is None

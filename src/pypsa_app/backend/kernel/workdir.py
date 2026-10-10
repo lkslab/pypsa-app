@@ -5,13 +5,16 @@ and app-owned state under a git-excluded `.pypsa-app/` inside it. A provisioned
 project's workdir sits under `projects_path/{id}`. A registered one *is* the
 directory the user handed us, carried on `Project.path`. Callers hand in a
 project plus a workdir-relative key and get resolution, listing and writes.
-Promotion of run outputs into Network rows lives in `services.networks.promote`,
-which this module hands resolved paths. Nothing else in pypsa-app may touch
-workdir paths.
+The network scan (`scan_networks`), the conversion state file and the
+placement of records next to their sources live here too, since they are all
+workdir paths. Promotion of run outputs into Network rows lives in
+`services.networks.promote`, which this module hands resolved paths. Nothing
+else in pypsa-app may touch workdir paths.
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
@@ -20,12 +23,14 @@ import shutil
 import stat
 import tempfile
 import uuid
-from pathlib import Path
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import sqlalchemy as sa
+from pydantic import BaseModel, ValidationError
 
-from pypsa_app.backend.errors import DomainError, ErrorCode
+from pypsa_app.backend.errors import DomainError, ErrorCode, NotFoundError
 from pypsa_app.backend.kernel.guest_stat import (
     guest_symlink_target,
     read_guest_stat,
@@ -35,6 +40,14 @@ from pypsa_app.backend.kernel.layout import (
     WorkflowLayout,
     WorkflowLayoutError,
     parse_layout,
+)
+from pypsa_app.backend.kernel.record import (
+    RECORD_SUFFIX,
+    SUPPORTED_SOURCE_SUFFIXES,
+    ConversionStamp,
+    is_record_dir,
+    read_stamp,
+    record_version,
 )
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.settings import settings
@@ -220,12 +233,13 @@ def dir_holds_only_app_dir(path: Path) -> bool:
     )
 
 
-# The exclude lines. `.pypsa-app/` is directory-anchored so it never matches a
-# file. `.script-*` hides the script runner's temp script/input/output files
+# The exclude lines. `.pypsa-app/` and `*.record/` are directory-anchored so they
+# never match a file; the latter keeps converted networks out of a registered
+# repo's status. `.script-*` hides the script runner's temp script/input/output files
 # (`runner.percall.script_run.run_script`/`stream_script`), which live directly
 # in the workdir rather than under `.pypsa-app/` since the VM mounts them by
 # real path.
-_EXCLUDE_LINES = (f"{APP_DIR}/", ".script-*")
+_EXCLUDE_LINES = (f"{APP_DIR}/", f"*{RECORD_SUFFIX}/", ".script-*")
 
 
 def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
@@ -749,3 +763,226 @@ def write_workdir_file(
         path.unlink(missing_ok=True)
         raise
     return WorkdirEntry(path.name, rel.as_posix(), "file", size)
+
+
+class NetworkNotFoundError(NotFoundError):
+    """No network record exists at the given project path."""
+
+    def __init__(self) -> None:
+        super().__init__("Network not found")
+
+
+@dataclass(frozen=True)
+class ScannedRecord:
+    """A record directory found in the workdir, with its stamp if the app wrote one."""
+
+    path: str
+    stamp: ConversionStamp | None
+    version: str
+
+
+@dataclass(frozen=True)
+class ScannedSource:
+    """A network-suffixed file, the stat it was seen with and the record it converts to.
+
+    `conflict` marks a source losing to another file that maps to the same record.
+    """
+
+    path: str
+    size: int
+    mtime_ns: int
+    record: str
+    conflict: bool
+
+
+@dataclass(frozen=True)
+class NetworkScan:
+    """Every record and every candidate source in one workdir, sorted by path."""
+
+    records: list[ScannedRecord]
+    sources: list[ScannedSource]
+
+
+# A record path two sources share goes to the first suffix in this order.
+_SOURCE_PRIORITY = (".nc", ".h5", ".xlsx")
+
+NETWORK_STATE_FILE = "network-state.json"
+_NETWORK_STATE_LOCK = "network-state.lock"
+_STAGING_DIR = "staging"
+
+
+def record_rel_for(source_rel: str) -> str:
+    """The record path a source file converts to: its suffix swapped for `.record`."""
+    return PurePosixPath(source_rel).with_suffix(RECORD_SUFFIX).as_posix()
+
+
+def _scan_dir(
+    directory: Path, prefix: str, scan: tuple[list[ScannedRecord], list[str]]
+) -> None:
+    records, candidates = scan
+    try:
+        with os.scandir(directory) as entries:
+            children = list(entries)
+    except OSError:
+        return
+    for child in children:
+        if child.name.startswith("."):
+            continue
+        rel = f"{prefix}{child.name}"
+        try:
+            if child.is_dir(follow_symlinks=False):
+                path = Path(child.path)
+                if is_record_dir(path):
+                    records.append(
+                        ScannedRecord(rel, read_stamp(path), record_version(path))
+                    )
+                else:
+                    _scan_dir(path, f"{rel}/", scan)
+            elif (
+                Path(child.name).suffix.lower() in SUPPORTED_SOURCE_SUFFIXES
+                and child.is_file()
+            ):
+                candidates.append(rel)
+        except OSError:
+            # A live run can remove an entry between the scandir and the stat.
+            continue
+
+
+def scan_networks(project: Project) -> NetworkScan:
+    """Walk the workdir for records and for files that could convert into one.
+
+    Dot-prefixed names are skipped, a record directory is never entered, and a
+    directory symlink is never followed. A file symlink counts only when
+    `_resolve_visible` lets it through, so the scan sees nothing a listing would
+    not. Sources whose suffix swap lands on one record path are ranked by suffix
+    (`.nc`, `.h5`, `.xlsx`, then path); the first wins, the rest carry `conflict`.
+    """
+    root = project_dir(project)
+    records: list[ScannedRecord] = []
+    candidates: list[str] = []
+    if root.is_dir():
+        _scan_dir(root, "", (records, candidates))
+    stats: dict[str, os.stat_result] = {}
+    for rel in candidates:
+        try:
+            stats[rel] = _resolve_visible(root, rel, must_exist=True).stat()
+        except (InvalidPathError, OSError):
+            continue
+    ranked = sorted(
+        stats,
+        key=lambda rel: (_SOURCE_PRIORITY.index(Path(rel).suffix.lower()), rel),
+    )
+    seen: set[str] = set()
+    sources = []
+    for rel in ranked:
+        record = record_rel_for(rel)
+        sources.append(
+            ScannedSource(
+                rel,
+                stats[rel].st_size,
+                stats[rel].st_mtime_ns,
+                record,
+                conflict=record in seen,
+            )
+        )
+        seen.add(record)
+    sources.sort(key=lambda source: source.path)
+    records.sort(key=lambda record: record.path)
+    return NetworkScan(records, sources)
+
+
+def network_record_dir(project: Project, rel: str) -> Path:
+    """The record directory at project path `rel`, or `NetworkNotFoundError`."""
+    try:
+        path = _resolve_visible(project_dir(project), rel, must_exist=True)
+    except (InvalidPathError, OSError) as exc:
+        raise NetworkNotFoundError from exc
+    if not path.is_dir() or not is_record_dir(path):
+        raise NetworkNotFoundError
+    return path
+
+
+def conversion_staging_root(project: Project) -> Path:
+    """Where a conversion builds its record before publishing it. Pure path math."""
+    return app_dir(project) / _STAGING_DIR
+
+
+def record_dest(project: Project, source_rel: str) -> Path:
+    """Where the record for source `source_rel` is published. Pure path math."""
+    return _resolve_visible(
+        project_dir(project), record_rel_for(source_rel), must_exist=False
+    )
+
+
+def record_matches(project: Project, source: ScannedSource) -> bool:
+    """Whether the source's record was converted from the source's current stat."""
+    stamp = read_stamp(record_dest(project, source.path))
+    return (
+        stamp is not None
+        and stamp.source_size == source.size
+        and stamp.source_mtime_ns == source.mtime_ns
+    )
+
+
+def discard_record(project: Project, source_rel: str) -> None:
+    """Remove the record converted from `source_rel`, if there is one."""
+    shutil.rmtree(record_dest(project, source_rel), ignore_errors=True)
+
+
+def exclude_records(project: Project) -> None:
+    """Keep converted records out of the checkout's git status, when it has a `.git`."""
+    root = project_dir(project)
+    if (root / ".git").is_dir():
+        exclude_app_dir(root, best_effort=True)
+
+
+class SourceVerdict(BaseModel):
+    """Why a source file is not listed as converting, valid for one stat of it.
+
+    `not_network` is a header check that refused the file; `failed` is a
+    conversion that raised, with the client-facing `detail`.
+    """
+
+    size: int
+    mtime_ns: int
+    kind: Literal["failed", "not_network"]
+    detail: str | None = None
+
+
+def _network_state_path(project: Project) -> Path:
+    return app_dir(project) / NETWORK_STATE_FILE
+
+
+def read_network_state(project: Project) -> dict[str, SourceVerdict]:
+    """The per-source verdicts, `{}` when there is no state file or it is unreadable."""
+    try:
+        raw = json.loads(_network_state_path(project).read_text())
+        return {rel: SourceVerdict.model_validate(v) for rel, v in raw.items()}
+    except (OSError, ValueError, AttributeError, ValidationError):
+        return {}
+
+
+def set_source_verdict(
+    project: Project, rel: str, verdict: SourceVerdict | None
+) -> None:
+    """Record, or with `None` clear, the verdict on source `rel`.
+
+    Serialised across processes by an `flock` on a sibling lock file, and the
+    state replaced atomically, so concurrent writers lose nothing and a reader
+    never sees half a file.
+    """
+    if verdict is None and rel not in read_network_state(project):
+        return
+    directory = ensure_app_dir(project)
+    with (directory / _NETWORK_STATE_LOCK).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = read_network_state(project)
+        if verdict is None:
+            state.pop(rel, None)
+        else:
+            state[rel] = verdict
+        scratch = directory / f"{NETWORK_STATE_FILE}.{uuid.uuid4().hex}.tmp"
+        scratch.write_text(
+            json.dumps({key: value.model_dump() for key, value in state.items()})
+        )
+        scratch.replace(directory / NETWORK_STATE_FILE)

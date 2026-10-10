@@ -278,3 +278,24 @@ class SourceValuesResponse(BaseModel):
     steps: MapFrameSteps | None
     name: list[str]
     values: list[list[float | str | None]]
+
+
+class NetworkEntry(BaseModel):
+    """One network in a project's listing.
+
+    `path` is the record path, or the source file's path while the network is
+    converting or failed and has no record yet.
+    """
+
+    path: str
+    state: Literal["ready", "converting", "failed"]
+    name: str
+    error: str | None = None
+    run_id: UUID | None = None
+    source_path: str | None = None
+    version: str | None = None
+    origin: Literal["converted", "upload", "workflow"]
+
+
+class ProjectNetworkListResponse(BaseModel):
+    data: list[NetworkEntry]

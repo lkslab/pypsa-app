@@ -18,6 +18,7 @@ from pypsa.network.names import unchecked_names
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import Network, Project
 from tests.helpers.waiting import wait_for
 
@@ -425,3 +426,25 @@ def imported_network(client: TestClient, path: Path, project_id: str) -> dict:
     res = client.get(f"/networks/{network_id}")
     assert res.status_code == 200, res.text
     return res.json()
+
+
+def cutout_stub_nc(path: Path) -> Path:
+    """A netCDF at ``path`` shaped like an atlite cutout: gridded data, no
+    ``network_`` global attribute, so it is not a PyPSA network."""
+    import netCDF4
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with netCDF4.Dataset(path, "w") as ds:
+        ds.createDimension("x", 2)
+        ds.createVariable("influx", "f8", ("x",))[:] = [1.0, 2.0]
+        ds.module = "era5"
+    return path
+
+
+def add_record_network(project: Project, rel: str, network: pypsa.Network) -> str:
+    """Write ``network`` as an unstamped record at ``rel`` in the project's
+    workdir, the way a workflow would, and return ``rel``."""
+    dest = project_dir(project) / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    write_network_record(network, dest)
+    return rel

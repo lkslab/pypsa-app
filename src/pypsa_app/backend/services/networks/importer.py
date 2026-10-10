@@ -20,15 +20,14 @@ from pypsa_app.backend.kernel.record import (
     SUPPORTED_SOURCE_SUFFIXES,
     load_source_network,
     record_size,
+    rename_note,
     write_network_record,
 )
+from pypsa_app.backend.kernel.record_views import RecordInfo, record_info
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.services.networks.info import NetworkDbInfo, extract_network_info
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     import pypsa
     from sqlalchemy.orm import Session
 
@@ -57,26 +56,9 @@ def check_source_url(scheme: str, path: str | None) -> None:
     check_source_suffix(PurePosixPath(path or "").name)
 
 
-def rename_note(renames: Mapping[str, Mapping[str, str]]) -> str | None:
-    """The client-facing note on names pypsa suffixed on load, `None` when clean.
-
-    Counts per component type, in the order the loader reported them.
-    """
-    counts = [(component, len(names)) for component, names in renames.items() if names]
-    total = sum(count for _, count in counts)
-    if not total:
-        return None
-    breakdown = ", ".join(f"{component} {count}" for component, count in counts)
-    if total == 1:
-        return f"1 clashing name was suffixed with its component type: {breakdown}."
-    return (
-        f"{total} clashing names were suffixed with their component type: {breakdown}."
-    )
-
-
-def apply_network_info(network: Network, info: NetworkDbInfo) -> None:
-    """Copy extracted metadata onto a row and stamp the update history."""
-    network.name = info["name"]
+def apply_network_info(network: Network, name: str, info: RecordInfo) -> None:
+    """Copy a record's metadata onto a row and stamp the update history."""
+    network.name = name
     network.dimensions = info["dimensions"]
     network.components_count = info["components_count"]
     network.meta = info["meta"]
@@ -128,7 +110,7 @@ def import_network_file(  # noqa: PLR0913
             source_path=source_path,
             rename_note=rename_note(renames),
         )
-        apply_network_info(network, extract_network_info(n))
+        apply_network_info(network, n.name, record_info(dest))
         db.add(network)
         db.flush()
     except Exception:

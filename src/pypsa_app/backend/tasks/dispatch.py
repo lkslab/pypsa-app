@@ -62,6 +62,36 @@ def _record_owner(db: Session, task_id: str, user_id: UUID, label: str) -> None:
     db.commit()
 
 
+async def queue_flow(
+    flow: Flow[Any, Any],
+    *,
+    idempotency_key: str | None,
+    tags: Sequence[str] = (),
+    **kwargs: object,
+) -> FlowRun:
+    """Submit ``flow`` with ``kwargs`` as its parameters and return the flow run.
+
+    Records no owner, for work nobody polls by id. A repeated
+    ``idempotency_key`` hands back the flow run the first submission made,
+    whatever state it has since reached.
+    """
+    try:
+        return await arun_deployment(
+            f"{flow.name}/{DEPLOYMENT_NAME}",
+            parameters=dict(kwargs),
+            tags=list(tags),
+            idempotency_key=idempotency_key,
+            timeout=0,
+        )
+    except (ObjectNotFound, httpx.ConnectError) as e:
+        # Two startup windows, both retryable rather than a 500: the serve loop
+        # registers its deployments asynchronously (no deployment yet), and in
+        # local mode the ephemeral Prefect API comes up behind the HTTP server
+        # (nothing listening yet).
+        msg = "Task backend is starting up, retry shortly"
+        raise TaskBackendUnavailableError(msg) from e
+
+
 async def queue_task(
     flow: Flow[Any, Any],
     *,
@@ -78,20 +108,7 @@ async def queue_task(
     status poll that has no task id to hand (workflow-clone status) can find
     the latest matching run instead.
     """
-    try:
-        flow_run = await arun_deployment(
-            f"{flow.name}/{DEPLOYMENT_NAME}",
-            parameters=dict(kwargs),
-            tags=list(tags),
-            timeout=0,
-        )
-    except (ObjectNotFound, httpx.ConnectError) as e:
-        # Two startup windows, both retryable rather than a 500: the serve loop
-        # registers its deployments asynchronously (no deployment yet), and in
-        # local mode the ephemeral Prefect API comes up behind the HTTP server
-        # (nothing listening yet).
-        msg = "Task backend is starting up, retry shortly"
-        raise TaskBackendUnavailableError(msg) from e
+    flow_run = await queue_flow(flow, idempotency_key=None, tags=tags, **kwargs)
     task_id = str(flow_run.id)
     await run_in_threadpool(_record_owner, db, task_id, owner.id, label)
     logger.debug("Queued flow run", extra={"flow_name": flow.name, "task_id": task_id})
