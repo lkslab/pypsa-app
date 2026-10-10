@@ -726,7 +726,24 @@ async def test_promote_network_dispatches_and_returns_reference(
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"path": "data/net.nc", "run_id": "r1"}
-    assert result == {"network_id": network_id, "name": "net", "rename_note": NOTE}
+    assert result == {
+        "network_id": network_id,
+        "ref": f':network{{id="{network_id}"}}',
+        "name": "net",
+        "rename_note": NOTE,
+    }
+
+
+async def test_project_scoped_tools_without_a_project_return_an_error(
+    deps: TurnDeps,
+) -> None:
+    deps.project = None
+
+    promoted = await tools.promote_network_impl(deps, "data/net.nc")
+    not_ready = await workflow_not_ready(deps)
+
+    assert "no project on this turn" in promoted["error"]
+    assert "no project on this turn" in not_ready["error"]
 
 
 @respx.mock

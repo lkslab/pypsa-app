@@ -4,6 +4,7 @@ Networks owns workdir-file promotion; the workdir hands it resolved paths
 (`resolve_workdir_file`, `ensure_app_dir`) and never imports back.
 """
 
+import logging
 import shutil
 import uuid
 from pathlib import PurePosixPath
@@ -20,6 +21,8 @@ from pypsa_app.backend.services.networks.importer import (
     import_network_file,
 )
 from pypsa_app.backend.services.networks.uploads import make_temp_path
+
+logger = logging.getLogger(__name__)
 
 
 class RunNotInProjectError(DomainError):
@@ -84,4 +87,8 @@ def promote_project_network(
         close_study(db, run)
     commit_imported_network(db, network)
     db.refresh(network)
+    logger.info(
+        "Network promoted",
+        extra={"network_id": str(network.id), "project_id": str(project.id)},
+    )
     return network
