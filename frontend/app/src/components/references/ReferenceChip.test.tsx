@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkResponse, ReportResponse } from "@/lib/api/client"
+import type { ReportResponse } from "@/lib/api/client"
 import { EMPTY_CONTENTS, RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { focusedGroup, useTabStore } from "@/stores/tabs"
 import { ReferenceChip } from "./ReferenceChip"
@@ -18,6 +18,9 @@ let http: FetchStub
 beforeEach(() => {
   http = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: "p1" })
+  // RunCard's hover body counts the run's own networks off the project
+  // listing, so every test needs a standing route for it.
+  http.route("/api/v1/projects/p1/networks", { data: [] })
 })
 
 afterEach(() => {
@@ -27,17 +30,6 @@ afterEach(() => {
 
 const setup = (kind: "run" | "network" | "report", id: string) =>
   render(<ReferenceChip kind={kind} id={id} />, { wrapper: wrapper(testQueryClient()) })
-
-const NETWORK: NetworkResponse = {
-  id: "n1",
-  filename: "base.nc",
-  name: "Base network",
-  project_id: "p1",
-  effective_role: "editor",
-  created_at: "2026-01-01T00:00:00Z",
-  record_missing: false,
-  record_size: 2_400_000,
-}
 
 const REPORT: ReportResponse = {
   id: "rep1",
@@ -78,13 +70,25 @@ describe("ReferenceChip", () => {
   })
 
   it("renders a resolved network with its name and the PyPSA icon", async () => {
-    http.route("/api/v1/networks/n1", NETWORK)
+    http.route("/api/v1/projects/p1/networks", {
+      data: [{ path: "n1", name: "Base network", state: "ready", origin: "workflow" }],
+    })
     const { container } = setup("network", "n1")
 
     expect(await screen.findByText("Base network")).toBeInTheDocument()
     // The PyPSA mark is drawn by hand as a triangle with a node at each corner.
     // The three <circle> nodes are unique to it among the icons a chip can show.
     expect(container.querySelectorAll("svg circle")).toHaveLength(3)
+  })
+
+  it("decodes a percent-escaped ref id to find the network whose path carries the escaped character", async () => {
+    http.route("/api/v1/projects/p1/networks", {
+      data: [{ path: 'results/"special".record', name: "Special", state: "ready", origin: "workflow" }],
+    })
+
+    setup("network", 'results/%22special%22.record')
+
+    expect(await screen.findByText("Special")).toBeInTheDocument()
   })
 
   it("renders a resolved report with its name", async () => {

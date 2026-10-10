@@ -20,13 +20,13 @@ const NETWORK_ID = "n1"
 const KEY = `network:${NETWORK_ID}`
 
 vi.mock("@/features/tables/TablesView", () => ({
-  default: ({ networkId }: { networkId: string }) => <div data-testid="tables-view">tables:{networkId}</div>,
+  default: ({ path }: { path: string }) => <div data-testid="tables-view">tables:{path}</div>,
 }))
 
 // MapView uses real maplibre/deck.gl and is untested on its own, this file
 // only covers the frame's wiring.
 vi.mock("@/features/map/MapView", () => ({
-  default: ({ networkId }: { networkId: string }) => <div data-testid="map-view">map:{networkId}</div>,
+  default: ({ path }: { path: string }) => <div data-testid="map-view">map:{path}</div>,
 }))
 
 const entryOf = () => {
@@ -46,7 +46,7 @@ function Harness() {
 }
 
 const setup = (state: Record<string, unknown> = {}) => {
-  const entry: TabEntry = { key: KEY, desc: { kind: "network", networkId: NETWORK_ID }, state }
+  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: NETWORK_ID }, state }
   useTabStore.setState({
     activeProjectId: "p1",
     projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
@@ -117,16 +117,16 @@ describe("view.map and view.tables commands", () => {
   })
 
   it("are offered once a network tab is focused", () => {
-    expect(mapCmd.enabled?.({ networkId: NETWORK_ID, navigate })).toBe(true)
-    expect(tablesCmd.enabled?.({ networkId: NETWORK_ID, navigate })).toBe(true)
+    expect(mapCmd.enabled?.({ networkPath: NETWORK_ID, navigate })).toBe(true)
+    expect(tablesCmd.enabled?.({ networkPath: NETWORK_ID, navigate })).toBe(true)
   })
 
   it("write their section into the focused tab", () => {
     setup()
-    tablesCmd.run({ networkId: NETWORK_ID, navigate })
+    tablesCmd.run({ networkPath: NETWORK_ID, navigate })
     expect(entryOf()?.state.section).toBe("tables")
 
-    mapCmd.run({ networkId: NETWORK_ID, navigate })
+    mapCmd.run({ networkPath: NETWORK_ID, navigate })
     expect(entryOf()?.state.section).toBe("map")
   })
 })

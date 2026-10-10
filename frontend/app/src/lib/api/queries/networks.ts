@@ -1,210 +1,151 @@
 /**
- * Networks, their components, and the map lens geometry.
+ * Networks of a project, keyed by project-relative record path, their components,
+ * and the map lens geometry.
  */
-import { keepPreviousData, useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
 import { closeDeletedTab } from "@/stores/tabs"
 import { runTask } from "../tasks"
-import { api, unwrap, type NetworkListResponse } from "../client"
-import { invalidateNetworkLists, keys } from "./keys"
+import { api, unwrap, type NetworkEntry, type ProjectNetworkListResponse } from "../client"
+import { keys } from "./keys"
 import { showApiError } from "./shared"
 
-export interface NetworkListParams {
-  offset?: number
-  limit?: number
-  sort_by?: string
-  sort_dir?: "asc" | "desc"
-  filter_q?: string
-}
+/** How often the listing refetches while any network is still converting. */
+const CONVERTING_POLL_MS = 2000
 
-export function useNetworks(params: NetworkListParams, enabled = true) {
-  return useQuery<NetworkListResponse>({
-    queryKey: keys.networksList(params),
-    queryFn: async () => unwrap(await api.GET("/api/v1/networks/", { params: { query: params } })),
-    enabled,
-    placeholderData: keepPreviousData,
-    staleTime: 60_000,
-  })
-}
-
-/** Query options for one network by id, shared so useNetwork's cache entry and the import toast's one-shot fetch cannot drift apart. */
-function networkQuery(id: string | undefined) {
-  return {
-    queryKey: keys.network(id),
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/networks/{network_id}", { params: { path: { network_id: id! } } })),
-  }
-}
-
-export function useNetwork(id: string | undefined) {
-  return useQuery({
-    ...networkQuery(id),
-    enabled: !!id,
-    staleTime: 60_000,
-  })
-}
-
-export function useUpdateNetwork() {
+/**
+ * A project's networks, one entry per record or pending source file. Polls while
+ * any entry converts, and drops the cached reads of an entry whose `version`
+ * moved, so a reconverted record never shows its old content. The comparison
+ * runs in the fetch itself, against the previous cached listing, so every
+ * subscriber shares one check.
+ */
+export function useProjectNetworks(projectId: string | undefined, enabled = true) {
   const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ id, ...body }: { id: string; name?: string | null }) =>
+  return useQuery<ProjectNetworkListResponse>({
+    queryKey: keys.projectNetworks(projectId),
+    queryFn: async () => {
+      const next = unwrap(
+        await api.GET("/api/v1/projects/{project_id}/networks", { params: { path: { project_id: projectId! } } }),
+      )
+      const before = qc.getQueryData<ProjectNetworkListResponse>(keys.projectNetworks(projectId))
+      if (before) {
+        const previous = new Map(before.data.map((n) => [n.path, n.version]))
+        for (const n of next.data) {
+          if (previous.has(n.path) && previous.get(n.path) !== n.version) {
+            qc.invalidateQueries({ queryKey: keys.networkData(projectId, n.path) })
+          }
+        }
+      }
+      return next
+    },
+    enabled: enabled && !!projectId,
+    staleTime: 10_000,
+    refetchInterval: (query) =>
+      query.state.data?.data.some((n) => n.state === "converting") ? CONVERTING_POLL_MS : false,
+  })
+}
+
+/** One entry of a project's listing, or undefined while it loads or when the path names none. */
+export function useProjectNetwork(projectId: string | undefined, path: string | undefined): NetworkEntry | undefined {
+  const { data } = useProjectNetworks(projectId)
+  return data?.data.find((n) => n.path === path)
+}
+
+/** One record's own detail, for the network page header and dimensions. */
+export function useNetworkDetail(projectId: string | undefined, path: string | undefined) {
+  return useQuery({
+    queryKey: keys.networkDetail(projectId, path),
+    queryFn: async () =>
       unwrap(
-        await api.PATCH("/api/v1/networks/{network_id}", {
-          params: { path: { network_id: id } },
-          body,
+        await api.GET("/api/v1/projects/{project_id}/networks/detail", {
+          params: { path: { project_id: projectId! }, query: { path: path! } },
         }),
       ),
-    onSuccess: (_data, { id }) => {
-      qc.invalidateQueries({ queryKey: keys.network(id) })
-      invalidateNetworkLists(qc)
-    },
-    onError: showApiError,
+    enabled: !!projectId && !!path,
+    staleTime: 60_000,
   })
 }
 
 /**
- * Delete a network from either the owner or the admin surface. Both lists show
- * the same network and its tab now points at nothing, so the invalidations and
- * the tab close live here rather than at each call site.
+ * Delete an uploaded record. Workflow-produced and converted records follow
+ * their source, so the sidebar offers this on uploads only.
  */
 export function useDeleteNetwork() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, admin }: { id: string; admin?: boolean }) =>
-      admin
-        ? unwrap(
-            await api.DELETE("/api/v1/admin/networks/{network_id}", {
-              params: { path: { network_id: id } },
-            }),
-          )
-        : unwrap(
-            await api.DELETE("/api/v1/networks/{network_id}", { params: { path: { network_id: id } } }),
-          ),
-    onSuccess: (_data, { id }) => {
+    mutationFn: async ({ projectId, path }: { projectId: string; path: string }) =>
+      unwrap(
+        await api.DELETE("/api/v1/projects/{project_id}/networks", {
+          params: { path: { project_id: projectId }, query: { path } },
+        }),
+      ),
+    onSuccess: (_data, { projectId, path }) => {
       toast.success("Network deleted")
-      invalidateNetworkLists(qc)
-      closeDeletedTab({ kind: "network", networkId: id })
+      qc.invalidateQueries({ queryKey: keys.projectNetworks(projectId) })
+      qc.removeQueries({ queryKey: keys.networkData(projectId, path) })
+      closeDeletedTab({ kind: "network", path })
     },
     onError: showApiError,
   })
 }
 
-/** What an import task reports back. The id is what lets us open the network,
- *  the note says which clashing names the import suffixed. */
-type ImportResult = { data?: { network_id?: string; rename_note?: string | null } } | null
+/** What an upload task reports back: the new record's path, and the rename note when pypsa suffixed clashing names. */
+type UploadResult = { data?: { path?: string; rename_note?: string | null } } | null
 
-/** What `useImportNetwork` takes, a file or a URL, both scoped to a project. */
-export type ImportSource = { file: File; projectId: string } | { url: string; projectId: string }
-
-/**
- * Groups every `useImportNetwork` call under one key, so `usePendingImports`
- * can read them back from mutation state rather than a query.
- */
-export const NETWORK_IMPORT_KEY = ["networks", "import"] as const
+/** The source of an upload, a file or a URL, both scoped to a project. */
+export type UploadSource = { file: File; projectId: string } | { url: string; projectId: string }
 
 /**
  * A file and a URL are two sources for one operation: both run as background
- * tasks and both end in the same invalidation. An import can take half an hour,
- * so the caller fires and forgets — these callbacks live on the hook rather than
- * the mutate call, which is what lets them outlive the dialog that started them.
+ * tasks and both end in a listing refresh. The record shows up in the listing
+ * as converting meanwhile, so no bookkeeping beyond the invalidation is needed.
  */
-export function useImportNetwork() {
+export function useUploadNetwork() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   return useMutation({
-    mutationKey: NETWORK_IMPORT_KEY,
-    mutationFn: async (source: ImportSource) => {
+    mutationFn: async (source: UploadSource) => {
       if ("file" in source) {
         const form = new FormData()
         form.append("file", source.file)
-        form.append("project_id", source.projectId)
-        return runTask<ImportResult>(async () =>
+        return runTask<UploadResult>(async () =>
           unwrap(
             // The generated type describes the multipart field, not the FormData
             // carrying it; openapi-fetch passes a FormData body through untouched.
-            await api.POST("/api/v1/networks/", {
-              body: form as unknown as { file: string; project_id: string },
+            await api.POST("/api/v1/projects/{project_id}/networks/upload", {
+              params: { path: { project_id: source.projectId } },
+              body: form as unknown as { file: string },
             }),
           ),
         )
       }
-      return runTask<ImportResult>(async () =>
+      return runTask<UploadResult>(async () =>
         unwrap(
-          await api.POST("/api/v1/networks/from-url", {
-            body: { url: source.url, project_id: source.projectId },
+          await api.POST("/api/v1/projects/{project_id}/networks/upload-url", {
+            params: { path: { project_id: source.projectId } },
+            body: { url: source.url },
           }),
         ),
       )
     },
-    onSuccess: (result) => {
-      invalidateNetworkLists(qc)
-      const id = result?.data?.network_id
-      const description = result?.data?.rename_note ?? undefined
-      // Offered, not forced: the import finishes long after the user moved on,
-      // so stealing focus with a navigation would interrupt whatever they do now.
-      // The network's project is resolved on click rather than eagerly, so a
-      // late import that nobody opens never pays for the extra request.
-      toast.success("Network imported", {
-        description,
-        ...(id && {
+    onSuccess: (result, source) => {
+      qc.invalidateQueries({ queryKey: keys.projectNetworks(source.projectId) })
+      const path = result?.data?.path
+      // Offered, not forced: the upload finishes long after the user moved on.
+      // Address built inline: lib/open is built on this module, so importing it
+      // back would cycle.
+      toast.success("Network added", {
+        description: result?.data?.rename_note ?? undefined,
+        ...(path && {
           action: {
             label: "Open network",
-            onClick: () => {
-              void qc
-                .fetchQuery(networkQuery(id))
-                // Path built inline rather than through lib/open's projectPath:
-                // that module is built on this one, so importing it back here
-                // would cycle.
-                .then((network) => navigate(`/projects/${network.project_id}/networks/${network.id}`))
-                .catch(showApiError)
-            },
+            onClick: () =>
+              navigate(`/projects/${source.projectId}/networks/${path.split("/").map(encodeURIComponent).join("/")}`),
           },
         }),
       })
-    },
-    onError: showApiError,
-  })
-}
-
-/** A pending import's file name, or a URL's last non-empty path segment. Any
- *  query string or fragment (e.g. a signed URL's `?token=…`) is stripped
- *  first, so it never leaks into the sidebar row. */
-function importLabel(source: ImportSource): string {
-  if ("file" in source) return source.file.name
-  const bare = source.url.split(/[?#]/)[0]
-  const trimmed = bare.replace(/\/+$/, "")
-  const idx = trimmed.lastIndexOf("/")
-  return idx === -1 ? trimmed : trimmed.slice(idx + 1)
-}
-
-/**
- * In-flight imports for one project, read from mutation state rather than a
- * query result, so a started-but-not-yet-invalidated import still shows as a
- * row. Backs the sidebar explorer's pending Networks rows.
- */
-export function usePendingImports(projectId: string | undefined): { key: string; label: string }[] {
-  const pending = useMutationState({
-    filters: { mutationKey: NETWORK_IMPORT_KEY, status: "pending" },
-    select: (mutation) => ({
-      id: mutation.mutationId,
-      variables: mutation.state.variables as ImportSource | undefined,
-    }),
-  })
-  return pending
-    .filter((m): m is { id: number; variables: ImportSource } => !!m.variables && m.variables.projectId === projectId)
-    .map((m) => ({ key: `import-${m.id}`, label: importLabel(m.variables) }))
-}
-
-/** Adopts a `.nc` file where it lies, local mode only. No copy, no task, resolves with the network itself. */
-export function useRegisterNetwork() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ path, projectId }: { path: string; projectId: string }) =>
-      unwrap(await api.POST("/api/v1/networks/register", { body: { path, project_id: projectId } })),
-    onSuccess: (network) => {
-      toast.success("Network registered", { description: network.rename_note ?? undefined })
-      invalidateNetworkLists(qc)
     },
     onError: showApiError,
   })
@@ -222,19 +163,24 @@ export interface ComponentParams {
   name_eq?: string
 }
 
-export function useComponentData(networkId: string | undefined, component: string | undefined, params: ComponentParams) {
+export function useComponentData(
+  projectId: string | undefined,
+  path: string | undefined,
+  component: string | undefined,
+  params: ComponentParams,
+) {
   return useQuery({
-    queryKey: keys.components(networkId, component, params),
+    queryKey: keys.components(projectId, path, component, params),
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/v1/networks/{network_id}/components/{component_name}", {
+        await api.GET("/api/v1/projects/{project_id}/networks/components/{component_name}", {
           params: {
-            path: { network_id: networkId!, component_name: component! },
-            query: params,
+            path: { project_id: projectId!, component_name: component! },
+            query: { ...params, path: path! },
           },
         }),
       ),
-    enabled: !!networkId && !!component,
+    enabled: !!projectId && !!path && !!component,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
   })
@@ -248,16 +194,16 @@ export function useComponentData(networkId: string | undefined, component: strin
  * shape mid-session, so a stale cache is never wrong, only refetched by
  * carrier switches and cache eviction.
  */
-export function useMapGeo(networkId: string | undefined, carrier: string | undefined) {
+export function useMapGeo(projectId: string | undefined, path: string | undefined, carrier: string | undefined) {
   return useQuery({
-    queryKey: keys.mapGeo(networkId, carrier),
+    queryKey: keys.mapGeo(projectId, path, carrier),
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/v1/networks/{network_id}/map", {
-          params: { path: { network_id: networkId! }, query: { carrier: carrier || undefined } },
+        await api.GET("/api/v1/projects/{project_id}/networks/map", {
+          params: { path: { project_id: projectId! }, query: { path: path!, carrier: carrier || undefined } },
         }),
       ),
-    enabled: !!networkId,
+    enabled: !!projectId && !!path,
     staleTime: Infinity,
   })
 }
@@ -267,16 +213,16 @@ export function useMapGeo(networkId: string | undefined, carrier: string | undef
  * carrier, same rationale as useMapGeo: the record behind it never changes
  * shape mid-session.
  */
-export function useMapMetrics(networkId: string | undefined, carrier: string | undefined) {
+export function useMapMetrics(projectId: string | undefined, path: string | undefined, carrier: string | undefined) {
   return useQuery({
-    queryKey: keys.mapMetrics(networkId, carrier),
+    queryKey: keys.mapMetrics(projectId, path, carrier),
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/v1/networks/{network_id}/map/metrics", {
-          params: { path: { network_id: networkId! }, query: { carrier: carrier || undefined } },
+        await api.GET("/api/v1/projects/{project_id}/networks/map/metrics", {
+          params: { path: { project_id: projectId! }, query: { path: path!, carrier: carrier || undefined } },
         }),
       ),
-    enabled: !!networkId,
+    enabled: !!projectId && !!path,
     staleTime: Infinity,
   })
 }
@@ -286,16 +232,16 @@ export function useMapMetrics(networkId: string | undefined, carrier: string | u
  * the horizon, cached forever like useMapGeo - the axis itself never changes
  * shape mid-session.
  */
-export function useMapSnapshots(networkId: string | undefined, enabled: boolean) {
+export function useMapSnapshots(projectId: string | undefined, path: string | undefined, enabled: boolean) {
   return useQuery({
-    queryKey: keys.mapSnapshots(networkId),
+    queryKey: keys.mapSnapshots(projectId, path),
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/v1/networks/{network_id}/map/snapshots", {
-          params: { path: { network_id: networkId! } },
+        await api.GET("/api/v1/projects/{project_id}/networks/map/snapshots", {
+          params: { path: { project_id: projectId! }, query: { path: path! } },
         }),
       ),
-    enabled: !!networkId && enabled,
+    enabled: !!projectId && !!path && enabled,
     staleTime: Infinity,
   })
 }
@@ -312,24 +258,25 @@ export interface FramesWindow {
  * set drawn while a finer step loads, so a range zoom never blanks the map.
  */
 export function useMapFrames(
-  networkId: string | undefined,
+  projectId: string | undefined,
+  path: string | undefined,
   carrier: string | undefined,
   step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
   window: FramesWindow | null,
   enabled: boolean,
 ) {
   return useQuery({
-    queryKey: keys.mapFrames(networkId, carrier, step, window),
+    queryKey: keys.mapFrames(projectId, path, carrier, step, window),
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/v1/networks/{network_id}/map/frames", {
+        await api.GET("/api/v1/projects/{project_id}/networks/map/frames", {
           params: {
-            path: { network_id: networkId! },
-            query: { carrier: carrier || undefined, step, start: window?.start, end: window?.end },
+            path: { project_id: projectId! },
+            query: { path: path!, carrier: carrier || undefined, step, start: window?.start, end: window?.end },
           },
         }),
       ),
-    enabled: !!networkId && enabled,
+    enabled: !!projectId && !!path && enabled,
     staleTime: Infinity,
     placeholderData: keepPreviousData,
   })
@@ -340,16 +287,16 @@ export function useMapFrames(
  * encoding editor can bind to. Cached forever, same rationale as useMapGeo:
  * the record behind it never changes shape mid-session.
  */
-export function useMapSources(networkId: string | undefined) {
+export function useMapSources(projectId: string | undefined, path: string | undefined) {
   return useQuery({
-    queryKey: keys.mapSources(networkId),
+    queryKey: keys.mapSources(projectId, path),
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/v1/networks/{network_id}/map/sources", {
-          params: { path: { network_id: networkId! } },
+        await api.GET("/api/v1/projects/{project_id}/networks/map/sources", {
+          params: { path: { project_id: projectId! }, query: { path: path! } },
         }),
       ),
-    enabled: !!networkId,
+    enabled: !!projectId && !!path,
     staleTime: Infinity,
   })
 }
@@ -364,7 +311,8 @@ export function useMapSources(networkId: string | undefined) {
  * has nothing stale to paper over on a genuine rebind).
  */
 export function useMapValues(
-  networkId: string | undefined,
+  projectId: string | undefined,
+  path: string | undefined,
   component: string | undefined,
   source: string | undefined,
   step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
@@ -372,23 +320,24 @@ export function useMapValues(
   enabled: boolean,
 ) {
   return useQuery({
-    queryKey: keys.mapValues(networkId, component, source, step, window),
+    queryKey: keys.mapValues(projectId, path, component, source, step, window),
     queryFn: async () =>
       unwrap(
-        await api.GET("/api/v1/networks/{network_id}/map/values", {
+        await api.GET("/api/v1/projects/{project_id}/networks/map/values", {
           params: {
-            path: { network_id: networkId! },
-            query: { component: component!, source: source!, step, start: window?.start, end: window?.end },
+            path: { project_id: projectId! },
+            query: { path: path!, component: component!, source: source!, step, start: window?.start, end: window?.end },
           },
         }),
       ),
-    enabled: !!networkId && !!component && !!source && enabled,
+    enabled: !!projectId && !!path && !!component && !!source && enabled,
     staleTime: Infinity,
     placeholderData: (previousData, previousQuery) =>
       previousQuery &&
-      previousQuery.queryKey[1] === networkId &&
-      previousQuery.queryKey[2] === (component ?? "") &&
-      previousQuery.queryKey[3] === (source ?? "")
+      previousQuery.queryKey[1] === projectId &&
+      previousQuery.queryKey[2] === path &&
+      previousQuery.queryKey[4] === (component ?? "") &&
+      previousQuery.queryKey[5] === (source ?? "")
         ? previousData
         : undefined,
   })

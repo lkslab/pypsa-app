@@ -79,7 +79,7 @@ describe("UploadNetworkDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/from-url"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload-url"),
       ).toBe(true),
     )
   })
@@ -96,7 +96,7 @@ describe("UploadNetworkDialog", () => {
     // Method and path only: the fetch stub cannot read a FormData body.
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
   })
@@ -112,7 +112,7 @@ describe("UploadNetworkDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
   })
@@ -128,7 +128,7 @@ describe("UploadNetworkDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
   })
@@ -200,13 +200,13 @@ describe("UploadNetworkDialog with no project", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload"),
       ).toBe(true),
     )
     // The project is created, and only then imported into, never the other
     // way around, which would have nothing to import into yet.
     const projectIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-    const importIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/networks/")
+    const importIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload")
     expect(importIdx).toBeGreaterThan(projectIdx)
   })
 
@@ -227,17 +227,17 @@ describe("UploadNetworkDialog with no project", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/from-url"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload-url"),
       ).toBe(true),
     )
     // Filed under the project the dialog just created for it, and only after
     // that project existed to be filed under.
     const projectIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/")
     const importIdx = http.requests.findIndex(
-      (r) => r.method === "POST" && r.path === "/api/v1/networks/from-url",
+      (r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload-url",
     )
     expect(importIdx).toBeGreaterThan(projectIdx)
-    expect(http.requests[importIdx]?.body).toMatchObject({ project_id: "p9" })
+    expect(http.requests[importIdx]?.body).toEqual({ url: "https://example.org/data/grid.nc" })
   })
 
   it("leaves the project unnamed when a URL reduces to nothing but slashes", async () => {

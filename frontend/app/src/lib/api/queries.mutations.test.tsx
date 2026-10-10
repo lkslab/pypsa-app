@@ -25,9 +25,8 @@ import {
   useDeleteRun,
   useDisableUser,
   useEnableUser,
-  useImportNetwork,
   useSetUserRole,
-  useUpdateNetwork,
+  useUploadNetwork,
 } from "./queries"
 
 vi.mock("sonner", () => ({
@@ -70,52 +69,31 @@ function setupWithLocation<T>(hook: () => T) {
 
 const keys = (invalidated: unknown[][]) => invalidated.map((k) => JSON.stringify(k))
 
-describe("useUpdateNetwork", () => {
-  it("PATCHes the network and refreshes both the item and the list", async () => {
-    const { result, invalidated } = setup(() => useUpdateNetwork())
-    result.current.mutate({ id: "n1", name: "Renamed" })
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(http.last()).toMatchObject({
-      method: "PATCH",
-      path: "/api/v1/networks/n1",
-      body: { name: "Renamed" },
-    })
-    // Both lists show the same network, so a rename has to reach the admin one too.
-    expect(keys(invalidated)).toEqual([`["network","n1"]`, `["networks"]`, `["admin","networks"]`])
-  })
-})
-
 describe("useDeleteNetwork", () => {
-  it("uses the owner endpoint by default", async () => {
+  it("DELETEs the record by path inside its project", async () => {
     const { result } = setup(() => useDeleteNetwork())
-    result.current.mutate({ id: "n1" })
+    result.current.mutate({ projectId: "p1", path: "networks/n1.record" })
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(http.last()?.path).toBe("/api/v1/networks/n1")
+    expect(http.last()?.method).toBe("DELETE")
+    expect(http.last()?.path).toBe("/api/v1/projects/p1/networks")
+    expect(http.last()?.url).toContain("path=networks%2Fn1.record")
   })
 
-  it("uses the admin endpoint when the request says so", async () => {
-    const { result } = setup(() => useDeleteNetwork())
-    result.current.mutate({ id: "n1", admin: true })
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(http.last()?.path).toBe("/api/v1/admin/networks/n1")
-  })
-
-  it("refreshes both the owner and the admin list, whichever endpoint was used", async () => {
+  it("refreshes the project's listing", async () => {
     const { result, invalidated } = setup(() => useDeleteNetwork())
-    result.current.mutate({ id: "n1" })
+    result.current.mutate({ projectId: "p1", path: "n1" })
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(keys(invalidated)).toEqual([`["networks"]`, `["admin","networks"]`])
+    expect(keys(invalidated)).toEqual([`["project-networks","p1"]`])
   })
 
   it("closes the deleted network's tab — the cross-store contract", async () => {
-    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    useTabStore.getState().open({ kind: "network", path: "n1" })
     expect(groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key.includes("n1")))).toBe(
       true,
     )
 
     const { result } = setup(() => useDeleteNetwork())
-    result.current.mutate({ id: "n1" })
+    result.current.mutate({ projectId: "p1", path: "n1" })
 
     await waitFor(() =>
       expect(
@@ -125,11 +103,11 @@ describe("useDeleteNetwork", () => {
   })
 
   it("leaves other tabs alone", async () => {
-    useTabStore.getState().open({ kind: "network", networkId: "n1" })
-    useTabStore.getState().open({ kind: "network", networkId: "n2" })
+    useTabStore.getState().open({ kind: "network", path: "n1" })
+    useTabStore.getState().open({ kind: "network", path: "n2" })
 
     const { result } = setup(() => useDeleteNetwork())
-    result.current.mutate({ id: "n1" })
+    result.current.mutate({ projectId: "p1", path: "n1" })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     const open = groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
@@ -140,17 +118,16 @@ describe("useDeleteNetwork", () => {
 
 describe("useDeleteProject", () => {
   const contents = {
-    networks: [{ id: "n1", name: "Base case" }],
     runs: [],
     reports: [{ id: "r1", name: "Summary" }],
     sessions: [],
   }
 
   it("closes the tabs of everything the project held, and forgets its workspace", async () => {
-    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    useTabStore.getState().open({ kind: "network", path: "n1" })
     useTabStore.getState().open({ kind: "report", reportId: "r1" })
     useTabStore.getState().setActiveProject("p2")
-    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    useTabStore.getState().open({ kind: "network", path: "n1" })
     // Deletes are fired from the project list, outside any workspace.
     useTabStore.getState().setActiveProject(null)
 
@@ -161,10 +138,10 @@ describe("useDeleteProject", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(useTabStore.getState().projects.p1).toBeUndefined()
-    // The same network open elsewhere goes too, the delete took the row with it.
-    await waitFor(() =>
-      expect(useTabStore.getState().projects.p2!.groups.flatMap((g) => g.entries)).toHaveLength(0),
-    )
+    // The same path open in another project is a different network, so it stays.
+    expect(useTabStore.getState().projects.p2!.groups.flatMap((g) => g.entries.map((e) => e.key))).toEqual([
+      "network:n1",
+    ])
   })
 })
 
@@ -190,56 +167,46 @@ describe("useCancelRun", () => {
   })
 })
 
-describe("useImportNetwork", () => {
+describe("useUploadNetwork", () => {
   beforeEach(() => {
     taskRunner.mockReset()
     vi.mocked(toast.success).mockClear()
   })
 
-  it("offers the new network instead of opening it, so a late import cannot steal focus", async () => {
-    taskRunner.mockResolvedValue({ data: { network_id: "n9" } })
-    http.route("/api/v1/networks/n9", {
-      id: "n9",
-      name: "",
-      filename: "n9.nc",
-      created_at: "2026-01-01T00:00:00Z",
-      project_id: "p9",
-      effective_role: "editor",
-      record_missing: false,
-    })
-    const { result, invalidated } = setupWithLocation(() => useImportNetwork())
+  it("offers the new network instead of opening it, so a late upload cannot steal focus", async () => {
+    taskRunner.mockResolvedValue({ data: { path: "networks/grid.record" } })
+    const { result, invalidated } = setupWithLocation(() => useUploadNetwork())
     result.current.hook.mutate({ url: "https://example.org/grid.nc", projectId: "p9" })
 
     await waitFor(() => expect(result.current.hook.isSuccess).toBe(true))
-    expect(keys(invalidated)).toEqual([`["networks"]`, `["admin","networks"]`])
+    expect(keys(invalidated)).toEqual([`["project-networks","p9"]`])
 
     const [message, options] = vi.mocked(toast.success).mock.calls[0] as [
       string,
       { action: { label: string; onClick: () => void } },
     ]
-    expect(message).toBe("Network imported")
+    expect(message).toBe("Network added")
     expect(options.action.label).toBe("Open network")
     expect(result.current.location.pathname).toBe("/")
 
-    // Resolved on click, through the same query useNetwork uses, not eagerly on import.
-    expect(http.requests.some((r) => r.path === "/api/v1/networks/n9")).toBe(false)
     options.action.onClick()
-    await waitFor(() => expect(result.current.location.pathname).toBe("/projects/p9/networks/n9"))
+    await waitFor(() =>
+      expect(result.current.location.pathname).toBe("/projects/p9/networks/networks/grid.record"),
+    )
   })
 
   it("still reports the outcome after the dialog that started it is gone", async () => {
     // The whole non-blocking design rests on this: hook-level callbacks outlive
-    // the observer, so closing the dialog mid-import cannot swallow the result.
+    // the observer, so closing the dialog mid-upload cannot swallow the result.
     let release: (r: unknown) => void = () => {}
     taskRunner.mockReturnValue(new Promise((r) => (release = r)))
 
     const client = testQueryClient()
-    const { result, unmount } = renderHook(() => useImportNetwork(), { wrapper: wrapper(client) })
+    const { result, unmount } = renderHook(() => useUploadNetwork(), { wrapper: wrapper(client) })
     result.current.mutate({ url: "https://example.org/grid.nc", projectId: "p9" })
     unmount()
-
-    release({ data: { network_id: "n9" } })
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Network imported", expect.anything()))
+    release({ data: { path: "networks/grid.record" } })
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Network added", expect.anything()))
   })
 })
 
@@ -302,8 +269,8 @@ describe("useAdminDeleteSession", () => {
 describe("failed writes", () => {
   it("surfaces the server's detail as an ApiError and does not invalidate", async () => {
     http.reply({ detail: "Network is locked" }, 409)
-    const { result, invalidated } = setup(() => useUpdateNetwork())
-    result.current.mutate({ id: "n1", name: "x" })
+    const { result, invalidated } = setup(() => useDeleteNetwork())
+    result.current.mutate({ projectId: "p1", path: "n1" })
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(result.current.error).toBeInstanceOf(ApiError)
@@ -312,11 +279,11 @@ describe("failed writes", () => {
   })
 
   it("does not close a tab when the delete failed", async () => {
-    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    useTabStore.getState().open({ kind: "network", path: "n1" })
     http.reply({ detail: "nope" }, 500)
 
     const { result } = setup(() => useDeleteNetwork())
-    result.current.mutate({ id: "n1" })
+    result.current.mutate({ projectId: "p1", path: "n1" })
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     const open = groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))

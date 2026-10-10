@@ -360,10 +360,22 @@ describe("pins", () => {
       "pypsa-workspace-layout",
       JSON.stringify({
         state: { pins: { A: { network: ["n1", 3, "n1"], bogus: ["x"], report: [] }, B: "no", C: {} } },
-        version: 0,
+        version: 1,
       }),
     )
     await useWorkspaceLayout.persist.rehydrate()
     expect(store().pins).toEqual({ A: { network: ["n1"] } })
+  })
+
+  it("drops network pins stored before networks were keyed by path, keeping the other kinds", async () => {
+    localStorage.setItem(
+      "pypsa-workspace-layout",
+      JSON.stringify({
+        state: { pins: { A: { network: ["3f2a-uuid"], report: ["r1"] }, B: { network: ["x"] } } },
+        version: 0,
+      }),
+    )
+    await useWorkspaceLayout.persist.rehydrate()
+    expect(store().pins).toEqual({ A: { report: ["r1"] } })
   })
 })

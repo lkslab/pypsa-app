@@ -1,18 +1,19 @@
 import { Button } from "@/components/ui/button"
 import { ErrorState } from "@/components/list-rows"
 import { TabPage } from "@/components/shell/TabPage"
-import { useNetwork } from "@/lib/api/queries"
+import { useNetworkDetail } from "@/lib/api/queries"
 import { useTabEntry } from "@/stores/tab-context"
-import { closeDeletedTab, networkIdOf } from "@/stores/tabs"
+import { closeDeletedTab, networkPathOf, useTabStore } from "@/stores/tabs"
 import { NETWORK_KIND } from "@/features/networks"
 
 /** The editor for a network. Workspace chrome (tabs, panels) lives in the editor group. */
 export default function WorkspacePage() {
   const { entry } = useTabEntry()
-  const id = networkIdOf(entry.desc)
-  const { error, refetch } = useNetwork(id)
+  const path = networkPathOf(entry.desc)
+  const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
+  const { error, refetch } = useNetworkDetail(projectId, path)
 
-  if (!id) return null
+  if (!path || !projectId) return null
   if (error) {
     return (
       <div className="flex h-full flex-col gap-3 p-6">
@@ -21,7 +22,7 @@ export default function WorkspacePage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => closeDeletedTab({ kind: "network", networkId: id })}
+            onClick={() => closeDeletedTab({ kind: "network", path })}
           >
             Close tab
           </Button>
@@ -30,5 +31,5 @@ export default function WorkspacePage() {
     )
   }
 
-  return <TabPage kind={NETWORK_KIND} entity={id} />
+  return <TabPage kind={NETWORK_KIND} entity={{ projectId, path }} />
 }

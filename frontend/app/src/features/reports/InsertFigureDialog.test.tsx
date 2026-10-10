@@ -104,7 +104,10 @@ describe("InsertFigureDialog", () => {
         figure_id: "older",
         title: "Older figure",
         subtitle: "By carrier",
-        networks: ["n1", "n2"],
+        networks: [
+          { path: "results/networks/n1.record", missing: false },
+          { path: "results/networks/n2.record", missing: false },
+        ],
         updated_at: "2026-01-01T00:00:00Z",
       }),
       figure({

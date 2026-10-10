@@ -13,9 +13,9 @@ import userEvent from "@testing-library/user-event"
 import { EditorContent } from "@tiptap/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkResponse, PlotKindsResponse, PlotRender } from "@/lib/api/client"
+import type { NetworkEntry, PlotKindsResponse, PlotRender } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
-import { stubFetch, testQueryClient, type FetchStub, type RecordedRequest } from "@/test/query-harness"
+import { EMPTY_CONTENTS, stubFetch, testQueryClient, type FetchStub, type RecordedRequest } from "@/test/query-harness"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 import { PlotDataProvider } from "./plot-data"
 
@@ -30,20 +30,10 @@ vi.mock("echarts/theme/dark", () => ({}))
 
 let http: FetchStub
 
-const network = (id: string, name: string): NetworkResponse => ({
-  id,
-  filename: `${name}.nc`,
-  name,
-  created_at: "2026-01-01T00:00:00Z",
-  project_id: "p1",
-  effective_role: "editor",
-  record_missing: false,
-})
-
-function renderResponse(kind: string, networkId: string, overrides: Partial<PlotRender> = {}): PlotRender {
+function renderResponse(kind: string, network: string, overrides: Partial<PlotRender> = {}): PlotRender {
   return {
     kind,
-    network_id: networkId,
+    network,
     chart: "bar",
     params: {},
     option: { title: { text: "dropped" }, series: [{ type: "bar", name: "Gas", data: [1] }] },
@@ -82,16 +72,13 @@ const PLOT_KINDS: PlotKindsResponse = {
   ],
 }
 
-function routeNetwork(id: string, name: string) {
-  // The path is built from a variable, so it isn't a literal `apiPath` the
-  // harness's overload can schema-check at compile time, the explicit
-  // status opts out the same way a hand-typed error body would.
-  http.route(`/api/v1/networks/${id}`, network(id, name), 200)
-  http.route(
-    `/api/v1/networks/${id}/components/Carrier`,
-    { columns: [], component: "Carrier", data: [], dtypes: {}, index: [], limit: 500, offset: 0, total: 0 },
-    200,
-  )
+/** The project's network listing, accumulated across calls within a test so
+ * two networks mounted together both show up for the Network select. */
+let networkEntries: NetworkEntry[] = []
+
+function routeNetwork(path: string, name: string) {
+  networkEntries = [...networkEntries, { path, name, state: "ready", origin: "workflow" }]
+  http.route("/api/v1/projects/p1/networks", { data: networkEntries })
 }
 
 function mount(markdown: string, editable = true) {
@@ -122,10 +109,24 @@ function plotPos(editor: ReturnType<typeof newReportEditor>, index = 0): number 
   return found
 }
 
+const EMPTY_CARRIER_TABLE = {
+  columns: [],
+  component: "Carrier",
+  data: [],
+  dtypes: {},
+  index: [],
+  limit: 500,
+  offset: 0,
+  total: 0,
+}
+
 beforeEach(() => {
   http = stubFetch()
+  networkEntries = []
   http.route("/api/v1/plots/kinds", PLOT_KINDS)
-  http.route("/api/v1/projects/p1/contents", { networks: [], reports: [], runs: [], sessions: [] })
+  http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
+  http.route("/api/v1/projects/p1/networks", { data: networkEntries })
+  http.route("/api/v1/projects/p1/networks/components/Carrier", EMPTY_CARRIER_TABLE)
   useTabStore.setState({ activeProjectId: "p1" })
 })
 
@@ -139,9 +140,9 @@ describe("PlotNodeView", () => {
     routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     routeNetwork("22222222-2222-2222-2222-222222222222", "Alt case")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
-      const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
+      const body = request.body as { specs: { key: string; kind: string; network: string }[] }
       const results: Record<string, { ok: PlotRender }> = {}
-      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
+      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network) }
       return { results }
     })
 
@@ -275,9 +276,9 @@ describe("PlotNodeView", () => {
   it("excludes an invalid spec from the batch and shows it a Choose a network placeholder, without breaking its sibling", async () => {
     routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
-      const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
+      const body = request.body as { specs: { key: string; kind: string; network: string }[] }
       const results: Record<string, { ok: PlotRender }> = {}
-      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
+      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network) }
       return { results }
     })
 
@@ -289,41 +290,9 @@ describe("PlotNodeView", () => {
 
     const batchRequests = http.requests.filter((r) => r.path === "/api/v1/plots/batch")
     expect(batchRequests).toHaveLength(1)
-    const specs = (batchRequests[0].body as { specs: { network_id: string }[] }).specs
+    const specs = (batchRequests[0].body as { specs: { network: string }[] }).specs
     expect(specs).toHaveLength(1)
-    expect(specs[0].network_id).toBe("11111111-1111-1111-1111-111111111111")
-  })
-
-  it("excludes a spec whose network isn't shaped like a network id, without breaking its sibling", async () => {
-    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
-    // Routed too, even though it's invalid as a network id, the node view's
-    // carrier-colour lookup still fires on whatever string sits in the
-    // attr, and this pins that this test's failure mode is the directed
-    // message, not an unrelated crash from an unstubbed fetch.
-    routeNetwork("base-case", "Not really a network")
-    http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
-      const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
-      const results: Record<string, { ok: PlotRender }> = {}
-      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
-      return { results }
-    })
-
-    // The second plot names a network by a human label, not an id, the
-    // request body's `network_id` is a pydantic UUID field, so this would
-    // 422 the whole batch (including the first, valid, spec) if it were let
-    // through.
-    mount(
-      '::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}\n\n::plot{kind="energy" network="base-case"}',
-    )
-
-    expect(await screen.findByText("This plot's network is not a network id")).toBeInTheDocument()
-    await waitFor(() => expect(init).toHaveBeenCalledTimes(1))
-
-    const batchRequests = http.requests.filter((r) => r.path === "/api/v1/plots/batch")
-    expect(batchRequests).toHaveLength(1)
-    const specs = (batchRequests[0].body as { specs: { network_id: string }[] }).specs
-    expect(specs).toHaveLength(1)
-    expect(specs[0].network_id).toBe("11111111-1111-1111-1111-111111111111")
+    expect(specs[0].network).toBe("11111111-1111-1111-1111-111111111111")
   })
 
   it("shows a directed message for a plot naming no kind", async () => {
@@ -481,8 +450,8 @@ describe("PlotNodeView", () => {
       results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
     })
     http.route("/api/v1/plots/render", (request: RecordedRequest) => {
-      const body = request.body as { kind: string; network_id: string }
-      return renderResponse(body.kind, body.network_id)
+      const body = request.body as { kind: string; network: string }
+      return renderResponse(body.kind, body.network)
     })
 
     const { editor } = mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}')
@@ -553,16 +522,16 @@ describe("PlotNodeView", () => {
   it("picking a kind writes the new kind and resets params to {} in one update", async () => {
     routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
-      const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
+      const body = request.body as { specs: { key: string; kind: string; network: string }[] }
       const results: Record<string, { ok: PlotRender }> = {}
-      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
+      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network) }
       return { results }
     })
     // Picking a kind resolves through the single-render path, not the batch
     // (the batch window already closed by the time it fires).
     http.route("/api/v1/plots/render", (request: RecordedRequest) => {
-      const body = request.body as { kind: string; network_id: string }
-      return renderResponse(body.kind, body.network_id)
+      const body = request.body as { kind: string; network: string }
+      return renderResponse(body.kind, body.network)
     })
 
     const { editor } = mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111" bus_carrier="AC"}')
@@ -588,24 +557,15 @@ describe("PlotNodeView", () => {
     routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     routeNetwork("22222222-2222-2222-2222-222222222222", "Alt case")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
-      const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
+      const body = request.body as { specs: { key: string; kind: string; network: string }[] }
       const results: Record<string, { ok: PlotRender }> = {}
-      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
+      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network) }
       return { results }
-    })
-    http.route("/api/v1/projects/p1/contents", {
-      networks: [
-        { id: "11111111-1111-1111-1111-111111111111", name: "Base case" },
-        { id: "22222222-2222-2222-2222-222222222222", name: "Alt case" },
-      ],
-      reports: [],
-      runs: [],
-      sessions: [],
     })
     // Picking a network resolves through the single-render path, not the batch.
     http.route("/api/v1/plots/render", (request: RecordedRequest) => {
-      const body = request.body as { kind: string; network_id: string }
-      return renderResponse(body.kind, body.network_id)
+      const body = request.body as { kind: string; network: string }
+      return renderResponse(body.kind, body.network)
     })
 
     const { editor } = mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}')

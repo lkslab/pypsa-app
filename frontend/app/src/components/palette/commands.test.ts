@@ -23,7 +23,7 @@ const ids = (groups: [string, { id: string }[]][]) => groups.flatMap(([, cs]) =>
 const navigate = () => {}
 /** Every gate open, so a command missing from this list is one that is gated. */
 const FULL: CommandCtx = {
-  networkId: "n1",
+  networkPath: "networks/n1.record",
   runsEnabled: true,
   canAdminister: true,
   inWorkspace: true,
@@ -106,7 +106,7 @@ describe("groupedCommands", () => {
 
   it("names the panel toggles after the columns the frame has", () => {
     useTabStore.getState().setActiveProject("p1")
-    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    useTabStore.getState().open({ kind: "network", path: "n1" })
 
     const all = ids(groupedCommands(FULL))
     expect(all).toContain("panel.sidebar")
@@ -132,7 +132,7 @@ describe("groupedCommands", () => {
   })
 
   it("appends dynamic commands into their group", () => {
-    const dynamic = networkCommands([{ id: "n1", name: "Grid" }], "p1")
+    const dynamic = networkCommands([{ path: "n1", name: "Grid", state: "ready" }], "p1")
     const all = ids(groupedCommands(FULL, dynamic))
     for (const cmd of dynamic) expect(all).toContain(cmd.id)
   })
@@ -195,20 +195,20 @@ describe("create.report", () => {
 })
 
 describe("dynamic command builders", () => {
-  it("labels a network by name, falling back to its id", () => {
-    const [named, unnamed] = networkCommands(
+  it("labels a network by name and lists only the ready ones", () => {
+    const built = networkCommands(
       [
-        { id: "a", name: "Grid" },
-        { id: "b", name: null },
+        { path: "a.record", name: "Grid", state: "ready" },
+        { path: "b.nc", name: "Pending", state: "converting" },
+        { path: "c.nc", name: "Broken", state: "failed" },
       ],
       "p1",
     )
-    expect(named?.label).toContain("Grid")
-    expect(unnamed?.label).toBe("b")
+    expect(built.map((c) => c.label)).toEqual(["Grid"])
   })
 
   it("navigates a network to its in-project path", () => {
-    const [cmd] = networkCommands([{ id: "n1", name: "Grid" }], "p1")
+    const [cmd] = networkCommands([{ path: "n1", name: "Grid", state: "ready" }], "p1")
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
     expect(routes).toEqual(["/projects/p1/networks/n1"])
@@ -229,8 +229,8 @@ describe("dynamic command builders", () => {
     const built = [
       ...networkCommands(
         [
-          { id: "a", name: "A" },
-          { id: "b", name: "B" },
+          { path: "a", name: "A", state: "ready" },
+          { path: "b", name: "B", state: "ready" },
         ],
         "p1",
       ),

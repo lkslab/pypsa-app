@@ -15,8 +15,7 @@ import { Dropzone } from "@/components/ui/dropzone"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
-import type { NetworkResponse } from "@/lib/api/client"
-import { useCreateProject, useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { useCreateProject, useUploadNetwork } from "@/lib/api/queries"
 import { stemOf } from "@/lib/stem"
 import { useAuth } from "@/stores/auth"
 
@@ -65,7 +64,7 @@ export function UploadNetworkDialog({
   const navigate = useNavigate()
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(initialFile ?? null)
-  const importNetwork = useImportNetwork()
+  const importNetwork = useUploadNetwork()
   const createProject = useCreateProject()
 
   /**
@@ -156,57 +155,6 @@ export function UploadNetworkDialog({
             <Button type="submit" className="min-w-24" disabled={!source || createProject.isPending}>
               {createProject.isPending && <Loader2 className="size-4 animate-spin" />}
               Import network
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-export function RenameNetworkDialog({
-  network,
-  open,
-  onOpenChange,
-}: DialogProps & { network: NetworkResponse }) {
-  const [name, setName] = useState(network.name ?? "")
-  const update = useUpdateNetwork()
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Rename network</DialogTitle>
-        </DialogHeader>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            // The mutation owns the toast, so renaming from anywhere says the same thing.
-            update.mutate(
-              { id: network.id, name: name || null },
-              { onSuccess: () => onOpenChange(false) },
-            )
-          }}
-          className="flex flex-col gap-4"
-        >
-          <Field>
-            <FieldLabel htmlFor="net-name">Name</FieldLabel>
-            <Input
-              id="net-name"
-              autoFocus
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={network.filename}
-            />
-            <FieldDescription>Leave blank to show the filename, {network.filename}.</FieldDescription>
-          </Field>
-          <DialogFooter>
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
-              Cancel
-            </DialogClose>
-            <Button type="submit" className="min-w-24" disabled={update.isPending}>
-              {update.isPending && <Loader2 className="size-4 animate-spin" />}
-              Save
             </Button>
           </DialogFooter>
         </form>

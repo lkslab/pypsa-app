@@ -426,14 +426,6 @@ describe("useAgentTurn", () => {
       expect(fireTool("attach_figure")).toEqual([keys.projectFigures("p1")])
     })
 
-    it("invalidates both network lists and the project's contents for promote_network", () => {
-      expect(fireTool("promote_network")).toEqual([
-        keys.networks(),
-        keys.adminNetworks(),
-        keys.projectContents("p1"),
-      ])
-    })
-
     it("invalidates this session for monitor", () => {
       expect(fireTool("monitor")).toEqual([keys.agentSession("s1")])
     })
@@ -467,23 +459,19 @@ describe("useAgentTurn", () => {
 
       act(() => {
         source.emitOpen()
-        source.emit("tool-call", { id: "t1", name: "promote_network", args: {} })
-        source.emit("tool-result", { id: "t1", name: "promote_network", summary: "ok" })
+        source.emit("tool-call", { id: "t1", name: "create_figure", args: {} })
+        source.emit("tool-result", { id: "t1", name: "create_figure", summary: "ok" })
         vi.advanceTimersByTime(200)
       })
-      expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([
-        keys.networks(),
-        keys.adminNetworks(),
-        keys.projectContents("p1"),
-      ])
+      expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([keys.projectFigures("p1")])
       invalidateSpy.mockClear()
 
       // A reconnect replays the whole buffer from the top - the fired-ids set
       // survives `onopen`, so the same call id must not invalidate again.
       act(() => {
         source.emitOpen()
-        source.emit("tool-call", { id: "t1", name: "promote_network", args: {} })
-        source.emit("tool-result", { id: "t1", name: "promote_network", summary: "ok" })
+        source.emit("tool-call", { id: "t1", name: "create_figure", args: {} })
+        source.emit("tool-result", { id: "t1", name: "create_figure", summary: "ok" })
         vi.advanceTimersByTime(200)
       })
       expect(invalidateSpy).not.toHaveBeenCalled()

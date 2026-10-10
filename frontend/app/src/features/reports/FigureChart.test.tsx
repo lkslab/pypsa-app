@@ -9,7 +9,6 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkResponse } from "@/lib/api/client"
 import type { FigureSpec } from "@/components/chart"
 import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { FigureChart } from "./FigureChart"
@@ -23,7 +22,7 @@ let http: FetchStub
 
 const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 const FIGURE_ID = "fig1"
-const NETWORK_ID = "22222222-2222-2222-2222-222222222222"
+const NETWORK_PATH = "results/networks/base.record"
 
 const SPEC: FigureSpec = {
   version: 1,
@@ -35,16 +34,6 @@ const SPEC: FigureSpec = {
   datasets: {},
 }
 
-const NETWORK: NetworkResponse = {
-  id: NETWORK_ID,
-  filename: "base.nc",
-  name: "Base case",
-  created_at: "2026-01-01T00:00:00Z",
-  project_id: "p1",
-  effective_role: "editor",
-  record_missing: false,
-}
-
 function figureRoute() {
   return `/api/v1/projects/${PROJECT_ID}/figures/${FIGURE_ID}/figure.json`
 }
@@ -54,6 +43,9 @@ function metaRoute() {
 
 beforeEach(() => {
   http = stubFetch()
+  // FigureChart's network lookup fires for every mount regardless of whether
+  // the bundle names one, so every test needs a standing listing route.
+  http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
 })
 
 afterEach(() => {
@@ -129,14 +121,16 @@ describe("FigureChart", () => {
       metaRoute(),
       {
         title: "Meta title",
-        networks: [NETWORK_ID],
+        networks: [{ path: NETWORK_PATH, missing: false }],
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
       },
       200,
     )
-    http.route(`/api/v1/networks/${NETWORK_ID}`, NETWORK)
-    http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, {
+    http.route(`/api/v1/projects/${PROJECT_ID}/networks`, {
+      data: [{ path: NETWORK_PATH, name: "Base case", state: "ready", origin: "workflow" }],
+    })
+    http.route(`/api/v1/projects/${PROJECT_ID}/networks/components/Carrier`, {
       columns: [],
       component: "Carrier",
       data: [],
@@ -176,16 +170,17 @@ describe("FigureChart", () => {
       metaRoute(),
       {
         title: "Meta title",
-        networks: [NETWORK_ID],
+        networks: [{ path: NETWORK_PATH, missing: false }],
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
       },
       200,
     )
-    // The network itself never resolves in this test, the bundle still names one, so the
+    // The network itself is never in the project's listing in this test (the
+    // beforeEach route stays empty), the bundle still names one, so the
     // source line must stay blank rather than read the "custom" literal meant only for a
     // bundle that names no network at all.
-    http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, {
+    http.route(`/api/v1/projects/${PROJECT_ID}/networks/components/Carrier`, {
       columns: [],
       component: "Carrier",
       data: [],

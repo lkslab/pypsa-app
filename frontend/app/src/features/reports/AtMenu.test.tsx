@@ -15,7 +15,7 @@ import { useEffect, useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub, type RecordedRequest } from "@/test/query-harness"
 import { useTabStore } from "@/stores/tabs"
-import type { NetworkResponse, ReportListItem, RunResponse } from "@/lib/api/client"
+import type { NetworkEntry, ReportListItem, RunResponse } from "@/lib/api/client"
 import { AT_PAGE, fetchAtItems, type AtItem } from "./at-items"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 import { ENTITY_REF_NAME } from "./doc/entity-ref-node"
@@ -88,7 +88,6 @@ const RUN_CO2: RunResponse = {
   created_at: "2026-01-01T00:00:00Z",
   has_config_snapshot: false,
   monitored: false,
-  networks: [],
   keep: [],
 }
 
@@ -99,15 +98,12 @@ const RUN_OTHER: RunResponse = {
   status: "COMPLETED",
 }
 
-const NETWORK: NetworkResponse = {
-  id: "n1",
-  project_id: PROJECT_ID,
-  effective_role: "editor",
-  filename: "base.nc",
+const NETWORK: NetworkEntry = {
+  path: "n1",
   name: "Base scenario",
-  created_at: "2026-01-01T00:00:00Z",
-  record_missing: false,
-  source_run_id: RUN_CO2.id,
+  state: "ready",
+  origin: "workflow",
+  run_id: RUN_CO2.id,
 }
 
 const REPORT: ReportListItem = {
@@ -119,20 +115,16 @@ const REPORT: ReportListItem = {
   updated_at: "2026-01-01T00:00:00Z",
 }
 
-/** Routes the three list endpoints `fetchAtItems` calls. `runs`/`networks` emulate the
- *  server's own text filtering (against `configfile`/`name`) since the picker relies on it.
- *  Reports filter client-side in `at-items.ts`, so that route is a plain standing list. */
-function routeAtItems(http: FetchStub, runs: RunResponse[], networks: NetworkResponse[], reports: ReportListItem[]) {
+/** Routes the three list endpoints `fetchAtItems` calls. `runs` emulates the server's own
+ *  text filtering (against `configfile`) since the picker relies on it. Networks and reports
+ *  both filter client-side in `at-items.ts`, so those routes are plain standing lists. */
+function routeAtItems(http: FetchStub, runs: RunResponse[], networks: NetworkEntry[], reports: ReportListItem[]) {
   http.route("/api/v1/runs/", (request: RecordedRequest) => {
     const query = textQuery(request.url)?.toLowerCase()
     const rows = query ? runs.filter((r) => (r.configfile ?? "").toLowerCase().includes(query)) : runs
     return { data: rows, meta: { total: rows.length, count: rows.length, offset: 0, limit: AT_PAGE } }
   })
-  http.route("/api/v1/networks/", (request: RecordedRequest) => {
-    const query = textQuery(request.url)?.toLowerCase()
-    const rows = query ? networks.filter((n) => (n.name || n.filename).toLowerCase().includes(query)) : networks
-    return { data: rows, meta: { total: rows.length, count: rows.length, offset: 0, limit: AT_PAGE } }
-  })
+  http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: networks })
   http.route("/api/v1/reports/", reports)
   // The entityRef node view a picked run mounts resolves through these, once inserted.
   // `id` is a plain `string` field, not a literal, so the path can't be matched against

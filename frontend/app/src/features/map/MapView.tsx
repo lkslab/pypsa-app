@@ -36,7 +36,7 @@ import { useMapSelection } from "./use-map-selection"
 import { useMapTables } from "./use-map-tables"
 import { useMapTime } from "./use-map-time"
 
-export default function MapView({ networkId }: { networkId: string }) {
+export default function MapView({ projectId, path }: { projectId: string; path: string }) {
   const [carrier, setCarrier] = useTabField("carrier", "")
   // Shape matches MapTabState (declared once in use-map-selection.ts).
   const [mapState, setMapState] = useTabState("map", {
@@ -52,10 +52,10 @@ export default function MapView({ networkId }: { networkId: string }) {
   })
   const setTabState = useSetTabState()
   const { data: version } = useVersion()
-  const { data: geo, isLoading, error } = useMapGeo(networkId, carrier)
-  const { data: metrics, error: metricsError } = useMapMetrics(networkId, carrier)
-  const { data: sources, error: sourcesError } = useMapSources(networkId)
-  const { colorFor, nameFor } = useCarrierColors(networkId)
+  const { data: geo, isLoading, error } = useMapGeo(projectId, path, carrier)
+  const { data: metrics, error: metricsError } = useMapMetrics(projectId, path, carrier)
+  const { data: sources, error: sourcesError } = useMapSources(projectId, path)
+  const { colorFor, nameFor } = useCarrierColors(projectId, path)
   const isDark = useIsDark()
 
   const encoding = useMapEncoding(sources)
@@ -80,10 +80,11 @@ export default function MapView({ networkId }: { networkId: string }) {
     onBranchColormap,
   } = encoding
 
-  const { axis, live, setLive, onCommit, request, current, error: timeError } = useMapTime(networkId, timeVarying)
+  const { axis, live, setLive, onCommit, request, current, error: timeError } = useMapTime(projectId, path, timeVarying)
 
   const tables = useMapTables({
-    networkId,
+    projectId,
+    path,
     carrier,
     geo,
     metrics,
@@ -295,7 +296,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       </div>
 
       {timeVarying && (
-        <TimeStrip key={networkId} axis={axis} value={live} onChange={setLive} onCommit={onCommit} />
+        <TimeStrip key={path} axis={axis} value={live} onChange={setLive} onCommit={onCommit} />
       )}
     </div>
   )

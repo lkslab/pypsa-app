@@ -5,22 +5,19 @@
  */
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import type { NetworkResponse } from "@/lib/api/client"
 import { RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { NetworkCard } from "./cards"
+import type { NetworkRefEntity } from "./kinds"
 
 let http: FetchStub
 
-const NETWORK: NetworkResponse = {
-  id: "n1",
-  filename: "base.nc",
+const NETWORK: NetworkRefEntity = {
+  path: "results/networks/base.record",
   name: "Base network",
-  project_id: "p1",
-  effective_role: "editor",
-  created_at: "2026-01-01T00:00:00Z",
-  record_missing: false,
-  record_size: 2_400_000,
-  source_run_id: "r1",
+  state: "ready",
+  origin: "workflow",
+  run_id: "r1",
+  projectId: "p1",
 }
 
 describe("NetworkCard", () => {

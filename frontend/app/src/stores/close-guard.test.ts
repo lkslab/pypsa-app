@@ -11,7 +11,7 @@ import { groupsOf, openTab, tabKey, useTabStore } from "./tabs"
 
 const REPORT = tabKey({ kind: "report", reportId: "r1" })
 /** The tab a closeOthers keeps, standing in for "some other clean tab". */
-const KEPT = tabKey({ kind: "network", networkId: "n1" })
+const KEPT = tabKey({ kind: "network", path: "n1" })
 
 const openKeys = () => groupsOf(useTabStore.getState()).flatMap((g) => g.entries.map((e) => e.key))
 const groupId = () => groupsOf(useTabStore.getState())[0]!.id
@@ -51,7 +51,7 @@ describe("requestCloseTab", () => {
 describe("requestCloseOthers", () => {
   it("closes the others when none of them hold anything", () => {
     openTab({ kind: "report", reportId: "r1" })
-    openTab({ kind: "network", networkId: "n1" })
+    openTab({ kind: "network", path: "n1" })
     requestCloseOthers(groupId(), KEPT)
 
     expect(openKeys()).toEqual([KEPT])
@@ -60,7 +60,7 @@ describe("requestCloseOthers", () => {
 
   it("asks when one of the tabs it would close is dirty", () => {
     openTab({ kind: "report", reportId: "r1" })
-    openTab({ kind: "network", networkId: "n1" })
+    openTab({ kind: "network", path: "n1" })
     markDirty(REPORT)
     requestCloseOthers(groupId(), KEPT)
 
@@ -70,7 +70,7 @@ describe("requestCloseOthers", () => {
 
   it("ignores dirtiness in the tab being kept", () => {
     openTab({ kind: "report", reportId: "r1" })
-    openTab({ kind: "network", networkId: "n1" })
+    openTab({ kind: "network", path: "n1" })
     // The kept tab keeps its edits, so there is nothing to warn about.
     markDirty(KEPT)
     requestCloseOthers(groupId(), KEPT)

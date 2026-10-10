@@ -13,14 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useFileChooserStore } from "@/stores/file-chooser"
-import {
-  VERSION,
-  stubFetch,
-  testQueryClient,
-  wrapper,
-  type FetchStub,
-  type RecordedRequest,
-} from "@/test/query-harness"
+import { VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { DeleteProjectDialog, EditProjectDialog, OpenLocalDialog } from "./dialogs"
 
 vi.mock("sonner", () => ({
@@ -208,8 +201,8 @@ const manyDirs = (n: number) =>
 const registerPost = (http: FetchStub) =>
   http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/register")
 
-const registerNetworkPost = (http: FetchStub) =>
-  http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/networks/register")
+const openFilePosts = (http: FetchStub) =>
+  http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/open-file")
 
 describe("OpenLocalDialog", () => {
   it("registers a picked folder as a project and closes", async () => {
@@ -225,93 +218,37 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
-  it("creates a project named after a picked .nc file's stem, then registers into it", async () => {
+  it("opens a picked network file as a new project and closes, creating nothing by hand", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
-    http.route("/api/v1/projects/", { ...PROJECT, id: "p9", name: "base" }, 201)
-    // A minimal, schema-incomplete stub: kept on the explicit-status overload
-    // (skipping the check) rather than padding it out to a full NetworkResponse
-    // this test has no use for.
-    http.route(`/api/v1/networks/register`, { id: "n1" }, 201)
+    http.route("/api/v1/projects/open-file", { ...PROJECT, id: "p9", name: "base" }, 201)
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
     await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
 
-    await waitFor(() => {
-      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-      expect(post?.body).toEqual({ name: "base" })
-    })
-    await waitFor(() =>
-      expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" }),
-    )
+    await waitFor(() => expect(openFilePosts(http)[0]?.body).toEqual({ path: `${HOME}/base.nc` }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(registerPost(http)).toBeUndefined()
+    expect(http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/")).toBe(false)
   })
 
-  it("retries the register after a failure without making a second project", async () => {
+  it("stays open after a failed open and succeeds on retry", async () => {
     const http = localSetup()
     const onOpenChange = vi.fn()
-    http.route("/api/v1/projects/", { ...PROJECT, id: "p9", name: "base" }, 201)
-    http.route("/api/v1/networks/register", { detail: "boom" }, 500)
+    http.route("/api/v1/projects/open-file", { detail: "boom" }, 500)
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
     await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
-
-    // The first register fails, so the dialog stays open rather than closing.
-    await waitFor(() => expect(registerNetworkPost(http)).toBeDefined())
+    await waitFor(() => expect(openFilePosts(http)).toHaveLength(1))
     expect(onOpenChange).not.toHaveBeenCalled()
 
-    // Retry, this time the register succeeds.
-    http.route("/api/v1/networks/register", { id: "n1" }, 201)
+    http.route("/api/v1/projects/open-file", { ...PROJECT, id: "p9", name: "base" }, 201)
     await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(
-      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
-    ).toHaveLength(1)
-    const registers = http.requests.filter(
-      (r) => r.method === "POST" && r.path === "/api/v1/networks/register",
-    )
-    expect(registers).toHaveLength(2)
-    expect(registers[1]?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" })
-  })
-
-  it("makes a fresh stem project for a different file, rather than reusing the first file's", async () => {
-    const http = localSetup(["other.nc"])
-    const onOpenChange = vi.fn()
-    http.route(
-      "/api/v1/projects/",
-      (request: RecordedRequest) => {
-        const name = (request.body as { name: string }).name
-        return { ...PROJECT, id: name === "base" ? "p9" : "p10", name }
-      },
-      201,
-    )
-    http.route("/api/v1/networks/register", { id: "n1" }, 201)
-    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
-
-    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
-    await waitFor(() =>
-      expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc`, project_id: "p9" }),
-    )
-
-    // A different file, picked in the same dialog instance.
-    await userEvent.click(screen.getByRole("option", { name: /other\.nc/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
-
-    await waitFor(() => {
-      const registers = http.requests.filter(
-        (r) => r.method === "POST" && r.path === "/api/v1/networks/register",
-      )
-      expect(registers).toHaveLength(2)
-      expect(registers[1]?.body).toEqual({ path: `${HOME}/other.nc`, project_id: "p10" })
-    })
-    expect(
-      http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
-    ).toHaveLength(2)
+    expect(openFilePosts(http)).toHaveLength(2)
   })
 
   it("closes via Cancel without registering anything", async () => {
@@ -323,7 +260,7 @@ describe("OpenLocalDialog", () => {
 
     expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     expect(registerPost(http)).toBeUndefined()
-    expect(registerNetworkPost(http)).toBeUndefined()
+    expect(openFilePosts(http)).toEqual([])
   })
 })
 
@@ -358,11 +295,11 @@ describe("DeleteProjectDialog on a registered project", () => {
     http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, path, path_missing: false })
     http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
-      networks: [],
       runs: [],
       reports: [],
       sessions: [],
     })
+    http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
     onDeleteOpenChange = vi.fn<(open: boolean) => void>()
     renderDialog(<DeleteProjectDialog projectId={PROJECT_ID} onOpenChange={onDeleteOpenChange} />)
     return within(await screen.findByRole("alertdialog"))

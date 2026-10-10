@@ -1,5 +1,5 @@
 /**
- * Admin surfaces: networks/runs mirrors of the owner lists, backends, and user
+ * Admin surfaces: runs mirror of the owner lists, backends, and user
  * management (roles, approval, resets), plus a signed-in user's own password
  * change.
  */
@@ -13,14 +13,12 @@ import {
   type AdminProjectListResponse,
   type AgentSessionListResponse,
   type BackendResponse,
-  type NetworkListResponse,
   type RunListResponse,
   type UserCreate,
   type UserRole,
 } from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
-import type { NetworkListParams } from "./networks"
 import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
 
@@ -29,14 +27,6 @@ import type { RunListParams } from "./runs"
  * same shapes, so the admin surface reuses useListState and ListTable rather
  * than re-implementing search, sort and paging.
  */
-export function useAdminNetworks(params: NetworkListParams) {
-  return useQuery<NetworkListResponse>({
-    queryKey: keys.adminNetworksList(params),
-    queryFn: async () => unwrap(await api.GET("/api/v1/admin/networks", { params: { query: params } })),
-    placeholderData: keepPreviousData,
-  })
-}
-
 export function useAdminRuns(params: RunListParams) {
   return useQuery<RunListResponse>({
     queryKey: keys.adminRunsList(params),

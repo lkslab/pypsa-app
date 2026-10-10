@@ -8,7 +8,6 @@ import { useNavigate, useParams } from "react-router"
 import { FeedbackTab } from "@/features/feedback"
 import { UsersTab } from "./tabs/UsersTab"
 import { ProjectsTab } from "./tabs/ProjectsTab"
-import { NetworksTab } from "./tabs/NetworksTab"
 import { RunsTab } from "./tabs/RunsTab"
 import { BackendsTab } from "./tabs/BackendsTab"
 import { SessionsTab } from "./tabs/SessionsTab"
@@ -17,7 +16,6 @@ import { ModelsTab } from "./tabs/ModelsTab"
 const RESOURCES = [
   "users",
   "projects",
-  "networks",
   "runs",
   "backends",
   "sessions",
@@ -59,7 +57,7 @@ export default function AdminPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Administration</h1>
           <p className="text-sm text-muted-foreground">
-            Every account, project, network, run, backend, assistant session, model and piece of
+            Every account, project, run, backend, assistant session, model and piece of
             feedback on this server.
           </p>
         </div>
@@ -79,11 +77,6 @@ export default function AdminPage() {
           {active === "projects" && (
             <div className="px-3 py-2">
               <ProjectsTab />
-            </div>
-          )}
-          {active === "networks" && (
-            <div className="px-3 py-2">
-              <NetworksTab />
             </div>
           )}
           {active === "runs" && (

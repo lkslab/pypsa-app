@@ -14,7 +14,7 @@ import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element"
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
-import { useNetwork, useReport, useRun } from "@/lib/api/queries"
+import { useProjectNetwork, useReport, useRun } from "@/lib/api/queries"
 import { runLabel } from "@/lib/run-label"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { RunStatusDot } from "@/components/run-status"
@@ -28,13 +28,14 @@ import {
   type TabGroup,
 } from "@/stores/tabs"
 import { cn } from "@/lib/utils"
+import { networkFileName } from "@/lib/network-path"
 
-function NetworkName({ networkId }: { networkId: string }) {
-  // Reads the detail cache when it is warm and fetches when it is not. The list
-  // cache is no substitute: it holds the newest 100, so a restored tab older than
-  // that had no name to show until it was activated.
-  const { data: network } = useNetwork(networkId)
-  return <>{network ? network.name || network.filename : "…"}</>
+function NetworkName({ path }: { path: string }) {
+  const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
+  // The path itself names the tab until the listing says better, so a restored
+  // tab never flashes a placeholder.
+  const network = useProjectNetwork(projectId, path)
+  return <>{network?.name || networkFileName(path)}</>
 }
 
 function ReportName({ reportId }: { reportId: string }) {
@@ -63,7 +64,7 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
       <>
         <PypsaIcon className="size-3.5 shrink-0 opacity-60" />
         <span className="truncate">
-          <NetworkName networkId={desc.networkId} />
+          <NetworkName path={desc.path} />
         </span>
       </>
     )

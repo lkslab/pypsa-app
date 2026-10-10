@@ -188,8 +188,8 @@ const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, pat
 const chat = () => screen.queryByTestId("chat-pane")
 /** The chat's DOM node, in the document whether or not it is showing. */
 const draftBox = () => screen.getByLabelText("draft") as HTMLInputElement
-const openTab = () => useTabStore.getState().open({ kind: "network", networkId: "n1" })
-const openSecondTab = () => useTabStore.getState().open({ kind: "network", networkId: "n2" })
+const openTab = () => useTabStore.getState().open({ kind: "network", path: "n1" })
+const openSecondTab = () => useTabStore.getState().open({ kind: "network", path: "n2" })
 const closeTab = () => useTabStore.getState().close("g1", "network:n1")
 /** mod+B, with both modifiers set so the assertion holds on either platform. */
 const press = (altKey = false) =>
@@ -218,7 +218,6 @@ describe("WorkspaceFrame", () => {
   it("fills the frame with the chat for a project with content but no open tab", async () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
-      networks: [{ id: "n1", name: "Base case" }],
       sessions: [{ id: "s1", name: "First chat" }],
     })
     renderFrame()
@@ -479,7 +478,6 @@ describe("ChatToggle", () => {
   it("stays disabled for a project with content while no tab is open", async () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
-      networks: [{ id: "n1", name: "Base case" }],
     })
     renderFrameWithToggle()
 
