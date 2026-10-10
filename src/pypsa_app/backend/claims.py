@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, DateTime, Select, or_, select, text, update
+from sqlalchemy import ColumnElement, DateTime, Select, func, or_, select, text, update
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import InstrumentedAttribute, Session
 from sqlalchemy.sql.expression import FunctionElement
@@ -55,20 +55,22 @@ def claim[S: Select[Any]](stmt: S) -> S:
     return stmt.with_for_update(skip_locked=True)
 
 
-def claim_due(
+def claim_due_leases(
     db: Session,
     column: InstrumentedAttribute[object],
     where: ColumnElement[bool],
     lease: timedelta,
     *,
     limit: int | None = None,
-) -> list[uuid.UUID]:
-    """Lease the due rows matching ``where`` and return their ids, committed.
+) -> dict[uuid.UUID, datetime]:
+    """Lease the due rows matching ``where``, returning ``{id: lease token}``, committed.
 
     A row is due when ``column`` is NULL or not after the DB clock. The lease is
     stamped into ``column`` in the same statement, then committed at once: a lease
     only excludes other instances once it is visible, so the caller's own
-    transaction must not stay open around the work it protects.
+    transaction must not stay open around the work it protects. The returned
+    token is the stamped value, which ``renew_claim`` later uses to prove the
+    lease is still this caller's.
     """
     table = column.class_.__table__
     due_stmt = select(table.c.id).where(
@@ -80,11 +82,57 @@ def claim_due(
         update(table)
         .where(table.c.id.in_(claim(due_stmt)))
         .values({column.key: db_now(lease)})
-        .returning(table.c.id)
+        .returning(table.c.id, table.c[column.key])
     )
-    ids = list(db.execute(stmt).scalars())
+    leases = {row_id: token for row_id, token in db.execute(stmt)}  # noqa: C416 - Row is not a 2-tuple for mypy
     db.commit()
-    return ids
+    return leases
+
+
+def claim_due(
+    db: Session,
+    column: InstrumentedAttribute[object],
+    where: ColumnElement[bool],
+    lease: timedelta,
+    *,
+    limit: int | None = None,
+) -> list[uuid.UUID]:
+    """``claim_due_leases`` for callers that only need the ids."""
+    return list(claim_due_leases(db, column, where, lease, limit=limit))
+
+
+def renew_claim(
+    db: Session,
+    column: InstrumentedAttribute[object],
+    row_id: uuid.UUID,
+    token: datetime,
+    lease: timedelta,
+) -> datetime | None:
+    """Re-stamp a lease only while ``column`` still holds ``token``, committed.
+
+    Returns the new token, or None when the row no longer carries ours: the
+    lease lapsed and another instance claimed it, so the caller must leave the
+    row alone. The conditional UPDATE is the whole fence, a single statement
+    that either matches or does not.
+    """
+    table = column.class_.__table__
+    col = table.c[column.key]
+    if db.get_bind().dialect.name == "sqlite":
+        # SQLite keeps the stamp as text at millisecond resolution, so a bound
+        # datetime (microseconds) would never compare equal; match on the text.
+        stamp = f"{token:%Y-%m-%d %H:%M:%S}.{token.microsecond // 1000:03d}"
+        held: ColumnElement[bool] = func.strftime("%Y-%m-%d %H:%M:%f", col) == stamp
+    else:
+        held = col == token
+    stmt = (
+        update(table)
+        .where(table.c.id == row_id, held)
+        .values({column.key: db_now(lease)})
+        .returning(col)
+    )
+    renewed = db.execute(stmt).scalar_one_or_none()
+    db.commit()
+    return renewed
 
 
 class SweepLock(enum.IntEnum):

@@ -10,7 +10,9 @@ from pypsa_app.backend.claims import (
     SweepLock,
     claim,
     claim_due,
+    claim_due_leases,
     db_now,
+    renew_claim,
     try_advisory_xact_lock,
 )
 from pypsa_app.backend.database import new_session
@@ -49,6 +51,36 @@ def test_claim_due_is_single_winner_sequentially(engine_db) -> None:
     assert set(first) == ids
     again = claim_due(engine_db, Instance.heartbeat_at, where, timedelta(minutes=5))
     assert again == []
+
+
+def test_renew_claim_only_matches_the_holders_token(engine_db) -> None:
+    ids = _seed(engine_db)
+    where = Instance.id.in_(ids)
+    tokens = claim_due_leases(
+        engine_db, Instance.heartbeat_at, where, timedelta(minutes=5)
+    )
+    assert set(tokens) == ids
+    row_id, token = next(iter(tokens.items()))
+
+    renewed = renew_claim(
+        engine_db, Instance.heartbeat_at, row_id, token, timedelta(minutes=10)
+    )
+    assert renewed is not None
+    assert renewed > token
+    # The old token is dead once the lease moved on: another claimer's stamp
+    # would fail our fence the same way.
+    assert (
+        renew_claim(
+            engine_db, Instance.heartbeat_at, row_id, token, timedelta(minutes=10)
+        )
+        is None
+    )
+    assert (
+        renew_claim(
+            engine_db, Instance.heartbeat_at, row_id, renewed, timedelta(minutes=1)
+        )
+        is not None
+    )
 
 
 def test_claim_due_skips_leased_rows(engine_db) -> None:

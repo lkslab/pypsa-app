@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-from sqlalchemy import exists, select, update
+from sqlalchemy import exists, select
 
 if TYPE_CHECKING:
     import uuid
@@ -50,8 +50,9 @@ if TYPE_CHECKING:
 
 from pypsa_app.backend.claims import (
     SweepLock,
-    claim_due,
+    claim_due_leases,
     db_now,
+    renew_claim,
     try_advisory_xact_lock,
 )
 from pypsa_app.backend.database import new_session
@@ -223,34 +224,56 @@ def _reconcile_row(run: Run, flow_run: FlowRun | None) -> _Decision:
     return _Decision(new_status, stop_job=True, release_lease=True)
 
 
-def _claim_due_ids() -> list[uuid.UUID]:
-    """Lease the due non-terminal rows, committed. Blocking, run off the loop.
+def _lease() -> timedelta:
+    """The lease a pass holds on its rows, three intervals."""
+    return timedelta(seconds=3 * settings.run_sync_interval)
 
-    The lease is long (three intervals) so a slow pass keeps its rows; the pass
-    shortens it in ``_restamp`` once it is done.
+
+def _claim_due_ids() -> dict[uuid.UUID, datetime]:
+    """Lease the due non-terminal rows, committed, as ``{id: lease token}``.
+
+    Blocking, run off the loop. The lease is long (three intervals) but a slow
+    pass can still outlive it, so ``_hold`` re-confirms it before each row's
+    side effect; the pass shortens it in ``_restamp`` once it is done.
     """
     with new_session() as db:
-        return claim_due(
+        return claim_due_leases(
             db,
             Run.next_check_at,
             Run.status.notin_(TERMINAL_STATUSES),
-            lease=timedelta(seconds=3 * settings.run_sync_interval),
+            lease=_lease(),
         )
 
 
-def _restamp(ids: list[uuid.UUID]) -> None:
-    """Make the finished pass's rows due again half an interval from now."""
+def _hold(run_id: uuid.UUID, tokens: dict[uuid.UUID, datetime]) -> bool:
+    """Re-assert this pass's lease on a row before acting on it.
+
+    False, and the row is dropped from ``tokens``, when another instance has
+    claimed it since: the lease lapsed mid-pass, and acting anyway would repeat
+    that instance's probe, renewal and dispatch.
+    """
+    token = tokens.get(run_id)
+    if token is None:
+        return False
     with new_session() as db:
-        db.execute(
-            update(Run)
-            .where(Run.id.in_(ids))
-            .values(
-                next_check_at=db_now(
-                    timedelta(seconds=0.5 * settings.run_sync_interval)
-                )
-            )
-        )
-        db.commit()
+        renewed = renew_claim(db, Run.next_check_at, run_id, token, _lease())
+    if renewed is None:
+        tokens.pop(run_id, None)
+        logger.warning("Lost the reconcile lease on run %s, skipping it", run_id)
+        return False
+    tokens[run_id] = renewed
+    return True
+
+
+def _restamp(tokens: dict[uuid.UUID, datetime]) -> None:
+    """Make the finished pass's rows due again half an interval from now.
+
+    Guarded per row, so a row another instance has since claimed keeps its lease.
+    """
+    lease = timedelta(seconds=0.5 * settings.run_sync_interval)
+    with new_session() as db:
+        for run_id, token in tokens.items():
+            renew_claim(db, Run.next_check_at, run_id, token, lease)
 
 
 async def _read_flow_runs(ids: list[uuid.UUID]) -> dict[uuid.UUID, FlowRun]:
@@ -287,7 +310,6 @@ def _apply_updates(ids: list[uuid.UUID], by_id: dict[uuid.UUID, FlowRun]) -> _Ap
     Re-selects the rows fresh and writes each decision through ``transition``.
     A row settled since the caller's read loses the guard and gets no callback,
     stop or release. The lease id is read before the write, which clears it.
-
     """
     db = new_session()
     try:
@@ -467,7 +489,9 @@ def _sweep_stuck(db: Session) -> tuple[_Applied, list[uuid.UUID]]:
             (row, RunStatus.QUEUED, REASON_NO_WORKER, False)
             for row in db.scalars(
                 select(Run).where(
-                    Run.status == RunStatus.QUEUED, Run.created_at < queue_cutoff
+                    Run.status == RunStatus.QUEUED,
+                    Run.created_at < queue_cutoff,
+                    Run.heartbeat_at.is_(None),
                 )
             )
         ]
@@ -519,7 +543,9 @@ async def sweep_stuck_runs() -> list[PendingCallback]:
     lands first wins.
 
     Queue age applies only while no non-terminal run anywhere has a fresh
-    ``heartbeat_at``: a heartbeating run proves a worker is out there. No job
+    ``heartbeat_at``: a heartbeating run proves a worker is out there. Only a
+    row that never heartbeated is swept (its flow never started); one that
+    heartbeated and went stale stays with the adoption probe. No job
     exists, so only the lease is released. Max duration applies to RUNNING rows
     with a started_at past the cap and a fresh heartbeat, so a stale one stays
     with ``reconcile_runs``' adoption probe and reads crashed, not timed out.
@@ -563,24 +589,41 @@ async def reconcile_runs() -> list[PendingCallback]:
     forced CRASHED in a second write pass, which stops its job and releases its
     stored lease. A dispatch failure only logs: the row stays for the next pass.
     """
-    ids = await asyncio.to_thread(_claim_due_ids)
-    if not ids:
+    tokens = await asyncio.to_thread(_claim_due_ids)
+    if not tokens:
         return []
     try:
-        return await _reconcile_claimed(ids)
+        return await _reconcile_claimed(tokens)
     finally:
-        await asyncio.to_thread(_restamp, ids)
+        await asyncio.to_thread(_restamp, tokens)
 
 
-async def _reconcile_claimed(ids: list[uuid.UUID]) -> list[PendingCallback]:
-    """The body of one pass over rows this instance has leased."""
+async def _reconcile_claimed(
+    tokens: dict[uuid.UUID, datetime],
+) -> list[PendingCallback]:
+    """The body of one pass over rows this instance has leased.
+
+    ``tokens`` maps each row to the lease stamp it holds, and is updated as the
+    pass re-confirms leases: a row whose lease another instance took mid-pass is
+    dropped and never probed, renewed or dispatched here.
+    """
+    ids = list(tokens)
     by_id = await _read_flow_runs(ids)
     applied = await asyncio.to_thread(_apply_updates, ids, by_id)
     callbacks = applied.callbacks
     await _after_commit([], applied.to_stop, applied.to_release)
 
     if applied.to_probe:
-        adoptable, dead = await asyncio.to_thread(_probe_candidates, applied.to_probe)
+        adoptable: list[_AdoptionCandidate] = []
+        dead: list[uuid.UUID] = []
+        for probed in applied.to_probe:
+            if not await asyncio.to_thread(_hold, probed.run_id, tokens):
+                continue
+            found_adoptable, found_dead = await asyncio.to_thread(
+                _probe_candidates, [probed]
+            )
+            adoptable += found_adoptable
+            dead += found_dead
         if dead:
             dead_callbacks, crashed, lease_ids = await asyncio.to_thread(
                 _force_worker_lost, dead
@@ -588,6 +631,8 @@ async def _reconcile_claimed(ids: list[uuid.UUID]) -> list[PendingCallback]:
             callbacks.extend(dead_callbacks)
             await _after_commit(crashed, crashed, lease_ids)
         for candidate in adoptable:
+            if not await asyncio.to_thread(_hold, candidate.run_id, tokens):
+                continue
             if candidate.lease_id is not None:
                 try:
                     renewed = await asyncio.to_thread(renew_lease, candidate.lease_id)

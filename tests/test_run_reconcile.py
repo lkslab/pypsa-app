@@ -453,6 +453,31 @@ async def test_reconcile_queued_row_past_queue_age_cap_with_no_worker_fails(
     assert flow_run.state_type in (StateType.CANCELLING, StateType.CANCELLED)
 
 
+async def test_queue_age_sweep_leaves_a_once_heartbeating_stale_row_to_the_probe(
+    app_factory,
+) -> None:
+    """A QUEUED row that heartbeated (its flow started, waiting on a lock or VM
+    slot) and went stale is rule 1's probe business, not the queue-age sweep's:
+    only a row whose flow never started has no heartbeat."""
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    flow_run_id = _new_flow_run()
+    with new_session() as db:
+        run = add_run(db, run_id=flow_run_id, status=RunStatus.QUEUED)
+        now = datetime.now(UTC).replace(tzinfo=None)
+        run.created_at = now - timedelta(seconds=10)
+        run.heartbeat_at = now - timedelta(seconds=600)
+        db.commit()
+        run_id = run.id
+
+    callbacks = await reconcile.sweep_stuck_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row.status == RunStatus.QUEUED
+        assert row.status_reason is None
+
+
 async def test_reconcile_queued_row_past_cap_untouched_with_another_fresh_worker(
     app_factory,
 ) -> None:

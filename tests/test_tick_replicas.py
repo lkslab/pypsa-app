@@ -15,7 +15,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
@@ -242,6 +242,50 @@ def test_reconcile_and_sweep_claims_are_not_taken_twice(
     delivered = Counter(i for d in rec.deliveries for i in d.monitor_ids)
     sibling_id = next(m.id for m in siblings if m.state == MonitorState.FIRED)
     assert delivered == dict.fromkeys([*settled_ids, sibling_id], 1)
+
+
+def test_a_pass_that_outlives_its_lease_does_not_act_on_a_row_another_took(
+    engine_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Instance A claims a stale row, its lease lapses and B's pass takes the row.
+    A's per-row fence then loses: no second renewal or dispatch, and A's final
+    restamp leaves B's lease alone."""
+    rec = _Recorder(monkeypatch)
+    # B's dispatch must not freshen the row, or A would see nothing to adopt.
+    monkeypatch.setattr(reconcile, "bump_heartbeat", lambda _run_id: None)
+    project = add_project(engine_db, add_user(engine_db))
+    run = _running(
+        engine_db,
+        project,
+        age={"created_at": 3600, "heartbeat_at": 600},
+        concurrency_lease_id=uuid.uuid4(),
+    )
+    run_id = run.id
+
+    tokens_a = reconcile._claim_due_ids()
+    assert set(tokens_a) == {run_id}
+    with new_session() as db:
+        db.execute(
+            update(Run)
+            .where(Run.id == run_id)
+            .values(next_check_at=db_now(-STALE_AFTER))
+        )
+        db.commit()
+
+    async def _passes() -> None:
+        with as_instance(_live()):
+            await reconcile.reconcile_runs()  # B claims and dispatches
+        await reconcile._reconcile_claimed(tokens_a)  # A, past its lease
+
+    asyncio.run(_passes())
+    assert rec.dispatched == [run_id]
+    assert len(rec.renewed) == 1
+
+    with new_session() as db:
+        before = db.get(Run, run_id).next_check_at
+    reconcile._restamp(tokens_a)
+    with new_session() as db:
+        assert db.get(Run, run_id).next_check_at == before
 
 
 async def _two_rounds(
