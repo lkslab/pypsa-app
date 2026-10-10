@@ -71,13 +71,13 @@ done
 # Two realistic example networks for reviewers to browse: a pypsa-eur validation
 # run and a solved SciGRID model of the German grid. Both ship in the checkout,
 # so seeding never depends on an external download.
-api POST /networks/ -F "file=@$SEED_NETWORKS/eur-validation-run.nc;filename=eur-validation-run.nc" -F "project_id=$pid" -o /dev/null
-api POST /networks/ -F "file=@$SEED_NETWORKS/scigrid-de.nc;filename=scigrid-de.nc" -F "project_id=$pid" -o /dev/null
+api POST "/projects/$pid/networks/upload" -F "file=@$SEED_NETWORKS/eur-validation-run.nc;filename=eur-validation-run.nc" -o /dev/null
+api POST "/projects/$pid/networks/upload" -F "file=@$SEED_NETWORKS/scigrid-de.nc;filename=scigrid-de.nc" -o /dev/null
 
-# The imports are queued tasks. Confirm both landed before calling it good.
+# The uploads convert in the background. Wait until both records list as ready.
 for _ in $(seq 1 24); do
-  [[ $(api GET "/networks/?project_id=$pid" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]))') -ge 2 ]] && { echo "seeded project, workflow, and two example networks"; exit 0; }
+  [[ $(api GET "/projects/$pid/networks" | python3 -c 'import json,sys; print(sum(1 for e in json.load(sys.stdin)["data"] if e["state"] == "ready"))') -ge 2 ]] && { echo "seeded project, workflow, and two example networks"; exit 0; }
   sleep 5
 done
-echo "network imports did not all land" >&2
+echo "network conversions did not all finish" >&2
 exit 1
