@@ -192,7 +192,12 @@ async def _stop_liveness(task: asyncio.Task[None]) -> None:
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await task
-    liveness.deregister()
+    try:
+        liveness.deregister()
+    except Exception:
+        logger.warning(
+            "Instance deregister failed, the reaper will settle it", exc_info=True
+        )
 
 
 async def _abort_boot(

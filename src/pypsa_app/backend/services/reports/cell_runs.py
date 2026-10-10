@@ -549,8 +549,9 @@ async def start_run(
                 ReportCellEntry.model_validate(e).model_dump() for e in cell_entries
             ],
         }
-        write_report_outputs(project, report.id, sidecar)
         owner = current_instance_id()
+        # Stamp (and commit) the owner before the sidecar write, so a `running`
+        # sidecar is never left behind a NULL owner no reaper selects.
         db.execute(
             update(Report)
             .where(Report.id == report.id)
@@ -562,6 +563,7 @@ async def start_run(
             .execution_options(synchronize_session=False)
         )
         db.commit()
+        write_report_outputs(project, report.id, sidecar)
 
         outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK
         registry.schedule(

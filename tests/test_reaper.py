@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import liveness
@@ -227,6 +227,38 @@ def test_a_clean_report_owner_is_cleared_without_a_sidecar_rewrite(
     assert rows.state(engine_db)[2:] == (None, "done")
 
 
+def test_owner_restamped_before_the_locked_recheck_is_left_alone(
+    engine_db: Session, tmp_path: Path
+) -> None:
+    from pypsa_app.backend.services.reports.cell_runs import reap_stale_report_runs
+
+    rows = _Rows(engine_db, tmp_path, _stale())
+    live = _live()
+    fired: list[bool] = []
+
+    def _restamp(*_a: object, **_k: object) -> None:
+        if fired:
+            return
+        fired.append(True)
+        with new_session() as other:
+            other.execute(
+                update(Report)
+                .where(Report.id == rows.report_id)
+                .values(run_owner_instance_id=live)
+            )
+            other.commit()
+
+    event.listen(engine_db, "do_orm_execute", _restamp)
+    try:
+        assert reap_stale_report_runs(engine_db) == 0
+    finally:
+        event.remove(engine_db, "do_orm_execute", _restamp)
+    engine_db.rollback()
+
+    assert fired
+    assert rows.state(engine_db)[2:] == (live, "running")
+
+
 def test_concurrent_reap_returns_zeros_while_the_lock_is_held(
     engine_db: Session, tmp_path: Path
 ) -> None:
@@ -271,3 +303,24 @@ def test_boot_leaves_stale_rows_for_the_reaper(app_factory, tmp_path: Path) -> N
 
     with new_session() as db:
         assert rows.state(db) == ("interrupted", False, None, "error")
+
+
+def test_failed_boot_deregisters_its_instance(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_factory()
+    from pypsa_app.backend import main
+
+    def _boom(*_a: object, **_k: object) -> None:
+        raise RuntimeError("late boot step failed")
+
+    monkeypatch.setattr(main, "verify_agent_runtime", _boom)
+    with new_session() as db:
+        before = set(db.scalars(select(Instance.id)))
+
+    with pytest.raises(RuntimeError, match="late boot step failed"):
+        with TestClient(create_app(settings_module.settings)):
+            pass
+
+    with new_session() as db:
+        assert set(db.scalars(select(Instance.id))) == before
