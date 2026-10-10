@@ -626,9 +626,20 @@ async def test_snakemake_dry_run_merges_repeated_sticky_flags(
     ]
 
 
+@pytest.mark.parametrize(
+    ("extra_args", "named"),
+    [
+        (["--unlock"], ["--unlock"]),
+        (["--touch"], ["--touch"]),
+        (["-n"], ["--dry-run"]),
+        (["--profile", "p"], ["--profile", "compute backend"]),
+        (["--configfile", "c.yaml"], ["--configfile", "run request"]),
+        (["-e", "slurm"], ["--executor", "compute backend"]),
+    ],
+)
 @pytest.mark.parametrize("execute", [False, True])
-async def test_snakemake_refuses_denied_flag_before_any_side_effect(
-    deps: TurnDeps, *, execute: bool
+async def test_snakemake_refuses_listed_flag_before_any_side_effect(
+    deps: TurnDeps, extra_args: list[str], named: list[str], *, execute: bool
 ) -> None:
     rec = RecordingExecutor()
     deps.executor = rec
@@ -636,10 +647,11 @@ async def test_snakemake_refuses_denied_flag_before_any_side_effect(
         route = router.post(RUNS_BACKCHANNEL)
 
         result = await tools.snakemake_impl(
-            deps, extra_args=["--unlock"], execute=execute
+            deps, extra_args=extra_args, execute=execute
         )
 
-    assert "--unlock" in result["error"]
+    for fragment in named:
+        assert fragment in result["error"]
     assert rec.calls == []
     assert not route.called
 

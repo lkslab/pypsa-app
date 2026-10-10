@@ -143,7 +143,11 @@ def test_walks_queued_running_completed_with_console_and_job_rows(
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _queued_run(
-        db, project, backend_row, configfile="config/test.yaml", snakemake_args=["-n"]
+        db,
+        project,
+        backend_row,
+        configfile="config/test.yaml",
+        snakemake_args=["--keep-going"],
     )
     event_tick_1 = (
         '{"event": "job_info", "jobid": 1, "rule": "solve"}\n'
@@ -176,7 +180,7 @@ def test_walks_queued_running_completed_with_console_and_job_rows(
 
     assert fake.created[0][1].workdir_path == str(project_dir(project))
     assert fake.created[0][1].configfile == "config/test.yaml"
-    assert fake.created[0][1].snakemake_args == ["-n"]
+    assert fake.created[0][1].snakemake_args == ["--keep-going"]
 
     db.expire_all()
     row = db.get(Run, run.id)
