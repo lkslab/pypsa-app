@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
+from pypsa_app.backend.claims import claim
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import run_label
@@ -394,8 +395,18 @@ def _fire_early_failure(
     """Deliver a live run's first failed job once, through a FIRED sibling row.
 
     The watch itself stays armed for the terminal status, so the sibling rides
-    the ordinary claim/delivery/heal path unchanged.
+    the ordinary claim/delivery/heal path unchanged. The stamp is a guarded
+    UPDATE, so on SQLite (where ``claim`` locks nothing) a second evaluator
+    still loses and inserts no second sibling.
     """
+    stamped = db.execute(
+        update(AgentMonitor)
+        .where(AgentMonitor.id == monitor.id, AgentMonitor.early_fired_at.is_(None))
+        .values(early_fired_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if cast("CursorResult[Any]", stamped).rowcount == 0:
+        return
     monitor.early_fired_at = now
     db.add(
         AgentMonitor(
@@ -432,16 +443,21 @@ def _apply_monitor_updates(
 ) -> None:
     """Write every row's transition, run off the event loop by the caller.
 
-    Re-selects the rows fresh and re-checks each is still armed, since a row
-    another writer settled between the select and this write must be left
-    alone. One monitor's evaluation raising is isolated from the rest of the
-    batch, logged at WARNING with the monitor id.
+    Re-selects the rows fresh through ``claim`` and re-checks each is still
+    armed, since a row another writer settled between the select and this
+    write must be left alone, and a row another replica is writing right now
+    is skipped. ``early_fired_at`` and ``state`` are read under that lock, so
+    two evaluators never insert two early-failure siblings or fire twice. One
+    monitor's evaluation raising is isolated from the rest of the batch, logged
+    at WARNING with the monitor id.
     """
     now = utcnow()
     with new_session() as db:
         monitors = db.scalars(
-            select(AgentMonitor).where(
-                AgentMonitor.id.in_(ids), AgentMonitor.state == MonitorState.ARMED
+            claim(
+                select(AgentMonitor).where(
+                    AgentMonitor.id.in_(ids), AgentMonitor.state == MonitorState.ARMED
+                )
             )
         ).all()
         for monitor in monitors:

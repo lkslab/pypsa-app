@@ -106,6 +106,33 @@ def _sleep_after(n: int):
     return _fake
 
 
+# --- jitter -------------------------------------------------------------------
+
+
+async def test_tick_sleeps_are_jittered_within_bounds(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sleeps: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def _record(delay: float) -> None:
+        sleeps.append(delay)
+        if len(sleeps) > 50:
+            raise asyncio.CancelledError
+        await real_sleep(0)
+
+    monkeypatch.setattr(tick, "reap", lambda: None)
+    monkeypatch.setattr(tick.asyncio, "sleep", _record)
+
+    with pytest.raises(asyncio.CancelledError):
+        await tick.run_tick_loop(
+            interval=10, health=tick.TickHealth(), turns=TurnRegistry(), reconcile=False
+        )
+
+    assert all(8.0 <= delay <= 12.0 for delay in sleeps)
+    assert len(set(sleeps)) > 1
+
+
 # --- phase ordering and isolation --------------------------------------------
 
 
@@ -118,6 +145,10 @@ async def test_tick_runs_phases_in_order(
         calls.append("reconcile")
         return []
 
+    async def _sweep() -> list[PendingCallback]:
+        calls.append("sweep")
+        return []
+
     async def _evaluate() -> None:
         calls.append("evaluate")
 
@@ -127,6 +158,7 @@ async def test_tick_runs_phases_in_order(
 
     monkeypatch.setattr(tick, "reap", lambda: calls.append("reap"))
     monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick, "sweep_stuck_runs", _sweep)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
@@ -136,7 +168,7 @@ async def test_tick_runs_phases_in_order(
             interval=0, health=tick.TickHealth(), turns=TurnRegistry()
         )
 
-    assert calls == ["reap", "reconcile", "evaluate", "claim"]
+    assert calls == ["reap", "reconcile", "sweep", "evaluate", "claim"]
 
 
 async def test_failed_reap_counts_once_and_later_phases_still_run(
