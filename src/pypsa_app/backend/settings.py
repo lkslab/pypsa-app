@@ -9,7 +9,7 @@ from platformdirs import user_data_dir
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from pypsa_app.backend.workflow_catalog import get_entry
+from pypsa_app.backend.workflows.profile import get_profile
 from runner.settings import VmSettings
 
 logger = logging.getLogger(__name__)
@@ -450,14 +450,6 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"category": "Runs"},
     )
-    workflow_default_config: str = Field(
-        default="config/config.default.yaml",
-        description=(
-            "Workflow-relative path of the stock default config used for "
-            "semantic config diffs."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
 
     @property
     def backends_file_path(self) -> Path:
@@ -857,7 +849,7 @@ class Settings(BaseSettings):
         # is_http_git_url (utils.validation) imports settings at module scope,
         # so calling it here would circular-import during construction.
         # Inlined with urllib.parse instead.
-        if get_entry(self.default_workflow) is not None:
+        if get_profile(self.default_workflow) is not None:
             return self
         parsed = urllib.parse.urlparse(self.default_workflow)
         if parsed.scheme in ("http", "https") and parsed.netloc:

@@ -75,7 +75,6 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RUN_RUNTIME` | The confinement a run executes under on the worker: 'disabled' refuses to launch runs at all, 'unsafe-process' runs them unconfined on the worker's host, 'microvm' runs them in an ephemeral microVM. Local mode always resolves to 'unsafe-process' (see resolved_run_runtime). | `disabled` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `BACKENDS_FILE` | Path to a YAML file declaring compute backends. Defaults to backends.yaml under data_dir. | - | both |
-| `WORKFLOW_DEFAULT_CONFIG` | Workflow-relative path of the stock default config used for semantic config diffs. | `config/config.default.yaml` | server |
 
 ## Agent
 

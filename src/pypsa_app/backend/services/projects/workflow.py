@@ -34,7 +34,7 @@ from pypsa_app.backend.services.runs.limits import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
-from pypsa_app.backend.workflow_catalog import get_entry, supported_ids
+from pypsa_app.backend.workflows.profile import get_profile, supported_ids
 
 if TYPE_CHECKING:
     import uuid
@@ -267,9 +267,9 @@ def resolve_workflow_selection(
         selection = settings.default_workflow
         from_default = True
 
-    entry = get_entry(selection)
-    if entry is not None:
-        return entry.repo_url, ref if ref is not None else entry.pinned_ref
+    profile = get_profile(selection)
+    if profile is not None:
+        return profile.repo_url, ref if ref is not None else profile.pinned_ref
 
     if is_http_git_url(selection):
         if ref is not None:

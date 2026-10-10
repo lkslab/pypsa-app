@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import ErrorDetails
 
 from pypsa_app.backend.referee.verdict import Verdict
+from pypsa_app.backend.workflows.profile import VerifyStage
 
 Rung = Literal["L0", "L1", "L2", "L3", "L4", "L5"]
 ModelName = Literal["pypsa-eur", "pypsa-earth"]
@@ -119,9 +120,6 @@ Change = Annotated[
     ConfigChange | CodeChange | RuleChange | DataChange | MethodPayloadChange,
     Field(discriminator="kind"),
 ]
-
-
-VerifyStage = Literal["prepared", "solved", "collected"]
 
 
 class VerifyNetwork(_Strict):

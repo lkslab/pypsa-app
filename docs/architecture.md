@@ -102,7 +102,6 @@ PyPSA App
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `runtime_settings.py`: Generic global key-value settings store.
 - `settings.py`: Application configuration using environment variables
-- `workflow_catalog.py`: The workflow catalog, which model ids map to a repo and a pinned ref.
 
 ### src/pypsa_app/backend/api
 
@@ -420,6 +419,12 @@ Background flows, their serving layer, and dispatch helpers.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
+
+### src/pypsa_app/backend/workflows
+
+Workflow profiles: per-model data (repo, pin, config layout, run templates).
+
+- `profile.py`: Workflow profiles: per-model data loaded from packaged YAML.
 
 ## src/agent
 

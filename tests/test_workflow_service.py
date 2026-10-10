@@ -33,7 +33,7 @@ from pypsa_app.backend.services.projects.workflow import (
     workflow_status,
 )
 from pypsa_app.backend.settings import Settings, settings
-from pypsa_app.backend.workflow_catalog import CATALOG
+from pypsa_app.backend.workflows.profile import PROFILES
 from tests.helpers.git import git, mark_checkout
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.prefect
 
-PYPSA_EUR = CATALOG["pypsa-eur"]
+PYPSA_EUR = PROFILES["pypsa-eur"]
 
 
 @pytest.fixture
