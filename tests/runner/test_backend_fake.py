@@ -220,6 +220,50 @@ class TestCreate:
         [(_, _, _, max_duration)] = transport.spawned
         assert max_duration == 3600
 
+    async def test_app_dir_configfile_is_staged_into_the_control_dir(self) -> None:
+        """A run VM shadows `.pypsa-app` except the run's own control dir, so
+        a configfile elsewhere under it is copied in and the copy is run."""
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        source = ".pypsa-app/sessions/s1/runs/1/config.yaml"
+        transport.files[f"{WORKDIR}/{source}"] = b"fail: false\n"
+        backend = ShellBackend(transport, _config())
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR, configfile=source))
+
+        staged = str(control.control_file(WORKDIR, JOB_ID, "config.yaml"))
+        assert transport.files[staged] == b"fail: false\n"
+        script = transport.files[_marker()].decode()
+        assert f"--configfile {staged}" in script
+        assert source not in script
+
+    async def test_workflow_configfile_is_passed_through(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+
+        await backend.create(
+            JOB_ID, JobCreate(workdir_path=WORKDIR, configfile="config/fail.yaml")
+        )
+
+        assert "--configfile config/fail.yaml" in transport.files[_marker()].decode()
+
+    async def test_missing_app_dir_configfile_raises_launch_error(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+
+        with pytest.raises(LaunchError, match="configfile not found"):
+            await backend.create(
+                JOB_ID,
+                JobCreate(workdir_path=WORKDIR, configfile=".pypsa-app/gone.yaml"),
+            )
+
+        assert transport.files == {}
+
     async def test_git_probe_failure_raises_launch_error(self) -> None:
         transport = _RecordingTransport()
         transport.responses["rev-parse HEAD"] = CommandResult(
