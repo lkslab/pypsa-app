@@ -232,10 +232,10 @@ class TestCreate:
 
         await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR, configfile=source))
 
-        staged = str(control.control_file(WORKDIR, JOB_ID, "config.yaml"))
-        assert transport.files[staged] == b"fail: false\n"
+        staged = control.control_file(WORKDIR, JOB_ID, control.CONFIG_FILE)
+        assert transport.files[str(staged)] == b"fail: false\n"
         script = transport.files[_marker()].decode()
-        assert f"--configfile {staged}" in script
+        assert f"--configfile {staged.relative_to(WORKDIR)}" in script
         assert source not in script
 
     async def test_workflow_configfile_is_passed_through(self) -> None:
