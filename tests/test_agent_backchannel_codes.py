@@ -16,6 +16,7 @@ from agent.tools import run_config_impl
 from agent_contract.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import workflow as workflow_route
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -29,7 +30,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.projects.workflow import WorkflowStatusInfo
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.git import mark_checkout
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -54,7 +54,7 @@ def _mint_turn(db: Session, user: User, project: Project) -> str:
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_turn_token(user.id, turn.id)
+    return mint_scoped_credential(user.id, project.id, turn.id)
 
 
 async def test_run_config_mid_clone_halts_on_the_clone_monitor(

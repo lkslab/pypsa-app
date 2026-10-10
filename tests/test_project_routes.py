@@ -68,6 +68,8 @@ from tests.helpers.users import (
     admin_user,
     anonymous,
     authenticate_as,
+    bearer_identity,
+    credential_headers,
 )
 from tests.helpers.waiting import wait_for
 
@@ -1465,3 +1467,47 @@ def test_response_reports_instance_visible_false_when_disabled_even_if_the_row_i
     assert res.json()["instance_visible"] is False
     db.refresh(project)
     assert project.instance_visible is True
+
+
+# --- scoped credential --------------------------------------------------------
+
+
+def test_promote_is_marked_for_scoped_credentials(app: FastAPI, db: Session) -> None:
+    """A credential reaches promote; the marked route then fails on its own
+    validation (422), not on the credential gate (403)."""
+    owner = add_user(db)
+    project = add_project(db, owner)
+
+    # Same app instance, real bearer resolution.
+    mp = pytest.MonkeyPatch()
+    try:
+        bearer_identity(app, mp)
+        res = TestClient(app).post(
+            f"/projects/{project.id}/promote",
+            json={},
+            headers=credential_headers(owner, project),
+        )
+    finally:
+        mp.undo()
+
+    assert res.status_code == 422, res.text
+
+
+def test_a_credential_for_another_project_cannot_read_workflow(
+    app: FastAPI, db: Session
+) -> None:
+    owner = add_user(db)
+    mine = add_project(db, owner)
+    other = add_project(db, owner)
+
+    mp = pytest.MonkeyPatch()
+    try:
+        bearer_identity(app, mp)
+        res = TestClient(app).get(
+            f"/projects/{other.id}/workflow",
+            headers=credential_headers(owner, mine),
+        )
+    finally:
+        mp.undo()
+
+    assert res.status_code == 404

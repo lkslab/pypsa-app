@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
+from pypsa_app.backend.auth.credentials import credential_scope
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
@@ -70,6 +71,34 @@ def get_current_user_optional(
     return resolve_current_user(request, db)
 
 
+def _refuse_unmarked_route(request: Request) -> None:
+    """403 a scoped credential on any route that has not opted in.
+
+    Deny by default: only a route whose ``openapi_extra`` carries the
+    ``x-scoped-credential`` marker honors a credential, so a route that forgot
+    the scope check fails closed.
+    """
+    if getattr(request.state, "credential", None) is None:
+        return
+    route = request.scope.get("route")
+    extra = getattr(route, "openapi_extra", None) or {}
+    if not extra.get("x-scoped-credential"):
+        raise HTTPException(
+            403,
+            "This credential is scoped to one project and cannot call this route",
+        )
+
+
+def get_unscoped_user_optional(
+    request: Request,
+    user: User | None = Depends(get_current_user_optional),
+) -> User | None:
+    """`get_current_user_optional` for a route that never honors a scoped
+    credential."""
+    _refuse_unmarked_route(request)
+    return user
+
+
 def _require_active(user: User | None) -> User:
     """Validate user is authenticated and active. Raises 401/403."""
     if user is None:
@@ -82,9 +111,11 @@ def _require_active(user: User | None) -> User:
 
 
 def get_active_user(
+    request: Request,
     user: User | None = Depends(get_current_user_optional),
 ) -> User:
     """Require an active (ACTIVE status) user. Raises 401/403."""
+    _refuse_unmarked_route(request)
     return _require_active(user)
 
 
@@ -102,8 +133,10 @@ def require_permission(
     """Require a specific permission for the endpoint."""
 
     def checker(
+        request: Request,
         user: User | None = Depends(get_current_user_optional),
     ) -> User:
+        _refuse_unmarked_route(request)
         return _require_user_with_permission(user, permission)
 
     return checker
@@ -158,7 +191,10 @@ def resolve_access(
 
     instance_visible_enabled = settings.sharing_instance_visible_enabled
     access = effective_role(
-        user, project, instance_visible_enabled=instance_visible_enabled
+        user,
+        project,
+        instance_visible_enabled=instance_visible_enabled,
+        scope=credential_scope(request),
     )
     if access.role is None:
         raise HTTPException(404, not_found)
@@ -263,7 +299,9 @@ def require_network(
     return _dep
 
 
-def viewable_network(db: Session, user: User, network_id: UUID) -> Network | None:
+def viewable_network(
+    db: Session, user: User, network_id: UUID, *, scope: UUID | None = None
+) -> Network | None:
     """`network_id`'s row when `user` holds any role on its project, else `None`.
 
     A trimmed `require_network`: no `Request`/audit-override machinery, and it
@@ -271,6 +309,8 @@ def viewable_network(db: Session, user: User, network_id: UUID) -> Network | Non
     identically as `None`, so a route calling it directly (`network_id`
     usually comes from a request body here, not the path, so there is no
     `Path`-bound dependency to hang this off) turns either into the same 404.
+    A `scope` (a scoped credential's project) hides every other project's
+    networks the same way.
     """
     network = load_network(db, network_id)
     if network is None:
@@ -279,16 +319,19 @@ def viewable_network(db: Session, user: User, network_id: UUID) -> Network | Non
         user,
         network.project,
         instance_visible_enabled=settings.sharing_instance_visible_enabled,
+        scope=scope,
     )
     if access.role is None:
         return None
     return network
 
 
-def get_viewable_network_or_404(db: Session, user: User, network_id: UUID) -> Network:
+def get_viewable_network_or_404(
+    db: Session, user: User, network_id: UUID, *, scope: UUID | None = None
+) -> Network:
     """`viewable_network`, or the same 404 whether it is missing or not the
     caller's."""
-    network = viewable_network(db, user, network_id)
+    network = viewable_network(db, user, network_id, scope=scope)
     if network is None:
         msg = "Network not found"
         raise NotFoundError(msg)
@@ -299,6 +342,8 @@ def load_networks(
     db: Session,
     network_ids: list[str],
     user: User,
+    *,
+    scope: UUID | None = None,
 ) -> list[Network]:
     """Load networks by id, checking VIEWER on each one's project.
 
@@ -331,6 +376,7 @@ def load_networks(
             user,
             network.project,
             instance_visible_enabled=settings.sharing_instance_visible_enabled,
+            scope=scope,
         )
         if not satisfies(access, ProjectRole.VIEWER):
             raise HTTPException(404, "One or more networks not found")
@@ -448,7 +494,7 @@ def get_backend(
     def _dep(
         backend_id: UUID = Path(..., description="Backend UUID"),
         db: Session = Depends(get_db),
-        actor: User | None = Depends(get_current_user_optional),
+        actor: User | None = Depends(get_unscoped_user_optional),
     ) -> ComputeBackendRow:
         _require_user_with_permission(actor, permission)
         backend = db.get(ComputeBackendRow, backend_id)
@@ -470,7 +516,7 @@ def get_user(
     def _dep(
         user_id: UUID = Path(..., description="User UUID"),
         db: Session = Depends(get_db),
-        actor: User | None = Depends(get_current_user_optional),
+        actor: User | None = Depends(get_unscoped_user_optional),
     ) -> User:
         _require_user_with_permission(actor, permission)
         user = db.get(User, user_id)
@@ -491,6 +537,7 @@ __all__ = [
     "get_db",
     "get_report_run_registry",
     "get_turn_registry",
+    "get_unscoped_user_optional",
     "get_user",
     "load_networks",
     "load_project",

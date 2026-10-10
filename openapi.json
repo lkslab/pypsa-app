@@ -10146,17 +10146,6 @@
    "get": {
     "description": "Run the specs check at the session's derived stage. Read-only, scaffolds\non first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name.",
     "operationId": "check_agent_artifacts_api_v1_agent_artifacts_check_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "responses": {
      "200": {
       "content": {
@@ -10167,16 +10156,6 @@
        }
       },
       "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
      }
     },
     "summary": "Check Agent Artifacts",
@@ -10196,15 +10175,6 @@
       "required": true,
       "schema": {
        "title": "Name",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
        "type": "string"
       }
      }
@@ -10246,15 +10216,6 @@
       "required": true,
       "schema": {
        "title": "Name",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
        "type": "string"
       }
      }
@@ -10310,15 +10271,6 @@
        "title": "Name",
        "type": "string"
       }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
      }
     ],
     "requestBody": {
@@ -10363,17 +10315,6 @@
    "post": {
     "description": "Register `alias` as a slurm-ssh backend, live at once. Needs no project role.",
     "operationId": "create_agent_backend_api_v1_agent_backends_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -10416,17 +10357,6 @@
    "post": {
     "description": "Gate the session's bundle.yaml and dispatch it as a bundle run.\n\nThe body only names a backend. The model and every input are\nread off the session's own artifacts, never handed in by the caller.\nBackend selection is `create_agent_run`'s, `submit_bundle` then refuses\nanything but the local backend.",
     "operationId": "create_agent_bundle_submit_api_v1_agent_bundle_submit_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -10469,17 +10399,6 @@
    "post": {
     "description": "Store a figure a turn produced, under the session's app-owned dir.",
     "operationId": "create_agent_figure_api_v1_agent_figures_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "multipart/form-data": {
@@ -10522,17 +10441,6 @@
    "post": {
     "description": "Arm a watch over a project run the session did not start, or a task\nthe caller queued in an earlier turn. Either way, viewer access is\nenough, arming only ever watches and never dispatches anything new.",
     "operationId": "create_agent_monitor_api_v1_agent_monitors_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -10575,17 +10483,6 @@
    "get": {
     "description": "Network listing for the agent, scoped to the session's project.\n\nA network whose record has gone from disk is omitted - it would 404 the\nmoment a query tried to reach it anyway.",
     "operationId": "list_agent_networks_api_v1_agent_networks_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "responses": {
      "200": {
       "content": {
@@ -10600,16 +10497,6 @@
        }
       },
       "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
      }
     },
     "summary": "List Agent Networks",
@@ -10622,17 +10509,6 @@
    "post": {
     "description": "Promote a produced network file in the session's project into a network.",
     "operationId": "promote_agent_network_api_v1_agent_networks_promote_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -10683,15 +10559,6 @@
       "schema": {
        "format": "uuid",
        "title": "Network Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
        "type": "string"
       }
      }
@@ -10760,17 +10627,6 @@
    "post": {
     "description": "Render one chart for a network in the turn's project.\n\nThe response is what the model sees: the frame rows are the numbers it\nmay quote, and `directive` is the `::plot{...}` text it can paste\nverbatim into a chat message or a report.",
     "operationId": "render_agent_plot_api_v1_agent_plots_render_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -10813,17 +10669,6 @@
    "post": {
     "description": "Store a new bundle under the session's project.\n\n`meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain\nmultipart field can't carry a nested object). `file` is the figure.json\nbytes, capped independently of the network-upload limit -- see\n`FIGURE_JSON_MAX_BYTES`.",
     "operationId": "create_project_figure_bundle_api_v1_agent_project_figures_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "multipart/form-data": {
@@ -10875,15 +10720,6 @@
        "title": "Figure Id",
        "type": "string"
       }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
      }
     ],
     "responses": {
@@ -10923,15 +10759,6 @@
       "required": true,
       "schema": {
        "title": "Figure Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
        "type": "string"
       }
      }
@@ -10978,17 +10805,6 @@
    "get": {
     "description": "Read the session's bound report, markdown plus the ``updated_at``\ntoken a later ``POST`` must echo back.",
     "operationId": "get_agent_report_api_v1_agent_reports_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "responses": {
      "200": {
       "content": {
@@ -10999,16 +10815,6 @@
        }
       },
       "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
      }
     },
     "summary": "Get Agent Report",
@@ -11019,17 +10825,6 @@
    "post": {
     "description": "Save the whole document as the session's own report (\"Findings\").\n\nOne report per session, created by its first write and updated by every\nlater one. The markdown is stored verbatim. Once the session has a\nreport, ``updated_at`` must match its current value: a missing or stale\ntoken 409s with the current report instead of overwriting it.",
     "operationId": "save_agent_report_api_v1_agent_reports_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -11072,17 +10867,6 @@
    "post": {
     "description": "Replace one unique snippet of the session's report, no token needed.",
     "operationId": "edit_agent_report_api_v1_agent_reports_edit_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -11125,17 +10909,6 @@
    "post": {
     "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its workflow checkout in place. A registered\nproject runs the user's checkout in place, like the runs route. One\ncreation path for every backend, ``dispatch_run`` picks the flow that\nexecutes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -11200,15 +10973,6 @@
        "title": "Log Lines",
        "type": "integer"
       }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
      }
     ],
     "responses": {
@@ -11251,15 +11015,6 @@
       "schema": {
        "format": "uuid",
        "title": "Run Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
        "type": "string"
       }
      }
@@ -12086,17 +11841,6 @@
    "post": {
     "description": "The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.\n\n404, same message either way, when a network is not in the session's\nproject or its record has gone from disk, as in `query_agent_network`.",
     "operationId": "agent_statistics_api_v1_agent_statistics_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -12139,17 +11883,6 @@
    "get": {
     "description": "The run blocking workdir writes on the session's project, if any.",
     "operationId": "get_workdir_live_run_api_v1_agent_workdir_live_run_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "responses": {
      "200": {
       "content": {
@@ -12160,16 +11893,6 @@
        }
       },
       "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
      }
     },
     "summary": "Get Workdir Live Run",
@@ -12182,17 +11905,6 @@
    "get": {
     "description": "Report the session project's workflow status.",
     "operationId": "get_agent_workflow_api_v1_agent_workflow_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "responses": {
      "200": {
       "content": {
@@ -12203,16 +11915,6 @@
        }
       },
       "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
      }
     },
     "summary": "Get Agent Workflow",
@@ -12223,17 +11925,6 @@
    "post": {
     "description": "Clone the session project's workflow into its workdir in the background.",
     "operationId": "create_agent_workflow_clone_api_v1_agent_workflow_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -12276,17 +11967,6 @@
    "get": {
     "description": "The session project's own config files, to pick one to run.\n\nReads the clone itself, so a real project's configs (e.g.\n`config/test/config.validator.yaml`) show up here.",
     "operationId": "get_agent_workflow_configs_api_v1_agent_workflow_configs_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
     "responses": {
      "200": {
       "content": {
@@ -12297,16 +11977,6 @@
        }
       },
       "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
      }
     },
     "summary": "Get Agent Workflow Configs",
@@ -13682,7 +13352,8 @@
     "summary": "Post Plot Render",
     "tags": [
      "plots"
-    ]
+    ],
+    "x-scoped-credential": true
    }
   },
   "/api/v1/projects/": {
@@ -14653,7 +14324,8 @@
     "summary": "Promote Project Network",
     "tags": [
      "projects"
-    ]
+    ],
+    "x-scoped-credential": true
    }
   },
   "/api/v1/projects/{project_id}/workdir": {
@@ -14887,7 +14559,8 @@
     "summary": "Get Project Workflow",
     "tags": [
      "projects"
-    ]
+    ],
+    "x-scoped-credential": true
    },
    "post": {
     "description": "Clone the project's workflow into its workdir in the background.",

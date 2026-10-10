@@ -18,6 +18,7 @@ from pypsa_app.backend.api.deps import (
     viewable_network,
 )
 from pypsa_app.backend.api.utils.plots import to_render_response
+from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE, credential_scope
 from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.plots import (
@@ -47,11 +48,16 @@ def get_plot_kinds() -> PlotKindsResponse:
     return PlotKindsResponse(kinds=[PlotKindInfo(**info) for info in kind_infos()])
 
 
-@router.post("/render", dependencies=[Depends(rate_limit_expensive)])
+@router.post(
+    "/render",
+    dependencies=[Depends(rate_limit_expensive)],
+    openapi_extra=SCOPED_CREDENTIAL_ROUTE,
+)
 def post_plot_render(
     body: PlotRenderRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    scope: Annotated[UUID | None, Depends(credential_scope)],
 ) -> PlotRenderResponse:
     """Render one chart for one network, computed fresh from its record.
 
@@ -61,7 +67,7 @@ def post_plot_render(
     the record. `render_plot`'s compute closure checks it instead, so the
     check only happens on a miss - see `RecordMissingError`.
     """
-    network = get_viewable_network_or_404(db, user, body.network_id)
+    network = get_viewable_network_or_404(db, user, body.network_id, scope=scope)
 
     result = render_plot(Path(network.record_path), body.kind, body.params)
     return to_render_response(result, body.network_id)

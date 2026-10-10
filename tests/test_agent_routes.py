@@ -24,6 +24,7 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
 )
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.kernel.workdir import (
@@ -79,7 +80,6 @@ from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
-from pypsa_app.backend.utils.agent_token import mint_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
@@ -550,7 +550,7 @@ def test_backchannel_edit_routes_into_a_bound_report(
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    token = mint_turn_token(test_user.id, turn.id)
+    token = mint_scoped_credential(test_user.id, project.id, turn.id)
 
     r = _edit(agent_client, token, "world", "there")
 
@@ -686,7 +686,7 @@ def _mint_turn(db: Session, user: User, project: "Project") -> str:
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_turn_token(user.id, turn.id)
+    return mint_scoped_credential(user.id, project.id, turn.id)
 
 
 def _network_names(client: TestClient, token: str) -> set[str]:
@@ -2101,7 +2101,7 @@ def _mint_turn_with_project(
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_turn_token(user.id, turn.id), session, project
+    return mint_scoped_credential(user.id, project.id, turn.id), session, project
 
 
 def _mark_workflow_cloned(project: Project) -> None:

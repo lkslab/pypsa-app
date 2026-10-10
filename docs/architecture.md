@@ -106,7 +106,7 @@ PyPSA App
 
 ### src/pypsa_app/backend/api
 
-- `backchannel_deps.py`: Turn-token dependencies every agent back-channel route takes.
+- `backchannel_deps.py`: Scoped-credential dependencies every agent back-channel route takes.
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The two exception handlers every deployment answers errors through.
 
@@ -177,6 +177,7 @@ Endpoints the agent service calls with a turn token.
 Authentication module
 
 - `authenticate.py`: Identity resolution: session lookup and auth-disabled mode.
+- `credentials.py`: Scoped credentials: one signed token binding a user, a project and a turn.
 - `federation.py`: JIT provisioning of a local user from a validated OIDC identity.
 - `oidc.py`: OIDC client adapter for discovery, PKCE code flow, and ID-token validation.
 - `password.py`: Argon2id password hashing for internal accounts.
@@ -415,7 +416,6 @@ Background flows, their serving layer, and dispatch helpers.
 
 ### src/pypsa_app/backend/utils
 
-- `agent_token.py`: Short lived signed tokens for the agent back-channel.
 - `errors.py`: Error sanitization for user-facing task responses.
 - `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus the parser that finds them in a document.
 - `serializers.py`: Serialization utilities for converting data structures to JSON

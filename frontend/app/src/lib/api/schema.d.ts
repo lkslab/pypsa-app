@@ -6676,9 +6676,7 @@ export interface operations {
     check_agent_artifacts_api_v1_agent_artifacts_check_get: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -6693,23 +6691,12 @@ export interface operations {
                     "application/json": components["schemas"]["AgentArtifactCheckResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     get_agent_artifact_api_v1_agent_artifacts__name__get: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path: {
                 name: string;
             };
@@ -6740,9 +6727,7 @@ export interface operations {
     put_agent_artifact_api_v1_agent_artifacts__name__put: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path: {
                 name: string;
             };
@@ -6777,9 +6762,7 @@ export interface operations {
     edit_agent_artifact_api_v1_agent_artifacts__name__edit_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path: {
                 name: string;
             };
@@ -6814,9 +6797,7 @@ export interface operations {
     create_agent_backend_api_v1_agent_backends_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -6849,9 +6830,7 @@ export interface operations {
     create_agent_bundle_submit_api_v1_agent_bundle_submit_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -6884,9 +6863,7 @@ export interface operations {
     create_agent_figure_api_v1_agent_figures_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -6919,9 +6896,7 @@ export interface operations {
     create_agent_monitor_api_v1_agent_monitors_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -6954,9 +6929,7 @@ export interface operations {
     list_agent_networks_api_v1_agent_networks_get: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -6971,23 +6944,12 @@ export interface operations {
                     "application/json": components["schemas"]["AgentNetworkListItem"][];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     promote_agent_network_api_v1_agent_networks_promote_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -7020,9 +6982,7 @@ export interface operations {
     query_agent_network_api_v1_agent_networks__network_id__query_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path: {
                 network_id: string;
             };
@@ -7077,9 +7037,7 @@ export interface operations {
     render_agent_plot_api_v1_agent_plots_render_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -7112,9 +7070,7 @@ export interface operations {
     create_project_figure_bundle_api_v1_agent_project_figures_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -7147,9 +7103,7 @@ export interface operations {
     get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path: {
                 figure_id: string;
             };
@@ -7180,9 +7134,7 @@ export interface operations {
     replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path: {
                 figure_id: string;
             };
@@ -7217,9 +7169,7 @@ export interface operations {
     get_agent_report_api_v1_agent_reports_get: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -7234,23 +7184,12 @@ export interface operations {
                     "application/json": components["schemas"]["AgentReportResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     save_agent_report_api_v1_agent_reports_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -7283,9 +7222,7 @@ export interface operations {
     edit_agent_report_api_v1_agent_reports_edit_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -7318,9 +7255,7 @@ export interface operations {
     create_agent_run_api_v1_agent_runs_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -7355,9 +7290,7 @@ export interface operations {
             query?: {
                 log_lines?: number;
             };
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path: {
                 run_id: string;
             };
@@ -7388,9 +7321,7 @@ export interface operations {
     cancel_agent_run_api_v1_agent_runs__run_id__cancel_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path: {
                 run_id: string;
             };
@@ -7940,9 +7871,7 @@ export interface operations {
     agent_statistics_api_v1_agent_statistics_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -7975,9 +7904,7 @@ export interface operations {
     get_workdir_live_run_api_v1_agent_workdir_live_run_get: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -7992,23 +7919,12 @@ export interface operations {
                     "application/json": components["schemas"]["AgentLiveRunResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     get_agent_workflow_api_v1_agent_workflow_get: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -8023,23 +7939,12 @@ export interface operations {
                     "application/json": components["schemas"]["WorkflowStatusResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     create_agent_workflow_clone_api_v1_agent_workflow_post: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -8072,9 +7977,7 @@ export interface operations {
     get_agent_workflow_configs_api_v1_agent_workflow_configs_get: {
         parameters: {
             query?: never;
-            header: {
-                authorization: string;
-            };
+            header?: never;
             path?: never;
             cookie?: never;
         };
@@ -8087,15 +7990,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentWorkflowConfigsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

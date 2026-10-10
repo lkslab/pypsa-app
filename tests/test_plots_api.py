@@ -22,7 +22,14 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.models import Network, ProjectRole
 from tests.helpers.networks import add_network, sited_network
-from tests.helpers.users import add_member, add_project, add_user, authenticate_as
+from tests.helpers.users import (
+    add_member,
+    add_project,
+    add_user,
+    authenticate_as,
+    bearer_identity,
+    credential_headers,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -277,3 +284,39 @@ def test_a_bad_driving_field_reports_only_its_own_error_not_chart_too(
     assert res.status_code == 422, res.text
     detail = res.json()["detail"]
     assert "chart" not in detail, detail
+
+
+# --- scoped credential --------------------------------------------------------
+
+
+def test_render_accepts_a_credential_for_the_networks_project(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    network = _write_network(db, tmp_path)
+    owner = network.project.members[0].user
+    bearer_identity(app, monkeypatch)
+
+    res = TestClient(app).post(
+        "/plots/render",
+        json={"kind": "installed_capacity", "network_id": str(network.id)},
+        headers=credential_headers(owner, network.project),
+    )
+
+    assert res.status_code == 200, res.text
+
+
+def test_render_hides_another_projects_network_from_a_credential(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    network = _write_network(db, tmp_path)
+    owner = network.project.members[0].user
+    mine = add_project(db, owner)
+    bearer_identity(app, monkeypatch)
+
+    res = TestClient(app).post(
+        "/plots/render",
+        json={"kind": "installed_capacity", "network_id": str(network.id)},
+        headers=credential_headers(owner, mine),
+    )
+
+    assert res.status_code == 404

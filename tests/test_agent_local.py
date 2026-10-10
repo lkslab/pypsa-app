@@ -19,15 +19,15 @@ from agent.tools import agent
 from agent_contract.schemas import TurnRequest
 from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.auth.credentials import (
+    ScopedCredential,
+    mint_scoped_credential,
+    verify_scoped_credential,
+)
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.client import stream_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.utils.agent_token import (
-    TurnTokenData,
-    mint_turn_token,
-    verify_turn_token,
-)
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.users import add_project, admin_user
 
@@ -187,9 +187,11 @@ def test_turn_token_round_trips_with_generated_secret(
     monkeypatch.setattr(
         settings_module.settings, "agent_service_secret", secrets.token_urlsafe(32)
     )
-    user_id, turn_id = uuid.uuid4(), uuid.uuid4()
-    token = mint_turn_token(user_id, turn_id)
-    assert verify_turn_token(token) == TurnTokenData(user_id, turn_id)
+    user_id, project_id, turn_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    token = mint_scoped_credential(user_id, project_id, turn_id)
+    assert verify_scoped_credential(token) == ScopedCredential(
+        user_id, project_id, turn_id
+    )
 
 
 @respx.mock
