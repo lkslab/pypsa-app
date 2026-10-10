@@ -68,6 +68,27 @@ def test_parse_directive_workflow() -> None:
     assert call.arguments == {"url": "http://gitserver/missing.git"}
 
 
+def test_parse_directive_skill() -> None:
+    call = parse_directive("!skill study")
+    assert call is not None
+    assert call.name == "load_skill"
+    assert call.arguments == {"skill": "study"}
+
+
+def test_parse_directive_artifact_multiline() -> None:
+    call = parse_directive("!artifact specs.yaml\nkeys:\n  a: 1\n")
+    assert call is not None
+    assert call.name == "write_artifact"
+    assert call.arguments == {"name": "specs.yaml", "content": "keys:\n  a: 1\n"}
+
+
+def test_parse_directive_submit() -> None:
+    call = parse_directive("!submit")
+    assert call is not None
+    assert call.name == "submit_bundle"
+    assert call.arguments == {}
+
+
 def test_parse_directive_none_for_plain_text() -> None:
     assert parse_directive("just a normal message") is None
 

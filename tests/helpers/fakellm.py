@@ -2,9 +2,10 @@
 
 Drives the assistant black-box over HTTP in the integration suite. It reads
 the `tools` a request carries only to spot an emulated decision's
-`final_result`, and otherwise scripts the five tool functions the agent
+`final_result`, and otherwise scripts the eight tool functions the agent
 registers (`run_shell`, `run_python`, `snakemake`, `clone_workflow`,
-`run_config`), picked from a directive in the last user message. A tool
+`run_config`, `load_skill`, `write_artifact`, `submit_bundle`), picked from a
+directive in the last user message. A tool
 result always ends a turn in plain text, so exactly one tool call happens per
 turn.
 
@@ -49,7 +50,9 @@ def parse_directive(text: str) -> ToolCall | None:
     lines) -> `run_python`. `!dryrun <configfile> [<extra arg> ...]` ->
     `snakemake` with `execute: false`. `!workflow <url>` -> `clone_workflow`.
     `!run <configfile> [<backend>]` -> `run_config`, `backend` left out when
-    not given. Anything else is not a directive.
+    not given. `!skill <name>` -> `load_skill`. `!artifact <name>` (content on
+    the following lines) -> `write_artifact`. `!submit` -> `submit_bundle`.
+    Anything else is not a directive.
     """
     first_line, _, rest = text.partition("\n")
     first_line = first_line.strip()
@@ -82,6 +85,19 @@ def parse_directive(text: str) -> ToolCall | None:
     if first_line.startswith("!workflow "):
         url = first_line.removeprefix("!workflow ")
         return ToolCall(name="clone_workflow", arguments={"url": url})
+
+    if first_line.startswith("!skill "):
+        skill = first_line.removeprefix("!skill ").strip()
+        return ToolCall(name="load_skill", arguments={"skill": skill})
+
+    if first_line.startswith("!artifact "):
+        name = first_line.removeprefix("!artifact ").strip()
+        return ToolCall(
+            name="write_artifact", arguments={"name": name, "content": rest}
+        )
+
+    if first_line == "!submit":
+        return ToolCall(name="submit_bundle", arguments={})
 
     return None
 

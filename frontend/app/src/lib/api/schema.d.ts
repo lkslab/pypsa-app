@@ -2695,11 +2695,8 @@ export interface components {
             configfile: string;
             /** Manifest Path */
             manifest_path: string;
-            /**
-             * Model
-             * @enum {string}
-             */
-            model: "pypsa-eur" | "pypsa-earth";
+            /** Model */
+            model: string;
             /**
              * Monitor Id
              * Format: uuid
@@ -3264,7 +3261,7 @@ export interface components {
          * AgentWorkflowClone
          * @description Clone ``workflow`` at ``ref`` into the session project's workdir.
          *
-         *     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+         *     ``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous
          *     since a URL has a scheme). A null value falls back to the app's default
          *     workflow.
          */
@@ -5813,7 +5810,7 @@ export interface components {
          * WorkflowCloneRequest
          * @description Clone ``workflow`` at ``ref`` into a project's workdir.
          *
-         *     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+         *     ``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous
          *     since a URL has a scheme). A falsy value (absent or empty) falls back to
          *     the app's default workflow.
          */

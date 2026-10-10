@@ -102,7 +102,6 @@ PyPSA App
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `runtime_settings.py`: Generic global key-value settings store.
 - `settings.py`: Application configuration using environment variables
-- `workflow_catalog.py`: The workflow catalog, which model ids map to a repo and a pinned ref.
 
 ### src/pypsa_app/backend/api
 
@@ -275,7 +274,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
 - `local_process.py`: The local-mode agent: one supervised subprocess serving over a Unix socket.
-- `model_profile.py`: The app-owned execution profile a bundle run uses to invoke a model.
+- `model_profile.py`: Generic mechanics of a bundle run's targets, verify networks and config.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
@@ -420,6 +419,12 @@ Background flows, their serving layer, and dispatch helpers.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
+
+### src/pypsa_app/backend/workflows
+
+Workflow profiles: per-model data (repo, pin, config layout, run templates).
+
+- `profile.py`: Workflow profiles: per-model data loaded from packaged YAML.
 
 ## src/agent
 
