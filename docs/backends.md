@@ -183,9 +183,9 @@ hub.
 
 ### Retrieved inputs stay on the cluster
 
-A catalog workflow declares the directories it retrieves into rather than versions
-(`data/` and `cutouts/` for pypsa-eur), and the cluster owns what lands there. The workflow
-is found by matching the basename of the workdir's `origin` remote against the catalog,
+A workflow's profile (`backend/workflows/profiles/<id>.yaml`) declares the directories it
+retrieves into rather than versions (`data/` and `cutouts/` for pypsa-eur), and the cluster owns what lands there. The workflow
+is found by matching the basename of the workdir's `origin` remote against the profiles,
 so upstream and a fork both match.
 
 - The pull excludes those roots outright, ahead of any `pull` allowlist, so a requested
@@ -197,7 +197,7 @@ so upstream and a fork both match.
   hub holds nothing under a root. A tracked file deleted on the hub therefore lingers on
   the cluster as an unused extra.
 
-A workdir whose `origin` matches no catalog workflow, or that has none, keeps the full
+A workdir whose `origin` matches no profile, or that has none, keeps the full
 round trip.
 
 ### `pull`
@@ -323,7 +323,7 @@ A registered directory (`pypsa-app ~/my-study`) may run on the entry. Its workin
 pushed as-is, and after the run the app writes back what the cluster produced: the pull is
 newer-local-wins (`--update`), so a file changed locally since the push is left alone and
 listed as skipped, and it never deletes a local file. `.pypsa-app/` crosses in neither
-direction. Retrieved inputs stay on the cluster as described above, built in for catalog
+direction. Retrieved inputs stay on the cluster as described above, built in for profiled
 workflows.
 
 ### Pinning the key and host explicitly
