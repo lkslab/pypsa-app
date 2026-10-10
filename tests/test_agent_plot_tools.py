@@ -18,7 +18,7 @@ PLOT_KINDS_BACKCHANNEL = "http://app:8000/api/v1/plots/kinds"
 PLOT_RENDER_BACKCHANNEL = "http://app:8000/api/v1/plots/render"
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
-NETWORK_ID = "22222222-3333-4444-5555-666666666666"
+NETWORK_ID = "results/base.record"
 
 
 @pytest.fixture
@@ -105,7 +105,8 @@ async def test_render_plot_posts_kind_network_and_params(deps: TurnDeps) -> None
     assert route.called
     assert json.loads(route.calls[0].request.content) == {
         "kind": "capacity_mix",
-        "network_id": NETWORK_ID,
+        "project_id": PROJECT_ID,
+        "network": NETWORK_ID,
         "params": {"step": "2030"},
     }
     assert result["directive"] == directive

@@ -426,7 +426,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 
 - `artifact_tools.py`: Tools over the artifact back-channel: specs.yaml, bundle.yaml.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
-- `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
+- `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `decide.py`: Structured decisions over a state: named questions in, typed answers out.

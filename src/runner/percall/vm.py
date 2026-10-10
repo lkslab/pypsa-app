@@ -157,7 +157,7 @@ def tool_volumes(
     the app's checkout check (`is_checkout`) ignores. `readonly_paths`
     (the project's network records) are each bound read-only at their own
     host path, guest path == host path; a path nested under the `.pypsa-app`
-    shadow (a promoted network) still surfaces, since the run transport
+    shadow (a record under it) still surfaces, since the run transport
     already relies on nested binds working the same way.
 
     `workdir_readonly` (a run on the project is live) binds the workdir

@@ -43,7 +43,7 @@ from agent.back_channel import (
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
 from agent.context import TOOLSET_NAMES, TREE
-from agent.deps import TurnDeps, halt_turn, json_dict, json_list
+from agent.deps import TurnDeps, halt_turn, json_dict
 from agent.exec_tools import (
     cancel_run_impl,
     edit_file_impl,
@@ -62,7 +62,6 @@ from agent.policy_tools import policy_toolset
 from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import project_dir_path as _project_dir_path
 from agent.project_dir import project_present as _project_present
-from agent.project_dir import results_ready as _results_ready
 from agent.project_dir import study_loaded as _study_loaded
 from agent.runs_tools import runs_toolset
 from agent.skill_tools import skill_toolset, toolsets_in_effect
@@ -167,20 +166,49 @@ def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
     return f"{TREE.prompt(TREE.default)}\n" + "\n".join(lines)
 
 
+# Percent-escapes matching backend/utils/refs.py's `network_ref`: `"` and newline
+# cannot sit inside the directive's quoted id.
+_REF_ESCAPES = {"%": "%25", '"': "%22", "\n": "%0A"}
+
+
+def _network_ref(path: str) -> str:
+    escaped = "".join(_REF_ESCAPES.get(ch, ch) for ch in path)
+    return f':network{{id="{escaped}"}}'
+
+
 @core_toolset.tool
 async def list_networks(
     ctx: RunContext[TurnDeps],
 ) -> list[dict[str, Any]] | dict[str, Any]:
-    """List the user's energy system networks with their ids and names."""
+    """List the project's networks: path, name and conversion state.
+
+    A network is identified by its project-relative record `path`; every
+    network tool takes that path. Only `ready` entries can be queried, plotted
+    or cited (they carry a `ref`). A `converting` entry is still being
+    converted, a `failed` one carries its `error`. `run_id` names the run
+    that produced it, when known.
+    """
     try:
-        return json_list(await send(ctx.deps, "GET", "/agent/networks"))
+        body = json_dict(
+            await send(ctx.deps, "GET", project_path(ctx.deps, "/networks"))
+        )
     except BackChannelError as e:
         return await error_result(ctx.deps, e)
+    result: list[dict[str, Any]] = []
+    for entry in body["data"]:
+        item = {k: entry[k] for k in ("path", "state", "name") if k in entry}
+        for key in ("error", "run_id"):
+            if entry.get(key) is not None:
+                item[key] = entry[key]
+        if entry["state"] == "ready":
+            item["ref"] = _network_ref(entry["path"])
+        result.append(item)
+    return result
 
 
 @core_toolset.tool(prepare=_project_present)
 async def query_network(
-    ctx: RunContext[TurnDeps], network: str, sql: str
+    ctx: RunContext[TurnDeps], path: str, sql: str
 ) -> dict[str, Any]:
     """Run a read-only SQL SELECT against a network's record.
 
@@ -189,10 +217,10 @@ async def query_network(
     capacities, costs, energy, curtailment, prices, revenue -- call that
     instead of aggregating by hand. Call one of the two before quoting any
     number from a network in prose: both read the same record the report
-    page draws from. network is the network's id from list_networks.
+    page draws from. path is the network's record path from list_networks.
     """
     return await back_channel(
-        ctx.deps, "POST", f"/agent/networks/{network}/query", json={"sql": sql}
+        ctx.deps, "POST", "/agent/networks/query", json={"path": path, "sql": sql}
     )
 
 
@@ -277,7 +305,7 @@ async def statistics(  # noqa: PLR0913 - one parameter per query option
 
     The same engine as pypsa's n.statistics, with snapshot and period
     weightings applied, so quote it instead of summing by hand. networks are
-    ids from list_networks (all in this project). Returns metric, unit,
+    record paths from list_networks (all in this project). Returns metric, unit,
     columns, rows (the first 200), total_rows and truncated; narrow with
     groupby or filters when truncated is true.
 
@@ -337,7 +365,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
 
     The working-directory and clone guidance applies whenever a project
     exists, exec on or off, since clone_workflow only queues an app-owned
-    clone. The code-execution workflow lines (dispatch, promote,
+    clone. The code-execution workflow lines (dispatch,
     attach_figure, the figure guide) only apply when the turn also carries
     an exec config. The study skill's body (`skills/study/SKILL.md`) carries
     the .pypsa-app/ artifact-tools clause instead. The backends list shows
@@ -476,29 +504,6 @@ async def monitor_impl(
     return body
 
 
-async def promote_network_impl(
-    deps: TurnDeps, path: str, run_id: str | None = None
-) -> dict[str, Any]:
-    """Promote a produced network file into a project network through the app."""
-    try:
-        response = await send(
-            deps,
-            "POST",
-            project_path(deps, "/promote"),
-            json={"path": path, "run_id": run_id},
-        )
-    except BackChannelError as e:
-        return await error_result(deps, e)
-    body = json_dict(response)
-    return {
-        "network_id": body["id"],
-        # Must match the ref grammar in backend/utils/refs.py.
-        "ref": f':network{{id="{body["id"]}"}}',
-        "name": body["name"] or "",
-        "rename_note": body.get("rename_note"),
-    }
-
-
 @core_toolset.tool
 async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Read the session's bound report, its markdown and the `updated_at`
@@ -529,7 +534,7 @@ async def save_report(
     Code the reader should be able to rerun goes in a ```{python} cell, since
     a plain ```python fence only displays code. A cell's output comes from the
     reader running the report, so never paste output into the markdown. A cell
-    loads a network as `pypsa.Network(networks["<name>"])`, never by path.
+    loads a network as `pypsa.Network(networks["<path>"])`, never by path.
     """
     try:
         return await back_channel(
@@ -557,7 +562,7 @@ async def edit_report(
     returns {"error": ...}, so add surrounding context and retry. An empty
     `old_string` starts an empty report (or a session's first one) with
     `new_string`. A ```{python} cell loads a network as
-    `pypsa.Network(networks["<name>"])`, never by path.
+    `pypsa.Network(networks["<path>"])`, never by path.
     """
     try:
         return await back_channel(
@@ -628,18 +633,6 @@ async def monitor(
     session resumes automatically once the watch fires.
     """
     return await monitor_impl(ctx.deps, subject_id, timeout)
-
-
-@core_toolset.tool(prepare=_results_ready)
-async def promote_network(
-    ctx: RunContext[TurnDeps], path: str, run_id: str | None = None
-) -> dict[str, Any]:
-    """Promote a produced network file (.nc, .h5 or .xlsx) into a saved network.
-
-    The path is relative to the project directory. Pass run_id to record the run
-    that produced it. Returns the created network's id and name.
-    """
-    return await promote_network_impl(ctx.deps, path, run_id)
 
 
 @core_toolset.tool(prepare=_exec_enabled)

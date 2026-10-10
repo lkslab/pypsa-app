@@ -28,8 +28,8 @@ Every write an agent tool makes goes through `Executor.write_text`, or `stage` f
 a command's inputs (which writes VM-shadowed scratch). That is the single write
 policy. Under `microvm` the VM mount table enforces it, so a path the policy
 refuses is also a path the VM cannot write. Agent tools never write a project path
-with host Python. The backchannel routes and the marked public routes (e.g. promote) are the
-app-side writers (reports, artifacts, figures, bundles, networks), acting for the
+with host Python. The backchannel routes and the marked public routes (e.g. close-study) are the
+app-side writers (reports, artifacts, figures, bundles, study closing), acting for the
 agent with the credential's scope.
 
 ## Agent credential

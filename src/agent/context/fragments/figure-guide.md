@@ -27,7 +27,7 @@ datasetId must resolve to one of those ids. Example:
 `create_figure` runs a script that writes exactly this JSON to sys.argv[1],
 the path the runner passes as the script's one argument — never a fixed
 name, never stdout. The script reads a network's record at its record_path
-(from list_networks) read-only, through pandas, pyarrow or duckdb:
+(a path from list_networks, under the project directory) read-only, through pandas, pyarrow or duckdb:
 manifest.json describes it, dims/snapshots.parquet is the snapshot axis,
 dims/components/<Type>.parquet and dims/connections/<Type>.parquet list each
 component type's members and its topology, and inputs/<attribute>.parquet /

@@ -104,10 +104,11 @@ defaults to `unsafe-process` (tool calls run unconfined). `RUN_RUNTIME` is the s
 runs, one line feeding the `api` and `prefect-worker` containers so the api's own `/health` reflects
 the worker's resolved runtime; `Settings` itself defaults it to `disabled` (fail-safe, mirroring
 `AGENT_EXEC_RUNTIME`), but `compose/.env.local` sets it to `unsafe-process` for the dev and test
-stacks, explicit on the preview overlay instead. The `agent` container also bind-mounts
-`data/networks` read-only, at the same absolute path `record_path` stores, so every exec tool call
-and the figure-script runner can read a project's promoted network records without ever writing to
-them.
+stacks, explicit on the preview overlay instead. The `agent` container's `data/projects` mount
+carries every network record too, since a record is a directory inside its project's workdir, at the
+same absolute path `ProjectNetworkInfo.record_path` stores; every exec tool call and the
+figure-script runner binds those records read-only, so they read a project's networks without ever
+writing to them.
 `compose/compose.microvm.yaml` is an opt-in overlay switching both to `microvm`,
 picked up only on a host with `/dev/kvm`: the Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
@@ -331,12 +332,13 @@ A project's workdir *is* the workflow git checkout: repo content at the root, so
 `{projects_root}/{project_id}`; registered projects (local mode, `Project.path` set) use the user's
 own directory in place. The app is a guest in registered directories: runs execute the working tree
 as-is on any backend the user may use with HEAD recorded per run, git state is never mutated, and
-the app's only writes are `.pypsa-app/` content, the idempotent `.pypsa-app/` line in
-`.git/info/exclude`, and, after a run on a remote backend, the files that run produced, pulled
+the app's only writes are `.pypsa-app/` content, the `*.record/` directory it converts next to
+a network file (and, for an upload, the record in the project's `networks/` folder), the idempotent
+`.pypsa-app/` and `*.record/` lines in `.git/info/exclude`, and, after a run on a remote backend, the files that run produced, pulled
 newer-local-wins and never deleting anything local. Delete only unregisters. Identity lives in
 `.pypsa-app/project.json`, so a moved directory reattaches to the same project row on
 re-registration. App-owned
-state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
+state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, the run
 control files runner writes, and project-owned figure bundles under `figures/<id>/`, each
 holding `figure.json`, `generate.py` and `meta.json`). A session's own figures — opaque uploads a
 tool call drops into chat, `.png`/`.svg` only — live under its own session dir instead, distinct

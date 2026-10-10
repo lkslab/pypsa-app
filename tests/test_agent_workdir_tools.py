@@ -30,8 +30,8 @@ from tests.helpers.agent import run_context, tool_names
 from tests.helpers.back_channel import refusal
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
-PROMOTE_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/promote"
-NOTE = "1 clashing name was suffixed with its component type: Load 1."
+QUERY_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/query"
+NETWORKS_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/networks"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKFLOW_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow"
 WORKFLOW_STATUS_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/workflow"
@@ -723,27 +723,78 @@ async def test_snakemake_execute_surfaces_transport_error(deps: TurnDeps) -> Non
 
 
 @respx.mock
-async def test_promote_network_dispatches_and_returns_reference(
-    deps: TurnDeps,
-) -> None:
-    network_id = "22222222-3333-4444-5555-666666666666"
-    route = respx.post(PROMOTE_BACKCHANNEL).mock(
+async def test_list_networks_returns_paths_and_states(deps: TurnDeps) -> None:
+    route = respx.get(NETWORKS_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            201, json={"id": network_id, "name": "net", "rename_note": NOTE}
+            200,
+            json={
+                "data": [
+                    {
+                        "path": "results/base.record",
+                        "state": "ready",
+                        "name": "base",
+                        "run_id": "r1",
+                        "source_path": "results/base.nc",
+                        "version": "1",
+                        "origin": "converted",
+                    },
+                    {
+                        "path": 'weird "x"%.record',
+                        "state": "ready",
+                        "name": "weird",
+                        "origin": "upload",
+                    },
+                    {
+                        "path": "results/new.nc",
+                        "state": "failed",
+                        "name": "new",
+                        "error": "not a network",
+                        "origin": "converted",
+                    },
+                    {
+                        "path": "results/slow.nc",
+                        "state": "converting",
+                        "name": "slow",
+                        "origin": "converted",
+                    },
+                ]
+            },
         )
     )
 
-    result = await tools.promote_network_impl(deps, "data/net.nc", run_id="r1")
+    result = await tools.list_networks(run_context(deps))
 
     assert route.called
-    body = json.loads(route.calls[0].request.content)
-    assert body == {"path": "data/net.nc", "run_id": "r1"}
-    assert result == {
-        "network_id": network_id,
-        "ref": f':network{{id="{network_id}"}}',
-        "name": "net",
-        "rename_note": NOTE,
-    }
+    assert result == [
+        {
+            "path": "results/base.record",
+            "state": "ready",
+            "name": "base",
+            "run_id": "r1",
+            "ref": ':network{id="results/base.record"}',
+        },
+        {
+            "path": 'weird "x"%.record',
+            "state": "ready",
+            "name": "weird",
+            "ref": ':network{id="weird %22x%22%25.record"}',
+        },
+        {
+            "path": "results/new.nc",
+            "state": "failed",
+            "name": "new",
+            "error": "not a network",
+        },
+        {"path": "results/slow.nc", "state": "converting", "name": "slow"},
+    ]
+
+
+async def test_list_networks_without_a_project_is_an_error(deps: TurnDeps) -> None:
+    deps.project = None
+
+    result = await tools.list_networks(run_context(deps))
+
+    assert "no project on this turn" in result["error"]
 
 
 async def test_project_scoped_tools_without_a_project_return_an_error(
@@ -751,24 +802,9 @@ async def test_project_scoped_tools_without_a_project_return_an_error(
 ) -> None:
     deps.project = None
 
-    promoted = await tools.promote_network_impl(deps, "data/net.nc")
     not_ready = await workflow_not_ready(deps)
 
-    assert "no project on this turn" in promoted["error"]
     assert "no project on this turn" in not_ready["error"]
-
-
-@respx.mock
-async def test_promote_network_422_returns_the_detail_as_an_error(
-    deps: TurnDeps,
-) -> None:
-    respx.post(PROMOTE_BACKCHANNEL).mock(
-        return_value=refusal(422, "Only .h5, .nc, .xlsx files are accepted")
-    )
-
-    result = await tools.promote_network_impl(deps, "data/foo.txt")
-
-    assert result == {"error": "Only .h5, .nc, .xlsx files are accepted"}
 
 
 @respx.mock
@@ -1386,10 +1422,8 @@ async def test_list_workflow_configs_visible_without_exec_config(
 
 @respx.mock
 async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
-    network_id = "22222222-3333-4444-5555-666666666666"
-    route = respx.post(
-        f"http://app:8000/api/v1/agent/networks/{network_id}/query"
-    ).mock(
+    path = "results/base.record"
+    route = respx.post(QUERY_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200,
             json={
@@ -1403,12 +1437,13 @@ async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
     )
 
     result = await tools.query_network(
-        run_context(deps), network_id, "SELECT carrier, p_nom FROM static_generators"
+        run_context(deps), path, "SELECT carrier, p_nom FROM static_generators"
     )
 
     assert route.called
     assert json.loads(route.calls[0].request.content) == {
-        "sql": "SELECT carrier, p_nom FROM static_generators"
+        "path": path,
+        "sql": "SELECT carrier, p_nom FROM static_generators",
     }
     assert result["rows"] == [["wind", 10.0]]
     assert result["row_count"] == 1
@@ -1418,13 +1453,13 @@ async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
 async def test_query_network_422_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
-    network_id = "22222222-3333-4444-5555-666666666666"
-    respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
+    path = "results/base.record"
+    respx.post(QUERY_BACKCHANNEL).mock(
         return_value=refusal(422, "only SELECT/WITH/DESCRIBE/SHOW statements allowed")
     )
 
     result = await tools.query_network(
-        run_context(deps), network_id, "DELETE FROM static_generators"
+        run_context(deps), path, "DELETE FROM static_generators"
     )
 
     assert result == {"error": "only SELECT/WITH/DESCRIBE/SHOW statements allowed"}
@@ -1434,13 +1469,11 @@ async def test_query_network_422_returns_the_detail_as_an_error(
 async def test_query_network_404_is_error_result(deps: TurnDeps) -> None:
     """A network outside the project or whose record has gone from disk comes
     back as an error result, not a turn-ending exception."""
-    network_id = "22222222-3333-4444-5555-666666666666"
-    respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
-        return_value=refusal(404, "Network not found")
-    )
+    path = "results/base.record"
+    respx.post(QUERY_BACKCHANNEL).mock(return_value=refusal(404, "Network not found"))
 
     result = await tools.query_network(
-        run_context(deps), network_id, "SELECT 1 FROM static_generators"
+        run_context(deps), path, "SELECT 1 FROM static_generators"
     )
 
     assert result == {"error": "Network not found"}
@@ -1448,16 +1481,14 @@ async def test_query_network_404_is_error_result(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_query_network_transport_error_is_error_result(deps: TurnDeps) -> None:
-    network_id = "22222222-3333-4444-5555-666666666666"
-    respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
-        side_effect=httpx.ConnectError("boom")
-    )
+    path = "results/base.record"
+    respx.post(QUERY_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
 
     result = await tools.query_network(
-        run_context(deps), network_id, "SELECT 1 FROM static_generators"
+        run_context(deps), path, "SELECT 1 FROM static_generators"
     )
 
-    assert result["error"].startswith(f"POST /agent/networks/{network_id}/query failed")
+    assert result["error"].startswith("POST /agent/networks/query failed")
 
 
 async def test_query_network_visible_with_project_regardless_of_exec(
@@ -1557,7 +1588,6 @@ async def test_run_shell_tripwire_allows(deps: TurnDeps, command: str) -> None:
 
 
 EXEC_TOOLS = {
-    "promote_network",
     "run_python",
     "run_shell",
     "read_file",
@@ -1637,13 +1667,13 @@ async def test_project_instructions_without_exec_config(deps: TurnDeps) -> None:
 async def test_project_instructions_with_exec_config_keeps_exec_lines(
     deps: TurnDeps,
 ) -> None:
-    """With an exec config, the exec-only workflow lines (dispatch, promote,
+    """With an exec config, the exec-only workflow lines (dispatch, close-out,
     check git status/diff first) are still present."""
     instructions = tools.project_instructions(run_context(deps))
 
     assert str(_project_path(deps)) in instructions
     assert "git diff" in instructions
-    assert "promote_network" in instructions
+    assert "promote" not in instructions
 
 
 async def test_project_instructions_empty_without_project(deps: TurnDeps) -> None:

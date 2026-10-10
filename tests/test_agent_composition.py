@@ -555,7 +555,7 @@ async def test_results_tools_wait_for_post_oracle_under_the_study(
     names = await tool_names(_stage_deps(http, project, exec_config, stage=stage))
 
     shown = stage == "post-oracle"
-    assert ("promote_network" in names) is shown
+    assert ("close_study" in names) is shown
     assert ("attach_figure" in names) is shown
     assert {"create_figure", "regenerate_figure"} <= names
 
@@ -571,7 +571,8 @@ async def test_results_tools_show_without_the_study_at_any_stage(
 
     names = await tool_names(deps)
 
-    assert {"promote_network", "attach_figure"} <= names
+    assert "attach_figure" in names
+    assert "close_study" not in names
 
 
 async def test_results_tools_stay_hidden_with_exec_off(
@@ -580,7 +581,7 @@ async def test_results_tools_stay_hidden_with_exec_off(
     for study in (True, False):
         deps = _stage_deps(http, project, None, stage="post-oracle", study=study)
         names = await tool_names(deps)
-        assert {"promote_network", "attach_figure"} & names == set()
+        assert {"close_study", "attach_figure"} & names == set()
 
 
 def test_stage_line_shows_with_study_and_stage(

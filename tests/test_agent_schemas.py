@@ -229,9 +229,11 @@ def test_plot_part_roundtrip() -> None:
             {
                 "type": "plot",
                 "kind": "capacity_mix",
-                "network_id": "8a3a2e6e-0000-0000-0000-000000000000",
+                "network": "results/base.record",
                 "params": {"step": "2030"},
-                "directive": '::plot{kind="capacity_mix" network=8a3a2e6e}',
+                "directive": (
+                    '::plot{kind="capacity_mix" network="results/base.record"}'
+                ),
             }
         ],
     }
@@ -239,7 +241,7 @@ def test_plot_part_roundtrip() -> None:
     part = parsed.parts[0]
     assert part.type == "plot"
     assert part.kind == "capacity_mix"
-    assert str(part.network_id) == "8a3a2e6e-0000-0000-0000-000000000000"
+    assert part.network == "results/base.record"
     assert part.params == {"step": "2030"}
 
 
