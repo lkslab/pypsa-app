@@ -13,6 +13,7 @@ from uuid import uuid4
 from pydantic import BaseModel
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.models import AbstractModel, Model
 from pydantic_ai.toolsets import (
     AbstractToolset,
     CombinedToolset,
@@ -26,6 +27,7 @@ from agent.context import ContextError, ContextTree
 from agent.deps import TurnDeps
 from agent.events import TreeBudgetExceeded, stream_nodes
 from agent.llm import build_model
+from agent_contract.schemas import ModelConfig
 
 if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage
@@ -148,6 +150,16 @@ def _usage_data(usage: RunUsage) -> dict[str, int]:
     }
 
 
+def _child_model(role: ModelConfig | None, parent: AbstractModel) -> Model:
+    """The subagent's own role model, else the parent turn's."""
+    if role is not None:
+        return build_model(role)
+    if isinstance(parent, Model):
+        return parent
+    msg = "the parent turn runs on a model a subagent cannot inherit"
+    raise TypeError(msg)
+
+
 async def delegate[InputT: BaseModel, OutputT: BaseModel](
     spec: SubagentSpec[InputT, OutputT],
     input: InputT,  # noqa: A002 the brief names the parameter
@@ -178,7 +190,7 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
     result: Delegated[OutputT] | None = None
     failure: DelegationFailure | None = None
     try:
-        model = build_model(role) if role is not None else ctx.model
+        model = _child_model(role, ctx.model)
         with telemetry.role_span(f"subagent:{spec.name}"):
             async with deps.slots:
                 history: list[ModelMessage] | None = None
