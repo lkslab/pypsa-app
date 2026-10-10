@@ -1,0 +1,94 @@
+# Threat model
+
+What the assistant's execution path defends against, where the line is drawn, and
+which routes the agent can reach that no other client can. The enforcement
+mechanics of project roles are in [authorization.md](authorization.md); this
+document covers the agent side.
+
+## Boundary
+
+The microVM is the security boundary. Model-generated code (exec tool calls,
+notebook cells, figure scripts) runs inside it under the `microvm` runtime, with
+only the mounts the mount table grants. Anything the model can make a process do
+is assumed to be hostile to the host, and the VM is what contains it.
+
+`unsafe-process` is the documented fallback: tool calls run as plain subprocesses
+with no boundary. It is for single-user local mode and trusted deployments, and it
+is never a defense against model-generated code.
+
+## Trusted tool code
+
+The agent's own Python tools (`src/agent/*_tools.py`) are trusted code, not model
+output. They may read project files and network records directly, bypassing the
+Executor seam, by design. Only code the model writes crosses into the sandbox.
+
+## Write funnel
+
+Every write to a project path goes through `Executor.write_text`, or `stage` for a
+command's inputs. That is the single write policy. Under `microvm` the VM mount
+table enforces it, so a path the policy refuses is also a path the VM cannot
+write. Agent tools never write a project path with host Python.
+
+## Agent credential
+
+For each turn the app mints a scoped bearer credential and hands it to the agent.
+It grants:
+
+- one user: the session's user, with that user's project role;
+- one project: the session's project, and no other;
+- one turn: it lives `agent_turn_timeout + 60` seconds.
+
+Public routes do not honor it by default. Only a route whose `openapi_extra`
+carries `SCOPED_CREDENTIAL_ROUTE` (the `x-scoped-credential` marker) accepts a
+credential; on any other route the request is refused with 403. A route that
+forgot a scope check therefore fails closed. A marked route additionally checks
+that the credential's project matches the project the request addresses.
+
+An invalid or expired bearer never falls back to a session cookie. The request is
+refused instead, so a stale credential cannot silently act as the browser user.
+
+Private backchannel routes (below) additionally bind to the turn's session: they
+resolve the session, its project and the active turn from the credential and act
+only on those.
+
+## Convergence rule
+
+A new agent need goes on the public API as a route marked `SCOPED_CREDENTIAL_ROUTE`.
+A private backchannel route exists only when the public API cannot serve the need,
+and its row in the inventory below states why. `tests/test_backchannel_inventory.py`
+diffs the table against the routes mounted from
+`pypsa_app.backend.api.routes.agent.backchannel` and fails on any difference. It
+also fails if a backchannel route carries the marker, since a marked route belongs
+on the public API.
+
+## Backchannel inventory
+
+Paths are the full mounted paths, `/api/v1/agent` included, and are what the
+inventory test parses. A dash in the counterpart column means the public API has
+nothing equivalent.
+
+| Method | Path | Public counterpart | Why private |
+|--------|------|--------------------|-------------|
+| `POST` | `/api/v1/agent/workflow` | `POST /api/v1/projects/{id}/workflow` | Session-bound: binds the clone to the turn's session |
+| `POST` | `/api/v1/agent/runs` | `POST /api/v1/runs/` | Session-bound: the run is owned by the session |
+| `GET` | `/api/v1/agent/runs/{run_id}` | `GET /api/v1/runs/{id}` | Session-bound: scoped to runs of the session |
+| `POST` | `/api/v1/agent/runs/{run_id}/cancel` | `POST /api/v1/runs/{id}/cancel` | Session-bound: checks the session may cancel the run |
+| `POST` | `/api/v1/agent/monitors` | - | Session-bound: arms a monitor on the session |
+| `GET` | `/api/v1/agent/reports` | `GET /api/v1/reports/` | Session-bound: the session's own report |
+| `POST` | `/api/v1/agent/reports` | `POST /api/v1/reports/` | Session-bound: the session owns its report |
+| `POST` | `/api/v1/agent/reports/edit` | `PUT /api/v1/reports/{id}` | Session-bound: edits the session's report in place |
+| `POST` | `/api/v1/agent/figures` | - | Session-bound: figures live in the session directory |
+| `GET` | `/api/v1/agent/workdir/live-run` | - | Session-bound: reports whether the session can cancel the blocking run |
+| `POST` | `/api/v1/agent/bundle/submit` | - | Session-bound: gates the session's bundle and dispatches it as the session's run |
+| `GET` | `/api/v1/agent/networks` | `GET /api/v1/networks/` | Agent-only data: lists `record_path`, which the public API hides |
+| `POST` | `/api/v1/agent/networks/{network_id}/query` | - | Agent-only data: SQL over a network record |
+| `GET` | `/api/v1/agent/workflow-configs` | - | Agent-only data: the workflow's config files |
+| `GET` | `/api/v1/agent/artifacts/check` | - | Agent-only data: validates the session's artifacts |
+| `GET` | `/api/v1/agent/artifacts/{name}` | - | Agent-only data: reads a session artifact |
+| `PUT` | `/api/v1/agent/artifacts/{name}` | - | Agent-only data: writes a session artifact |
+| `POST` | `/api/v1/agent/artifacts/{name}/edit` | - | Agent-only data: edits a session artifact in place |
+| `POST` | `/api/v1/agent/project-figures` | - | Agent-only data: creates a project figure bundle |
+| `GET` | `/api/v1/agent/project-figures/{figure_id}` | `GET /api/v1/projects/{id}/figures/{figure_id}/figure.json` | Agent-only data: returns the whole bundle, including `generate.py` |
+| `PUT` | `/api/v1/agent/project-figures/{figure_id}` | - | Agent-only data: replaces a project figure bundle |
+| `POST` | `/api/v1/agent/backends` | - | Agent-only data: registers a compute backend from chat |
+| `POST` | `/api/v1/agent/statistics` | `POST /api/v1/statistics` | Shape drift: row cap plus `total_rows` in the response |
