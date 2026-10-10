@@ -6,7 +6,10 @@ next to them, and the listing is the only view of that.
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -16,7 +19,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.project_networks import router
-from pypsa_app.backend.kernel.workdir import project_dir
+from pypsa_app.backend.kernel.record import _STAMP_KEY, convert_to_record
+from pypsa_app.backend.kernel.workdir import project_dir, read_network_state
 from pypsa_app.backend.models import User
 from pypsa_app.backend.tasks import conversions
 from tests.helpers.git import mark_checkout
@@ -29,8 +33,6 @@ from tests.helpers.users import add_project
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
@@ -198,3 +200,84 @@ def test_a_workflow_record_lists_as_ready_with_origin_workflow(env) -> None:
     assert entry["state"] == "ready"
     assert entry["origin"] == "workflow"
     assert entry["run_id"] is None
+
+
+def test_a_deleted_record_converts_again(env) -> None:
+    app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    client = TestClient(app)
+    settled(client, project, "study.record", "ready")
+
+    shutil.rmtree(root / "study.record")
+
+    assert listing(client, project)["study.nc"]["state"] == "converting"
+    settled(client, project, "study.record", "ready")
+
+
+def test_a_cutout_does_not_reserve_the_record_path(env) -> None:
+    app, project, root = env
+    cutout_stub_nc(root / "foo.nc")
+    n = tiny()
+    n.export_to_hdf5(root / "foo.h5")
+    client = TestClient(app)
+
+    settled(client, project, "foo.record", "ready")
+
+    assert "foo.nc" not in listing(client, project)
+
+
+def test_an_invalid_stamp_reconverts_instead_of_listing_as_workflow(env) -> None:
+    app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    client = TestClient(app)
+    before = settled(client, project, "study.record", "ready")
+
+    manifest = root / "study.record" / "manifest.json"
+    data = json.loads(manifest.read_text())
+    data["meta"][_STAMP_KEY] = {"unexpected": True}
+    manifest.write_text(json.dumps(data))
+
+    def reconverted() -> dict | None:
+        entry = listing(client, project).get("study.record")
+        ok = entry and entry["state"] == "ready" and entry["origin"] == "converted"
+        return entry if ok and entry["version"] != before["version"] else None
+
+    wait_for(reconverted, timeout=60, interval=0.3, message="stamp never replaced")
+
+
+def test_a_corrupt_state_file_is_read_as_empty(env) -> None:
+    _app, project, root = env
+    state = root / ".pypsa-app" / "network-state.json"
+    state.parent.mkdir(exist_ok=True)
+    state.write_text("[1, 2")
+    assert read_network_state(project) == {}
+    state.write_text("[]")
+    assert read_network_state(project) == {}
+
+
+def test_losing_a_publish_race_keeps_the_winners_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = write_nc(tiny(), tmp_path / "study.nc")
+    dest = tmp_path / "study.record"
+    real_rename = Path.rename
+
+    def racing(self: Path, target: Path) -> Path:
+        if self.parent.name == "staging" and not self.name.endswith(".old"):
+            dest.mkdir()
+            (dest / "winner").write_text("won")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", racing)
+    convert_to_record(
+        source,
+        dest,
+        staging_root=tmp_path / "staging",
+        origin="converted",
+        source_path="study.nc",
+        run_id=None,
+        display_name="study.nc",
+        replace=True,
+    )
+
+    assert (dest / "winner").read_text() == "won"

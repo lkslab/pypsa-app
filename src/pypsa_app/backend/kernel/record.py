@@ -261,7 +261,11 @@ def is_record_dir(path: Path) -> bool:
 
 
 def read_stamp(record_dir: Path) -> ConversionStamp | None:
-    """The record's `ConversionStamp`, `None` for a record the app did not convert."""
+    """The record's `ConversionStamp`, `None` for a record the app did not convert.
+
+    A stamp that no longer validates is an app conversion by an older format:
+    it reads as one with no source stat, so any source for it is due again.
+    """
     manifest = _read_manifest(record_dir)
     meta = manifest.get("meta") if manifest else None
     raw = meta.get(_STAMP_KEY) if isinstance(meta, dict) else None
@@ -270,7 +274,7 @@ def read_stamp(record_dir: Path) -> ConversionStamp | None:
     try:
         return ConversionStamp.model_validate(raw)
     except ValidationError:
-        return None
+        return ConversionStamp(name="", origin="converted")
 
 
 def record_version(record_dir: Path) -> str:
@@ -317,7 +321,9 @@ def convert_to_record(  # noqa: PLR0913
     The record is written and stamped under `staging_root`, then published by
     rename, so `dest` is either absent, the old record, or the whole new one.
     `staging_root` must share a filesystem with `dest`. With `replace` an
-    existing `dest` is swapped out; without it, it is a `FileExistsError`.
+    existing `dest` is swapped out; without it, it is a `FileExistsError`. A
+    conversion that loses a publish race to another process leaves the winner's
+    record in place and returns normally.
     `source` is only read. Its stat is taken before the read, so a file that
     changes mid-conversion leaves a record that reads as stale.
     """
@@ -348,6 +354,10 @@ def convert_to_record(  # noqa: PLR0913
             try:
                 staged.rename(dest)
             except OSError:
+                if dest.exists():
+                    # Another process published between the check and the rename.
+                    # Its record stands, and `aside` is dropped below.
+                    return stamp
                 if aside.exists():
                     aside.rename(dest)
                 raise

@@ -107,9 +107,12 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
     superseded: set[str] = set()
     pending: list[NetworkEntry] = []
 
+    claimed: set[str] = set()
     for source in scan.sources:
         record = records.get(source.record)
-        if not source.conflict and not _is_due(source, record):
+        conflict = source.record in claimed
+        if not conflict and not _is_due(source, record):
+            claimed.add(source.record)
             continue
         verdict = verdicts.get(source.path)
         if verdict and (verdict.size, verdict.mtime_ns) != (
@@ -131,15 +134,17 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
                 continue
         elif verdict.kind == "not_network":
             continue
-        if record is not None and not source.conflict:
-            superseded.add(record.path)
-        path = source.record if record is not None else source.path
-        if source.conflict:
+        if conflict:
             error = f"another network file already converts to {source.record}"
             pending.append(
                 _pending_entry(source, "failed", path=source.path, error=error)
             )
-        elif verdict is not None:
+            continue
+        claimed.add(source.record)
+        if record is not None:
+            superseded.add(record.path)
+        path = source.record if record is not None else source.path
+        if verdict is not None:
             pending.append(
                 _pending_entry(source, "failed", path=path, error=verdict.detail)
             )

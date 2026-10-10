@@ -28,7 +28,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import sqlalchemy as sa
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter
 
 from pypsa_app.backend.errors import DomainError, ErrorCode, NotFoundError
 from pypsa_app.backend.kernel.guest_stat import (
@@ -783,21 +783,21 @@ class ScannedRecord:
 
 @dataclass(frozen=True)
 class ScannedSource:
-    """A network-suffixed file, the stat it was seen with and the record it converts to.
-
-    `conflict` marks a source losing to another file that maps to the same record.
-    """
+    """A network-suffixed file, its stat when seen and the record it converts to."""
 
     path: str
     size: int
     mtime_ns: int
     record: str
-    conflict: bool
 
 
 @dataclass(frozen=True)
 class NetworkScan:
-    """Every record and every candidate source in one workdir, sorted by path."""
+    """Every record in one workdir by path, and every candidate source by rank.
+
+    Sources are in `_SOURCE_PRIORITY` order, then path: of several that map to
+    one record path the first that is a network gets it.
+    """
 
     records: list[ScannedRecord]
     sources: list[ScannedSource]
@@ -854,8 +854,8 @@ def scan_networks(project: Project) -> NetworkScan:
     Dot-prefixed names are skipped, a record directory is never entered, and a
     directory symlink is never followed. A file symlink counts only when
     `_resolve_visible` lets it through, so the scan sees nothing a listing would
-    not. Sources whose suffix swap lands on one record path are ranked by suffix
-    (`.nc`, `.h5`, `.xlsx`, then path); the first wins, the rest carry `conflict`.
+    not. Sources are ranked by suffix (`.nc`, `.h5`, `.xlsx`, then path), so the
+    caller can give a shared record path to the first one that is a network.
     """
     root = project_dir(project)
     records: list[ScannedRecord] = []
@@ -872,21 +872,12 @@ def scan_networks(project: Project) -> NetworkScan:
         stats,
         key=lambda rel: (_SOURCE_PRIORITY.index(Path(rel).suffix.lower()), rel),
     )
-    seen: set[str] = set()
-    sources = []
-    for rel in ranked:
-        record = record_rel_for(rel)
-        sources.append(
-            ScannedSource(
-                rel,
-                stats[rel].st_size,
-                stats[rel].st_mtime_ns,
-                record,
-                conflict=record in seen,
-            )
+    sources = [
+        ScannedSource(
+            rel, stats[rel].st_size, stats[rel].st_mtime_ns, record_rel_for(rel)
         )
-        seen.add(record)
-    sources.sort(key=lambda source: source.path)
+        for rel in ranked
+    ]
     records.sort(key=lambda record: record.path)
     return NetworkScan(records, sources)
 
@@ -954,12 +945,24 @@ def _network_state_path(project: Project) -> Path:
 
 
 def read_network_state(project: Project) -> dict[str, SourceVerdict]:
-    """The per-source verdicts, `{}` when there is no state file or it is unreadable."""
+    """The per-source verdicts, `{}` when there is no state file.
+
+    A file that does not parse or validate is logged and read as empty, so the
+    sources are judged again instead of the listing failing for good.
+    """
     try:
         raw = json.loads(_network_state_path(project).read_text())
-        return {rel: SourceVerdict.model_validate(v) for rel, v in raw.items()}
-    except (OSError, ValueError, AttributeError, ValidationError):
+        verdicts = TypeAdapter(dict[str, SourceVerdict]).validate_python(raw)
+    except FileNotFoundError:
         return {}
+    except ValueError:
+        logger.warning(
+            "Network state is malformed",
+            extra={"project_id": str(project.id)},
+            exc_info=True,
+        )
+        return {}
+    return verdicts
 
 
 def set_source_verdict(

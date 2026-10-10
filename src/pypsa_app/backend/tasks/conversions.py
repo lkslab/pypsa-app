@@ -36,19 +36,28 @@ logger = logging.getLogger(__name__)
 
 async def _queue(project: Project, sources: list[ScannedSource]) -> None:
     for source in sources:
-        flow_run = await queue_flow(
-            convert_network_flow,
-            idempotency_key=(
-                f"network-convert:{project.id}:{source.path}"
-                f":{source.size}:{source.mtime_ns}"
-            ),
-            project_id=str(project.id),
-            source_path=source.path,
+        key = (
+            f"network-convert:{project.id}:{source.path}"
+            f":{source.size}:{source.mtime_ns}"
         )
-        # The key was used before and its flow run is over, yet the source is
-        # still due: the conversion died without a verdict.
-        if flow_run.state is not None and flow_run.state.is_final():
-            await run_in_threadpool(mark_interrupted, project, source)
+        while True:
+            flow_run = await queue_flow(
+                convert_network_flow,
+                idempotency_key=key,
+                project_id=str(project.id),
+                source_path=source.path,
+            )
+            state = flow_run.state
+            if state is None or not state.is_final():
+                break
+            if not state.is_completed():
+                # The conversion died without a verdict.
+                await run_in_threadpool(mark_interrupted, project, source)
+                break
+            # A run that returned always left a record or a verdict, so a due
+            # source means the record was removed afterwards: convert again
+            # under a key that chains off the finished run.
+            key = f"{key}:{flow_run.id}"
 
 
 async def list_networks(db: Session, project: Project) -> list[NetworkEntry]:
