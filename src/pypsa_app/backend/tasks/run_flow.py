@@ -719,16 +719,18 @@ def _convert_outputs(spec: RunSpec) -> None:
     Whatever goes wrong is logged and the run settles regardless.
     """
     try:
+        # Detached before converting: no connection is held for minutes.
         with new_session() as db:
             run = db.get(Run, spec.run_id)
             if run is None:
                 return
             project = run.project
-            _with_heartbeat(
-                spec.run_id,
-                PULL_HEARTBEAT_INTERVAL,
-                lambda: convert_due(project, run=run),
-            )
+            db.expunge_all()
+        _with_heartbeat(
+            spec.run_id,
+            PULL_HEARTBEAT_INTERVAL,
+            lambda: convert_due(project, run=run),
+        )
     except Exception:
         logger.warning(
             "Converting networks for run %s failed",

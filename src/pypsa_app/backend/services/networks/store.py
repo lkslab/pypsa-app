@@ -15,10 +15,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
+from urllib.parse import unquote
 from uuid import UUID
 
 import httpx
 
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError, NotFoundError, UnsupportedSourceError
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.kernel.record import (
@@ -343,9 +345,9 @@ def check_source_url(scheme: str, path: str | None) -> str:
     if scheme not in {"http", "https"}:
         msg = "URL must use http or https"
         raise DomainError(msg)
-    name = PurePosixPath(path or "").name
+    name = PurePosixPath(unquote(path or "")).name
     check_source_suffix(name)
-    return name
+    return workdir.check_ingest_name(name)
 
 
 def _max_upload_bytes() -> int:
@@ -364,8 +366,9 @@ def stage_upload_file(
     The suffix is checked and a live run refuses the upload before any byte is
     written. A failed receive takes the staging back down.
     """
-    name = PurePosixPath(filename).name[:255]
+    name = PurePosixPath(filename).name
     check_source_suffix(name)
+    workdir.check_ingest_name(name)
     workdir.require_workdir_writable(db, project)
     upload_id, path = workdir.stage_upload(project, name)
     try:
@@ -381,7 +384,7 @@ def stage_upload_url(db: Session, project: Project, url: str) -> str:
     parsed = httpx.URL(url)
     name = check_source_url(parsed.scheme, parsed.path)
     workdir.require_workdir_writable(db, project)
-    upload_id, _path = workdir.stage_upload(project, name[:255])
+    upload_id, _path = workdir.stage_upload(project, name)
     return upload_id
 
 
@@ -414,6 +417,10 @@ def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
     workdir.exclude_records(project)
     try:
         while True:
+            # The staging-time check can be stale by now (a slow download, a
+            # queued flow), so a run that started since refuses the publish too.
+            with new_session() as db:
+                workdir.require_workdir_writable(db, project)
             rel = workdir.upload_record_rel(project, filename)
             try:
                 stamp = convert_to_record(

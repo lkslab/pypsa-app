@@ -332,7 +332,8 @@ def convert_to_record(  # noqa: PLR0913
     `staging_root` must share a filesystem with `dest`. With `replace` an
     existing `dest` is swapped out; without it, it is a `FileExistsError`. A
     conversion that loses a publish race to another process leaves the winner's
-    record in place and returns normally.
+    record in place and returns normally with `replace`, and is a
+    `FileExistsError` without it.
     `source` is only read. Its stat is taken before the read, so a file that
     changes mid-conversion leaves a record that reads as stale.
     """
@@ -366,6 +367,9 @@ def convert_to_record(  # noqa: PLR0913
                 staged.rename(dest)
             except OSError:
                 if dest.exists():
+                    if not replace:
+                        # The caller picked a free name that was taken meanwhile.
+                        raise FileExistsError(dest) from None
                     # Another process published between the check and the rename.
                     # Its record stands, and `aside` is dropped below.
                     return stamp

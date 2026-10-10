@@ -87,6 +87,10 @@ def _validate_path(path: Path) -> None:
     """Refuse anything but an existing network file at an absolute path."""
     if not path.is_absolute():
         raise RegistrationError(422, "path must be absolute")
+    try:
+        workdir.check_ingest_name(path.name)
+    except DomainError as exc:
+        raise RegistrationError(422, exc.detail) from exc
     if path.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
         msg = f"only {ACCEPTED_SOURCE_SUFFIXES} files can be opened"
         raise RegistrationError(422, msg)

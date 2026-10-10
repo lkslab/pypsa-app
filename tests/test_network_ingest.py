@@ -8,6 +8,8 @@ project HTTP API and read back from the listing and the disk.
 
 from __future__ import annotations
 
+import os
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,7 +25,12 @@ from pypsa_app.backend.api.routes.project_networks import router as networks_rou
 from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
-from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
+from pypsa_app.backend.errors import (
+    DomainError,
+    PayloadTooLargeError,
+    UnsupportedSourceError,
+)
+from pypsa_app.backend.kernel import workdir as workdir_mod
 from pypsa_app.backend.kernel.record_views import component_page
 from pypsa_app.backend.kernel.workdir import (
     dir_holds_only_app_dir,
@@ -36,6 +43,7 @@ from pypsa_app.backend.models import Project, ProjectRole, RunStatus
 from pypsa_app.backend.services.networks import store
 from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.tasks import conversions
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import git
@@ -488,6 +496,164 @@ def test_opening_a_relative_path_is_refused(app: FastAPI) -> None:
     res = TestClient(app).post("/projects/open-file", json={"path": "grid.nc"})
 
     assert res.status_code == 422
+
+
+# --- ingest hardening ------------------------------------------------------
+
+
+def post_file(client: TestClient, project_id: str, filename: str) -> httpx.Response:
+    return client.post(
+        f"/projects/{project_id}/networks/upload",
+        files={"file": (filename, b"x", "application/octet-stream")},
+    )
+
+
+@pytest.mark.parametrize("filename", [".grid.nc", "a" * 201 + ".nc", "é" * 100 + ".nc"])
+def test_an_unusable_file_name_is_a_422_on_both_routes(
+    app: FastAPI, db: Session, filename: str
+) -> None:
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+
+    assert post_file(client, str(project.id), filename).status_code == 422
+    res = upload_url(client, str(project.id), f"https://example.com/{filename}")
+    assert res.status_code == 422, res.text
+    assert not list_staged_uploads(project)
+
+
+def test_a_nul_in_a_file_name_is_a_domain_error(db: Session) -> None:
+    project = add_project(db, admin_user(db))
+
+    with pytest.raises(DomainError, match="NUL"):
+        store.stage_upload_file(db, project, "a\x00b.nc", iter([b"x"]), 10)
+
+    assert not list_staged_uploads(project)
+
+
+def test_a_dot_prefixed_file_cannot_be_opened(
+    app: FastAPI, sources: dict[str, Path], tmp_path: Path
+) -> None:
+    hidden = tmp_path / ".grid.nc"
+    hidden.write_bytes(sources[".nc"].read_bytes())
+
+    res = TestClient(app).post("/projects/open-file", json={"path": str(hidden)})
+
+    assert res.status_code == 422
+    assert "dot" in res.json()["detail"]
+
+
+def test_an_upload_skips_a_name_a_source_file_would_convert_to(
+    app: FastAPI, sources: dict[str, Path], db: Session
+) -> None:
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+    root = workdir_of(project.id)
+    (root / "networks").mkdir(parents=True)
+    (root / "networks" / "grid.nc").write_bytes(b"unconverted")
+
+    await_task(client, upload(client, sources[".nc"], str(project.id)))
+
+    assert (root / "networks" / "grid-2.record").is_dir()
+    assert not (root / "networks" / "grid.record").exists()
+
+
+def test_an_upload_before_the_clone_leaves_an_empty_git_dir_empty(
+    app: FastAPI, sources: dict[str, Path], sample_network: pypsa.Network, db: Session
+) -> None:
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+    root = workdir_of(project.id)
+    (root / ".git").mkdir(parents=True)
+    await_task(client, upload(client, sources[".nc"], str(project.id)))
+    origin = Path(local_git_origin())
+
+    assert not any((root / ".git").iterdir())
+    assert dir_holds_only_app_dir(root)
+    clone_workflow(project.id, str(origin), "main")
+
+    assert (root / ".git" / "HEAD").is_file()
+    assert (root / "networks" / "grid.record").is_dir()
+
+
+def test_a_run_that_went_live_after_staging_fails_the_conversion(
+    app: FastAPI, sources: dict[str, Path], db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    upload_id, staged = stage_upload(project, "grid.nc")
+    staged.write_bytes(sources[".nc"].read_bytes())
+    add_live_run(db, project, RunStatus.RUNNING)
+
+    with pytest.raises(workdir_mod.RunInProgressError):
+        store.convert_upload(project, upload_id)
+
+    root = workdir_of(project.id)
+    assert not (root / "networks").exists()
+    assert not list_staged_uploads(project)
+
+
+def test_a_prefect_outage_keeps_uploads_converting_instead_of_failing_the_listing(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+    upload_id, staged = stage_upload(project, "pending.nc")
+    staged.write_bytes(b"x")
+    set_staged_upload_flow(project, upload_id, str(uuid.uuid4()))
+
+    async def down(_ids: object) -> dict:
+        raise ConnectionError
+
+    monkeypatch.setattr(conversions, "read_flow_runs_by_ids", down)
+
+    assert listing(client, project.id)["networks/pending.nc"]["state"] == "converting"
+    assert list_staged_uploads(project)
+
+
+def test_a_flow_run_prefect_does_not_know_is_collected(
+    app: FastAPI, db: Session
+) -> None:
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+    upload_id, staged = stage_upload(project, "pending.nc")
+    staged.write_bytes(b"x")
+    set_staged_upload_flow(project, upload_id, str(uuid.uuid4()))
+
+    assert "networks/pending.nc" not in listing(client, project.id)
+    assert not list_staged_uploads(project)
+
+
+def test_an_upload_never_queued_is_collected_after_the_grace_period(
+    app: FastAPI, db: Session
+) -> None:
+    client = TestClient(app)
+    project = add_project(db, admin_user(db))
+    _upload_id, staged = stage_upload(project, "pending.nc")
+    staged.write_bytes(b"x")
+    meta = staged.parent / "upload.json"
+
+    assert "networks/pending.nc" in listing(client, project.id)
+    old = time.time() - conversions.STAGED_GRACE - 60
+    os.utime(meta, (old, old))
+
+    assert "networks/pending.nc" not in listing(client, project.id)
+    assert not list_staged_uploads(project)
+
+
+def test_flagging_an_upload_whose_staging_is_gone_is_not_an_error(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = add_project(db, admin_user(db))
+    upload_id, _staged = stage_upload(project, "pending.nc")
+    real = workdir_mod._read_staged
+
+    def read_then_vanish(directory: Path):
+        found = real(directory)
+        (directory / "upload.json").unlink()
+        return found
+
+    monkeypatch.setattr(workdir_mod, "_read_staged", read_then_vanish)
+
+    set_staged_upload_flow(project, upload_id, str(uuid.uuid4()))
 
 
 # --- workflow clone -------------------------------------------------------

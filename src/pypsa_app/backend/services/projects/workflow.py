@@ -129,7 +129,9 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
             project.workflow_url = workdir_git.origin_url(dest) or url
             project.workflow_sha = sha
             db.commit()
-            _convert_checkout(project)
+            db.refresh(project)
+            db.expunge(project)
+        _convert_checkout(project)
         return sha
 
 

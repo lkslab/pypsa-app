@@ -919,16 +919,58 @@ class StagedUpload:
     upload_id: str
     filename: str
     flow_run_id: str | None
+    staged_at: float = 0.0
+
+
+# Room kept under the 255-byte name limit for `-N.record`.
+_MAX_INGEST_NAME_BYTES = 200
+
+
+def check_ingest_name(filename: str) -> str:
+    """The base name of `filename`, or a `DomainError` when it cannot be ingested.
+
+    Refused: a NUL, a dot-prefixed name (its record would be hidden from every
+    listing), and one too long in bytes to leave room for `-N.record`.
+    """
+    name = PurePosixPath(filename).name
+    if "\x00" in name:
+        msg = "File name must not contain a NUL character"
+        raise DomainError(msg, status_code=422)
+    if name.startswith("."):
+        msg = "File name must not start with a dot"
+        raise DomainError(msg, status_code=422)
+    if len(name.encode("utf-8", errors="surrogateescape")) > _MAX_INGEST_NAME_BYTES:
+        msg = f"File name must be at most {_MAX_INGEST_NAME_BYTES} bytes"
+        raise DomainError(msg, status_code=422)
+    return name
+
+
+def _source_stems(directory: Path) -> set[str]:
+    """Stems of the source files in `directory`, whose records would share a path."""
+    try:
+        names = os.listdir(directory)  # noqa: PTH208 - names only
+    except OSError:
+        return set()
+    return {
+        Path(n).stem
+        for n in names
+        if Path(n).suffix.lower() in SUPPORTED_SOURCE_SUFFIXES
+    }
 
 
 def upload_record_rel(project: Project, filename: str) -> str:
-    """The first free `networks/<stem>.record`, then `<stem>-2.record`, and so on."""
+    """The first free `networks/<stem>.record`, then `<stem>-2.record`, and so on.
+
+    A name is taken by an existing path or by a source file next to it that
+    converts to the same record.
+    """
     stem = PurePosixPath(filename).stem
     root = project_dir(project)
+    sources = _source_stems(root / UPLOADS_DIR)
     for index in itertools.count(1):
         name = stem if index == 1 else f"{stem}-{index}"
         rel = f"{UPLOADS_DIR}/{name}{RECORD_SUFFIX}"
-        if not os.path.lexists(root / rel):
+        if name not in sources and not os.path.lexists(root / rel):
             return rel
     raise AssertionError  # pragma: no cover - the count is unbounded
 
@@ -973,13 +1015,16 @@ def staged_upload_path(project: Project, upload_id: str) -> Path:
 def _read_staged(directory: Path) -> StagedUpload | None:
     try:
         meta = json.loads((directory / _STAGED_UPLOAD_META).read_text())
-        return StagedUpload(directory.name, str(meta["filename"]), meta["flow_run_id"])
+        staged_at = (directory / _STAGED_UPLOAD_META).stat().st_mtime
+        return StagedUpload(
+            directory.name, str(meta["filename"]), meta["flow_run_id"], staged_at
+        )
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
 def list_staged_uploads(project: Project) -> list[StagedUpload]:
-    """Every upload staged on the project, oldest ids first."""
+    """Every upload staged on the project, in id order (random, not age order)."""
     root = app_dir(project) / _STAGED_UPLOADS_DIR
     if not root.is_dir():
         return []
@@ -993,9 +1038,13 @@ def set_staged_upload_flow(project: Project, upload_id: str, flow_run_id: str) -
     staged = _read_staged(directory)
     if staged is None:
         return
-    (directory / _STAGED_UPLOAD_META).write_text(
-        json.dumps({"filename": staged.filename, "flow_run_id": flow_run_id})
-    )
+    try:
+        (directory / _STAGED_UPLOAD_META).write_text(
+            json.dumps({"filename": staged.filename, "flow_run_id": flow_run_id})
+        )
+    except FileNotFoundError:
+        # A fast flow already converted the upload and took its staging down.
+        logger.debug("Staged upload %s is already gone", upload_id)
 
 
 def drop_staged_upload(project: Project, upload_id: str) -> None:
@@ -1031,9 +1080,15 @@ def discard_record(project: Project, source_rel: str) -> None:
 
 
 def exclude_records(project: Project) -> None:
-    """Keep converted records out of the checkout's git status, when it has a `.git`."""
+    """Keep converted records out of the checkout's git status, once it is one.
+
+    Keyed on `is_checkout`, not on a `.git` dir: writing `info/exclude` into the
+    empty `.git` a VM mountpoint leaves would make the pre-clone workdir look
+    non-empty to `dir_holds_only_app_dir` and wedge the clone. The clone writes
+    the exclude itself.
+    """
     root = project_dir(project)
-    if (root / ".git").is_dir():
+    if is_checkout(root):
         exclude_app_dir(root, best_effort=True)
 
 

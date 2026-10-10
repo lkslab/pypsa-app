@@ -9,6 +9,7 @@ converting until its flow run is final.
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -36,6 +37,7 @@ from pypsa_app.backend.tasks.flows import (
 )
 
 if TYPE_CHECKING:
+    from prefect.client.schemas.objects import FlowRun
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.kernel.workdir import ScannedSource
@@ -43,6 +45,9 @@ if TYPE_CHECKING:
     from pypsa_app.backend.schemas.task import TaskQueuedResponse
 
 logger = logging.getLogger(__name__)
+
+# How long a staged upload may wait for its flow run to be recorded.
+STAGED_GRACE = 3600.0
 
 
 async def _queue(project: Project, sources: list[ScannedSource]) -> None:
@@ -94,13 +99,35 @@ async def _uploading(project: Project) -> list[NetworkEntry]:
     """
     staged = await run_in_threadpool(workdir.list_staged_uploads, project)
     flow_run_ids = [UUID(upload.flow_run_id) for upload in staged if upload.flow_run_id]
-    flow_runs = await read_flow_runs_by_ids(flow_run_ids) if flow_run_ids else {}
+    flow_runs: dict[UUID, FlowRun] | None = {}
+    if flow_run_ids:
+        try:
+            flow_runs = await read_flow_runs_by_ids(flow_run_ids)
+        except Exception:
+            # Best effort: an unreachable Prefect leaves every upload converting.
+            logger.warning(
+                "Could not read the flow runs of staged uploads",
+                extra={"project_id": str(project.id)},
+                exc_info=True,
+            )
+            flow_runs = None
+    now = time.time()
     entries: list[NetworkEntry] = []
     for upload in staged:
         flow_run = (
-            flow_runs.get(UUID(upload.flow_run_id)) if upload.flow_run_id else None
+            flow_runs.get(UUID(upload.flow_run_id))
+            if flow_runs is not None and upload.flow_run_id
+            else None
         )
-        if flow_run is not None and flow_run.state and flow_run.state.is_final():
+        # Staging nothing will ever finish: no flow run was queued for it within
+        # the grace period, or Prefect has forgotten the one that was.
+        orphaned = flow_runs is not None and (
+            (upload.flow_run_id is None and now - upload.staged_at > STAGED_GRACE)
+            or (upload.flow_run_id is not None and flow_run is None)
+        )
+        if orphaned or (
+            flow_run is not None and flow_run.state and flow_run.state.is_final()
+        ):
             await run_in_threadpool(
                 workdir.drop_staged_upload, project, upload.upload_id
             )
