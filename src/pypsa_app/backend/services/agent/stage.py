@@ -14,6 +14,7 @@ from sqlalchemy import select
 from pypsa_app.backend.kernel.workdir import session_dir
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.referee.specs import check_specs
+from pypsa_app.backend.workflows.profile import get_profile
 
 if TYPE_CHECKING:
     import uuid
@@ -56,6 +57,8 @@ def session_stage(db: Session, session: AgentSession) -> Stage:
     """
     if latest_bundle_run_id(db, session.id, SETTLED) is not None:
         return "post-oracle"
-    if not check_specs(session_dir(session.project, session.id), "pre-bundle").failed:
+    if not check_specs(
+        session_dir(session.project, session.id), "pre-bundle", get_profile("pypsa-eur")
+    ).failed:
         return "pre-bundle"
     return "scoping"

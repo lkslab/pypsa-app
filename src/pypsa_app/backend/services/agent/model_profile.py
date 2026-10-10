@@ -19,7 +19,6 @@ from pypsa_app.backend.errors import DomainError
 
 # Eager, not under TYPE_CHECKING: ModelProfile is a pydantic model that
 # resolves its field annotations at class-definition time.
-from pypsa_app.backend.referee.bundle import ModelName  # noqa: TC001
 from pypsa_app.backend.workflows.profile import VerifyStage  # noqa: TC001
 
 if TYPE_CHECKING:
@@ -56,13 +55,13 @@ class ProfileError(DomainError):
 class ModelProfile(BaseModel):
     """One model's execution profile."""
 
-    model: ModelName
+    model: str
     targets: list[str]
     verify: dict[VerifyStage, str]
     base_config: dict[str, Any]
 
 
-PROFILES: dict[ModelName, ModelProfile] = {
+PROFILES: dict[str, ModelProfile] = {
     "pypsa-eur": ModelProfile(
         model="pypsa-eur",
         targets=[COMPOSED, SOLVED],
@@ -74,7 +73,7 @@ PROFILES: dict[ModelName, ModelProfile] = {
 }
 
 
-def profile_for(model: ModelName) -> ModelProfile:
+def profile_for(model: str) -> ModelProfile:
     """The model's profile, `ProfileError` for a model without one."""
     profile = PROFILES.get(model)
     if profile is None:

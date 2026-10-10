@@ -20,7 +20,6 @@ from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.workflows.profile import VerifyStage
 
 Rung = Literal["L0", "L1", "L2", "L3", "L4", "L5"]
-ModelName = Literal["pypsa-eur", "pypsa-earth"]
 
 # Which boundary-ladder rungs legitimately justify which change kind. Ported
 # verbatim from zygon referee/common.py KIND_RUNGS (there a dict of sets).
@@ -187,7 +186,7 @@ class Iteration(_Strict):
 class Bundle(_Strict):
     schema_version: str
     problem: str
-    model: ModelName
+    model: str = Field(min_length=1)
     version_anchor: VersionAnchor
     # Optional, additive workflow-head overrides applied at submit time.
     # The referee's own checks never branch on it.

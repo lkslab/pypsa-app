@@ -267,10 +267,6 @@
       "type": "string"
      },
      "model": {
-      "enum": [
-       "pypsa-eur",
-       "pypsa-earth"
-      ],
       "title": "Model",
       "type": "string"
      },

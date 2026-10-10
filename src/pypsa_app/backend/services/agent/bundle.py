@@ -59,6 +59,7 @@ from pypsa_app.backend.services.agent.model_profile import (
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workflows.profile import get_profile
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
@@ -68,7 +69,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import ComputeBackendRow, User
-    from pypsa_app.backend.referee.bundle import ModelName
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +101,7 @@ class BundleRunSpec:
     """Everything `submit_bundle` needs to dispatch, already rendered."""
 
     bundle: Bundle
-    model: ModelName
+    model: str
     config_text: str
     targets: list[str]
     verify: list[tuple[str, str]]
@@ -135,6 +135,7 @@ def gate_bundle(session: AgentSession) -> Bundle:
             settings.knowledge_path,
             specs=settled_entries(read_artifact(session, "specs.yaml")),
             workflow_sha=project.workflow_sha,
+            profile=get_profile("pypsa-eur"),
         )
     )
 
@@ -154,7 +155,7 @@ def gate_bundle(session: AgentSession) -> Bundle:
         )
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
-    verdict.merge(check_specs(sdir, "pre-bundle"))
+    verdict.merge(check_specs(sdir, "pre-bundle", get_profile("pypsa-eur")))
 
     if verdict.failed:
         raise BundleError(verdict.fail_lines())
@@ -348,8 +349,15 @@ def _settle_completed(
     if picked is not None:
         stage, relpath = picked
         network_path = workdir / relpath
+        eur = get_profile("pypsa-eur")
         checks.merge(
-            check_network_asserts(bundle, network_path, stage, settings.knowledge_path)
+            check_network_asserts(
+                bundle,
+                network_path,
+                stage,
+                settings.knowledge_path,
+                eur.knowledge_model if eur else None,
+            )
         )
         if _extraction_declared(bundle):
             if settings.agent_exec_active:

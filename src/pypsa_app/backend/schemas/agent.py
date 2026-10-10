@@ -7,7 +7,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunStatus
-from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
@@ -500,7 +499,7 @@ class AgentBundleSubmitResponse(BaseModel):
     run_id: UUID
     name: str
     status: RunStatus
-    model: ModelName
+    model: str
     configfile: str
     targets: list[str]
     manifest_path: str

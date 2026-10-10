@@ -2695,11 +2695,8 @@ export interface components {
             configfile: string;
             /** Manifest Path */
             manifest_path: string;
-            /**
-             * Model
-             * @enum {string}
-             */
-            model: "pypsa-eur" | "pypsa-earth";
+            /** Model */
+            model: string;
             /**
              * Monitor Id
              * Format: uuid
