@@ -123,26 +123,6 @@ class ShellBackend:
         """
         return str(control.control_file(workdir, job_id, control.RUN_SCRIPT))
 
-    async def _app_dir_config(
-        self, workdir: str, job_id: str, configfile: str | None
-    ) -> tuple[str | None, str | None]:
-        """The configfile the run launches with, and its content to stage.
-
-        A run VM sees only its own control dir under `.pypsa-app`, so a
-        configfile anywhere else there runs from a copy in that dir. Any
-        other configfile passes through with nothing to stage.
-        """
-        if configfile is None or PurePosixPath(configfile).parts[:1] != (
-            control.APP_DIR,
-        ):
-            return configfile, None
-        content = await self._read_text(str(PurePosixPath(workdir) / configfile))
-        if content is None:
-            msg = f"configfile not found: {configfile}"
-            raise LaunchError(msg)
-        name = f"config{PurePosixPath(configfile).suffix}"
-        return str(control.control_file(workdir, job_id, name)), content
-
     async def create(
         self, job_id: str, spec: JobCreate
     ) -> tuple[JobStatusResponse, bool]:
@@ -191,9 +171,7 @@ class ShellBackend:
         except SnakemakeArgsError as exc:
             raise LaunchError(str(exc)) from exc
 
-        configfile, staged_config = await self._app_dir_config(
-            workdir, job_id, spec.configfile
-        )
+        configfile = await self._stage_configfile(workdir, job_id, spec.configfile)
 
         await self._transport.write_file(
             str(control.control_file(workdir, job_id, control.GIT_FILE)),
@@ -206,10 +184,6 @@ class ShellBackend:
             )
         )
         await self._transport.write_file(plugin_path, plugin_source())
-        if staged_config is not None and configfile is not None:
-            await self._transport.write_file(configfile, staged_config)
-
-        configfile = await self._stage_configfile(workdir, job_id, spec.configfile)
 
         control_dir = str(control.control_dir(workdir, job_id))
         script = build_wrapper_script(
