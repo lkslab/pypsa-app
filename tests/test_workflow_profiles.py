@@ -1,9 +1,7 @@
 """Workflow profiles: which model ids map to a repo, pinned ref and run data.
 
-`pinned_ref` for pypsa-eur must track the workflows/pypsa-eur submodule
-gitlink, so that assertion reads the gitlink straight from git instead of
-hardcoding the sha, and skips when the checkout has none (e.g. an sdist build
-with no .git).
+The pypsa-eur `pinned_ref` is checked against the submodule gitlink, and
+skipped when the checkout has none (e.g. an sdist build).
 """
 
 import subprocess

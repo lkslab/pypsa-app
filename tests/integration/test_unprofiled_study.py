@@ -1,8 +1,7 @@
 """A study on the fixture workflow, which has no workflow profile.
 
-The fixture is no known model, so the assistant, the referee and the bundle
-layer all run their generic shape: core specs keys only, no targets, no
-verify network. A verified run must still settle with a passing verdict.
+With no profile the assistant, referee and bundle layer run their generic
+shape (core specs keys, no targets, no verify network) and must still pass.
 """
 
 import time

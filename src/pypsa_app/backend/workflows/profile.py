@@ -1,10 +1,7 @@
 """Workflow profiles: per-model data loaded from packaged YAML.
 
-A profile says where a model's workflow lives (repo, pinned ref), how its
-config files are laid out, what a bundle run builds and verifies, and which
-specs keys it requires. This is the only place a model id maps to a repo. No
-settings import and no I/O beyond reading the packaged profile files at
-import, so a malformed profile refuses to boot.
+The only place a model id maps to a repo. Imports no settings and reads only
+the packaged files, at import, so a malformed profile refuses to boot.
 """
 
 import re

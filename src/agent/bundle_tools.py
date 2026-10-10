@@ -4,9 +4,8 @@ The tool takes no parameters. Model, variant and every input the run needs
 come from the session's own `bundle.yaml` and `specs.yaml`. Visible only
 to an agent whose context-tree config names the `bundle` toolset (today
 just study), gated through `tools.TOOLSETS`'s `_visible` filter alone, the
-same as the other study-scoped toolsets. When the turn also carries a
-knowledge config, the call fetches the knowledge checkout first, because
-the gate resolves the bundle's cited cards off the same shared volume.
+same as the other study-scoped toolsets. The call is a back-channel POST, so
+the gate and the run happen server-side.
 """
 
 from typing import Any

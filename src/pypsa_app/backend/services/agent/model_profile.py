@@ -1,11 +1,8 @@
 """Generic mechanics of a bundle run's targets, verify networks and config.
 
-A workflow's profile names the snakemake targets a bundle run builds, the
-networks the post-run checks verify, and the base config overlay every bundle
-run starts from. Without a profile the base lists are empty, so only an
-invocation's own entries count. Target and verify entries are `{dotted.key}`
-templates rendered against the effective config, the config the workflow will
-actually see once the workdir's own files and the overlay are layered.
+Target and verify entries are `{dotted.key}` templates rendered against the
+effective config (workdir files plus overlay). Without a profile the base
+lists are empty, so only an invocation's own entries count.
 """
 
 from __future__ import annotations
