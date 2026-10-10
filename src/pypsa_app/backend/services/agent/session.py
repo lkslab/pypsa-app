@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import select, update
 from sqlalchemy.orm import joinedload
 
-from agent.contract import PLAYGROUND_SKILL, PLAYGROUND_TILE, is_known_study_type
+from agent.study_types import PLAYGROUND as PLAYGROUND_TILE
+from agent.study_types import is_known_study_type
+from agent_contract.skills import PLAYGROUND_SKILL
 from pypsa_app.backend.errors import DomainError, NotFoundError
 from pypsa_app.backend.filters import (
     FieldMap,

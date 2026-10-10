@@ -26,10 +26,8 @@ import yaml
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from agent import knowledge
 from agent.deps import TurnDeps
 from agent.inventory import ToolSpec, subagent_tools, visible_tools
-from agent.knowledge import CarrierBook, Model
 from agent.nested_agents import SUBAGENTS, SubagentSpec
 from agent.prompt import compose
 from agent.registry import (
@@ -39,7 +37,9 @@ from agent.registry import (
     coverage,
     query,
 )
-from agent.schemas import KnowledgeConfig, ProjectDirInfo
+from agent_contract import knowledge
+from agent_contract.knowledge import CarrierBook, Model
+from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,

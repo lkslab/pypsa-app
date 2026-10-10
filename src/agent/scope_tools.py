@@ -13,10 +13,10 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps
-from agent.knowledge import ALL_SECTORS, Countries, Model, Sectors
 from agent.knowledge_tools import DEFAULT_MODEL
 from agent.policy_researcher import run_policy_researcher
 from agent.scoper import run_scoper
+from agent_contract.knowledge import ALL_SECTORS, Countries, Model, Sectors
 
 scope_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

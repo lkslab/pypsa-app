@@ -18,9 +18,9 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.services.agent.turns as turns
-from agent.contract import role_config
 from agent.loop import turn_events
 from agent.tools import agent as agent_instance
+from agent_contract.schemas import TurnRequest, role_config
 from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
@@ -45,7 +45,8 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import AgentSessionResponse
 from pypsa_app.backend.services.agent import llm
-from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
+from pypsa_app.backend.services.agent.client import TurnEvent
+from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.session import (
     apply_generated_title,
     first_exchange,
@@ -748,8 +749,6 @@ def test_build_turn_request_carries_message_id(
 def test_turn_request_requires_message_id() -> None:
     """The wire schema rejects a payload with no message id, no default."""
     from pydantic import ValidationError
-
-    from agent.schemas import TurnRequest
 
     payload = {
         "session_id": "s1",

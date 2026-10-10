@@ -26,11 +26,11 @@ from agent.back_channel import (
 )
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
-from agent.errors import ErrorCode
 from agent.exec_tools import live_run_refusal
 from agent.project_dir import live_run_or_error
 from agent.project_dir import safe_write_path as _safe_write_path
-from agent.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
+from agent_contract.errors import ErrorCode
+from agent_contract.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
 from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
 from runner.percall.files import open_verified
 from runner.percall.models import ExecConfig

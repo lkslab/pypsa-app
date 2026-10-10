@@ -31,16 +31,16 @@ from agent.artifact_tools import SPECS_HEADING, render_specs
 from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.project_dir import project_dir_path
-from agent.schemas import (
+from agent.study_types import study_type_text
+from agent.toymodel_tools import toy_index_text
+from agent_contract.schemas import (
     BackendInfo,
     ProjectDirInfo,
     ProjectNetwork,
     Stage,
     WorkflowStatus,
 )
-from agent.skillset import PLAYGROUND_SKILL, STUDY_SKILL
-from agent.study_types import study_type_text
-from agent.toymodel_tools import toy_index_text
+from agent_contract.skills import PLAYGROUND_SKILL, STUDY_SKILL
 
 _STAGE_FRAGMENTS: dict[Stage, str] = {
     "scoping": "stage-scoping",

@@ -25,7 +25,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
-from agent import knowledge
+from agent_contract import knowledge
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.auth import oidc as oidc_module
@@ -43,7 +43,7 @@ from runner.settings import VmSettings
 from runner.vmhost import kvm_available
 
 # Shared workdir-store fixtures (workdir and promotion tests).
-pytest_plugins = ["tests.helpers.workdir"]
+pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
 
 # Repo root, used to resolve the default guest test image path below.
 _REPO_ROOT = Path(__file__).parent.parent
@@ -440,6 +440,19 @@ def _prefect_harness() -> Iterator[None]:
         ),
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _in_process_local_agent(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Serve the agent app in-process in local-mode lifespans instead of spawning it."""
+    import pypsa_app.backend.main as backend_main
+    from pypsa_app.backend.services.agent import endpoint
+    from tests.helpers.agent_asgi import start_asgi_agent, stop_asgi_agent
+
+    monkeypatch.setattr(backend_main, "start_local_agent", start_asgi_agent)
+    monkeypatch.setattr(backend_main, "stop_local_agent", stop_asgi_agent)
+    yield
+    endpoint.reset()
 
 
 @pytest.fixture(autouse=True)

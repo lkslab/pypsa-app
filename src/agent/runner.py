@@ -38,7 +38,6 @@ from agent.context import TREE
 from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
 from agent.diagnostician import Fix
-from agent.knowledge import CarrierBook, Model
 from agent.knowledge_tools import (
     DEFAULT_MODEL,
     get_carrier_impl,
@@ -52,6 +51,7 @@ from agent.workdir import (
     read_session_file_impl,
     write_session_file_impl,
 )
+from agent_contract.knowledge import CarrierBook, Model
 
 # The instruction text lives in the context tree, `agents/runner.md`.
 RUNNER_INSTRUCTIONS = TREE.nested("runner").body

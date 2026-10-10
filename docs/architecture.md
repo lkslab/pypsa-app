@@ -22,7 +22,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 ### only-record-imports-datarecord
 
 - Type: `forbidden`
-- Source: `pypsa_app`, `agent`, `runner`
+- Source: `pypsa_app`, `agent`, `agent_contract`, `runner`
 - Forbidden: `datarecord`
 - Ignored imports:
   - `pypsa_app.backend.kernel.record -> datarecord`
@@ -37,12 +37,12 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `runner`
-- Forbidden: `pypsa_app`, `agent`
+- Forbidden: `pypsa_app`, `agent`, `agent_contract`
 
 ### runner-toolkit
 
 - Type: `forbidden`
-- Source: `pypsa_app`, `agent`
+- Source: `pypsa_app`, `agent`, `agent_contract`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
 - Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.snakemake_args`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
 - Ignored imports:
@@ -50,33 +50,25 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
   - `pypsa_app.backend.services.runs.compute.local -> runner.config`
 
-### backend-imports-agent-via-contract
+### backend-never-imports-agent
 
 - Type: `forbidden`
 - Source: `pypsa_app`
 - Forbidden: `agent`
 - Ignored imports:
-  - `pypsa_app.backend.services.agent.client -> agent.loop`
-  - `pypsa_app.backend.services.agent.client -> agent.contract`
-  - `pypsa_app.backend.services.agent.client -> agent.title`
-  - `pypsa_app.backend.services.agent.session -> agent.contract`
-  - `pypsa_app.backend.api.routes.agent.sessions -> agent.contract`
-  - `pypsa_app.backend.services.agent.client -> agent.decide`
-  - `pypsa_app.backend.services.agent.retitle -> agent.contract`
-  - `pypsa_app.backend.services.agent.skills -> agent.contract`
-  - `pypsa_app.backend.services.agent.turn_spec -> agent.contract`
-  - `pypsa_app.backend.services.agent.turns -> agent.contract`
-  - `pypsa_app.backend.errors -> agent.contract`
-  - `pypsa_app.backend.referee.citations -> agent.knowledge`
-  - `pypsa_app.backend.referee.methods -> agent.knowledge`
-  - `pypsa_app.backend.referee.network_asserts -> agent.knowledge`
+  - `pypsa_app.backend.api.routes.agent.sessions -> agent.inventory`
+  - `pypsa_app.backend.services.agent.session -> agent.study_types`
   - `pypsa_app.backend.services.agent.knowledge_docs -> agent.deps`
   - `pypsa_app.backend.services.agent.knowledge_docs -> agent.inventory`
-  - `pypsa_app.backend.services.agent.knowledge_docs -> agent.knowledge`
   - `pypsa_app.backend.services.agent.knowledge_docs -> agent.nested_agents`
   - `pypsa_app.backend.services.agent.knowledge_docs -> agent.prompt`
   - `pypsa_app.backend.services.agent.knowledge_docs -> agent.registry`
-  - `pypsa_app.backend.services.agent.knowledge_docs -> agent.schemas`
+
+### contract-standalone
+
+- Type: `forbidden`
+- Source: `agent_contract`
+- Forbidden: `pypsa_app`, `agent`, `pydantic_ai`, `sqlalchemy`, `fastapi`, `httpx`, `prefect`, `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
 
 ### agent-standalone
 
@@ -294,6 +286,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `bundle.py`: Turning a verified bundle into the study's run: one submission, one DAG.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service.
+- `endpoint.py`: Where the backend reaches the agent service.
 - `errors.py`: Agent-session errors shared across modules.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `figure_draw.py`: Draw a chart through a figure template and store it as a project figure bundle.
@@ -305,6 +298,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `knowledge_docs.py`: What a session's agent read beyond its files, served to an observer.
 - `landing.py`: The landing state a session's turn starts from: its networks and specs.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
+- `local_process.py`: The local-mode agent: one supervised subprocess serving over a Unix socket.
 - `model_profile.py`: Model execution profiles: what a bundle's run needs to invoke a model the way its Snakefile does, and the config layering the fold reproduces.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
@@ -481,16 +475,13 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
 - `check_tools.py`: The check_specs tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
-- `contract.py`: The one eager backend-to-agent import surface.
 - `decide.py`: Structured decisions over a state: named questions in, typed answers out.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
-- `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
 - `inventory.py`: The tool definitions a turn hands the model, listed for an observer.
-- `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
@@ -511,12 +502,10 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `runner.py`: The Runner: a nested agent that writes bundle.yaml, the recipe a submission runs.
 - `runner_tools.py`: The compile_bundle tool: the consultant's one way to get bundle.yaml written.
 - `runs_tools.py`: The `runs` toolset: `diagnose_run` over the diagnostician, plus the live-run tools `get_run_status` and `cancel_run`.
-- `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `scope_tools.py`: The consultant's two research dispatches: scope a question, research policy.
 - `scoper.py`: The scoper: a nested agent that reads the knowledge base for one question.
 - `settings.py`: The agent service's own environment configuration.
 - `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
-- `skillset.py`: The skills the code names.
 - `study_types.py`: The study-type registry: the landing tiles a chat can be opened from.
 - `subagent.py`: Run a dev nested agent inside an outer turn's tool call.
 - `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
@@ -525,6 +514,17 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `tools.py`: The assistant agent: one pydantic-ai `Agent`, Bob's, its toolsets, its skills and its instructions.
 - `toymodel_tools.py`: The playground's tools over the toy models in the knowledge base.
 - `workdir.py`: What the workdir and run tools do, behind the agents that call them.
+
+## src/agent_contract
+
+### src/agent_contract
+
+The wire contract shared by the backend and the agent service.
+
+- `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
+- `knowledge.py`: Typed loader for the assistant's knowledge base.
+- `schemas.py`: Wire schemas between pypsa-app and the agent service.
+- `skills.py`: The skill names both sides agree on.
 
 ## src/runner
 
@@ -540,7 +540,7 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, and where its release assets are downloaded from.
 - `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
-- `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, and refuse the deny-listed flags.
+- `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, refuse the denied flags everywhere and the app-owned reserved flags at the client boundary.
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the per-call runtime (`runner.percall.vm`).
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.

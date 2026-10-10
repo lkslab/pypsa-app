@@ -16,7 +16,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
-from agent.contract import role_config
+from agent_contract.schemas import role_config
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import has_workflow
 from pypsa_app.backend.models import (
@@ -29,11 +29,11 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.agent.client import (
-    AgentServiceError,
     TurnEvent,
     request_title,
     stream_turn,
 )
+from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.retitle import maybe_retitle
 from pypsa_app.backend.services.agent.session import (
     FirstExchange,

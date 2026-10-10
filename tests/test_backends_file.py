@@ -2,6 +2,7 @@
 settings that name the file it reads.
 """
 
+import json
 from pathlib import Path
 
 import pytest
@@ -447,9 +448,17 @@ def test_slurm_ssh_removed_fields_are_rejected(tmp_path: Path, field: str) -> No
         load_backends_file(path)
 
 
-@pytest.mark.parametrize("arg", ["--delete-all-output", "${DENIED_ARG}"])
+@pytest.mark.parametrize(
+    ("arg", "flag"),
+    [
+        ("--delete-all-output", "--delete-all-output"),
+        ("${DENIED_ARG}", "--delete-all-output"),
+        ("--touch", "--touch"),
+        ("--cm", "--cleanup-metadata"),
+    ],
+)
 def test_slurm_ssh_refuses_a_denied_snakemake_flag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arg: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arg: str, flag: str
 ) -> None:
     monkeypatch.setenv("DENIED_ARG", "--delete-all-output")
     path = write(
@@ -467,6 +476,27 @@ def test_slurm_ssh_refuses_a_denied_snakemake_flag(
         """,
     )
 
-    with pytest.raises(BackendsFileError, match="--delete-all-output") as exc:
+    with pytest.raises(BackendsFileError, match=flag) as exc:
         load_backends_file(path)
     assert "hpc-a" in str(exc.value)
+
+
+def test_slurm_ssh_keeps_reserved_snakemake_flags(tmp_path: Path) -> None:
+    args = ["--workflow-profile", "profiles/hpc", "--executor", "slurm"]
+    path = write(
+        tmp_path,
+        f"""
+        backends:
+          - name: hpc-a
+            type: slurm-ssh
+            host: hpc.example
+            user: runner
+            key_path: /keys/hpc
+            known_hosts: /keys/known_hosts
+            remote_root: /scratch/runner
+            snakemake_args: {json.dumps(args)}
+        """,
+    )
+
+    [spec] = load_backends_file(path)
+    assert spec.snakemake_args == args

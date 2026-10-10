@@ -1,16 +1,22 @@
-"""In-process agent for local mode: capability, the 409 gate, transport, token."""
+"""Local-mode agent over ASGI: capability, the 409 gate, transport, token."""
 
-import asyncio
 import secrets
 import uuid
+from typing import Any
 
+import httpx
 import pytest
+import respx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic_ai.messages import ModelMessage
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.orm import Session
 
+import agent.loop as agent_loop
 import pypsa_app.backend.settings as settings_module
-from agent.contract import TurnRequest
+from agent.tools import agent
+from agent_contract.schemas import TurnRequest
 from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.services.agent import llm
@@ -186,27 +192,32 @@ def test_turn_token_round_trips_with_generated_secret(
     assert verify_turn_token(token) == TurnTokenData(user_id, turn_id)
 
 
-async def test_stream_turn_local_uses_the_in_process_agent(
+@respx.mock
+@pytest.mark.usefixtures("agent_asgi")
+async def test_stream_turn_local_runs_through_the_asgi_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Local drives the vendored agent loop directly, no service URL, and each
-    event reaches the caller as it is produced rather than as one burst after
-    the turn ends (which an ASGI-transport hop would buffer into)."""
+    """A local-mode turn goes over HTTP to the real agent app: the exact
+    TurnRequest reaches `turn_events`, the turn token rides the back channel,
+    and the stream ends in `done`."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
-    seen: dict = {}
-    gate = asyncio.Event()
+    networks = respx.get("http://app/api/v1/agent/networks").mock(
+        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+    )
+    seen: list[TurnRequest] = []
+    real_turn_events = agent_loop.turn_events
 
-    async def stub_turn_events(request):
-        seen["prompt"] = request.prompt
-        seen["request"] = request
-        yield ("text-delta", {"delta": "Hi"})
-        # Held back until the caller has observed the first event.
-        await gate.wait()
-        yield ("done", {})
+    def spy(request: TurnRequest, **kwargs: Any) -> Any:
+        seen.append(request)
+        return real_turn_events(request, **kwargs)
 
-    import agent.loop
+    monkeypatch.setattr(agent_loop, "turn_events", spy)
 
-    monkeypatch.setattr(agent.loop, "turn_events", stub_turn_events)
+    async def stream_model(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
+        else:
+            yield "You have one network."
 
     request = TurnRequest.model_validate(
         {
@@ -215,17 +226,14 @@ async def test_stream_turn_local_uses_the_in_process_agent(
             "user_id": "u1",
             "prompt": "who are you",
             "roles": {"chat": {"model": "m", "api_key": "k", "base_url": "http://llm"}},
-            "app": {"base_url": "http://app", "turn_token": "t"},
+            "app": {"base_url": "http://app", "turn_token": "tok-123"},
         }
     )
-    stream = stream_turn(request)
-    first = await anext(stream)
-    assert (first.event, first.data) == ("text-delta", {"delta": "Hi"})
-    gate.set()
-    rest = [event async for event in stream]
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in stream_turn(request)]
 
-    # The exact object built above reaches `turn_events`, no re-validation
-    # or dict round-trip in between.
-    assert seen["prompt"] == "who are you"
-    assert seen["request"] is request
-    assert [(e.event, e.data) for e in rest] == [("done", {})]
+    names = [e.event for e in events]
+    assert names[-1] == "done"
+    assert "tool-call" in names
+    assert seen == [request]
+    assert networks.calls.last.request.headers["authorization"] == "Bearer tok-123"

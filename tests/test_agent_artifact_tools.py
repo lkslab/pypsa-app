@@ -18,7 +18,7 @@ from pydantic_ai.models.test import TestModel
 from agent import artifact_tools, tools
 from agent.deps import TurnDeps
 from agent.loop import turn_events
-from agent.schemas import (
+from agent_contract.schemas import (
     AppConfig,
     ModelConfig,
     ProjectDirInfo,

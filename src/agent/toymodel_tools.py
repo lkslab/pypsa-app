@@ -24,14 +24,14 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent import knowledge
 from agent.context import TREE
 from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
 from agent.figure_tools import create_figure_impl
-from agent.knowledge import KnowledgeError
 from agent.knowledge_tools import _model_facing, knowledge_root
 from agent.project_dir import exec_enabled as _exec_enabled
+from agent_contract import knowledge
+from agent_contract.knowledge import KnowledgeError
 
 # The card keys `open_toy_model` returns, in reading order: the teaching
 # material first, then the explanation, the reference material (sources,

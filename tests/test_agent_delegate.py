@@ -17,7 +17,6 @@ from pydantic_ai.toolsets import FunctionToolset
 from agent.context import load_tree
 from agent.deps import TurnDeps
 from agent.loop import turn_events
-from agent.schemas import AppConfig, ModelConfig, TurnRequest
 from agent.subagents import (
     SALVAGE_PROMPT,
     Delegated,
@@ -28,6 +27,7 @@ from agent.subagents import (
     render_prompt,
 )
 from agent.tools import agent
+from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 

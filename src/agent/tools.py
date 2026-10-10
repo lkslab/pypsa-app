@@ -37,9 +37,8 @@ from agent.assumptions_planner import show_assumptions_planned
 from agent.back_channel import BackChannelRefusal, back_channel
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
-from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
+from agent.context import TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps
-from agent.errors import ErrorCode
 from agent.figure_tools import attach_figure_impl, figure_toolset
 from agent.network_tools import network_toolset
 from agent.plot_tools import plot_toolset
@@ -59,6 +58,8 @@ from agent.subagents import (
 )
 from agent.toymodel_tools import toy_toolset
 from agent.workdir import promote_network_impl
+from agent_contract.errors import ErrorCode
+from agent_contract.skills import LOAD_TOOL_NAME
 
 logger = logging.getLogger(__name__)
 

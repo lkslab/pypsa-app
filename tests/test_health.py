@@ -9,7 +9,7 @@ report type. Prefect is never live, the worker check gets a fake
 import asyncio
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,6 +24,7 @@ from sqlalchemy.exc import OperationalError
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.observability import health as health_module
+from pypsa_app.backend.services.agent import endpoint
 from tests.test_app_wiring import build, build_authenticated
 
 PREFECT_URL = "http://prefect:4200/api"
@@ -38,6 +39,13 @@ def _isolated_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         settings_module.settings, "database_url", f"sqlite:///{tmp_path}/health.db"
     )
+
+
+@pytest.fixture(autouse=True)
+def _agent_endpoint() -> Iterator[None]:
+    endpoint.configure(AGENT_URL)
+    yield
+    endpoint.reset()
 
 
 def _with_backend(tmp_path: Path, **overrides: object) -> Any:
@@ -103,7 +111,13 @@ def test_local_health_checks() -> None:
     assert body["status"] == "degraded"
 
     app.state.local_prefect = SimpleNamespace(is_serving=True)
-    body = TestClient(app).get("/health").json()
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(
+                200, json={"status": "ok", "runtime": "unsafe-process"}
+            )
+        )
+        body = TestClient(app).get("/health").json()
     assert body["checks"]["worker"] == {"status": "healthy", "detail": ""}
     assert body["status"] == "healthy"
 
@@ -224,10 +238,31 @@ def test_server_health_no_backends_skips_prefect_and_worker() -> None:
 # --- agent / runs -----------------------------------------------------
 
 
-def test_local_health_skips_agent() -> None:
-    body = TestClient(build()).get("/health").json()
+def test_local_health_probes_agent_and_reports_unreachable() -> None:
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(side_effect=httpx.ConnectError("refused"))
+        body = TestClient(build()).get("/health").json()
 
-    assert body["checks"]["agent"] == {"status": "skipped", "detail": ""}
+    assert body["checks"]["agent"] == {
+        "status": "unhealthy",
+        "detail": "agent service unreachable",
+    }
+    assert body["status"] == "degraded"
+
+
+def test_local_health_probes_agent_and_reports_runtime() -> None:
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(
+                200, json={"status": "ok", "runtime": "unsafe-process"}
+            )
+        )
+        body = TestClient(build()).get("/health").json()
+
+    assert body["checks"]["agent"] == {
+        "status": "unconfined",
+        "detail": "unsafe-process",
+    }
 
 
 def _with_agent(**overrides: object) -> Any:

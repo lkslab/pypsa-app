@@ -653,6 +653,9 @@ async def submit_bundle(
         workflow=workflow,
         configfile=submission.configfile,
         snakemake_args=submission.snakemake_args,
+        # Composed by the model profile, not a client: reserved flags
+        # (--workflow-profile none) are the app's own here.
+        trusted_args=True,
         # The settlement reads every scenario's verify paths on the hub, and
         # the prepared network lives outside the declared pull.
         pull_extra=tuple(

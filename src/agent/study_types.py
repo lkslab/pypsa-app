@@ -4,7 +4,7 @@ A tile names a knowledge topic (its id is the topic card's slug) or one of
 the two non-topic intents, bringing a network of the user's own and the
 PyPSA playground. The frontend hardcodes the same nine for their icons;
 the backend validates a session's
-`study_type` here at creation through `agent.contract`; and every
+`study_type` here at creation (`is_known_study_type`); and every
 prompt carries `study_type_text` (`agent.prompt`) so the tile the user picked
 reaches the model as context. It is context only: it neither opens the study
 nor settles a specs key; the playground tile is the one exception: the

@@ -32,7 +32,7 @@ from agent.results_analyst import (
     results_agent,
     run_results_analyst,
 )
-from agent.schemas import ExecConfig, ProjectDirInfo
+from agent_contract.schemas import ExecConfig, ProjectDirInfo
 from runner.percall.executor import ExecResult
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"

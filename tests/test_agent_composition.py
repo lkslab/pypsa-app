@@ -26,8 +26,8 @@ from agent import tools
 from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps
 from agent.prompt import agent_text, instruction_blocks
-from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from agent.subagents import REGISTRY, toolset_tool_names
+from agent_contract.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from tests.helpers.agent import backticked_tool_mentions, tool_names
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"

@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from agent.deps import TurnDeps
-from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
+from agent_contract.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from tests.helpers.agent import tool_names as _tool_names
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"

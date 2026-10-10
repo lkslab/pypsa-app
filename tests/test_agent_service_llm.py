@@ -1,7 +1,7 @@
 """Model construction from per-turn config."""
 
 from agent.llm import build_model
-from agent.schemas import ModelConfig
+from agent_contract.schemas import ModelConfig
 
 
 def test_model_uses_base_url() -> None:

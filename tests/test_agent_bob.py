@@ -14,7 +14,12 @@ from agent.artifact_tools import SPECS_HEADING
 from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.prompt import landing_text, project_instructions_text
-from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo, ProjectNetwork
+from agent_contract.schemas import (
+    ExecConfig,
+    KnowledgeConfig,
+    ProjectDirInfo,
+    ProjectNetwork,
+)
 from pypsa_app.backend.referee.specs import specs_scaffold
 from tests.helpers.agent import backticked_tool_mentions, tool_names
 from tests.helpers.prompts import (

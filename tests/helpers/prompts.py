@@ -8,7 +8,7 @@ text a request carries instead of a copy of it.
 
 from agent.context import TREE
 from agent.prompt import agent_text, chat_text, study_method
-from agent.schemas import Stage
+from agent_contract.schemas import Stage
 
 # Bob's whole static prompt: the root and his body.
 BOB_INSTRUCTIONS = agent_text()

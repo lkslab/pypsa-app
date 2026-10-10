@@ -68,7 +68,7 @@ async def test_closing_the_turn_stream_cancels_a_running_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from agent import loop
-    from agent.schemas import AppConfig, ModelConfig, TurnRequest
+    from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
 
     started = asyncio.Event()
     cancelled: list[bool] = []

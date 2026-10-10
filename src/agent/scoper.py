@@ -23,7 +23,6 @@ from pydantic_ai.usage import RunUsage
 
 from agent.context import TREE
 from agent.deps import TurnDeps
-from agent.knowledge import ALL_SECTORS, CarrierBook, Countries, Model, Sectors
 from agent.knowledge_tools import (
     get_carrier_impl,
     get_method_impl,
@@ -35,6 +34,7 @@ from agent.knowledge_tools import (
     study_data_quality_impl,
 )
 from agent.subagent import run_nested
+from agent_contract.knowledge import ALL_SECTORS, CarrierBook, Countries, Model, Sectors
 
 # The instruction text lives in the context tree, `agents/scoper.md`.
 SCOPER_INSTRUCTIONS = TREE.nested("scoper").body

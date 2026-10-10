@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from agent.deps import TurnDeps
 from agent.project_tools import STATISTICS_ROW_CAP, statistics_impl
-from agent.schemas import ProjectDirInfo
+from agent_contract.schemas import ProjectDirInfo
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
     statistics as backchannel_statistics,

@@ -12,7 +12,7 @@ from pydantic_ai.usage import RunUsage
 from agent.deps import TurnDeps
 from agent.results_analyst import results_agent
 from agent.run_tools import analyse_results
-from agent.schemas import ExecConfig, ProjectDirInfo
+from agent_contract.schemas import ExecConfig, ProjectDirInfo
 from tests.helpers.agent import tool_names
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"

@@ -32,8 +32,8 @@ from agent.bundle_tools import submit_bundle_impl
 from agent.check_tools import check_artifacts_impl
 from agent.deps import TurnDeps
 from agent.policy_tools import prefetch_policy
-from agent.schemas import KnowledgeConfig, ProjectDirInfo
 from agent.workdir import get_run_status_impl
+from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import create_session_dir

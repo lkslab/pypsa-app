@@ -20,7 +20,7 @@ from agent.project_dir import safe_write_path as _safe_write_path
 from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
 from runner.percall.files import open_verified as _open_verified
 from runner.percall.models import ExecConfig
-from runner.snakemake_args import SnakemakeArgsError, parse, render
+from runner.snakemake_args import SnakemakeArgsError, parse_client_args, render
 
 
 def _exec_result(result: ExecResult) -> dict[str, Any]:
@@ -105,7 +105,7 @@ async def snakemake_impl(
     ``extra_args`` is validated on both paths, but only a dry run renders it.
     """
     try:
-        parsed = parse(extra_args)
+        parsed = parse_client_args(extra_args)
     except SnakemakeArgsError as e:
         return {"error": str(e)}
     if not execute:

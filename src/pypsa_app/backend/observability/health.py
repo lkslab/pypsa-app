@@ -155,24 +155,26 @@ def _agent_runtime_check(runtime: str, image_digest: str | None) -> Check:
 
 
 async def _check_agent(settings: Settings) -> Check:
-    """The assistant's exec spawner: skipped where there is none to ask,
-    `unconfined` (not unhealthy) when it honestly reports running unsafely,
-    `unhealthy` when its runtime disagrees with this process's setting. The
-    boot-time `verify_agent_runtime` skips that comparison while the agent is
-    still coming up, so this is where a misconfigured pair surfaces afterwards.
+    """The assistant's exec spawner: skipped on a server without the
+    assistant configured, `unconfined` (not unhealthy) when it honestly
+    reports running unsafely, `unhealthy` when its runtime disagrees with
+    this process's setting. The boot-time `verify_agent_runtime` skips that
+    comparison while the agent is still coming up, so this is where a
+    misconfigured pair surfaces afterwards.
     """
-    if settings.is_local or not settings.agent_enabled:
+    if not settings.is_local and not settings.agent_enabled:
         return _SKIPPED
 
-    probe = await probe_agent(settings)
+    probe = await probe_agent()
     if not probe.reachable:
         return _unhealthy("agent service unreachable")
     if probe.health is None:
         return _unhealthy("agent service health payload is not understood")
-    if probe.health.runtime != settings.agent_exec_runtime:
+    expected = settings.resolved_agent_exec_runtime
+    if probe.health.runtime != expected:
         return _unhealthy(
             f"agent reports runtime {probe.health.runtime}, "
-            f"AGENT_EXEC_RUNTIME={settings.agent_exec_runtime}"
+            f"AGENT_EXEC_RUNTIME={expected}"
         )
 
     return _agent_runtime_check(probe.health.runtime, probe.health.image_digest)

@@ -90,8 +90,11 @@ async def dry_run(
 
     extra_args are extra snakemake CLI args. Repeated --set-resources,
     --set-threads, --set-scatter, --set-resource-scopes and --config merge
-    per key, the last value per key wins. --unlock and --delete-all-output
-    are refused.
+    per key, the last value per key wins. Destructive or state-faking flags
+    (--unlock, --delete-*-output, --cleanup-*, --touch, --dry-run/-n,
+    --directory) are refused everywhere. --profile, --workflow-profile,
+    --executor, --configfile and --logger are set by the app and refused
+    too; pass a config file through configfile.
     """
     return await snakemake_impl(
         ctx.deps.turn, targets, configfile, extra_args, execute=False

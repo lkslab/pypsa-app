@@ -20,9 +20,9 @@ from agent.context import TREE
 from agent.figure_tools import attach_chart_impl, attach_figure_impl
 from agent.prompt import agent_text
 from agent.results_analyst import RESULTS_INSTRUCTIONS
-from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
 from agent.workdir import show_assumptions_impl
+from agent_contract.schemas import ExecConfig, ProjectDirInfo
 from runner.percall.executor import LocalExecutor
 from tests.helpers.agent import tool_names
 

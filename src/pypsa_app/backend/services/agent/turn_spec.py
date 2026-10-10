@@ -5,7 +5,7 @@ three thin callers) can build from a session alone, with no I/O beyond the
 one DB transaction that inserts the prompt/assistant row pair. ``build_turn_request``
 adds what the spec still lacks -- the resolved model and API key, a freshly
 minted turn token, the app's own base URL, the exec and knowledge blocks --
-and returns the typed ``agent.contract.TurnRequest`` the agent service's wire
+and returns the typed ``agent_contract.schemas.TurnRequest`` the agent service's wire
 contract defines. This module is a leaf. It must not import ``monitors``,
 ``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``,
 since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
@@ -19,10 +19,10 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from agent.contract import TurnRequest
+from agent_contract.schemas import TurnRequest
 from pypsa_app.backend.kernel.workdir import live_run
 from pypsa_app.backend.models import Project, User
-from pypsa_app.backend.services.agent.client import AgentServiceError
+from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.llm import (
     allowed_models,
     decision_model,

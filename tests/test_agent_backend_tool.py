@@ -7,7 +7,7 @@ import respx
 from agent.deps import TurnDeps
 from agent.loop import _turn_deps
 from agent.project_tools import add_backend_impl
-from agent.schemas import AppConfig, ModelConfig, TurnRequest
+from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 

@@ -12,11 +12,16 @@ from pydantic_ai.models.test import TestModel
 
 from agent import exec_tools, tools, workdir
 from agent.back_channel import workflow_not_ready
-from agent.errors import ErrorCode
 from agent.figure_tools import attach_figure_impl
 from agent.prompt import compose, project_instructions_text
-from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
+from agent_contract.errors import ErrorCode
+from agent_contract.schemas import (
+    ArmedMonitor,
+    ExecConfig,
+    MonitorContext,
+    ProjectDirInfo,
+)
 from runner.percall.executor import (
     ExecResult,
     LocalExecutor,
@@ -505,9 +510,20 @@ async def test_snakemake_dry_run_merges_repeated_sticky_flags(
     ]
 
 
+@pytest.mark.parametrize(
+    ("extra_args", "named"),
+    [
+        (["--unlock"], ["--unlock"]),
+        (["--touch"], ["--touch"]),
+        (["-n"], ["--dry-run"]),
+        (["--profile", "p"], ["--profile", "compute backend"]),
+        (["--configfile", "c.yaml"], ["--configfile", "run request"]),
+        (["-e", "slurm"], ["--executor", "compute backend"]),
+    ],
+)
 @pytest.mark.parametrize("execute", [False, True])
-async def test_snakemake_refuses_denied_flag_before_any_side_effect(
-    deps: TurnDeps, *, execute: bool
+async def test_snakemake_refuses_listed_flag_before_any_side_effect(
+    deps: TurnDeps, extra_args: list[str], named: list[str], *, execute: bool
 ) -> None:
     rec = RecordingExecutor()
     deps.executor = rec
@@ -515,10 +531,11 @@ async def test_snakemake_refuses_denied_flag_before_any_side_effect(
         route = router.post(RUNS_BACKCHANNEL)
 
         result = await exec_tools.snakemake_impl(
-            deps, extra_args=["--unlock"], execute=execute
+            deps, extra_args=extra_args, execute=execute
         )
 
-    assert "--unlock" in result["error"]
+    for fragment in named:
+        assert fragment in result["error"]
     assert rec.calls == []
     assert not route.called
 

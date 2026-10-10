@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
-from agent.contract import ToolSpec
+from agent.inventory import ToolSpec
 from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,

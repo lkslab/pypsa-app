@@ -22,7 +22,6 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.back_channel import back_channel
 from agent.deps import TurnDeps
-from agent.knowledge import Model
 from agent.workdir import (
     clone_workflow_impl,
     list_networks_impl,
@@ -32,6 +31,7 @@ from agent.workdir import (
     read_file_impl,
     workflow_status_impl,
 )
+from agent_contract.knowledge import Model
 
 project_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

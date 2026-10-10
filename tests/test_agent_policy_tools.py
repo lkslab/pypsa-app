@@ -18,7 +18,7 @@ from pydantic_ai import ModelRetry
 from agent import policy_tools
 from agent.deps import TurnDeps
 from agent.registry import RegistryError
-from agent.schemas import KnowledgeConfig
+from agent_contract.schemas import KnowledgeConfig
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 

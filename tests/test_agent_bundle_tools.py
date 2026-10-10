@@ -16,7 +16,7 @@ import respx
 
 from agent import bundle_tools, tools
 from agent.deps import TurnDeps
-from agent.schemas import ProjectDirInfo
+from agent_contract.schemas import ProjectDirInfo
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 
@@ -165,7 +165,7 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
     from pydantic_ai.models.function import AgentInfo, FunctionModel
 
     from agent.loop import turn_events
-    from agent.schemas import AppConfig, ModelConfig, TurnRequest
+    from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
 
     received: list[list] = []
 

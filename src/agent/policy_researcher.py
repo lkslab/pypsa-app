@@ -25,7 +25,6 @@ from pydantic_ai.usage import RunUsage
 from agent.artifact_tools import SPECS_HEADING, read_specs
 from agent.context import TREE
 from agent.deps import TurnDeps
-from agent.knowledge import Countries, Model
 from agent.knowledge_tools import DEFAULT_MODEL, normalize_countries, render_countries
 from agent.policy_tools import (
     PolicyPrefetch,
@@ -35,6 +34,7 @@ from agent.policy_tools import (
 )
 from agent.registry import RegistryError, Table
 from agent.subagent import run_nested
+from agent_contract.knowledge import Countries, Model
 
 # The instruction text lives in the context tree, `agents/policy_researcher.md`.
 POLICY_INSTRUCTIONS = TREE.nested("policy_researcher").body

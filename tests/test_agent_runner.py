@@ -32,7 +32,7 @@ from agent.runner import (
     run_runner,
     runner_agent,
 )
-from agent.schemas import KnowledgeConfig, ProjectDirInfo, Stage
+from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo, Stage
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"

@@ -16,7 +16,8 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from agent.context import TREE
 from agent.loop import turn_events
 from agent.prompt import agent_text, study_text
-from agent.schemas import (
+from agent.tools import agent
+from agent_contract.schemas import (
     AppConfig,
     ExecConfig,
     KnowledgeConfig,
@@ -25,7 +26,6 @@ from agent.schemas import (
     Stage,
     TurnRequest,
 )
-from agent.tools import agent
 from tests.helpers.prompts import CHAT, STUDY, STUDY_CORE, STUDY_STAGES
 
 CONSULTANT = agent_text()

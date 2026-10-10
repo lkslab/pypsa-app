@@ -22,7 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session, object_session
 
 import pypsa_app.backend.api.routes.projects as projects_module
-from agent.errors import ErrorCode
+from agent_contract.errors import ErrorCode
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
