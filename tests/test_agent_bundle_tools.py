@@ -126,7 +126,7 @@ async def test_submit_bundle_surfaces_500_as_error(deps: TurnDeps) -> None:
 
     result = await bundle_tools.submit_bundle_impl(deps)
 
-    assert result == {"error": "POST /bundle/submit failed: internal error"}
+    assert result == {"error": "POST /agent/bundle/submit failed: internal error"}
 
 
 @respx.mock

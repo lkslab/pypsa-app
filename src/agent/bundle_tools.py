@@ -28,7 +28,7 @@ async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
     the freshly dispatched run, so the caller never polls it back.
     """
     try:
-        body = json_dict(await send(deps, "POST", "/bundle/submit", json={}))
+        body = json_dict(await send(deps, "POST", "/agent/bundle/submit", json={}))
     except BackChannelError as e:
         return await error_result(deps, e)
     halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")

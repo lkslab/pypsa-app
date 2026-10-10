@@ -30,7 +30,7 @@ def _fail_lines(verdict: dict[str, Any]) -> list[str]:
 async def check_artifacts_impl(deps: TurnDeps) -> dict[str, Any]:
     """Run the specs check at the session's current stage through the back-channel."""
     try:
-        response = await send(deps, "GET", "/artifacts/check")
+        response = await send(deps, "GET", "/agent/artifacts/check")
     except BackChannelError as e:
         return await error_result(deps, e)
     body = json_dict(response)

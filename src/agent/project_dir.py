@@ -160,7 +160,7 @@ async def live_run(deps: TurnDeps) -> LiveRun | None:
     A back-channel failure raises `BackChannelFailure`, so a caller guarding
     a write fails closed.
     """
-    body = json_dict(await send(deps, "GET", "/workdir/live-run"))
+    body = json_dict(await send(deps, "GET", "/agent/workdir/live-run"))
     if body.get("run_id") is None:
         return None
     return LiveRun(

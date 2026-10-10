@@ -13,7 +13,7 @@ import userEvent from "@testing-library/user-event"
 import { EditorContent } from "@tiptap/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkResponse, PlotKindsResponse, PlotRenderResponse } from "@/lib/api/client"
+import type { NetworkResponse, PlotKindsResponse, PlotRender } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
 import { stubFetch, testQueryClient, type FetchStub, type RecordedRequest } from "@/test/query-harness"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
@@ -40,7 +40,7 @@ const network = (id: string, name: string): NetworkResponse => ({
   record_missing: false,
 })
 
-function renderResponse(kind: string, networkId: string, overrides: Partial<PlotRenderResponse> = {}): PlotRenderResponse {
+function renderResponse(kind: string, networkId: string, overrides: Partial<PlotRender> = {}): PlotRender {
   return {
     kind,
     network_id: networkId,
@@ -140,7 +140,7 @@ describe("PlotNodeView", () => {
     routeNetwork("22222222-2222-2222-2222-222222222222", "Alt case")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
       const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
-      const results: Record<string, { ok: PlotRenderResponse }> = {}
+      const results: Record<string, { ok: PlotRender }> = {}
       for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
       return { results }
     })
@@ -276,7 +276,7 @@ describe("PlotNodeView", () => {
     routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
       const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
-      const results: Record<string, { ok: PlotRenderResponse }> = {}
+      const results: Record<string, { ok: PlotRender }> = {}
       for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
       return { results }
     })
@@ -303,7 +303,7 @@ describe("PlotNodeView", () => {
     routeNetwork("base-case", "Not really a network")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
       const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
-      const results: Record<string, { ok: PlotRenderResponse }> = {}
+      const results: Record<string, { ok: PlotRender }> = {}
       for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
       return { results }
     })
@@ -554,7 +554,7 @@ describe("PlotNodeView", () => {
     routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
       const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
-      const results: Record<string, { ok: PlotRenderResponse }> = {}
+      const results: Record<string, { ok: PlotRender }> = {}
       for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
       return { results }
     })
@@ -589,7 +589,7 @@ describe("PlotNodeView", () => {
     routeNetwork("22222222-2222-2222-2222-222222222222", "Alt case")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
       const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
-      const results: Record<string, { ok: PlotRenderResponse }> = {}
+      const results: Record<string, { ok: PlotRender }> = {}
       for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
       return { results }
     })

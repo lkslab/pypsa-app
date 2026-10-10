@@ -15,7 +15,6 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
     figures,
     monitors,
     networks,
-    plots,
     reports,
     runs,
     statistics,
@@ -28,7 +27,6 @@ router.include_router(reports.router)
 router.include_router(figures.router)
 router.include_router(figure_bundles.router)
 router.include_router(networks.router)
-router.include_router(plots.router)
 router.include_router(statistics.router)
 router.include_router(workflow.router)
 router.include_router(runs.router)

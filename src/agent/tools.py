@@ -37,6 +37,7 @@ from agent.back_channel import (
     BackChannelRefusal,
     back_channel,
     error_result,
+    project_path,
     send,
 )
 from agent.bundle_tools import bundle_toolset
@@ -172,7 +173,7 @@ async def list_networks(
 ) -> list[dict[str, Any]] | dict[str, Any]:
     """List the user's energy system networks with their ids and names."""
     try:
-        return json_list(await send(ctx.deps, "GET", "/networks"))
+        return json_list(await send(ctx.deps, "GET", "/agent/networks"))
     except BackChannelError as e:
         return await error_result(ctx.deps, e)
 
@@ -191,7 +192,7 @@ async def query_network(
     page draws from. network is the network's id from list_networks.
     """
     return await back_channel(
-        ctx.deps, "POST", f"/networks/{network}/query", json={"sql": sql}
+        ctx.deps, "POST", f"/agent/networks/{network}/query", json={"sql": sql}
     )
 
 
@@ -248,7 +249,7 @@ async def statistics_impl(
 ) -> dict[str, Any]:
     """Post a statistics query through the back channel, rows capped."""
     body = _statistics_body(networks, metric, options)
-    result = await back_channel(deps, "POST", "/statistics", json=body)
+    result = await back_channel(deps, "POST", "/agent/statistics", json=body)
     if "error" in result:
         return result
     return _statistics_view(result)
@@ -426,7 +427,7 @@ async def clone_workflow_impl(
         return {"error": "pass model or url, not both"}
     try:
         response = await send(
-            deps, "POST", "/workflow", json={"workflow": model or url, "ref": ref}
+            deps, "POST", "/agent/workflow", json={"workflow": model or url, "ref": ref}
         )
     except BackChannelError as e:
         if e.code == ErrorCode.WORKFLOW_READY:
@@ -452,7 +453,7 @@ async def clone_workflow_impl(
 
 async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     """List the config files that exist in the project's cloned workflow."""
-    return await back_channel(deps, "GET", "/workflow-configs")
+    return await back_channel(deps, "GET", "/agent/workflow-configs")
 
 
 async def monitor_impl(
@@ -465,7 +466,7 @@ async def monitor_impl(
         response = await send(
             deps,
             "POST",
-            "/monitors",
+            "/agent/monitors",
             json={"subject_id": subject_id, "timeout": timeout},
         )
     except BackChannelError as e:
@@ -479,9 +480,21 @@ async def promote_network_impl(
     deps: TurnDeps, path: str, run_id: str | None = None
 ) -> dict[str, Any]:
     """Promote a produced network file into a project network through the app."""
-    return await back_channel(
-        deps, "POST", "/networks/promote", json={"path": path, "run_id": run_id}
-    )
+    try:
+        response = await send(
+            deps,
+            "POST",
+            project_path(deps, "/promote"),
+            json={"path": path, "run_id": run_id},
+        )
+    except BackChannelError as e:
+        return await error_result(deps, e)
+    body = json_dict(response)
+    return {
+        "network_id": body["id"],
+        "name": body["name"] or "",
+        "rename_note": body.get("rename_note"),
+    }
 
 
 @core_toolset.tool
@@ -491,7 +504,7 @@ async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     before the session's first save.
     """
     try:
-        return await back_channel(ctx.deps, "GET", "/reports", refusals=True)
+        return await back_channel(ctx.deps, "GET", "/agent/reports", refusals=True)
     except BackChannelRefusal as e:
         if e.status == HTTPStatus.NOT_FOUND:
             return {"error": "No report yet"}
@@ -520,7 +533,7 @@ async def save_report(
         return await back_channel(
             ctx.deps,
             "POST",
-            "/reports",
+            "/agent/reports",
             json={"markdown": markdown, "updated_at": updated_at},
             refusals=True,
         )
@@ -548,7 +561,7 @@ async def edit_report(
         return await back_channel(
             ctx.deps,
             "POST",
-            "/reports/edit",
+            "/agent/reports/edit",
             json={"old_string": old_string, "new_string": new_string},
             refusals=True,
         )

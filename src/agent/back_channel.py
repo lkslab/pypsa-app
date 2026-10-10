@@ -64,13 +64,21 @@ def _detail(response: httpx.Response, body: dict[str, Any]) -> str:
     return response.text or f"request failed with status {response.status_code}"
 
 
+def project_path(deps: TurnDeps, suffix: str) -> str:
+    """`/projects/{id}{suffix}`, the public route of the turn's project."""
+    if deps.project is None:
+        msg = "no project on this turn"
+        raise BackChannelFailure(msg)
+    return f"/projects/{deps.project.project_id}{suffix}"
+
+
 async def send(deps: TurnDeps, method: str, path: str, **kw: Any) -> httpx.Response:
-    """Send one request to `/api/v1/agent{path}`, returning a 2xx response.
+    """Send one request to `/api/v1{path}`, returning a 2xx response.
 
     Raises `BackChannelFailure` on a transport error or a 5xx, and
     `BackChannelRefusal` on any other non-2xx.
     """
-    url = f"{deps.app_base_url}/api/v1/agent{path}"
+    url = f"{deps.app_base_url}/api/v1{path}"
     try:
         response = await deps.http.request(method, url, headers=headers(deps), **kw)
     except httpx.HTTPError as e:
@@ -109,7 +117,7 @@ async def error_result(deps: TurnDeps, error: BackChannelError) -> dict[str, Any
 
 
 async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
-    """The shared not-ready result, read live off GET /agent/workflow.
+    """The shared not-ready result, read live off GET /projects/{id}/workflow.
 
     `failed` names the last clone attempt's error and points back at
     clone_workflow. `cloning` with an armed clone-task monitor in
@@ -118,7 +126,7 @@ async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
     `absent` just points at clone_workflow, nothing to wait on yet.
     """
     try:
-        response = await send(deps, "GET", "/workflow")
+        response = await send(deps, "GET", project_path(deps, "/workflow"))
     except BackChannelError as e:
         return {"error": f"Could not read the workflow status: {e}"}
     body = json_dict(response)

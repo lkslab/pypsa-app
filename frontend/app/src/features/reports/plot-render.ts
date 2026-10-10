@@ -21,7 +21,7 @@
  */
 import { createContext, useContext, useRef } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { errorMessage, type PlotRenderResponse } from "@/lib/api/client"
+import { errorMessage, type PlotRender } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries/keys"
 import { MAX_BATCH_SPECS, renderPlot, renderPlotBatch } from "@/lib/api/queries/plots"
 
@@ -33,17 +33,17 @@ export interface PlotSpecInput {
 
 export interface PlotRenderState {
   status: "loading" | "ok" | "error"
-  data?: PlotRenderResponse
+  data?: PlotRender
   error?: string
 }
 
 interface QueuedSpec {
   spec: PlotSpecInput
-  resolve: (data: PlotRenderResponse) => void
+  resolve: (data: PlotRender) => void
   reject: (error: unknown) => void
 }
 
-export type BatchPlot = (spec: PlotSpecInput) => Promise<PlotRenderResponse>
+export type BatchPlot = (spec: PlotSpecInput) => Promise<PlotRender>
 
 // Loose on purpose, any UUID version, case-insensitive, this only needs to
 // keep a plainly-not-a-UUID value (a hand-typed network name, a stray label)
@@ -108,7 +108,7 @@ export function createBatcher(): BatchPlot {
   }
 
   return (spec) =>
-    new Promise<PlotRenderResponse>((resolve, reject) => {
+    new Promise<PlotRender>((resolve, reject) => {
       queue.push({ spec, resolve, reject })
       generation += 1
       armFlush(generation, QUIET_HOPS)

@@ -44,6 +44,11 @@ def _clear_plot_lru() -> None:
     return
 
 
+def _without_directive(body: dict) -> dict:
+    """A single render's body minus `directive`, which batch items do not carry."""
+    return {k: v for k, v in body.items() if k != "directive"}
+
+
 def _write_network(db: Session, tmp_path: Path) -> Network:
     project = add_project(db, add_user(db))
     record_path = tmp_path / "records" / uuid.uuid4().hex
@@ -149,7 +154,7 @@ def test_batch_of_one_is_byte_identical_to_the_single_render(
     batch = client.post("/plots/batch", json={"specs": [{"key": "a", **spec}]})
 
     assert batch.status_code == 200, batch.text
-    assert batch.json()["results"]["a"]["ok"] == single.json()
+    assert batch.json()["results"]["a"]["ok"] == _without_directive(single.json())
 
 
 def test_batch_runs_every_spec_and_matches_individual_renders(
@@ -174,7 +179,7 @@ def test_batch_runs_every_spec_and_matches_individual_renders(
             json={"kind": spec["kind"], "network_id": spec["network_id"]},
         )
         assert single.status_code == 200, single.text
-        assert results[spec["key"]]["ok"] == single.json()
+        assert results[spec["key"]]["ok"] == _without_directive(single.json())
         assert results[spec["key"]]["error"] is None
 
 

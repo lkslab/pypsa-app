@@ -35,6 +35,7 @@ from pypsa_app.backend.services.plots.base import BatchItemResult
 from pypsa_app.backend.services.plots.service import (
     ResolvedBatchSpec,
     kind_infos,
+    plot_directive,
     render_batch,
     render_plot,
 )
@@ -70,7 +71,12 @@ def post_plot_render(
     network = get_viewable_network_or_404(db, user, body.network_id, scope=scope)
 
     result = render_plot(Path(network.record_path), body.kind, body.params)
-    return to_render_response(result, body.network_id)
+    return PlotRenderResponse(
+        # dict(base), not model_dump(): the fields are already validated
+        # model instances, so this skips a redundant O(rows) re-validation.
+        **dict(to_render_response(result, body.network_id)),
+        directive=plot_directive(result["kind"], body.network_id, result["params"]),
+    )
 
 
 @router.post("/batch", dependencies=[Depends(rate_limit_expensive)])

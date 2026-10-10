@@ -24,7 +24,7 @@ artifact_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
 async def read_artifact_impl(deps: TurnDeps, name: str) -> dict[str, Any]:
     """Read a session artifact's current content through the back-channel."""
-    return await back_channel(deps, "GET", f"/artifacts/{name}")
+    return await back_channel(deps, "GET", f"/agent/artifacts/{name}")
 
 
 async def write_artifact_impl(
@@ -32,7 +32,7 @@ async def write_artifact_impl(
 ) -> dict[str, Any]:
     """Write a session artifact's content and run its referee check."""
     return await back_channel(
-        deps, "PUT", f"/artifacts/{name}", json={"content": content}
+        deps, "PUT", f"/agent/artifacts/{name}", json={"content": content}
     )
 
 
@@ -43,7 +43,7 @@ async def edit_artifact_impl(
     return await back_channel(
         deps,
         "POST",
-        f"/artifacts/{name}/edit",
+        f"/agent/artifacts/{name}/edit",
         json={"old_string": old_string, "new_string": new_string},
     )
 

@@ -633,26 +633,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/networks/promote": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Promote Agent Network
-         * @description Promote a produced network file in the session's project into a network.
-         */
-        post: operations["promote_agent_network_api_v1_agent_networks_promote_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/networks/{network_id}/query": {
         parameters: {
             query?: never;
@@ -671,50 +651,6 @@ export interface paths {
          *     let the model tell "not mine" apart from "record gone".
          */
         post: operations["query_agent_network_api_v1_agent_networks__network_id__query_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/plots/kinds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Agent Plot Kinds
-         * @description Every registered plot kind, exactly as the public discovery route lists it.
-         */
-        get: operations["list_agent_plot_kinds_api_v1_agent_plots_kinds_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/plots/render": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Render Agent Plot
-         * @description Render one chart for a network in the turn's project.
-         *
-         *     The response is what the model sees: the frame rows are the numbers it
-         *     may quote, and `directive` is the `::plot{...}` text it can paste
-         *     verbatim into a chat message or a report.
-         */
-        post: operations["render_agent_plot_api_v1_agent_plots_render_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1201,11 +1137,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get Agent Workflow
-         * @description Report the session project's workflow status.
-         */
-        get: operations["get_agent_workflow_api_v1_agent_workflow_get"];
+        get?: never;
         put?: never;
         /**
          * Create Agent Workflow Clone
@@ -3012,20 +2944,6 @@ export interface components {
             /** Ref */
             readonly ref: string;
         };
-        /** AgentNetworkPromotedResponse */
-        AgentNetworkPromotedResponse: {
-            /** Name */
-            name: string;
-            /**
-             * Network Id
-             * Format: uuid
-             */
-            network_id: string;
-            /** Ref */
-            readonly ref: string;
-            /** Rename Note */
-            rename_note?: string | null;
-        };
         /** AgentNetworkQuery */
         AgentNetworkQuery: {
             /** Sql */
@@ -3043,37 +2961,6 @@ export interface components {
             truncated: boolean;
             /** Views */
             views: string[];
-        };
-        /**
-         * AgentPlotRenderResponse
-         * @description `PlotRenderResponse` plus the `::plot{...}` directive text the agent
-         *     can quote back into a chat message or a report.
-         */
-        AgentPlotRenderResponse: {
-            /**
-             * Chart
-             * @enum {string}
-             */
-            chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
-            /** Directive */
-            directive: string;
-            frame: components["schemas"]["PlotFramePayload"];
-            frame_defaults: components["schemas"]["PlotFrameDefaults"];
-            /** Kind */
-            kind: string;
-            /**
-             * Network Id
-             * Format: uuid
-             */
-            network_id: string;
-            /** Option */
-            option: {
-                [key: string]: unknown;
-            };
-            /** Params */
-            params: {
-                [key: string]: unknown;
-            };
         };
         /**
          * AgentReportEdit
@@ -4399,7 +4286,7 @@ export interface components {
         /** PlotBatchItem */
         PlotBatchItem: {
             error?: components["schemas"]["PlotBatchError"] | null;
-            ok?: components["schemas"]["PlotRenderResponse"] | null;
+            ok?: components["schemas"]["PlotRender"] | null;
         };
         /** PlotBatchRequest */
         PlotBatchRequest: {
@@ -4521,6 +4408,34 @@ export interface components {
              */
             type: "plot";
         };
+        /**
+         * PlotRender
+         * @description One rendered chart: the shape a batch item carries.
+         */
+        PlotRender: {
+            /**
+             * Chart
+             * @enum {string}
+             */
+            chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
+            frame: components["schemas"]["PlotFramePayload"];
+            frame_defaults: components["schemas"]["PlotFrameDefaults"];
+            /** Kind */
+            kind: string;
+            /**
+             * Network Id
+             * Format: uuid
+             */
+            network_id: string;
+            /** Option */
+            option: {
+                [key: string]: unknown;
+            };
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+        };
         /** PlotRenderRequest */
         PlotRenderRequest: {
             /** Kind */
@@ -4535,13 +4450,19 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /** PlotRenderResponse */
+        /**
+         * PlotRenderResponse
+         * @description `PlotRender` plus the `::plot{...}` directive text a caller can quote
+         *     back into a chat message or a report.
+         */
         PlotRenderResponse: {
             /**
              * Chart
              * @enum {string}
              */
             chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
+            /** Directive */
+            directive: string;
             frame: components["schemas"]["PlotFramePayload"];
             frame_defaults: components["schemas"]["PlotFrameDefaults"];
             /** Kind */
@@ -6946,39 +6867,6 @@ export interface operations {
             };
         };
     };
-    promote_agent_network_api_v1_agent_networks_promote_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PromoteRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentNetworkPromotedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     query_agent_network_api_v1_agent_networks__network_id__query_post: {
         parameters: {
             query?: never;
@@ -7001,59 +6889,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentNetworkQueryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_agent_plot_kinds_api_v1_agent_plots_kinds_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlotKindsResponse"];
-                };
-            };
-        };
-    };
-    render_agent_plot_api_v1_agent_plots_render_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PlotRenderRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentPlotRenderResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7917,26 +7752,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentLiveRunResponse"];
-                };
-            };
-        };
-    };
-    get_agent_workflow_api_v1_agent_workflow_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowStatusResponse"];
                 };
             };
         };

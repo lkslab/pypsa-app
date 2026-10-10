@@ -1085,42 +1085,6 @@
     "title": "AgentNetworkListItem",
     "type": "object"
    },
-   "AgentNetworkPromotedResponse": {
-    "properties": {
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "network_id": {
-      "format": "uuid",
-      "title": "Network Id",
-      "type": "string"
-     },
-     "ref": {
-      "readOnly": true,
-      "title": "Ref",
-      "type": "string"
-     },
-     "rename_note": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Rename Note"
-     }
-    },
-    "required": [
-     "network_id",
-     "name",
-     "ref"
-    ],
-    "title": "AgentNetworkPromotedResponse",
-    "type": "object"
-   },
    "AgentNetworkQuery": {
     "properties": {
      "sql": {
@@ -1177,64 +1141,6 @@
      "views"
     ],
     "title": "AgentNetworkQueryResponse",
-    "type": "object"
-   },
-   "AgentPlotRenderResponse": {
-    "description": "`PlotRenderResponse` plus the `::plot{...}` directive text the agent\ncan quote back into a chat message or a report.",
-    "properties": {
-     "chart": {
-      "enum": [
-       "bar",
-       "horizontal_bar",
-       "stacked_bar",
-       "line",
-       "area",
-       "heatmap"
-      ],
-      "title": "Chart",
-      "type": "string"
-     },
-     "directive": {
-      "title": "Directive",
-      "type": "string"
-     },
-     "frame": {
-      "$ref": "#/components/schemas/PlotFramePayload"
-     },
-     "frame_defaults": {
-      "$ref": "#/components/schemas/PlotFrameDefaults"
-     },
-     "kind": {
-      "title": "Kind",
-      "type": "string"
-     },
-     "network_id": {
-      "format": "uuid",
-      "title": "Network Id",
-      "type": "string"
-     },
-     "option": {
-      "additionalProperties": true,
-      "title": "Option",
-      "type": "object"
-     },
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     }
-    },
-    "required": [
-     "kind",
-     "network_id",
-     "chart",
-     "params",
-     "option",
-     "frame",
-     "frame_defaults",
-     "directive"
-    ],
-    "title": "AgentPlotRenderResponse",
     "type": "object"
    },
    "AgentReportEdit": {
@@ -4802,7 +4708,7 @@
      "ok": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/PlotRenderResponse"
+        "$ref": "#/components/schemas/PlotRender"
        },
        {
         "type": "null"
@@ -5133,32 +5039,8 @@
     "title": "PlotPart",
     "type": "object"
    },
-   "PlotRenderRequest": {
-    "additionalProperties": false,
-    "properties": {
-     "kind": {
-      "title": "Kind",
-      "type": "string"
-     },
-     "network_id": {
-      "format": "uuid",
-      "title": "Network Id",
-      "type": "string"
-     },
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     }
-    },
-    "required": [
-     "kind",
-     "network_id"
-    ],
-    "title": "PlotRenderRequest",
-    "type": "object"
-   },
-   "PlotRenderResponse": {
+   "PlotRender": {
+    "description": "One rendered chart: the shape a batch item carries.",
     "properties": {
      "chart": {
       "enum": [
@@ -5206,6 +5088,89 @@
      "option",
      "frame",
      "frame_defaults"
+    ],
+    "title": "PlotRender",
+    "type": "object"
+   },
+   "PlotRenderRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "kind",
+     "network_id"
+    ],
+    "title": "PlotRenderRequest",
+    "type": "object"
+   },
+   "PlotRenderResponse": {
+    "description": "`PlotRender` plus the `::plot{...}` directive text a caller can quote\nback into a chat message or a report.",
+    "properties": {
+     "chart": {
+      "enum": [
+       "bar",
+       "horizontal_bar",
+       "stacked_bar",
+       "line",
+       "area",
+       "heatmap"
+      ],
+      "title": "Chart",
+      "type": "string"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "frame": {
+      "$ref": "#/components/schemas/PlotFramePayload"
+     },
+     "frame_defaults": {
+      "$ref": "#/components/schemas/PlotFrameDefaults"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "option": {
+      "additionalProperties": true,
+      "title": "Option",
+      "type": "object"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "kind",
+     "network_id",
+     "chart",
+     "params",
+     "option",
+     "frame",
+     "frame_defaults",
+     "directive"
     ],
     "title": "PlotRenderResponse",
     "type": "object"
@@ -10505,48 +10470,6 @@
     ]
    }
   },
-  "/api/v1/agent/networks/promote": {
-   "post": {
-    "description": "Promote a produced network file in the session's project into a network.",
-    "operationId": "promote_agent_network_api_v1_agent_networks_promote_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/PromoteRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentNetworkPromotedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Promote Agent Network",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/networks/{network_id}/query": {
    "post": {
     "description": "Run a read-only SQL query against a network's record.\n\n404, same message either way, when the network is not in the session's\nproject or its record has gone from disk - a listing mismatch should not\nlet the model tell \"not mine\" apart from \"record gone\".",
@@ -10596,70 +10519,6 @@
      }
     },
     "summary": "Query Agent Network",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/plots/kinds": {
-   "get": {
-    "description": "Every registered plot kind, exactly as the public discovery route lists it.",
-    "operationId": "list_agent_plot_kinds_api_v1_agent_plots_kinds_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PlotKindsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "List Agent Plot Kinds",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/plots/render": {
-   "post": {
-    "description": "Render one chart for a network in the turn's project.\n\nThe response is what the model sees: the frame rows are the numbers it\nmay quote, and `directive` is the `::plot{...}` text it can paste\nverbatim into a chat message or a report.",
-    "operationId": "render_agent_plot_api_v1_agent_plots_render_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/PlotRenderRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentPlotRenderResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Render Agent Plot",
     "tags": [
      "agent"
     ]
@@ -11902,26 +11761,6 @@
    }
   },
   "/api/v1/agent/workflow": {
-   "get": {
-    "description": "Report the session project's workflow status.",
-    "operationId": "get_agent_workflow_api_v1_agent_workflow_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/WorkflowStatusResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Agent Workflow",
-    "tags": [
-     "agent"
-    ]
-   },
    "post": {
     "description": "Clone the session project's workflow into its workdir in the background.",
     "operationId": "create_agent_workflow_clone_api_v1_agent_workflow_post",

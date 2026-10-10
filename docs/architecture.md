@@ -158,13 +158,12 @@ Endpoints the agent service calls with a turn token.
 - `figure_bundles.py`: Custom figure bundles, uploaded over the back channel and served by the project route (`api/routes/projects.py`) and here alike.
 - `figures.py`: Agent figure storage: session-scoped `.png`/`.svg` uploads.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
-- `networks.py`: Agent network listing, ad hoc SQL query, and promotion.
-- `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
+- `networks.py`: Agent network listing and ad hoc SQL query.
 - `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
 - `statistics.py`: Agent statistics over a turn token, the same table the public route answers.
 - `workdir.py`: Agent workdir write guard lookup.
-- `workflow.py`: Agent workflow clone and status.
+- `workflow.py`: Agent workflow clone.
 
 ### src/pypsa_app/backend/api/utils
 

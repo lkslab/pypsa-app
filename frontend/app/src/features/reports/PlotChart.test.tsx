@@ -9,7 +9,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkResponse, PlotRenderResponse } from "@/lib/api/client"
+import type { NetworkResponse, PlotRender } from "@/lib/api/client"
 import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { PlotChart } from "./PlotChart"
 import { PlotDataProvider } from "./plot-data"
@@ -33,7 +33,7 @@ const NETWORK: NetworkResponse = {
   record_missing: false,
 }
 
-const RENDER: PlotRenderResponse = {
+const RENDER: PlotRender = {
   kind: "capacity",
   network_id: NETWORK_ID,
   chart: "bar",
