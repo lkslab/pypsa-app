@@ -1,6 +1,6 @@
 """Report cell runs: `extract_cells`'s fence grammar, the sidecar carry-over
 rule, the run lifecycle (start/supersede/stop/timeout) end to end through the
-real agent app (over ASGI) and IPython driver, boot healing, and authorization.
+real agent app (over ASGI) and IPython driver, and authorization.
 """
 
 import asyncio
@@ -22,7 +22,6 @@ from pypsa_app.backend.kernel.workdir import (
     project_dir,
     read_report_outputs,
     report_outputs_path,
-    write_report_outputs,
 )
 from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
@@ -662,40 +661,6 @@ async def test_concurrent_starts_leave_exactly_one_stoppable_run(
     settled = read_report_outputs(project, report.id)
     assert settled is not None
     assert settled["run"]["state"] == "stopped"
-
-
-# ---------------------------------------------------------------------------
-# Boot healing
-# ---------------------------------------------------------------------------
-
-
-def test_mark_orphaned_report_runs_settles_a_running_sidecar(
-    db: Session, project: Project
-) -> None:
-    report = report_service.create_report(db, project, "R", _doc(PRINT_CELL))
-    write_report_outputs(
-        project,
-        report.id,
-        {
-            "run": {
-                "state": "running",
-                "started": "2024-01-01T00:00:00",
-                "finished": None,
-                "total": 1,
-                "index": 0,
-                "reason": None,
-            },
-            "cells": [],
-        },
-    )
-
-    healed = report_runs.mark_orphaned_report_runs()
-
-    assert healed >= 1
-    data = read_report_outputs(project, report.id)
-    assert data is not None
-    assert data["run"]["state"] == "error"
-    assert data["run"]["reason"] == "The app restarted while the run was active"
 
 
 # ---------------------------------------------------------------------------

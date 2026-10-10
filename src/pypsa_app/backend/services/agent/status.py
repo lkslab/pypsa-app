@@ -5,8 +5,8 @@
 second terminal path) can never rewrite a settled row. The streaming insert
 in ``turn_open.open_spec`` is the only other status write.
 
-``heal_orphaned_streaming`` is the boot-time bulk form, sound only for a
-single API process.
+``reap_stale_turns`` is the bulk form the reaper runs for turns whose owning
+instance is gone.
 """
 
 from __future__ import annotations
@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import update
 
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.claims import db_now
+from pypsa_app.backend.liveness import owner_gone
 from pypsa_app.backend.models import AgentMessage, MessageStatus, utcnow
 
 if TYPE_CHECKING:
@@ -59,24 +60,21 @@ def settle_message(
     return cast("CursorResult[Any]", result).rowcount > 0
 
 
-def heal_orphaned_streaming() -> int:
-    """Settle every streaming message to interrupted, run once at startup.
+def reap_stale_turns(db: Session) -> int:
+    """Settle streaming messages whose owning instance is gone to interrupted.
 
     A hard process death skips a turn's persist step, stranding its row at
-    streaming with its in-memory buffer gone. ``claim_deliveries`` then skips
-    that session for good, since a streaming row reads as a turn still live
-    in it. At startup no turn is live yet, so every streaming row is provably
-    orphaned and safe to settle. Returns the count healed.
-
-    Sound only for a single API process, with more than one worker a sibling
-    may be genuinely streaming, so liveness must move off the in-memory
-    buffer first.
+    streaming, and ``claim_deliveries`` then skips that session for good. A
+    guarded write the caller commits; persisted parts stay untouched. Returns
+    the count reaped.
     """
-    with new_session() as db:
-        result = db.execute(
-            update(AgentMessage)
-            .where(AgentMessage.status == MessageStatus.STREAMING)
-            .values(status=MessageStatus.INTERRUPTED, completed_at=utcnow())
+    result = db.execute(
+        update(AgentMessage)
+        .where(
+            AgentMessage.status == MessageStatus.STREAMING,
+            owner_gone(AgentMessage.owner_instance_id),
         )
-        db.commit()
-        return cast("CursorResult[Any]", result).rowcount
+        .values(status=MessageStatus.INTERRUPTED, completed_at=db_now())
+        .execution_options(synchronize_session=False)
+    )
+    return cast("CursorResult[Any]", result).rowcount

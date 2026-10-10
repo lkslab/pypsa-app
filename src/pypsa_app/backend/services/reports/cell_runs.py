@@ -33,7 +33,7 @@ from pypsa_app.backend.kernel.workdir import (
     read_report_outputs,
     write_report_outputs,
 )
-from pypsa_app.backend.liveness import current_instance_id
+from pypsa_app.backend.liveness import current_instance_id, owner_gone
 from pypsa_app.backend.models import Project, Report, utcnow
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
 from pypsa_app.backend.services import execution
@@ -53,9 +53,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The report restarted while orphaned by a hard process death, mirroring
-# `services.agent.status.heal_orphaned_streaming`'s reason text.
-_ORPHANED_REASON = "The app restarted while the run was active"
+# A run whose owning instance stopped heartbeating, settled by the reaper.
+_ORPHANED_REASON = "The app instance running this report went away"
 
 # The outer guard past the executor's own tight bound (`report_run_timeout`),
 # giving the driver process room to notice its own timeout and report it
@@ -594,50 +593,57 @@ async def clear_outputs(
         delete_report_outputs(project, report.id)
 
 
-def mark_orphaned_report_runs() -> int:
-    """Settle every sidecar stranded `running` by a crash, run once at boot,
-    mirroring `services.agent.status.heal_orphaned_streaming`. Returns the
-    count healed.
+def reap_stale_report_runs(db: Session) -> int:
+    """Settle the runs of reports whose owning instance is gone.
 
-    Sound only for a single API process: at boot no run task is live yet
-    (the registry is fresh), so a `running` sidecar is provably orphaned.
+    A sidecar still `running` becomes `error`, then the owner column is cleared
+    guarded on the stale id. The column write is the caller's to commit. An
+    unreadable or unwritable sidecar logs and keeps the column for the next
+    pass. Sidecar writes carry no fence: a live-but-blipped owner's later write
+    may still land, which the design accepts. Returns the count reaped.
     """
-    healed = 0
-    with new_session() as db:
-        reports = (
-            db.scalars(select(Report).options(joinedload(Report.project)))
-            .unique()
-            .all()
+    reports = (
+        db.scalars(
+            select(Report)
+            .options(joinedload(Report.project))
+            .where(
+                Report.run_owner_instance_id.is_not(None),
+                owner_gone(Report.run_owner_instance_id),
+            )
         )
-        for report in reports:
-            try:
-                data = read_report_outputs(report.project, report.id)
-            except OSError:
-                logger.warning(
-                    "Could not read a report's run sidecar during boot healing",
-                    extra={"report_id": str(report.id)},
-                    exc_info=True,
-                )
-                continue
-            if data is None:
-                continue
-            run = data.get("run")
-            if not isinstance(run, dict) or run.get("state") != "running":
-                continue
-            run["state"] = "error"
-            run["reason"] = _ORPHANED_REASON
-            run["finished"] = utcnow().isoformat()
-            try:
+        .unique()
+        .all()
+    )
+    reaped = 0
+    for report in reports:
+        stale = report.run_owner_instance_id
+        try:
+            data = read_report_outputs(report.project, report.id)
+            run = data.get("run") if data is not None else None
+            if (
+                data is not None
+                and isinstance(run, dict)
+                and (run.get("state") == "running")
+            ):
+                run["state"] = "error"
+                run["reason"] = _ORPHANED_REASON
+                run["finished"] = utcnow().isoformat()
                 write_report_outputs(report.project, report.id, data)
-            except OSError:
-                logger.warning(
-                    "Could not write a report's healed run sidecar",
-                    extra={"report_id": str(report.id)},
-                    exc_info=True,
-                )
-                continue
-            healed += 1
-    return healed
+        except OSError:
+            logger.warning(
+                "Could not settle a stale report run's sidecar",
+                extra={"report_id": str(report.id)},
+                exc_info=True,
+            )
+            continue
+        db.execute(
+            update(Report)
+            .where(Report.id == report.id, Report.run_owner_instance_id == stale)
+            .values(run_owner_instance_id=None, updated_at=Report.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        reaped += 1
+    return reaped
 
 
 __all__ = [
@@ -649,7 +655,7 @@ __all__ = [
     "clear_outputs",
     "extract_cells",
     "load_outputs",
-    "mark_orphaned_report_runs",
+    "reap_stale_report_runs",
     "start_run",
     "stop_run",
 ]

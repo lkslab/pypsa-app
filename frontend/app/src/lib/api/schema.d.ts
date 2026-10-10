@@ -4106,7 +4106,7 @@ export interface components {
          *
          *     STREAMING is the only open status. Every move off it goes through
          *     ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
-         *     a process restart, settled at boot.
+         *     a stopped instance, settled by the reaper.
          * @enum {string}
          */
         MessageStatus: "complete" | "streaming" | "error" | "cancelled" | "interrupted";

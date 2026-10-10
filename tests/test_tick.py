@@ -125,6 +125,7 @@ async def test_tick_runs_phases_in_order(
         calls.append("claim")
         return []
 
+    monkeypatch.setattr(tick, "reap", lambda: calls.append("reap"))
     monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
@@ -135,7 +136,32 @@ async def test_tick_runs_phases_in_order(
             interval=0, health=tick.TickHealth(), turns=TurnRegistry()
         )
 
-    assert calls == ["reconcile", "evaluate", "claim"]
+    assert calls == ["reap", "reconcile", "evaluate", "claim"]
+
+
+async def test_failed_reap_counts_once_and_later_phases_still_run(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def _reap() -> None:
+        msg = "boom-reap"
+        raise RuntimeError(msg)
+
+    async def _reconcile() -> list[PendingCallback]:
+        calls.append("reconcile")
+        return []
+
+    monkeypatch.setattr(tick, "reap", _reap)
+    monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
+    health = tick.TickHealth()
+
+    with pytest.raises(asyncio.CancelledError):
+        await tick.run_tick_loop(interval=0, health=health, turns=TurnRegistry())
+
+    assert calls == ["reconcile"]
+    assert health.consecutive_failures == 1
 
 
 async def test_tick_without_runs_still_evaluates_monitors(

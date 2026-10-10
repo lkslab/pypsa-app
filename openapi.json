@@ -4257,7 +4257,7 @@
     "type": "object"
    },
    "MessageStatus": {
-    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nSTREAMING is the only open status. Every move off it goes through\n``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by\na process restart, settled at boot.",
+    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nSTREAMING is the only open status. Every move off it goes through\n``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by\na stopped instance, settled by the reaper.",
     "enum": [
      "complete",
      "streaming",

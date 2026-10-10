@@ -58,13 +58,8 @@ from pypsa_app.backend.services.agent.local_process import (
     start_local_agent,
     stop_local_agent,
 )
-from pypsa_app.backend.services.agent.monitors import heal_half_claimed_monitors
-from pypsa_app.backend.services.agent.status import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.reports.cell_runs import (
-    ReportRunRegistry,
-    mark_orphaned_report_runs,
-)
+from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     load_configured_backends,
@@ -239,21 +234,6 @@ def _make_lifespan(
         ):
             msg = f"Rate limit storage unreachable at {settings.redis_url}"
             raise RuntimeError(msg)
-
-        # Settle turns stranded "streaming" by a crash before this process serves,
-        # so the resume sweep does not skip their sessions forever, and release
-        # monitors a crash left claimed but undelivered. Unconditional: a chat
-        # turn can be orphaned even with no run backend configured.
-        healed = heal_orphaned_streaming()
-        if healed:
-            logger.info("Healed %d orphaned streaming turn(s) to interrupted", healed)
-        released = heal_half_claimed_monitors()
-        if released:
-            logger.info("Released %d half-claimed monitor(s)", released)
-
-        healed_reports = mark_orphaned_report_runs()
-        if healed_reports:
-            logger.info("Healed %d orphaned report run(s) to error", healed_reports)
 
         heartbeat_task = _start_liveness()
         try:

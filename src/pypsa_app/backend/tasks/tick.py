@@ -1,16 +1,17 @@
-"""The periodic tick: reconcile runs, evaluate monitors, resume settled turns.
+"""The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
 
 One loop, one process-wide instance, always started by the lifespan in both
-app modes (``main.py``), runs enabled or not. Each tick runs three phases in
+app modes (``main.py``), runs enabled or not. Each tick runs four phases in
 order, each isolated in its own try/except so a failure in one never skips
-the next. Phase 1 runs ``reconcile_runs`` and fires its callbacks, skipped
+the next. Phase 0 runs the reaper, settling rows owned by stopped instances.
+Phase 1 runs ``reconcile_runs`` and fires its callbacks, skipped
 when runs are disabled. Phase 2 runs
 ``evaluate_monitors`` then ``claim_deliveries``, isolated from each other
 too, so an evaluation failure still lets this tick claim and deliver
 whatever was already settled and undelivered, this tick's or an earlier
 one's. Phase 3 runs ``start_resume_turn`` per delivery phase 2 claimed. A
 tick counts as failing, and ``TickHealth``'s counter moves, at most once per
-tick no matter how many of the four tries (three phases, the monitor one
+tick no matter how many of the five tries (four phases, the monitor one
 split in two) raised.
 
 This module, not ``services/runs/reconcile.py``, imports the agent services
@@ -37,6 +38,7 @@ from pypsa_app.backend.services.agent.monitors import (
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.runs.callback import send_async
 from pypsa_app.backend.services.runs.reconcile import reconcile_runs
+from pypsa_app.backend.tasks.reaper import reap
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -72,6 +74,19 @@ class TickHealth:
     @property
     def escalated(self) -> bool:
         return self.consecutive_failures >= _ESCALATION_THRESHOLD
+
+
+async def _reap_phase() -> Exception | None:
+    """Phase 0: settle rows owned by stopped instances.
+
+    Runs first so a reaped streaming row frees its session for this tick's
+    delivery claim.
+    """
+    try:
+        await asyncio.to_thread(reap)
+    except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
+        return exc
+    return None
 
 
 async def _reconcile_phase(track: _Track) -> Exception | None:
@@ -160,8 +175,8 @@ async def run_tick_loop(
     ``reconcile=False`` (runs disabled) skips phase 1 and keeps monitor
     delivery, which a workflow clone monitor needs without any backend.
 
-    Each of the three phases (``_reconcile_phase``, the pair making up phase
-    2, ``_resume_phase``) isolates its own exception and hands it back
+    Each of the four phases (``_reap_phase``, ``_reconcile_phase``, the pair
+    making up phase 2, ``_resume_phase``) isolates its own exception and hands it back
     instead of raising, so one phase failing never stops the next from
     running this same tick. Whichever phase(s) failed, the tick counts as one
     failure against ``health``, and the last exception seen is what
@@ -182,6 +197,7 @@ async def run_tick_loop(
         while True:
             await asyncio.sleep(interval)
 
+            reap_exc = await _reap_phase()
             reconcile_exc = await _reconcile_phase(_track) if reconcile else None
             evaluate_exc = await _evaluate_phase()
             deliveries, claim_exc = await _claim_phase()
@@ -190,7 +206,13 @@ async def run_tick_loop(
             last_exc = next(
                 (
                     exc
-                    for exc in (resume_exc, claim_exc, evaluate_exc, reconcile_exc)
+                    for exc in (
+                        resume_exc,
+                        claim_exc,
+                        evaluate_exc,
+                        reconcile_exc,
+                        reap_exc,
+                    )
                     if exc is not None
                 ),
                 None,

@@ -411,9 +411,10 @@ Background flows, their serving layer, and dispatch helpers.
 
 - `dispatch.py`: Submitting background flows and answering status polls.
 - `flows.py`: Prefect flows for long-running PyPSA operations
+- `reaper.py`: The reaper: settle rows owned by api instances that stopped heartbeating.
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
 - `serving.py`: Publishing the background flows to a Prefect serve loop.
-- `tick.py`: The periodic tick: reconcile runs, evaluate monitors, resume settled turns.
+- `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
 
 ### src/pypsa_app/backend/utils
 

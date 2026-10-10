@@ -45,7 +45,6 @@ from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent import session as session_module
-from pypsa_app.backend.services.agent import status as status_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import storage
@@ -1846,95 +1845,6 @@ def test_task_success_text_string_result_names_the_commit() -> None:
         == f"Task workflow clone ({monitor.subject_id}) finished at commit abc1234."
     )
     assert "finished. at" not in text
-
-
-# --- heal_orphaned_streaming -----------------------------------------------
-
-
-async def test_heal_orphaned_streaming_unblocks_a_deferred_delivery(
-    app: FastAPI, db: Session
-) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    session = add_session(db, user, project)
-    orphan = add_message(db, session, status="streaming")
-    run = add_run(db, project=project, status=RunStatus.COMPLETED)
-    monitor = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.RUN,
-        subject_id=run.id,
-        name=run.workflow,
-        message="watching",
-    )
-    await monitors_module.evaluate_monitors()
-
-    assert monitors_module.claim_deliveries() == []
-
-    healed = status_module.heal_orphaned_streaming()
-
-    assert healed == 1
-    db.refresh(orphan)
-    assert orphan.status == "interrupted"
-    assert orphan.completed_at is not None
-    deliveries = monitors_module.claim_deliveries()
-    assert deliveries == [Delivery(session_id=session.id, monitor_ids=[monitor.id])]
-
-
-# --- heal_half_claimed_monitors ---------------------------------------------
-
-
-async def test_heal_half_claimed_monitors_releases_only_the_stranded(
-    app: FastAPI, db: Session
-) -> None:
-    """A crash between the claim and the delivery's commit leaves a monitor
-    claimed but undelivered. The heal makes it claimable again and leaves
-    delivered and never-claimed monitors alone."""
-    user = add_user(db)
-    project = add_project(db, user)
-
-    def fired(session: AgentSession) -> AgentMonitor:
-        run = add_run(db, project=project, status=RunStatus.COMPLETED)
-        return monitors_module.arm_monitor(
-            db,
-            session=session,
-            kind=MonitorKind.RUN,
-            subject_id=run.id,
-            name=run.workflow,
-            message="watching",
-        )
-
-    stranded_session = add_session(db, user, project)
-    stranded = fired(stranded_session)
-    delivered_session = add_session(db, user, project)
-    delivered = fired(delivered_session)
-    await monitors_module.evaluate_monitors()
-    assert len(monitors_module.claim_deliveries()) == 2
-    event = add_message(db, delivered_session, role="event", status="complete")
-    db.refresh(delivered)
-    delivered.delivered_message_id = event.id
-    db.commit()
-    unclaimed_session = add_session(db, user, project)
-    unclaimed = fired(unclaimed_session)
-    # Listed pending, yet nothing will ever claim it again.
-    assert monitors_module.claim_deliveries() == []
-
-    released = monitors_module.heal_half_claimed_monitors()
-
-    assert released == 1
-    db.refresh(delivered)
-    assert delivered.delivered_at is not None
-    assert delivered.delivered_message_id == event.id
-    db.refresh(unclaimed)
-    assert unclaimed.delivered_at is None
-    pending = monitors_module.active_monitors(db, [stranded_session.id])
-    assert [m.id for m in pending[stranded_session.id]] == [stranded.id]
-    await monitors_module.evaluate_monitors()
-    claimable = {
-        d.session_id: d.monitor_ids for d in monitors_module.claim_deliveries()
-    }
-    assert claimable[stranded_session.id] == [stranded.id]
-    assert delivered_session.id not in claimable
 
 
 # --- instance ownership ------------------------------------------------------

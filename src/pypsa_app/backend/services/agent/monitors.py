@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import run_label
-from pypsa_app.backend.liveness import current_instance_id
+from pypsa_app.backend.liveness import current_instance_id, owner_gone
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -575,27 +575,25 @@ def unclaim_delivery(monitor_ids: list[uuid.UUID]) -> None:
         db.commit()
 
 
-def heal_half_claimed_monitors() -> int:
-    """Release every monitor claimed but never delivered, run once at startup.
+def reap_stale_claims(db: Session) -> int:
+    """Release monitors claimed but never delivered by an instance now gone.
 
     A crash between ``claim_deliveries`` and ``_prepare_delivery``'s commit
     leaves ``delivered_at`` set without ``delivered_message_id``, and nothing
-    claims it again. At startup no delivery is in flight, so every such row is
-    stranded. Returns the count released.
-
-    Sound only for a single API process, like ``heal_orphaned_streaming``.
+    claims it again. A guarded write the caller commits. Returns the count
+    released.
     """
-    with new_session() as db:
-        result = db.execute(
-            update(AgentMonitor)
-            .where(
-                AgentMonitor.delivered_at.is_not(None),
-                AgentMonitor.delivered_message_id.is_(None),
-            )
-            .values(delivered_at=None, claimed_by_instance_id=None)
+    result = db.execute(
+        update(AgentMonitor)
+        .where(
+            AgentMonitor.delivered_at.is_not(None),
+            AgentMonitor.delivered_message_id.is_(None),
+            owner_gone(AgentMonitor.claimed_by_instance_id),
         )
-        db.commit()
-        return cast("CursorResult[Any]", result).rowcount
+        .values(delivered_at=None, claimed_by_instance_id=None)
+        .execution_options(synchronize_session=False)
+    )
+    return cast("CursorResult[Any]", result).rowcount
 
 
 def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:
