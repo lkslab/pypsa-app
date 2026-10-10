@@ -59,8 +59,14 @@ export function AppTable<TData extends RowData>({
   const { rows } = table.getRowModel()
 
   return (
-    <div data-slot="app-table" className={cn("w-full min-w-0", className)}>
-      <div className="relative w-full overflow-auto rounded-lg border">
+    <div data-slot="app-table" className="w-full min-w-0">
+      {/* className lands on the scroll container so a caller can bound its
+          height, which is what lets the sticky header engage. tabIndex keeps
+          an overflowing table keyboard-scrollable (WCAG 2.1.1). */}
+      <div
+        tabIndex={0}
+        className={cn("relative w-full overflow-auto rounded-lg border", className)}
+      >
         <TableComponent>
           <TableHeader
             className={cn(
