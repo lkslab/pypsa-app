@@ -931,7 +931,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel
-         * @description Flag the session's streaming turn; the agent stops on its next ack.
+         * @description Flag the session's streaming turn, the agent stops on its next ack.
          */
         post: operations["cancel_api_v1_agent_sessions__session_id__cancel_post"];
         delete?: never;

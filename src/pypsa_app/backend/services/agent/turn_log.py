@@ -32,7 +32,7 @@ class TurnLog(Protocol):
     """Append-only, seq-ordered event log keyed by turn."""
 
     async def append(self, turn_id: uuid.UUID, entries: Sequence[LogEntry]) -> None:
-        """Store entries; those at or below the stored last seq are skipped."""
+        """Store entries, skipping those at or below the stored last seq."""
         ...
 
     async def read_after(self, turn_id: uuid.UUID, after: int) -> list[LogEntry]:
@@ -190,7 +190,7 @@ class RedisTurnLog:
 
 
 def build_turn_log(settings: "Settings") -> TurnLog:
-    """Redis in server mode, where `redis_url` is required; memory in local mode."""
+    """Redis in server mode, where `redis_url` is required, memory in local mode."""
     if settings.mode == "server":
         if not settings.redis_url:
             msg = "redis_url is required in server mode"

@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 # Bounds the titling that delays the final push.
 TITLE_TIMEOUT = 15.0
-# Seconds past the turn timeout the final push may still retry: inside the
+# Seconds past the turn timeout the final push may still retry, inside the
 # turn token's lifetime (timeout + 60).
 DEADLINE_SLACK = 55.0
 
@@ -137,7 +137,7 @@ class TurnJobs:
     def start(
         self, request: TurnRequest, executor: Executor | None, sink: PushSink
     ) -> bool:
-        """Launch the turn; False when its message id is already running."""
+        """Launch the turn, False when its message id is already running."""
         if request.message_id in self._jobs:
             return False
         task = asyncio.create_task(_run_job(request, executor, sink))
@@ -147,7 +147,7 @@ class TurnJobs:
 
     async def drain(self, grace: float) -> None:
         """Stop accepting turns, wait up to `grace` seconds for the running
-        ones, then cancel the rest with no terminal push: the api's reaper
+        ones, then cancel the rest with no terminal push. The api's reaper
         marks those interrupted."""
         self.draining = True
         tasks = list(self._jobs.values())

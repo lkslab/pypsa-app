@@ -120,7 +120,7 @@ def create_app(
             yield
         finally:
             # Refuse new turns, let the running ones finish within the grace,
-            # then cancel the rest with no terminal push: the api's reaper
+            # then cancel the rest with no terminal push, the api's reaper
             # marks those interrupted.
             await app.state.jobs.drain(settings.drain_grace)
             if watchdog is not None:

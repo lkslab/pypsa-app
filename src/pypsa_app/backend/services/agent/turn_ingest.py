@@ -61,7 +61,7 @@ REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
     "report-ref": ("report-ref", ("report_id", "name")),
 }
-# Event name -> the key identifying the document it points at; a repeat
+# Event name -> the key identifying the document it points at. A repeat
 # event with the same key replaces the earlier part.
 REF_KEYS = {
     "figure": "figure_id",
@@ -69,7 +69,7 @@ REF_KEYS = {
     "report-ref": "report_id",
 }
 
-# Events that close the open text part: persisting through one is safe.
+# Events that close the open text part, so persisting through one is safe.
 _BOUNDARY_EVENTS = frozenset({"tool-call", "tool-result", "change-card", *REF_PARTS})
 # Events no viewer reads, so they never enter the log.
 _UNLOGGED = frozenset({"history", "delegation-start", "delegation-end"})
@@ -236,7 +236,7 @@ def _read_state(message_id: uuid.UUID) -> _RowState | None:
 
 
 def _as_naive_utc(value: Any) -> datetime:
-    """A datetime from an ISO string or an epoch number, naive UTC; now if unusable."""
+    """A naive UTC datetime from an ISO string or epoch number, now if unusable."""
     if isinstance(value, str):
         try:
             parsed = datetime.fromisoformat(value)
@@ -389,7 +389,7 @@ def _commit_push(
 
         for entry in fresh:
             _apply_event(db, row, entry, outcome)
-        # Title is handled above; the rest of the tail waits behind it.
+        # Title is handled above, so the rest of the tail waits behind it.
         outcome.after_commit += [e for e in tail if e.event != "title"]
         outcome.after_commit.sort(key=lambda e: e.seq)
 

@@ -31,7 +31,7 @@ _GONE_STATUSES = frozenset({401, 403, 410})
 Outcome = Literal["complete", "error", "cancelled"]
 
 
-class PushGone(Exception):  # noqa: N818 a signal, not an error: stop pushing at once
+class PushGone(Exception):  # noqa: N818 a signal, not an error
     """The api refuses this turn for good (401, 403 or 410)."""
 
 
@@ -109,7 +109,7 @@ class Pusher:
         self._deadline = deadline
         self._events: list[PushEvent] = []
         # Highest seq any batch has been built with, set before the push
-        # awaits: text merges only above it, never into an in-flight event.
+        # awaits, so text merges only above it, never into an in-flight event.
         self._sent_max = 0
         self._acked = 0
         self._ready_at: float | None = None
@@ -173,7 +173,7 @@ class Pusher:
         return self._acked < len(self._events)
 
     async def _wait(self, seconds: float | None) -> bool:
-        """Wait for a wake-up; False on timeout."""
+        """Wait for a wake-up, False on timeout."""
         try:
             await asyncio.wait_for(self._wake.wait(), seconds)
         except TimeoutError:
@@ -197,7 +197,7 @@ class Pusher:
                 elif not self._has_unacked() and self._final is None:
                     if await self._wait(self._keepalive):
                         continue
-                    # idle: fall through to send an empty keepalive batch
+                    # Idle, so the empty batch goes out as a keepalive.
                 if not await self._send_one(loop):
                     self._settle(delivered=False)
                     return
@@ -218,7 +218,7 @@ class Pusher:
             self._finished.set_result(delivered)
 
     async def _send_one(self, loop: asyncio.AbstractEventLoop) -> bool:
-        """One batch, retried until acked; False when the turn is lost."""
+        """One batch, retried until acked, False when the turn is lost."""
         backoff = BACKOFF_START
         while True:
             events = self._unacked()

@@ -367,5 +367,5 @@ def cancel(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> dict[str, bool]:
-    """Flag the session's streaming turn; the agent stops on its next ack."""
+    """Flag the session's streaming turn, the agent stops on its next ack."""
     return {"cancelled": request_cancel(db, get_own_session(db, user, session_id))}

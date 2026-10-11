@@ -84,7 +84,7 @@ def apply_generated_title(
     Returns the applied (derived) title on a successful write, or ``None``
     without writing when the session is gone, the session is user-named, or
     the derived title is empty. With ``commit=False`` the caller owns the
-    transaction: a refused write is simply not made, and nothing is rolled back.
+    transaction, and a refused write is not made, so nothing is rolled back.
     """
     session = db.get(AgentSession, session_id)
     if session is None or session.title_source == TitleSource.USER:

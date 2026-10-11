@@ -547,10 +547,10 @@ class AgentMessage(Base):
     # Stamped when the row moves out of "streaming" into a terminal status.
     # Null for a row created already complete (created_at suffices there).
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
-    # Bumped by every push from the agent; a streaming row whose heartbeat goes
+    # Bumped by every push from the agent. A streaming row whose heartbeat goes
     # stale is the reaper's to interrupt. Null on a row that never streamed.
     heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
-    # Set by Stop; the next push ack tells the agent to cancel.
+    # Set by Stop, so the next push ack tells the agent to cancel.
     cancel_requested: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
@@ -558,7 +558,7 @@ class AgentMessage(Base):
     acked_seq: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )
-    # The seq of the last event folded into `parts`; the turn log holds the rest.
+    # The seq of the last event folded into `parts`, the turn log holds the rest.
     parts_seq: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )

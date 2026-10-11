@@ -11306,7 +11306,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/cancel": {
    "post": {
-    "description": "Flag the session's streaming turn; the agent stops on its next ack.",
+    "description": "Flag the session's streaming turn, the agent stops on its next ack.",
     "operationId": "cancel_api_v1_agent_sessions__session_id__cancel_post",
     "parameters": [
      {
