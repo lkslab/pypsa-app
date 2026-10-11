@@ -325,8 +325,8 @@ Barrel and import rules: one feature domain per `src/features/<domain>/`, each w
 `index.ts` barrel (named re-exports, no `export *`); cross-feature and chrome→feature imports go
 through the barrel, intra-feature imports stay relative, and dynamic `import()` keeps deep paths for
 code splitting. `.oxlintrc.json`'s `no-restricted-imports` rule enforces this at lint time (`npm run
-lint` = `oxlint --deny-warnings`, zero warnings), with overrides for tests, the vendored
-`niko-table/` subsystem, and the files that legitimately lazy-import deep feature paths. The
+lint` = `oxlint --deny-warnings`, zero warnings), with overrides for tests
+and the files that legitimately lazy-import deep feature paths. The
 README's Frontend section documents the full layout and conventions (persisted stores, dialog host,
 error surfacing); read it before larger frontend work.
 
