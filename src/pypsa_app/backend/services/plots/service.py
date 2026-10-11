@@ -3,10 +3,10 @@
 
 `render_plot` validates and normalizes `params` first, then routes the actual
 compute - which opens the record's SQL door - through `cache.cached_render`,
-so a cache hit reads only the manifest for the record's version. `render_batch` fans a list of
-resolved specs out to `render_plot`, isolating each spec's `DomainError` into
-its own result entry rather than failing the whole batch. `kind_infos` is the
-discovery payload, deriving each param field's shape straight off the kind's
+so a cache hit reads only the manifest for the record's version. `render_batch`
+fans a list of resolved specs out to `render_plot`, isolating each spec's
+`DomainError` into its own result entry rather than failing the whole batch.
+`kind_infos` is the discovery payload, deriving each param field's shape off the kind's
 own pydantic model rather than a hand-maintained manifest, so a new kind only
 has to define its model.
 """
