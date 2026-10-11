@@ -199,23 +199,23 @@ class Pusher:
                         continue
                     # idle: fall through to send an empty keepalive batch
                 if not await self._send_one(loop):
-                    self._settle(False)
+                    self._settle(delivered=False)
                     return
                 if (
                     self._final is not None
                     and self._acked >= len(self._events)
                     and self._final_sent
                 ):
-                    self._settle(True)
+                    self._settle(delivered=True)
                     return
         except BaseException:
-            self._settle(False)
+            self._settle(delivered=False)
             raise
 
-    def _settle(self, result: bool) -> None:  # noqa: FBT001 a private result setter
+    def _settle(self, *, delivered: bool) -> None:
         assert self._finished is not None  # noqa: S101 set before the task starts
         if not self._finished.done():
-            self._finished.set_result(result)
+            self._finished.set_result(delivered)
 
     async def _send_one(self, loop: asyncio.AbstractEventLoop) -> bool:
         """One batch, retried until acked; False when the turn is lost."""

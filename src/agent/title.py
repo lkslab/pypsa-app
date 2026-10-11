@@ -138,7 +138,7 @@ async def _drifted(
     return isinstance(answer, NoulAnswer) and answer.p_yes > RETITLE_THRESHOLD
 
 
-def _kept(result: str | None | BaseException, kind: str, session_id: str) -> str | None:
+def _kept(result: str | BaseException | None, kind: str, session_id: str) -> str | None:
     """One title of a concurrent pair: its value, or None after a WARNING."""
     if isinstance(result, asyncio.CancelledError):
         raise result
