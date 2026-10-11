@@ -312,6 +312,8 @@ def test_query_unknown_view_is_422_with_duckdb_message(
 
     assert r.status_code == 422
     assert "static_Nonesuch" in r.json()["detail"]
+    assert "Component views: " in r.json()["detail"]
+    assert "static_Bus" in r.json()["detail"].split("Component views: ")[1]
 
 
 def test_query_network_outside_project_is_404(

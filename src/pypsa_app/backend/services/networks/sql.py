@@ -187,6 +187,13 @@ def query_record(record_path: Path, sql: str) -> QueryResult:
         except duckdb.InterruptException as exc:
             msg = f"Query exceeded {QUERY_TIMEOUT_S} s"
             raise QueryError(msg) from exc
+        except duckdb.CatalogException as exc:
+            # Name the component views, so a guessed table name is one retry.
+            static = ", ".join(view for view in views if view.startswith("static_"))
+            msg = (
+                f"{exc}\nComponent views: {static} (SHOW TABLES lists all {len(views)})"
+            )
+            raise QueryError(msg) from exc
         except duckdb.Error as exc:
             raise QueryError(str(exc)) from exc
         finally:

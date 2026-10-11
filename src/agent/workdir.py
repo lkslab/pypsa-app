@@ -318,7 +318,12 @@ async def monitor_impl(
 
 
 async def query_network_impl(deps: TurnDeps, network: str, sql: str) -> dict[str, Any]:
-    """Run a read-only SQL SELECT against a network's record through the app."""
+    """Run a read-only SQL SELECT against a network's record through the app.
+
+    A refused query comes back as `{"error": ...}` rather than raised: a
+    model exploring the schema guesses a few view names, and a raised retry
+    past the tool's one allowed attempt would fail the whole turn.
+    """
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/networks/{network}/query",
@@ -326,10 +331,9 @@ async def query_network_impl(deps: TurnDeps, network: str, sql: str) -> dict[str
             json={"sql": sql},
         )
     except httpx.HTTPError as e:
-        msg = f"Could not query the network: {e}"
-        raise ModelRetry(msg) from e
+        return {"error": f"Could not query the network: {e}"}
     if not response.is_success:
-        raise ModelRetry(back_channel_error(response))
+        return {"error": back_channel_error(response)}
     return json_dict(response)
 
 

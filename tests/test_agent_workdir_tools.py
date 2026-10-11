@@ -1336,10 +1336,11 @@ async def test_query_network_422_returns_the_detail_as_an_error(
         return_value=refusal(422, "only SELECT/WITH/DESCRIBE/SHOW statements allowed")
     )
 
-    with pytest.raises(ModelRetry, match="only SELECT"):
-        await workdir.query_network_impl(
-            deps, network_id, "DELETE FROM static_generators"
-        )
+    result = await workdir.query_network_impl(
+        deps, network_id, "DELETE FROM static_generators"
+    )
+
+    assert "only SELECT" in result["error"]
 
 
 async def test_edit_file_replaces_unique_match(deps: TurnDeps) -> None:
