@@ -223,3 +223,13 @@ async def test_report_tools_present_when_playground_active(
     names = await tool_names(deps)
 
     assert REPORT_TOOLS <= names
+
+
+def test_a_tool_refusal_gets_a_few_retries_before_the_turn_fails() -> None:
+    """A tool without its own `retries` falls back to the agent's, so a
+    ModelRetry refusal (show_assumptions with no charted data) is corrected
+    a few times instead of failing the turn on its second raise."""
+    from agent.tools import TOOL_RETRIES, agent
+
+    assert TOOL_RETRIES >= 3
+    assert agent._max_tool_retries == TOOL_RETRIES

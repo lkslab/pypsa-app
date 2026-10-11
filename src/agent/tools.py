@@ -250,9 +250,15 @@ async def _not_halted(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bo
     return ctx.deps.halt is None
 
 
+# Tool retries per turn for a tool that names none of its own: a refusal
+# raised as ModelRetry (a chart with no data, a guessed name) gets a few
+# corrections before it fails the whole turn, not pydantic-ai's one.
+TOOL_RETRIES = 3
+
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=None,
+    retries=TOOL_RETRIES,
     toolsets=[
         *(ts.filtered(_visible(name)) for name, ts in TOOLSETS.items()),
         skill_toolset.filtered(_not_halted),
