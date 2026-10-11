@@ -407,7 +407,9 @@ def _grep_consumers(
     Ported from zygon's common.grep_consumers. Pure Python file reads, no
     shelling out and no glob-as-subprocess.
     """
-    pattern = re.compile(r"\b" + re.escape(token) + r"\b")
+    # Lookarounds, not \b: a key ending in a non-word character (`heat500+`)
+    # has no word boundary before the quote that follows it.
+    pattern = re.compile(r"(?<!\w)" + re.escape(token) + r"(?!\w)")
     hits: list[str] = []
     for rel, text in sorted((consumers or {}).items()):
         if not _is_consumer_path(rel):

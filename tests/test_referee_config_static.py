@@ -159,6 +159,23 @@ def test_key_present_but_ungrepped_fails_dead_key(model_root: Path) -> None:
     assert "dead-key" in _fail_codes(verdict)
 
 
+def test_key_ending_in_a_non_word_character_is_live(model_root: Path) -> None:
+    (model_root / "config" / "config.default.yaml").write_text(
+        "sector:\n  industry_t:\n    heat500+:\n      hydrogen: true\n"
+    )
+    (model_root / "scripts").mkdir(exist_ok=True)
+    (model_root / "scripts" / "prepare_heat.py").write_text(
+        'menu = options["industry_t"]["heat500+"]\n'
+    )
+    bundle = _bundle(
+        [_config_change("sector.industry_t.heat500+", {"hydrogen": False})]
+    )
+
+    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+
+    assert "dead-key" not in _fail_codes(verdict)
+
+
 def test_citation_to_fixture_carrier_with_covering_lever_passes(
     model_root: Path,
 ) -> None:
