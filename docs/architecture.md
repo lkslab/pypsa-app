@@ -73,7 +73,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `layers`
 - Containers: `pypsa_app.backend.services`
 - Layers, highest first:
-  1. `projects | map`
+  1. `projects | map | charts`
   2. `runs | networks | statistics`
 
 ## src/pypsa_app
@@ -295,6 +295,31 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
+
+### src/pypsa_app/backend/services/charts
+
+Charts as recipe calls, rendered to theme-neutral ECharts options.
+
+- `carriers.py`: Carrier colours and nice names as the records declare them.
+- `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
+- `recipe.py`: The recipe protocol every chart recipe satisfies.
+- `registry.py`: The recipe registry: lookup, listing and the one validated render entry point.
+- `spec.py`: The rendered chart: a theme-neutral option plus what styles it.
+
+### src/pypsa_app/backend/services/charts/compilers
+
+Compilers: tidy frames to theme-neutral ECharts options, no colours.
+
+- `axes.py`: Axes, grid, legend and tooltip shared by the cartesian compilers.
+- `bars.py`: Bar charts: one bar per x category, one series per series value.
+- `frames.py`: Frame to series plumbing shared by the compilers.
+- `lines.py`: Line and area charts over a time or category x.
+
+### src/pypsa_app/backend/services/charts/recipes
+
+Recipes: one module per chart recipe, each exposing a `RECIPE` instance.
+
+- `statistics.py`: The generic recipe: any statistics query as a bar, stacked bar, line or area.
 
 ### src/pypsa_app/backend/services/figures
 
