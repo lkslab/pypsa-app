@@ -1,6 +1,6 @@
 """Report cell runs: `extract_cells`'s fence grammar, the sidecar carry-over
 rule, the run lifecycle (start/supersede/stop/timeout) end to end through the
-real agent app (over ASGI) and IPython driver, boot healing, and authorization.
+real agent app (over ASGI) and IPython driver, and authorization.
 """
 
 import asyncio
@@ -22,8 +22,8 @@ from pypsa_app.backend.kernel.workdir import (
     project_dir,
     read_report_outputs,
     report_outputs_path,
-    write_report_outputs,
 )
+from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
 from pypsa_app.backend.services import execution
 from pypsa_app.backend.services.projects.project import delete_project_cascade
@@ -664,40 +664,6 @@ async def test_concurrent_starts_leave_exactly_one_stoppable_run(
 
 
 # ---------------------------------------------------------------------------
-# Boot healing
-# ---------------------------------------------------------------------------
-
-
-def test_mark_orphaned_report_runs_settles_a_running_sidecar(
-    db: Session, project: Project
-) -> None:
-    report = report_service.create_report(db, project, "R", _doc(PRINT_CELL))
-    write_report_outputs(
-        project,
-        report.id,
-        {
-            "run": {
-                "state": "running",
-                "started": "2024-01-01T00:00:00",
-                "finished": None,
-                "total": 1,
-                "index": 0,
-                "reason": None,
-            },
-            "cells": [],
-        },
-    )
-
-    healed = report_runs.mark_orphaned_report_runs()
-
-    assert healed >= 1
-    data = read_report_outputs(project, report.id)
-    assert data is not None
-    assert data["run"]["state"] == "error"
-    assert data["run"]["reason"] == "The app restarted while the run was active"
-
-
-# ---------------------------------------------------------------------------
 # Clear outputs / delete
 # ---------------------------------------------------------------------------
 
@@ -759,6 +725,73 @@ def test_deleting_the_report_while_a_run_is_live_cancels_it(
     assert res.status_code == 200, res.text
     assert not path.exists()
     assert client.get(f"/reports/{report['id']}").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Run owner
+# ---------------------------------------------------------------------------
+
+
+def _owner(db: Session, report_id: str) -> uuid.UUID | None:
+    db.expire_all()
+    row = db.get(Report, uuid.UUID(report_id))
+    assert row is not None
+    return row.run_owner_instance_id
+
+
+def _wait_owner_cleared(db: Session, report_id: str) -> None:
+    wait_for(
+        lambda: True if _owner(db, report_id) is None else None,
+        timeout=15,
+        message="run owner never cleared",
+    )
+
+
+def test_run_owner_is_set_while_running_and_cleared_when_done(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    report = create(client, project, markdown=_doc(LONG_SLEEP_CELL))
+    assert _owner(db, report["id"]) is None
+
+    assert client.post(f"/reports/{report['id']}/run", json={}).status_code == 202
+    assert _owner(db, report["id"]) == current_instance_id()
+    # The owner stamp is not an edit: the editor's save token stays valid.
+    assert (
+        client.get(f"/reports/{report['id']}").json()["updated_at"]
+        == (report["updated_at"])
+    )
+
+    client.post(f"/reports/{report['id']}/run/stop")
+    _wait_terminal(client, report["id"])
+    _wait_owner_cleared(db, report["id"])
+
+
+def test_run_owner_is_cleared_after_a_run_finishes_on_its_own(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    report = create(client, project, markdown=_doc(PRINT_CELL))
+    client.post(f"/reports/{report['id']}/run", json={})
+
+    outputs = _wait_terminal(client, report["id"])
+
+    assert outputs["run"]["state"] == "done"
+    _wait_owner_cleared(db, report["id"])
+
+
+def test_superseding_run_ends_up_owning_the_report(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    report = create(client, project, markdown=_doc(LONG_SLEEP_CELL))
+    client.post(f"/reports/{report['id']}/run", json={})
+
+    # The superseded task's release must land before the new stamp, never after.
+    second = client.post(f"/reports/{report['id']}/run", json={})
+
+    assert second.status_code == 202
+    assert _owner(db, report["id"]) == current_instance_id()
+
+    client.post(f"/reports/{report['id']}/run/stop")
+    _wait_owner_cleared(db, report["id"])
 
 
 # ---------------------------------------------------------------------------

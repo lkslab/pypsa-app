@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.responses import Response
 
+from pypsa_app.backend import liveness
 from pypsa_app.backend.__version__ import __description__, __version__
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes import (
@@ -57,13 +58,8 @@ from pypsa_app.backend.services.agent.local_process import (
     start_local_agent,
     stop_local_agent,
 )
-from pypsa_app.backend.services.agent.monitors import heal_half_claimed_monitors
-from pypsa_app.backend.services.agent.status import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.reports.cell_runs import (
-    ReportRunRegistry,
-    mark_orphaned_report_runs,
-)
+from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     load_configured_backends,
@@ -185,6 +181,36 @@ async def _start_agent_endpoint(app: FastAPI, settings: Settings) -> None:
         endpoint.configure(settings.agent_service_url)
 
 
+def _start_liveness() -> asyncio.Task[None]:
+    """Register this process as an instance and start its own heartbeat task."""
+    liveness.register()
+    return asyncio.create_task(liveness.run_heartbeat_loop())
+
+
+async def _stop_liveness(task: asyncio.Task[None]) -> None:
+    """Stop the heartbeat, then drop the instance row so its rows get reaped."""
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    try:
+        liveness.deregister()
+    except Exception:
+        logger.warning(
+            "Instance deregister failed, the reaper will settle it",
+            exc_info=True,
+            extra={"instance_id": str(liveness.current_instance_id())},
+        )
+
+
+async def _abort_boot(
+    app: FastAPI, settings: Settings, heartbeat_task: asyncio.Task[None]
+) -> None:
+    """Undo what a failed boot started: the heartbeat, its row, the local agent."""
+    await _stop_liveness(heartbeat_task)
+    if settings.is_local:
+        await stop_local_agent(app)
+
+
 def _make_lifespan(
     settings: Settings,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
@@ -216,21 +242,7 @@ def _make_lifespan(
             msg = f"Rate limit storage unreachable at {settings.redis_url}"
             raise RuntimeError(msg)
 
-        # Settle turns stranded "streaming" by a crash before this process serves,
-        # so the resume sweep does not skip their sessions forever, and release
-        # monitors a crash left claimed but undelivered. Unconditional: a chat
-        # turn can be orphaned even with no run backend configured.
-        healed = heal_orphaned_streaming()
-        if healed:
-            logger.info("Healed %d orphaned streaming turn(s) to interrupted", healed)
-        released = heal_half_claimed_monitors()
-        if released:
-            logger.info("Released %d half-claimed monitor(s)", released)
-
-        healed_reports = mark_orphaned_report_runs()
-        if healed_reports:
-            logger.info("Healed %d orphaned report run(s) to error", healed_reports)
-
+        heartbeat_task = _start_liveness()
         try:
             await _start_agent_endpoint(app, settings)
             await _sync_backend_registry(app, settings)
@@ -269,8 +281,7 @@ def _make_lifespan(
 
             yield
         except BaseException:
-            if settings.is_local:
-                await stop_local_agent(app)
+            await _abort_boot(app, settings, heartbeat_task)
             raise
 
         logger.info("Shutting down PyPSA Web App API")
@@ -278,6 +289,7 @@ def _make_lifespan(
             app.state.tick_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await app.state.tick_task
+        await _stop_liveness(heartbeat_task)
         if settings.is_local:
             await stop_local_agent(app)
         get_engine().dispose()

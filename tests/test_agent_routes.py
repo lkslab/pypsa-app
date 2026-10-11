@@ -2008,8 +2008,8 @@ def test_events_for_finished_turn_replays_done(agent_client, db: Session) -> Non
 def test_events_for_streaming_row_without_buffer_ends_and_leaves_the_row(
     agent_client, db: Session
 ) -> None:
-    """A streaming row with no buffer is a restart orphan the boot heal owns,
-    so the stream just ends and the row is not touched."""
+    """A streaming row with no buffer is a restart orphan the reaper owns once
+    its owner instance is gone, so the stream just ends, row untouched."""
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     orphan = AgentMessage(

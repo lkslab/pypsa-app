@@ -19,6 +19,7 @@ from typing import Any
 from agent_contract.schemas import role_config
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import has_workflow
+from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentRun,
@@ -658,6 +659,7 @@ def _persist(spec: TurnSpec, acc: _PartsAccumulator) -> None:
             db,
             spec.message_id,
             acc.status,
+            owner=current_instance_id(),
             parts={"version": 1, "parts": acc.parts},
             input_tokens=acc.input_tokens,
             output_tokens=acc.output_tokens,

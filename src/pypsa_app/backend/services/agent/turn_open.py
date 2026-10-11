@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import project_dir
+from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -98,6 +99,7 @@ def open_spec(
         role="assistant",
         parts={},
         status=MessageStatus.STREAMING,
+        owner_instance_id=current_instance_id(),
     )
     db.add_all([prompt_row, assistant_row])
     return _flush_and_assemble(db, session, prompt_row.id, prompt, message_id)
@@ -189,6 +191,7 @@ def open_regenerate_turn(
             role="assistant",
             parts={},
             status=MessageStatus.STREAMING,
+            owner_instance_id=current_instance_id(),
         )
     )
     spec = _flush_and_assemble(
@@ -203,7 +206,9 @@ OpenFn = Callable[[uuid.UUID], TurnSpec | None]
 
 def _settle_cancelled(message_id: uuid.UUID) -> None:
     with new_session() as db:
-        settle_message(db, message_id, MessageStatus.CANCELLED)
+        settle_message(
+            db, message_id, MessageStatus.CANCELLED, owner=current_instance_id()
+        )
         db.commit()
 
 
@@ -221,7 +226,7 @@ async def _start(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | None:
     if registry.cancel_requested(message_id):
         # A lost guard means the row went with its session, nothing to settle.
         # Past the commit, so a failure must not reach the caller's pre-commit
-        # cleanup. The row stays streaming for the boot heal.
+        # cleanup. The row stays streaming for the reaper.
         try:
             await asyncio.to_thread(_settle_cancelled, message_id)
         except Exception:

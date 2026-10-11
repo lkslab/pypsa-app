@@ -1,16 +1,17 @@
-"""The periodic tick: reconcile runs, evaluate monitors, resume settled turns.
+"""The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
 
 One loop, one process-wide instance, always started by the lifespan in both
-app modes (``main.py``), runs enabled or not. Each tick runs three phases in
+app modes (``main.py``), runs enabled or not. Each tick runs four phases in
 order, each isolated in its own try/except so a failure in one never skips
-the next. Phase 1 runs ``reconcile_runs`` and fires its callbacks, skipped
-when runs are disabled. Phase 2 runs
+the next. Phase 0 runs the reaper, settling rows owned by stopped instances.
+Phase 1 runs ``reconcile_runs`` then ``sweep_stuck_runs`` and fires their
+callbacks, skipped when runs are disabled. Phase 2 runs
 ``evaluate_monitors`` then ``claim_deliveries``, isolated from each other
 too, so an evaluation failure still lets this tick claim and deliver
 whatever was already settled and undelivered, this tick's or an earlier
 one's. Phase 3 runs ``start_resume_turn`` per delivery phase 2 claimed. A
 tick counts as failing, and ``TickHealth``'s counter moves, at most once per
-tick no matter how many of the four tries (three phases, the monitor one
+tick no matter how many of the five tries (four phases, the monitor one
 split in two) raised.
 
 This module, not ``services/runs/reconcile.py``, imports the agent services
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -36,7 +38,8 @@ from pypsa_app.backend.services.agent.monitors import (
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.runs.callback import send_async
-from pypsa_app.backend.services.runs.reconcile import reconcile_runs
+from pypsa_app.backend.services.runs.reconcile import reconcile_runs, sweep_stuck_runs
+from pypsa_app.backend.tasks.reaper import reap
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -56,10 +59,16 @@ logger = logging.getLogger(__name__)
 _ESCALATION_THRESHOLD = 6
 
 
+def _jittered(interval: float) -> float:
+    """``interval`` scaled by 0.8 to 1.2, so replicas do not tick in lockstep."""
+    return interval * random.uniform(0.8, 1.2)  # noqa: S311 - jitter, not security
+
+
 @dataclass
 class TickHealth:
     """The tick loop's consecutive-failure counter, owned by the lifespan.
 
+    Per process by design: it reports this process's own loop, not the fleet's.
     One instance per process, constructed by ``_make_lifespan`` and stashed
     on ``app.state.tick_health`` as well as passed into the loop.
     """
@@ -74,10 +83,20 @@ class TickHealth:
         return self.consecutive_failures >= _ESCALATION_THRESHOLD
 
 
+async def _reap_phase() -> Exception | None:
+    """Phase 0: settle rows of stopped instances, before the delivery claim."""
+    try:
+        await asyncio.to_thread(reap)
+    except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
+        return exc
+    return None
+
+
 async def _reconcile_phase(track: _Track) -> Exception | None:
-    """Phase 1: reconcile non-terminal runs, fire their callbacks."""
+    """Phase 1: reconcile non-terminal runs, then sweep, fire their callbacks."""
     try:
         callbacks = await reconcile_runs()
+        callbacks += await sweep_stuck_runs()
         for cb in callbacks:
             track(asyncio.create_task(send_async(cb)))
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
@@ -148,6 +167,37 @@ def _record_tick(health: TickHealth, last_exc: Exception | None) -> None:
     health.passes += 1
 
 
+async def tick_once(
+    health: TickHealth,
+    turns: TurnRegistry,
+    track: _Track,
+    *,
+    reconcile: bool = True,
+) -> None:
+    """One full pass of the phases, folded into ``health`` as one tick."""
+    reap_exc = await _reap_phase()
+    reconcile_exc = await _reconcile_phase(track) if reconcile else None
+    evaluate_exc = await _evaluate_phase()
+    deliveries, claim_exc = await _claim_phase()
+    resume_exc = await _resume_phase(deliveries, turns, track)
+
+    last_exc = next(
+        (
+            exc
+            for exc in (
+                resume_exc,
+                claim_exc,
+                evaluate_exc,
+                reconcile_exc,
+                reap_exc,
+            )
+            if exc is not None
+        ),
+        None,
+    )
+    _record_tick(health, last_exc)
+
+
 async def run_tick_loop(
     interval: float,
     health: TickHealth,
@@ -160,8 +210,8 @@ async def run_tick_loop(
     ``reconcile=False`` (runs disabled) skips phase 1 and keeps monitor
     delivery, which a workflow clone monitor needs without any backend.
 
-    Each of the three phases (``_reconcile_phase``, the pair making up phase
-    2, ``_resume_phase``) isolates its own exception and hands it back
+    Each of the four phases (``_reap_phase``, ``_reconcile_phase``, the pair
+    making up phase 2, ``_resume_phase``) isolates its own exception and hands it back
     instead of raising, so one phase failing never stops the next from
     running this same tick. Whichever phase(s) failed, the tick counts as one
     failure against ``health``, and the last exception seen is what
@@ -180,24 +230,10 @@ async def run_tick_loop(
 
     try:
         while True:
-            await asyncio.sleep(interval)
-
-            reconcile_exc = await _reconcile_phase(_track) if reconcile else None
-            evaluate_exc = await _evaluate_phase()
-            deliveries, claim_exc = await _claim_phase()
-            resume_exc = await _resume_phase(deliveries, turns, _track)
-
-            last_exc = next(
-                (
-                    exc
-                    for exc in (resume_exc, claim_exc, evaluate_exc, reconcile_exc)
-                    if exc is not None
-                ),
-                None,
-            )
-            _record_tick(health, last_exc)
+            await asyncio.sleep(_jittered(interval))
+            await tick_once(health, turns, _track, reconcile=reconcile)
     finally:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-__all__ = ["TickHealth", "run_tick_loop"]
+__all__ = ["TickHealth", "run_tick_loop", "tick_once"]

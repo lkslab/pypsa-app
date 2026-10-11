@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0043
+Revision ID: 0044
 Revises:
-Create Date: 2026-10-09 10:34:27.454483
+Create Date: 2026-10-10 11:07:16.656316
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0043"
+revision: str = "0044"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -61,6 +61,15 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("name"),
+    )
+    op.create_table(
+        "instances",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("started_at", sa.TIMESTAMP(), nullable=False),
+        sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=False),
+        sa.Column("hostname", sa.String(length=255), nullable=False),
+        sa.Column("pid", sa.Integer(), nullable=False),
+        sa.PrimaryKeyConstraint("id"),
     )
     op.create_table(
         "projects",
@@ -194,6 +203,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("run_owner_instance_id", sa.Uuid(), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -211,6 +221,12 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_reports_project_id"), "reports", ["project_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_reports_run_owner_instance_id"),
+        "reports",
+        ["run_owner_instance_id"],
+        unique=False,
     )
     op.create_table(
         "task_owners",
@@ -303,6 +319,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("completed_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column("owner_instance_id", sa.Uuid(), nullable=True),
         sa.ForeignKeyConstraint(
             ["prompt_id"], ["agent_messages.id"], ondelete="CASCADE"
         ),
@@ -360,6 +377,7 @@ def upgrade() -> None:
         sa.Column("early_fired_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("delivered_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("delivered_message_id", sa.Uuid(), nullable=True),
+        sa.Column("claimed_by_instance_id", sa.Uuid(), nullable=True),
         sa.ForeignKeyConstraint(
             ["session_id"], ["agent_sessions.id"], ondelete="CASCADE"
         ),
@@ -432,6 +450,7 @@ def upgrade() -> None:
         sa.Column("rulegraph", sa.JSON(), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
         sa.Column("skipped_paths", sa.JSON(), nullable=True),
+        sa.Column("next_check_at", sa.TIMESTAMP(), nullable=True),
         sa.ForeignKeyConstraint(
             ["agent_session_id"], ["agent_sessions.id"], ondelete="SET NULL"
         ),
@@ -446,6 +465,9 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"], unique=False)
     op.create_index(op.f("ix_runs_kind"), "runs", ["kind"], unique=False)
+    op.create_index(
+        op.f("ix_runs_next_check_at"), "runs", ["next_check_at"], unique=False
+    )
     op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
     op.create_table(
         "agent_runs",

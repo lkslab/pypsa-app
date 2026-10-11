@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 
 from pypsa_app.backend import runtime_settings
+from pypsa_app.backend.liveness import as_instance, current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -44,7 +45,6 @@ from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent import session as session_module
-from pypsa_app.backend.services.agent import status as status_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import storage
@@ -693,6 +693,7 @@ def test_reset_delivered_nulls_both_delivered_at_and_delivered_message_id(
     monitor.settled_at = monitors_module.utcnow()
     monitor.delivered_at = monitors_module.utcnow()
     monitor.delivered_message_id = uuid.uuid4()
+    monitor.claimed_by_instance_id = current_instance_id()
     db.commit()
 
     monitors_module.reset_delivered(db, [monitor.id])
@@ -701,6 +702,7 @@ def test_reset_delivered_nulls_both_delivered_at_and_delivered_message_id(
     db.refresh(monitor)
     assert monitor.delivered_at is None
     assert monitor.delivered_message_id is None
+    assert monitor.claimed_by_instance_id is None
 
 
 # --- claim_deliveries ----------------------------------------------------
@@ -1845,90 +1847,107 @@ def test_task_success_text_string_result_names_the_commit() -> None:
     assert "finished. at" not in text
 
 
-# --- heal_orphaned_streaming -----------------------------------------------
+# --- instance ownership ------------------------------------------------------
 
 
-async def test_heal_orphaned_streaming_unblocks_a_deferred_delivery(
-    app: FastAPI, db: Session
-) -> None:
+def _settled_monitor(db: Session) -> tuple[AgentSession, AgentMonitor]:
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
-    orphan = add_message(db, session, status="streaming")
     run = add_run(db, project=project, status=RunStatus.COMPLETED)
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
         kind=MonitorKind.RUN,
         subject_id=run.id,
-        name=run.workflow,
+        name="a.yaml",
         message="watching",
     )
-    await monitors_module.evaluate_monitors()
-
-    assert monitors_module.claim_deliveries() == []
-
-    healed = status_module.heal_orphaned_streaming()
-
-    assert healed == 1
-    db.refresh(orphan)
-    assert orphan.status == "interrupted"
-    assert orphan.completed_at is not None
-    deliveries = monitors_module.claim_deliveries()
-    assert deliveries == [Delivery(session_id=session.id, monitor_ids=[monitor.id])]
+    monitor.state = MonitorState.FIRED
+    monitor.settled_at = monitors_module.utcnow()
+    db.commit()
+    return session, monitor
 
 
-# --- heal_half_claimed_monitors ---------------------------------------------
-
-
-async def test_heal_half_claimed_monitors_releases_only_the_stranded(
+def test_open_interactive_turn_stamps_the_opening_instance(
     app: FastAPI, db: Session
 ) -> None:
-    """A crash between the claim and the delivery's commit leaves a monitor
-    claimed but undelivered. The heal makes it claimable again and leaves
-    delivered and never-claimed monitors alone."""
+    _make_ready(db)
     user = add_user(db)
     project = add_project(db, user)
+    session = add_session(db, user, project)
+    opener = uuid.uuid4()
 
-    def fired(session: AgentSession) -> AgentMonitor:
-        run = add_run(db, project=project, status=RunStatus.COMPLETED)
-        return monitors_module.arm_monitor(
-            db,
-            session=session,
-            kind=MonitorKind.RUN,
-            subject_id=run.id,
-            name=run.workflow,
-            message="watching",
-        )
+    with as_instance(opener):
+        spec = open_interactive_turn(db, session, "hi", uuid.uuid4())
 
-    stranded_session = add_session(db, user, project)
-    stranded = fired(stranded_session)
-    delivered_session = add_session(db, user, project)
-    delivered = fired(delivered_session)
-    await monitors_module.evaluate_monitors()
-    assert len(monitors_module.claim_deliveries()) == 2
-    event = add_message(db, delivered_session, role="event", status="complete")
-    db.refresh(delivered)
-    delivered.delivered_message_id = event.id
+    row = db.get(AgentMessage, spec.message_id)
+    assert row is not None
+    assert row.owner_instance_id == opener
+
+
+def test_claim_delivered_stamps_the_claiming_instance(
+    app: FastAPI, db: Session
+) -> None:
+    _, monitor = _settled_monitor(db)
+
+    assert monitors_module._claim_delivered(db, monitor.id, monitors_module.utcnow())
     db.commit()
-    unclaimed_session = add_session(db, user, project)
-    unclaimed = fired(unclaimed_session)
-    # Listed pending, yet nothing will ever claim it again.
-    assert monitors_module.claim_deliveries() == []
 
-    released = monitors_module.heal_half_claimed_monitors()
+    db.refresh(monitor)
+    assert monitor.claimed_by_instance_id == current_instance_id()
 
-    assert released == 1
-    db.refresh(delivered)
-    assert delivered.delivered_at is not None
-    assert delivered.delivered_message_id == event.id
-    db.refresh(unclaimed)
-    assert unclaimed.delivered_at is None
-    pending = monitors_module.active_monitors(db, [stranded_session.id])
-    assert [m.id for m in pending[stranded_session.id]] == [stranded.id]
-    await monitors_module.evaluate_monitors()
-    claimable = {
-        d.session_id: d.monitor_ids for d in monitors_module.claim_deliveries()
-    }
-    assert claimable[stranded_session.id] == [stranded.id]
-    assert delivered_session.id not in claimable
+
+def test_reset_delivered_from_another_instance_leaves_the_claim(
+    app: FastAPI, db: Session
+) -> None:
+    _, monitor = _settled_monitor(db)
+    owner_a = uuid.uuid4()
+    with as_instance(owner_a):
+        monitors_module._claim_delivered(db, monitor.id, monitors_module.utcnow())
+    db.commit()
+
+    with as_instance(uuid.uuid4()):
+        monitors_module.reset_delivered(db, [monitor.id])
+    db.commit()
+
+    db.refresh(monitor)
+    assert monitor.delivered_at is not None
+    assert monitor.claimed_by_instance_id == owner_a
+
+    with as_instance(owner_a):
+        monitors_module.reset_delivered(db, [monitor.id])
+    db.commit()
+
+    db.refresh(monitor)
+    assert monitor.delivered_at is None
+    assert monitor.claimed_by_instance_id is None
+
+
+async def test_delivery_whose_claim_was_reset_opens_no_turn(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(app, monkeypatch)
+    session, monitor = _settled_monitor(db)
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+
+    # A reaper released the claim, and another instance took it, before the
+    # delivery got to stamp its event row.
+    other = uuid.uuid4()
+    db.expire_all()
+    monitor.delivered_at = None
+    monitor.claimed_by_instance_id = None
+    db.commit()
+    with as_instance(other):
+        monitors_module._claim_delivered(db, monitor.id, monitors_module.utcnow())
+        db.commit()
+
+    await resume_module.start_resume_turn(deliveries[0], app.state.turns)
+
+    assert calls == []
+    db.expire_all()
+    assert db.query(AgentMessage).filter_by(session_id=session.id).count() == 0
+    db.refresh(monitor)
+    assert monitor.claimed_by_instance_id == other
+    assert monitor.delivered_message_id is None

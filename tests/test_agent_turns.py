@@ -25,6 +25,7 @@ from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import project_dir
+from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -195,7 +196,11 @@ def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessag
     db.add(session)
     db.flush()
     msg = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
+        session_id=session.id,
+        role="assistant",
+        parts={},
+        status="streaming",
+        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -232,7 +237,11 @@ def seed_first_exchange_session(
         )
     )
     msg = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
+        session_id=session.id,
+        role="assistant",
+        parts={},
+        status="streaming",
+        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -1073,7 +1082,11 @@ async def test_run_turn_persists_message(
     db.add(session)
     db.flush()
     msg = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
+        session_id=session.id,
+        role="assistant",
+        parts={},
+        status="streaming",
+        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -1941,7 +1954,11 @@ async def test_editing_turn_snapshots_tree_and_emits_change_card(
     db.add(session)
     db.flush()
     msg = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
+        session_id=session.id,
+        role="assistant",
+        parts={},
+        status="streaming",
+        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -1980,7 +1997,11 @@ async def test_no_change_turn_stores_tree_but_no_card(
     db.add(session)
     db.flush()
     msg = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
+        session_id=session.id,
+        role="assistant",
+        parts={},
+        status="streaming",
+        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -2012,7 +2033,11 @@ async def test_consecutive_edits_chain_from_previous_tree(
 
     def _seed_msg() -> AgentMessage:
         m = AgentMessage(
-            session_id=session.id, role="assistant", parts={}, status="streaming"
+            session_id=session.id,
+            role="assistant",
+            parts={},
+            status="streaming",
+            owner_instance_id=current_instance_id(),
         )
         db.add(m)
         db.commit()
@@ -2064,6 +2089,7 @@ async def test_regenerated_attempt_diffs_from_the_prompt_base(
             role=role,
             parts={},
             status="streaming" if role == "assistant" else "complete",
+            owner_instance_id=current_instance_id() if role == "assistant" else None,
             prompt_id=prompt.id if prompt is not None else None,
             created_at=t + timedelta(minutes=minute),
             **kw,
@@ -2134,7 +2160,11 @@ async def test_snapshot_failure_never_fails_the_turn(
     db.add(session)
     db.flush()
     msg = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
+        session_id=session.id,
+        role="assistant",
+        parts={},
+        status="streaming",
+        owner_instance_id=current_instance_id(),
     )
     db.add(msg)
     db.commit()
@@ -2494,7 +2524,11 @@ async def test_run_turn_failed_project_naming_retries_on_a_later_session(
         )
     )
     second_msg = AgentMessage(
-        session_id=second_session.id, role="assistant", parts={}, status="streaming"
+        session_id=second_session.id,
+        role="assistant",
+        parts={},
+        status="streaming",
+        owner_instance_id=current_instance_id(),
     )
     db.add(second_msg)
     db.commit()
@@ -2644,7 +2678,11 @@ async def test_run_turn_skips_titling_a_session_past_its_first_exchange(
         )
     )
     second_msg = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
+        session_id=session.id,
+        role="assistant",
+        parts={},
+        status="streaming",
+        owner_instance_id=current_instance_id(),
     )
     db.add(second_msg)
     db.commit()

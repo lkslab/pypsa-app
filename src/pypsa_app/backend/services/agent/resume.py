@@ -35,6 +35,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.monitors import (
     outcome_text,
     reset_delivered,
+    stamp_delivered,
     unclaim_delivery,
 )
 from pypsa_app.backend.services.agent.turn_open import (
@@ -153,8 +154,15 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | N
             db.commit()
             return None
 
-        for monitor in ordered:
-            monitor.delivered_message_id = event_row.id
+        if not stamp_delivered(db, [monitor.id for monitor in ordered], event_row.id):
+            # Not un-claimed: another instance may hold the monitors now.
+            logger.warning(
+                "Delivery claim was lost for session %s, dropping the turn",
+                delivery.session_id,
+                extra={"session_id": str(delivery.session_id)},
+            )
+            db.rollback()
+            return None
         db.commit()
         return spec
 

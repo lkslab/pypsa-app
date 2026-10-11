@@ -959,7 +959,8 @@ export interface paths {
          * @description SSE for one turn. Replays the buffer, or a bare done without one.
          *
          *     A live row always has a buffer, reserved before the row commits, so no
-         *     buffer means a finished turn or a restart orphan the boot heal settles.
+         *     buffer means a finished turn or a restart orphan the reaper settles once
+         *     its owner instance is gone.
          */
         get: operations["stream_events_api_v1_agent_sessions__session_id__events_get"];
         put?: never;
@@ -4103,7 +4104,7 @@ export interface components {
          *
          *     STREAMING is the only open status. Every move off it goes through
          *     ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
-         *     a process restart, settled at boot.
+         *     a stopped instance, settled by the reaper.
          * @enum {string}
          */
         MessageStatus: "complete" | "streaming" | "error" | "cancelled" | "interrupted";

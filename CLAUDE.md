@@ -309,6 +309,8 @@ exposes the country policy registry (`get_policy_coverage`, `query_policy`) as t
 coverage checked before any table query, so a study's Policy Context section cites real targets and
 rules instead of the model's memory.
 
+- **Replicas.** api replicas hold no per-process state a second replica would break. Periodic work either claims rows (`claims.claim`/`claim_due`) or takes an advisory xact lock (`try_advisory_xact_lock`). Rows the api owns in flight carry an owner instance id that the reaper fails once its heartbeat is stale. Still per-process: `TurnRegistry` and `ReportRunRegistry` until phases 2 and 3, and `TickHealth` by design. The agent is the one stateful tier, a single replica.
+
 Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per model. That file
 is the repo pin and retrieved inputs plus the result-path templates and specs rules.
 Adding a profiled model is a new YAML file. A workflow without one runs with generic bundle and referee behavior.
