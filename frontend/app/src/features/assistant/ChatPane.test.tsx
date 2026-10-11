@@ -1922,14 +1922,10 @@ describe("ChatPane live titles", () => {
     expect(ScriptedEventSource.instances[0].closed).toBe(true)
   })
 
-  it("keeps status done and surfaces no error when the stream ends after done with no title", async () => {
+  it("keeps status done and surfaces no error when done closes the stream with no title", async () => {
     ScriptedEventSource.script = [["text-delta", { delta: "Hi" }], ["done"]]
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
-    // The server closing the stream reaches the client as a payload-less
-    // error event. After `done` that is the normal end, not a reconnect.
-    act(() => ScriptedEventSource.instances[0].emit("error"))
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20))

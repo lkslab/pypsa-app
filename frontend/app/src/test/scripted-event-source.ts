@@ -6,11 +6,17 @@
  */
 export type ScriptedEvent = [type: string, data?: unknown]
 
+/** A scripted event with an explicit SSE cursor (the frame's `id:`). */
+export type ScriptedFrame = { id: number; type: string; data?: unknown }
+
 export class ScriptedEventSource {
   static instances: ScriptedEventSource[] = []
   static script: ScriptedEvent[] = []
   url: string
   closed = false
+  /** The last `id:` seen, which a real reconnect sends as `Last-Event-ID`. */
+  lastEventId = ""
+  onopen: (() => void) | null = null
   private listeners = new Map<string, ((e: MessageEvent) => void)[]>()
 
   constructor(url: string) {
@@ -36,8 +42,19 @@ export class ScriptedEventSource {
     this.closed = true
   }
 
-  emit(type: string, data?: unknown) {
+  emit(type: string, data?: unknown, id?: number) {
+    if (id !== undefined) this.lastEventId = String(id)
     const payload = data === undefined ? undefined : JSON.stringify(data)
-    for (const fn of this.listeners.get(type) ?? []) fn({ data: payload } as MessageEvent)
+    for (const fn of this.listeners.get(type) ?? [])
+      fn({ data: payload, lastEventId: this.lastEventId } as MessageEvent)
+  }
+
+  /** Simulates a transport drop followed by the browser's own reconnect:
+   * an open again, then the frames the server resumes with strictly after
+   * `lastEventId`. */
+  reconnect(frames: ScriptedFrame[]) {
+    this.onopen?.()
+    const cursor = Number(this.lastEventId || 0)
+    for (const f of frames) if (f.id > cursor) this.emit(f.type, f.data, f.id)
   }
 }
