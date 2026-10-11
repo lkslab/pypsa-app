@@ -36,6 +36,7 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import AgentSession, Project, Run, RunStatus
 from pypsa_app.backend.referee.bundle import Bundle, ConfigChange, check_bundle, fold
+from pypsa_app.backend.referee.citations import CARRIER_BOOKS
 from pypsa_app.backend.referee.config_static import check_config_static
 from pypsa_app.backend.referee.extraction import (
     check_extraction_static,
@@ -51,7 +52,6 @@ from pypsa_app.backend.services.agent.artifacts import read_artifact
 from pypsa_app.backend.services.agent.model_profile import (
     deep_set,
     effective_config,
-    profile_for,
     render_templates,
     run_targets,
     verify_pairs,
@@ -59,6 +59,11 @@ from pypsa_app.backend.services.agent.model_profile import (
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workflows.profile import (
+    GENERIC_CONFIG,
+    profile_for_url,
+    resolve_workflow,
+)
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
@@ -68,7 +73,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import ComputeBackendRow, User
-    from pypsa_app.backend.referee.bundle import ModelName
+    from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +106,7 @@ class BundleRunSpec:
     """Everything `submit_bundle` needs to dispatch, already rendered."""
 
     bundle: Bundle
-    model: ModelName
+    model: str
     config_text: str
     targets: list[str]
     verify: list[tuple[str, str]]
@@ -114,12 +119,26 @@ def _extraction_declared(bundle: Bundle) -> bool:
     return bool(newest.extraction)
 
 
+def _network_asserts_declared(bundle: Bundle, profile: WorkflowProfile | None) -> bool:
+    """Whether a folded change cites a carrier card, which `check_network_asserts`
+    would evaluate against the run's network. Without a knowledge model it
+    skips every assert, so nothing is declared then."""
+    if profile is None or profile.knowledge_model is None:
+        return False
+    return any(change.justified_by.book in CARRIER_BOOKS for _a, change in fold(bundle))
+
+
 def gate_bundle(session: AgentSession) -> Bundle:
     """Every static check a bundle must pass before it can be submitted.
 
     Raises `BundleError` joining every failing check's fail lines. Nothing is
     written or dispatched here.
     """
+    return _gate(session)[0]
+
+
+def _gate(session: AgentSession) -> tuple[Bundle, WorkflowProfile | None]:
+    """`gate_bundle`, plus the profile it resolved from the project's workflow."""
     project = session.project
     sdir = session_dir(project, session.id)
     text = read_artifact(session, "bundle.yaml")
@@ -128,6 +147,26 @@ def gate_bundle(session: AgentSession) -> Bundle:
     if bundle is None:
         raise BundleError(verdict.fail_lines())
 
+    model_id, profile = resolve_workflow(project.workflow_url)
+    if model_id is not None and model_id != bundle.model:
+        verdict.fail(
+            "model-mismatch",
+            f"bundle model '{bundle.model}' but the project's workflow is '{model_id}'",
+        )
+
+    if (
+        _extraction_declared(bundle) or _network_asserts_declared(bundle, profile)
+    ) and not any(
+        stage in _NETWORK_STAGES
+        for stage, _ in verify_pairs(profile, bundle.invocation)
+    ):
+        verdict.fail(
+            "verify-missing",
+            "the bundle declares extraction or network asserts but no solved or "
+            "prepared verify network is declared -- add verify_networks to the "
+            "invocation",
+        )
+
     verdict.merge(
         check_config_static(
             bundle,
@@ -135,6 +174,7 @@ def gate_bundle(session: AgentSession) -> Bundle:
             settings.knowledge_path,
             specs=settled_entries(read_artifact(session, "specs.yaml")),
             workflow_sha=project.workflow_sha,
+            profile=profile,
         )
     )
 
@@ -154,12 +194,12 @@ def gate_bundle(session: AgentSession) -> Bundle:
         )
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
-    verdict.merge(check_specs(sdir, "pre-bundle"))
+    verdict.merge(check_specs(sdir, "pre-bundle", profile))
 
     if verdict.failed:
         raise BundleError(verdict.fail_lines())
 
-    return bundle
+    return bundle, profile
 
 
 def build_run_spec(session: AgentSession) -> BundleRunSpec:
@@ -169,21 +209,28 @@ def build_run_spec(session: AgentSession) -> BundleRunSpec:
     means a target or verify template names a key absent from the effective
     config, not a bundle-gate failure.
     """
-    bundle = gate_bundle(session)
+    bundle, profile = _gate(session)
     project = session.project
-    profile = profile_for(bundle.model)
-    overlay = deepcopy(profile.base_config)
+    overlay: dict[str, Any] = {}
+    layout = GENERIC_CONFIG
+    run_dir_keys: tuple[str, ...] = ()
+    if profile is not None:
+        overlay = deepcopy(profile.run.base_config)
+        layout = profile.config
+        run_dir_keys = profile.run.run_dir
     for _addr, change in fold(bundle):
         if isinstance(change, ConfigChange):
             deep_set(overlay, change.payload.key, change.payload.value)
     config_text = yaml.safe_dump(overlay)
 
-    cfg = effective_config(project_dir(project), config_text)
-    targets = render_templates(run_targets(profile, bundle.invocation), cfg)
+    cfg = effective_config(project_dir(project), config_text, layout)
+    targets = render_templates(
+        run_targets(profile, bundle.invocation), cfg, run_dir_keys
+    )
     verify = [
         (stage, rendered)
         for stage, template in verify_pairs(profile, bundle.invocation)
-        for rendered in render_templates([template], cfg)
+        for rendered in render_templates([template], cfg, run_dir_keys)
     ]
     return BundleRunSpec(
         bundle=bundle,
@@ -305,9 +352,16 @@ def _pick_network(
 
     Every declared path missing on disk earns a warn. A `collected` path is
     never picked, but still counts, so `no-network` means no verify path
-    exists at all, not just no solved or prepared one.
+    exists at all, not just no solved or prepared one. An empty declaration
+    skips the post-run network checks instead.
     """
     checks = Verdict(checker="bundle-settlement")
+    if not verify:
+        checks.skip(
+            "no-network-declared",
+            "no verify network declared -- post-run network checks skipped",
+        )
+        return checks, None
     existing: dict[NetworkStage, list[str]] = {"solved": [], "prepared": []}
     any_existing = False
     for entry in verify:
@@ -348,8 +402,15 @@ def _settle_completed(
     if picked is not None:
         stage, relpath = picked
         network_path = workdir / relpath
+        profile = profile_for_url(project.workflow_url)
         checks.merge(
-            check_network_asserts(bundle, network_path, stage, settings.knowledge_path)
+            check_network_asserts(
+                bundle,
+                network_path,
+                stage,
+                settings.knowledge_path,
+                profile.knowledge_model if profile else None,
+            )
         )
         if _extraction_declared(bundle):
             if settings.agent_exec_active:

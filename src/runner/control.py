@@ -2,7 +2,8 @@
 
 One run's control directory, `<workdir>/.pypsa-app/runs/<job_id>`, holds the
 wrapper script, its pid and exit code, the console log and the events JSONL
-file, the git pin, and a copy of the logger plugin. Every path here is a pure
+file, the git pin, a copy of the logger plugin, and a copy of a configfile
+that lives elsewhere under `.pypsa-app`. Every path here is a pure
 function of `workdir` and `job_id`, no lookup, no state kept outside the
 directory itself.
 """
@@ -26,6 +27,7 @@ GIT_FILE = "git.json"
 PLUGIN_DIR = "plugin"
 HEARTBEAT_FILE = "heartbeat"
 CANCELLED_FILE = "cancelled"
+CONFIG_FILE = "config.yaml"
 
 Stream = Literal["console", "events"]
 

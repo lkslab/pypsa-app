@@ -171,6 +171,8 @@ class ShellBackend:
         except SnakemakeArgsError as exc:
             raise LaunchError(str(exc)) from exc
 
+        configfile = await self._stage_configfile(workdir, job_id, spec.configfile)
+
         await self._transport.write_file(
             str(control.control_file(workdir, job_id, control.GIT_FILE)),
             json.dumps({"sha": git_sha, "dirty": git_dirty}),
@@ -187,7 +189,7 @@ class ShellBackend:
         script = build_wrapper_script(
             pixi_path=self._config.pixi_path,
             control_dir=control_dir,
-            configfile=spec.configfile,
+            configfile=configfile,
             snakemake_args=snakemake_args,
             job_id=job_id,
             cache_dir=self._config.cache_dir,
@@ -222,6 +224,29 @@ class ShellBackend:
             raise LaunchError(msg)
 
         return await self.status(job_id, workdir), True
+
+    async def _stage_configfile(
+        self, workdir: str, job_id: str, configfile: str | None
+    ) -> str | None:
+        """The configfile the run reads, copied into its control dir when it
+        lives elsewhere under `.pypsa-app`.
+
+        A microvm run shadows `.pypsa-app` and binds back only its own control
+        dir, so a configfile anywhere else under it (a bundle run's session
+        config) would not exist inside the guest.
+        """
+        if configfile is None:
+            return None
+        path = PurePosixPath(workdir) / configfile
+        if not path.is_relative_to(PurePosixPath(workdir) / control.APP_DIR):
+            return configfile
+        text = await self._read_text(str(path))
+        if text is None:
+            msg = f"configfile not found: {configfile}"
+            raise LaunchError(msg)
+        staged = control.control_file(workdir, job_id, control.CONFIG_FILE)
+        await self._transport.write_file(str(staged), text)
+        return str(staged.relative_to(workdir))
 
     async def _check_no_live_siblings(self, job_id: str, workdir: str) -> None:
         """Refuse a new run while another job's run is still `running` here.

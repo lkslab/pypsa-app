@@ -16,7 +16,7 @@ from pypsa_app.backend.errors import DomainError, NotFoundError
 from pypsa_app.backend.kernel.workdir import has_workflow
 from pypsa_app.backend.schemas.run import ConfigDeviation, ConfigDeviationsResponse
 from pypsa_app.backend.services.projects.git import show_file
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workflows.profile import GENERIC_CONFIG, resolve_workflow
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Run
@@ -118,13 +118,20 @@ def run_config_deviations(run: Run) -> ConfigDeviationsResponse:
     if pin is None or not has_workflow(run.project):
         msg = "Project has no workflow"
         raise NotFoundError(msg)
-    default_yaml = show_file(run.project, pin, settings.workflow_default_config)
-    if default_yaml is None:
+    profile = resolve_workflow(run.project.workflow_url).profile
+    candidates = (profile.config if profile else GENERIC_CONFIG).defaults
+    found = (
+        (path, text)
+        for path in candidates
+        if (text := show_file(run.project, pin, path)) is not None
+    )
+    default_path, default_yaml = next(found, (None, None))
+    if default_path is None or default_yaml is None:
         msg = "Default config is absent at the pinned commit"
         raise NotFoundError(msg)
     return ConfigDeviationsResponse(
         base_sha=pin,
         configfile=run.configfile or "",
-        default_config_path=settings.workflow_default_config,
+        default_config_path=default_path,
         deviations=compute_deviations(default_yaml, snapshot),
     )

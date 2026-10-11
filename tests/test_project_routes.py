@@ -58,7 +58,7 @@ from pypsa_app.backend.services.projects.workflow import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import flows as flows_module
-from pypsa_app.backend.workflow_catalog import CATALOG
+from pypsa_app.backend.workflows.profile import PROFILES
 from tests.helpers.git import git, mark_checkout
 from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.networks import clashing_network_file
@@ -1236,7 +1236,7 @@ def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
             "tags": [WORKFLOW_CLONE_TAG, project_tag(project.id)],
             "project_id": str(project.id),
             "url": default_workflow_url(),
-            "ref": CATALOG["pypsa-eur"].pinned_ref,
+            "ref": PROFILES["pypsa-eur"].pinned_ref,
         }
     ]
     # Nothing lands on the row until an actual clone completes (the stub

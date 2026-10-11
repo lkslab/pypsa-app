@@ -35,6 +35,7 @@ from pypsa_app.backend.services.networks.queries import list_project_networks
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workflows.profile import resolve_workflow
 
 if TYPE_CHECKING:
     import uuid
@@ -196,6 +197,9 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
     if session is None:
         msg = "Session not found"
         raise AgentServiceError(404, msg)
+    workflow = resolve_workflow(spec.workflow_url or default_workflow_url())
+    profile = workflow.profile
+    knowledge_model = profile.knowledge_model if profile is not None else None
     return TurnRequest(
         session_id=str(spec.session_id),
         message_id=str(spec.message_id),
@@ -216,12 +220,14 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         project={
             "project_id": str(spec.project_id),
             "workflow_url": spec.workflow_url,
+            "workflow_model": (workflow.model_id if spec.workflow_url else None),
+            "profiled": spec.workflow_url is not None and profile is not None,
             "workdir": str(spec.workdir),
             "networks": project_networks_payload(db, spec.project_id),
             "live_run_id": live_run_id(db, spec.project_id),
             "stage": session_stage(db, session),
         },
-        knowledge={"root": str(settings.knowledge_path)},
+        knowledge={"root": str(settings.knowledge_path), "model": knowledge_model},
         backends=backends_payload(db, spec.user_id),
         local_mode=settings.is_local,
         timeout=float(settings.agent_turn_timeout),

@@ -267,10 +267,6 @@
       "type": "string"
      },
      "model": {
-      "enum": [
-       "pypsa-eur",
-       "pypsa-earth"
-      ],
       "title": "Model",
       "type": "string"
      },
@@ -1917,7 +1913,7 @@
     "type": "object"
    },
    "AgentWorkflowClone": {
-    "description": "Clone ``workflow`` at ``ref`` into the session project's workdir.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the app's default\nworkflow.",
+    "description": "Clone ``workflow`` at ``ref`` into the session project's workdir.\n\n``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the app's default\nworkflow.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -8694,7 +8690,7 @@
     "type": "object"
    },
    "WorkflowCloneRequest": {
-    "description": "Clone ``workflow`` at ``ref`` into a project's workdir.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) falls back to\nthe app's default workflow.",
+    "description": "Clone ``workflow`` at ``ref`` into a project's workdir.\n\n``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) falls back to\nthe app's default workflow.",
     "properties": {
      "ref": {
       "anyOf": [

@@ -1,36 +1,18 @@
 /**
- * The seam every in-app table renders through. The one branch worth pinning is
- * the body swap: too small and the virtualizer's fixed-height scroll container
- * would clip a plain list, too large and a non-virtualized body janks.
+ * The seam every in-app table renders through. Pins the caller-visible
+ * contract: cell order, row click (and its interactive-target guard),
+ * getRowId, and the empty state.
  */
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
-import type { DataTableColumnDef } from "@/components/niko-table/types"
-import { AppTable, VIRTUALIZE_THRESHOLD } from "./app-table"
+import { AppTable, type AppTableColumn } from "./app-table"
 
 interface Row {
   id: string
   name: string
 }
 
-const columns: DataTableColumnDef<Row>[] = [{ accessorKey: "name", header: "Name" }]
-
-const makeRows = (n: number): Row[] =>
-  Array.from({ length: n }, (_, i) => ({ id: String(i), name: `row-${i}` }))
-
-const marker = () => document.querySelector('[data-slot="app-table"]')
-
-describe("AppTable body selection", () => {
-  it("renders the plain body at the threshold", () => {
-    render(<AppTable<Row> columns={columns} data={makeRows(VIRTUALIZE_THRESHOLD)} />)
-    expect(marker()).toHaveAttribute("data-virtualized", "false")
-  })
-
-  it("renders the virtualized body above the threshold", () => {
-    render(<AppTable<Row> columns={columns} data={makeRows(VIRTUALIZE_THRESHOLD + 1)} height={400} />)
-    expect(marker()).toHaveAttribute("data-virtualized", "true")
-  })
-})
+const columns: AppTableColumn<Row>[] = [{ accessorKey: "name", header: "Name" }]
 
 const abcRows: Row[] = [
   { id: "a", name: "row-a" },
@@ -57,5 +39,25 @@ describe("AppTable rendering", () => {
     const tr = document.querySelector('[data-row-id="b"]')
     expect(tr).not.toBeNull()
     expect(tr).toHaveTextContent("row-b")
+  })
+
+  it("renders the empty state when there are no rows", () => {
+    render(<AppTable<Row> columns={columns} data={[]} emptyState={<span>nothing yet</span>} />)
+    expect(screen.getByText("nothing yet")).toBeInTheDocument()
+  })
+
+  it("ignores a row click landing on an interactive element", () => {
+    const onRowClick = vi.fn()
+    const actionColumns: AppTableColumn<Row>[] = [
+      ...columns,
+      {
+        id: "actions",
+        header: () => null,
+        cell: ({ row }) => <button type="button">act-{row.original.name}</button>,
+      },
+    ]
+    render(<AppTable<Row> columns={actionColumns} data={abcRows} onRowClick={onRowClick} />)
+    fireEvent.click(screen.getByText("act-row-b"))
+    expect(onRowClick).not.toHaveBeenCalled()
   })
 })

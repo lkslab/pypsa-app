@@ -9,7 +9,7 @@ from platformdirs import user_data_dir
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from pypsa_app.backend.workflow_catalog import get_entry
+from pypsa_app.backend.workflows.profile import get_profile
 from runner.settings import VmSettings
 
 logger = logging.getLogger(__name__)
@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     default_workflow: str = Field(
         default="pypsa-eur",
         description=(
-            "Workflow the agent clones when a project has none: a catalog "
+            "Workflow the agent clones when a project has none: a profiled "
             "model id or an http(s) git URL."
         ),
         json_schema_extra={"category": "Application"},
@@ -93,8 +93,8 @@ class Settings(BaseSettings):
     default_workflow_ref: str | None = Field(
         default=None,
         description=(
-            "Ref used only when default_workflow is a raw URL; a catalog id "
-            "always uses the catalog's pinned ref."
+            "Ref used only when default_workflow is a raw URL; a profiled id "
+            "always uses the profile's pinned ref."
         ),
         json_schema_extra={"category": "Application"},
     )
@@ -449,14 +449,6 @@ class Settings(BaseSettings):
             "backends.yaml under data_dir."
         ),
         json_schema_extra={"category": "Runs"},
-    )
-    workflow_default_config: str = Field(
-        default="config/config.default.yaml",
-        description=(
-            "Workflow-relative path of the stock default config used for "
-            "semantic config diffs."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
     )
 
     @property
@@ -857,7 +849,7 @@ class Settings(BaseSettings):
         # is_http_git_url (utils.validation) imports settings at module scope,
         # so calling it here would circular-import during construction.
         # Inlined with urllib.parse instead.
-        if get_entry(self.default_workflow) is not None:
+        if get_profile(self.default_workflow) is not None:
             return self
         parsed = urllib.parse.urlparse(self.default_workflow)
         if parsed.scheme in ("http", "https") and parsed.netloc:

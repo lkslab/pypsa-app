@@ -30,6 +30,7 @@ from pypsa_app.backend.services.agent.stage import (
     latest_bundle_run_id,
     session_stage,
 )
+from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -72,7 +73,7 @@ def read_artifact(session: AgentSession, name: str) -> str:
     if name == "bundle.yaml":
         msg = "bundle.yaml does not exist yet"
         raise ArtifactError(msg)
-    scaffold = specs_scaffold()
+    scaffold = specs_scaffold(effective_profile(session.project))
     path.write_text(scaffold)
     return scaffold
 
@@ -105,6 +106,7 @@ def _check_bundle(session: AgentSession, text: str) -> Verdict:
                 settings.knowledge_path,
                 specs=settled_entries(read_artifact(session, "specs.yaml")),
                 workflow_sha=session.project.workflow_sha,
+                profile=effective_profile(session.project),
             )
         )
     return verdict
@@ -128,7 +130,7 @@ def write_artifact(
         if refusal is not None:
             raise ArtifactError(refusal)
         (sdir / name).write_text(content)
-        return check_specs(sdir, stage)
+        return check_specs(sdir, stage, effective_profile(session.project))
     (sdir / name).write_text(content)
     return _check_bundle(session, content)
 
@@ -166,7 +168,11 @@ def check_artifacts(db: Session, session: AgentSession) -> AgentArtifactCheckRes
     """
     read_artifact(session, "specs.yaml")
     stage = session_stage(db, session)
-    specs = check_specs(session_dir(session.project, session.id), stage)
+    specs = check_specs(
+        session_dir(session.project, session.id),
+        stage,
+        effective_profile(session.project),
+    )
     run_prefix = (
         latest_bundle_run_id(db, session.id, (RunStatus.COMPLETED,))
         if stage == "post-oracle"

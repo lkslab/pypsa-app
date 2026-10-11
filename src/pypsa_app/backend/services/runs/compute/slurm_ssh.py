@@ -62,7 +62,7 @@ from pypsa_app.backend.services.runs.compute.ssh import (
     SSH_TRANSPORT_FAILURE_EXIT,
     SshSession,
 )
-from pypsa_app.backend.workflow_catalog import entry_for_url
+from pypsa_app.backend.workflows.profile import profile_for_url
 from runner import control
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.pixi import PIXI_RELEASE_BASE, PIXI_VERSION
@@ -270,16 +270,16 @@ class SlurmSshComputeBackend:
     def _retrieved_inputs(self, workdir: str) -> tuple[str, ...]:
         """Root-anchored rsync patterns for the workflow's retrieved inputs.
 
-        The workflow is the catalog entry `origin` resolves to. A workdir
-        with no `origin`, or one outside the catalog, has none.
+        The workflow is the profile `origin` resolves to. A workdir with no
+        `origin`, or one without a profile, has none.
         """
         result = run_git(
             ["remote", "get-url", "origin"], cwd=Path(workdir), check=False
         )
-        entry = entry_for_url(result.stdout.strip()) if result.ok else None
-        if entry is None:
+        profile = profile_for_url(result.stdout.strip()) if result.ok else None
+        if profile is None:
             return ()
-        return tuple(f"/{root}" for root in entry.retrieved_inputs)
+        return tuple(f"/{root}" for root in profile.retrieved_inputs)
 
     def _ignored_input_excludes(
         self, workdir: str, roots: tuple[str, ...], job_id: str

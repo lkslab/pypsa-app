@@ -81,7 +81,7 @@ from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
-from pypsa_app.backend.workflow_catalog import CATALOG
+from pypsa_app.backend.workflows.profile import PROFILES
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers.agent import capture_turn_specs
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
@@ -3244,7 +3244,7 @@ def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
             "tags": [WORKFLOW_CLONE_TAG, project_tag(project.id)],
             "project_id": str(project.id),
             "url": default_workflow_url(),
-            "ref": CATALOG["pypsa-eur"].pinned_ref,
+            "ref": PROFILES["pypsa-eur"].pinned_ref,
         }
     ]
     # Nothing lands on the row until an actual clone completes (the stub

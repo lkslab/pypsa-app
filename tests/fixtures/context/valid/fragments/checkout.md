@@ -1,1 +1,1 @@
-a checkout of $workflow
+a checkout of $workflow ($model)

@@ -279,7 +279,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             project=ProjectDirInfo(
                 project_id=str(project.id), workflow_url=None, workdir=str(repo)
             ),
-            knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT)),
+            knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT), model="pypsa-eur"),
         )
 
         # 1. policy coverage, then one DE regulation query for the coal row.
