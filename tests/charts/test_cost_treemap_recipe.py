@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
 import pytest
 
+from pypsa_app.backend.services.charts.recipes import cost_treemap
 from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.statistics.engine import compute_statistics
@@ -73,3 +75,38 @@ def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
 def test_params_are_empty() -> None:
     with pytest.raises(ChartRenderError):
         render_recipe("cost_treemap", {"x": 1}, [], ["n"])
+
+
+def test_revenues_panel_and_net_total_note(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "bus_carrier": ["AC", "AC", "gas", "unassigned"],
+            "carrier": ["wind", "load shedding", "gas", "export"],
+            "value": [10.0, 6.0, 4.0, -7.5],
+        }
+    )
+    monkeypatch.setattr(cost_treemap, "pair_frame", lambda *_a, **_k: (frame, "EUR"))
+    f = stats_fixtures.get("ac_dc_meshed")
+    spec = render_recipe("cost_treemap", {}, f.records, f.networks).model_dump()
+    costs, revenues = spec["option"]["series"]
+    assert (costs["name"], revenues["name"]) == ("costs", "revenues")
+
+    def total(series: dict[str, Any]) -> float:
+        return sum(c["value"] for g in series["data"] for c in g["children"])
+
+    net = float(frame["value"].sum())
+    assert total(costs) - total(revenues) == pytest.approx(net, abs=1e-12)
+    assert any("net system cost 12.5 EUR" in n for n in spec["notes"])
+
+
+def test_no_note_without_revenues(stats_fixtures: FixtureStore) -> None:
+    assert render(stats_fixtures, "storage_hvdc")["notes"] == []
+
+
+def test_several_periods_or_scenarios_are_refused(stats_fixtures: FixtureStore) -> None:
+    with pytest.raises(ChartRenderError, match="several periods"):
+        render(stats_fixtures, "multi_period")
+    with pytest.raises(ChartRenderError, match="several scenarios"):
+        render(stats_fixtures, "stochastic_network")

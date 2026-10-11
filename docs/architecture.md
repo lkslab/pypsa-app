@@ -326,7 +326,7 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 - `frames.py`: Frame to series plumbing shared by the compilers.
 - `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
 - `lines.py`: Line and area charts over a time or category x.
-- `sankey.py`: Sankeys: weighted edges between named nodes, loops broken at their weakest edge.
+- `sankey.py`: Sankeys: weighted edges between named nodes, loops ended in a `back to` leaf.
 - `treemap.py`: Treemaps: an outer group, its members inside, sized by value.
 
 ### src/pypsa_app/backend/services/charts/recipes

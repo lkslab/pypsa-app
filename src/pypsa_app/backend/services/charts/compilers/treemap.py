@@ -26,17 +26,19 @@ COSTS = "costs"
 def _panel(
     frame: pd.DataFrame, outer: str, inner: str, *, name: str, top: int, height: int
 ) -> dict[str, Any]:
-    """One treemap series: `outer` groups with `inner` leaves of `|value|`."""
+    """One treemap series: `outer` groups with `inner` leaves of `|value|`.
+
+    `frame` holds finite, non-zero values only (`treemap` filtered them).
+    """
     groups: list[dict[str, Any]] = []
     for key, part in frame.groupby(outer, sort=False):
         children = [
             {
                 "name": label(member),
-                "value": abs(value),
+                "value": abs(float(v)),
                 "colorKey": color_key(inner, label(member)),
             }
             for member, v in zip(part[inner], part["value"], strict=True)
-            if (value := number(v))
         ]
         groups.append(
             {

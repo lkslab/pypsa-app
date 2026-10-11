@@ -1,7 +1,9 @@
 """The `cost_treemap` recipe: system cost by bus carrier, then carrier.
 
 `system_cost` grouped by `[bus_carrier, carrier]`, exactly as the engine
-reports it: bus carriers outside, carriers inside.
+reports it: bus carriers outside, carriers inside. An empty or missing name is
+`unassigned` (as in the sankey). Negative values (revenues) get a panel of
+their own, and a note carries the net total.
 """
 
 from __future__ import annotations
@@ -18,9 +20,6 @@ from pypsa_app.backend.services.charts.spec import ChartSpec
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
-
-
-UNASSIGNED = "unassigned"
 
 
 class CostTreemapParams(BaseModel):
@@ -51,14 +50,20 @@ class CostTreemapRecipe:
         frame, unit = pair_frame(
             "system_cost", ("bus_carrier", "carrier"), records, network_ids
         )
-        frame = frame.replace({"": UNASSIGNED})
         drawn = treemap(frame, "bus_carrier", "carrier", unit)
+        notes: list[str] = []
+        if (frame["value"] < 0).any():
+            notes.append(
+                f"net system cost {frame['value'].sum():g}"
+                f"{' ' + unit if unit else ''}: costs minus the revenues panel"
+            )
         names = {str(v) for col in ("bus_carrier", "carrier") for v in frame[col]}
         return ChartSpec(
             recipe=self.name,
             option=drawn.option,
             height=drawn.height,
             unit=unit,
+            notes=notes,
             carriers=carrier_styles(records, names),
         )
 

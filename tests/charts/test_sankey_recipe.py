@@ -4,22 +4,29 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+import pandas as pd
 import pytest
 
+from pypsa_app.backend.services.charts import aggregate
 from pypsa_app.backend.services.charts.compilers.sankey import (
     Edge,
     break_cycles,
     find_cycle,
 )
+from pypsa_app.backend.services.charts.recipes import sankey as sankey_recipe
 from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from pypsa_app.backend.services.statistics.query import (
+    StatisticsFrame,
+    StatisticsQuery,
+)
 
 if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore
 
-FIXTURES = ["ac_dc_meshed", "storage_hvdc"]
+FIXTURES = ["ac_dc_meshed", "storage_hvdc", "model_energy"]
 
 
 def render(store: FixtureStore, fixture: str, **params: Any) -> dict[str, Any]:
@@ -27,7 +34,8 @@ def render(store: FixtureStore, fixture: str, **params: Any) -> dict[str, Any]:
     return render_recipe("sankey", params, f.records, f.networks).model_dump()
 
 
-def supply_sum(store: FixtureStore, fixture: str) -> float:
+def engine_supply(store: FixtureStore, fixture: str) -> dict[tuple[str, str], float]:
+    """The engine's positive `(carrier, bus_carrier)` rows, summed over time."""
     f = store.get(fixture)
     query = StatisticsQuery(
         metric="energy_balance",
@@ -35,8 +43,30 @@ def supply_sum(store: FixtureStore, fixture: str) -> float:
         groupby=["carrier", "bus_carrier"],
         groupby_time="sum",
     )
-    values = compute_statistics(query, f.records).frame["value"]
-    return float(values[values > 0].sum())
+    frame = compute_statistics(query, f.records).frame
+    rows = frame[frame["value"] > 0]
+    return {
+        (str(c), str(b)): float(v)
+        for c, b, v in zip(
+            rows["carrier"], rows["bus_carrier"], rows["value"], strict=True
+        )
+    }
+
+
+def drawn_supply(spec: dict[str, Any]) -> dict[tuple[str, str], float]:
+    """Links from the carrier's own node into a bus node (or its `back to` leaf)."""
+    series = spec["option"]["series"][0]
+    dimension = {n["name"]: n["colorKey"]["dimension"] for n in series["data"]}
+    drawn: dict[tuple[str, str], float] = {}
+    for link in series["links"]:
+        target = link["target"].removeprefix("back to ")
+        if (
+            link["source"] == link["colorKey"]["value"]
+            and dimension[link["target"]] == "bus_carrier"
+        ):
+            key = (link["colorKey"]["value"], target)
+            drawn[key] = drawn.get(key, 0.0) + link["value"]
+    return drawn
 
 
 def test_registered_after_attribute() -> None:
@@ -52,18 +82,12 @@ def test_supply_flows_equal_engine_supply(
     stats_fixtures: FixtureStore, fixture: str
 ) -> None:
     spec = render(stats_fixtures, fixture, threshold=0)
-    series = spec["option"]["series"][0]
-    nodes = {n["name"] for n in series["data"]}
-    # a supply edge is carrier -> bus carrier: its target is a bus carrier
-    bus_nodes = {
-        n["name"] for n in series["data"] if n["colorKey"]["dimension"] == "bus_carrier"
-    }
-    supplied = sum(
-        link["value"]
-        for link in series["links"]
-        if link["target"] in bus_nodes and link["source"] in nodes
-    )
-    assert supplied == pytest.approx(supply_sum(stats_fixtures, fixture), abs=1e-9)
+    drawn = drawn_supply(spec)
+    expected = engine_supply(stats_fixtures, fixture)
+    assert drawn.keys() == expected.keys()
+    for key, value in expected.items():
+        assert drawn[key] == pytest.approx(value, abs=1e-9)
+    assert sum(drawn.values()) == pytest.approx(sum(expected.values()), abs=1e-9)
 
 
 def test_every_item_carries_color_key_and_raw_name(
@@ -73,12 +97,13 @@ def test_every_item_carries_color_key_and_raw_name(
     series = spec["option"]["series"][0]
     assert series["type"] == "sankey"
     for node in series["data"]:
-        assert node["colorKey"]["value"] == node["name"]
+        # a node named apart from its carrier (`battery charging`) keeps the raw id
+        assert node["name"].startswith(node["colorKey"]["value"])
         assert node["colorKey"]["dimension"] in {"carrier", "bus_carrier"}
     for link in series["links"]:
         assert link["colorKey"]["dimension"] == "carrier"
         assert link["source"] in {n["name"] for n in series["data"]}
-    assert {n["name"] for n in series["data"]} >= {"wind", "AC", "battery"}
+    assert {n["name"] for n in series["data"]} >= {"wind", "AC", "battery charging"}
     assert "color" not in str(spec["option"]).lower().replace("colorkey", "")
 
 
@@ -122,7 +147,7 @@ def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
         render_recipe("sankey", {}, f.records, f.networks)
 
 
-def test_cycle_breaks_the_smallest_edge_with_a_note() -> None:
+def test_cycle_ends_in_a_back_to_leaf_and_keeps_every_flow() -> None:
     edges = [
         Edge("a", "b", 5.0, "x"),
         Edge("b", "c", 4.0, "x"),
@@ -132,7 +157,100 @@ def test_cycle_breaks_the_smallest_edge_with_a_note() -> None:
     assert find_cycle(edges) is not None
     kept, notes = break_cycles(edges)
     assert find_cycle(kept) is None
-    assert Edge("c", "a", 1.0, "y") not in kept
-    assert len(kept) == 3
+    assert Edge("c", "back to a", 1.0, "y") in kept
+    assert len(kept) == 4
+    assert sum(e.value for e in kept) == sum(e.value for e in edges)
     assert len(notes) == 1
     assert "c -> a" in notes[0]
+    assert "back to a" in notes[0]
+
+
+def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
+    rows = [
+        ("rest", "gas", "gas", 5.0),  # the fossil gas generator on the gas bus
+        ("rest", "rural heat", "rural heat", -3.0),  # a load on its own bus
+        ("storage", "battery", "battery", 2.0),
+        ("storage", "hydrogen", "AC", -1.0),
+        ("link", "oil", "oil", 4.0),  # the bus's own port
+        ("link", "boiler", "gas", -5.0),
+    ]
+    edges, raw, own_ports = sankey_recipe._edges(rows)
+    drawn = {(e.source, e.target): e.value for e in edges}
+    assert drawn == {
+        ("gas supply", "gas"): 5.0,
+        ("rural heat", "rural heat load"): 3.0,
+        ("battery discharging", "battery"): 2.0,
+        ("AC", "hydrogen charging"): 1.0,
+        ("gas", "boiler"): 5.0,
+    }
+    assert own_ports == 1
+    assert raw["gas supply"] == "gas"
+    assert raw["hydrogen charging"] == "hydrogen"
+    assert all(
+        e.carrier == raw.get(n, n)
+        for e in edges
+        for n in (e.source, e.target)
+        if n != e.carrier and n in raw
+    )
+
+
+def test_mass_bus_carriers_are_left_out_with_a_note(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        sankey_recipe,
+        "_mass_bus_carriers",
+        lambda _record: {"hydrogen-Carrier": "t_h2"},
+    )
+    spec = render(stats_fixtures, "model_energy", threshold=0)
+    series = spec["option"]["series"][0]
+    assert all("hydrogen" not in n["name"] for n in series["data"])
+    assert any(
+        "hydrogen-Carrier (t_h2)" in n and "not energy" in n for n in spec["notes"]
+    )
+
+
+def test_energy_networks_have_no_mass_bus_carriers(
+    stats_fixtures: FixtureStore,
+) -> None:
+    f = stats_fixtures.get("model_energy")
+    assert sankey_recipe._mass_bus_carriers(f.records[0]) == {}
+    assert sankey_recipe._TONNE_UNIT.match("t_co2")
+    assert sankey_recipe._TONNE_UNIT.match("Mt")
+    assert not sankey_recipe._TONNE_UNIT.match("MWh")
+    assert not sankey_recipe._TONNE_UNIT.match("MW")
+
+
+def test_empty_and_missing_names_are_one_label(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "carrier": ["", np.nan, "wind", None],
+            "bus_carrier": ["AC", "AC", "", np.nan],
+            "value": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    monkeypatch.setattr(
+        aggregate,
+        "compute_statistics",
+        lambda _q, _r: StatisticsFrame(frame, "MWh", ("carrier", "bus_carrier")),
+    )
+    f = stats_fixtures.get("ac_dc_meshed")
+    pair, _unit = aggregate.pair_frame(
+        "energy_balance", ("carrier", "bus_carrier"), f.records, f.networks
+    )
+    got = {(c, b): v for c, b, v in pair.itertuples(index=False)}
+    assert got == {
+        ("unassigned", "AC"): 3.0,
+        ("wind", "unassigned"): 3.0,
+        ("unassigned", "unassigned"): 4.0,
+    }
+    assert "nan" not in {c for c, _ in got} | {b for _, b in got}
+
+
+def test_several_periods_or_scenarios_are_refused(stats_fixtures: FixtureStore) -> None:
+    with pytest.raises(ChartRenderError, match="several periods"):
+        render(stats_fixtures, "multi_period")
+    with pytest.raises(ChartRenderError, match="several scenarios"):
+        render(stats_fixtures, "stochastic_network")

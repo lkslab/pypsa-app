@@ -1,4 +1,4 @@
-"""Sankeys: weighted edges between named nodes, loops broken at their weakest edge."""
+"""Sankeys: weighted edges between named nodes, loops ended in a `back to` leaf."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ MARGIN = 12
 _BASE_HEIGHT = 300
 _PER_NODE = 12
 _FREE_NODES = 10
+BACK_TO = "back to "
 
 
 @dataclass(frozen=True)
@@ -59,30 +60,56 @@ def find_cycle(edges: list[Edge]) -> list[Edge] | None:
 
 
 def break_cycles(edges: list[Edge]) -> tuple[list[Edge], list[str]]:
-    """`edges` without the weakest edge of every loop, and a note per edge.
+    """`edges` with every loop broken at its weakest edge, and a note per loop.
 
-    Ties go to the edge names, so a summation order never decides.
+    The weakest edge `a -> b` is redirected to a leaf `back to b`, so its flow
+    stays drawn and every total stays exact. Ties go to the edge names, so a
+    summation order never decides.
     """
     kept = list(edges)
     notes: list[str] = []
     while (cycle := find_cycle(kept)) is not None:
         weakest = min(cycle, key=lambda e: (e.value, e.source, e.target))
+        back = f"{BACK_TO}{weakest.target}"
         kept.remove(weakest)
+        twin = next(
+            (
+                e
+                for e in kept
+                if (e.source, e.target, e.carrier)
+                == (weakest.source, back, weakest.carrier)
+            ),
+            None,
+        )
+        if twin is None:
+            kept.append(Edge(weakest.source, back, weakest.value, weakest.carrier))
+        else:
+            kept[kept.index(twin)] = Edge(
+                twin.source, back, twin.value + weakest.value, twin.carrier
+            )
         notes.append(
-            f"loop broken: {weakest.source} -> {weakest.target} "
-            f"({weakest.value:g}) left out"
+            f"loop broken at {weakest.source} -> {weakest.target} "
+            f"({weakest.value:g}), drawn as {back!r}"
         )
     return kept, notes
 
 
+def _key_of(name: str, node_keys: dict[str, tuple[str, str]]) -> tuple[str, str]:
+    if name in node_keys:
+        return node_keys[name]
+    return node_keys[name.removeprefix(BACK_TO)]
+
+
 def sankey(
-    edges: list[Edge], node_dimension: dict[str, str], unit: str | None
+    edges: list[Edge], node_keys: dict[str, tuple[str, str]], unit: str | None
 ) -> tuple[Drawn, list[str]]:
     """A sankey over `edges`, with the notes for the loops it broke.
 
-    `node_dimension` names each node's colorKey dimension. Every node and link
-    carries `colorKey` and its raw id as `name`; a link's colorKey is its
-    carrier. Nodes sit in the order they first appear in the edges.
+    `node_keys` gives each node's colorKey as `(dimension, value)`; a node
+    named apart from its carrier (`gas supply`) keeps the raw id as value, and
+    a `back to X` leaf takes the key of `X`. Every node and link carries
+    `colorKey` and its name as `name`; a link's colorKey is its carrier. Nodes
+    sit in the order they first appear in the edges.
     """
     kept, notes = break_cycles(edges)
     if not kept:
@@ -94,7 +121,7 @@ def sankey(
             if name not in names:
                 names.append(name)
     data: list[dict[str, Any]] = [
-        {"name": n, "colorKey": color_key(node_dimension[n], n)} for n in names
+        {"name": n, "colorKey": color_key(*_key_of(n, node_keys))} for n in names
     ]
     links = [
         {
