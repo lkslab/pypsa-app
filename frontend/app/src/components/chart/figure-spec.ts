@@ -1,12 +1,7 @@
 /**
- * Binds an assistant-authored figure.json (option plus data kept beside it,
- * never inline) into a concrete ECharts option. The stored option is the
- * agent's words: series names and category values are carrier ids. This is
- * the one place that turns a dataset id into rows, a carrier id into its
- * colour, and an id into the display name the reader sees (legend, axis,
- * tooltip, labels) without renaming anything in the option, so the id keeps
- * driving the colour binding. Plain module, no React or DOM, so the headless
- * gallery renderer imports it as-is.
+ * Binds a stored chart spec into a concrete ECharts option: dataset rows, carrier
+ * colours and display names, with the raw ids kept in the option. No React or DOM,
+ * so the headless gallery renderer imports it.
  */
 import type { ECharts, EChartsOption } from "echarts"
 import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout"
@@ -212,12 +207,7 @@ function materialisePie(series: SeriesEntry, spec: FigureSpec) {
 }
 
 /** A short stable name for a map's content, so identical maps share one ECharts registration. */
-/**
- * ECharts wraps a label only at spaces, so a hyphenated word wider than the
- * label's width breaks mid-word ("Combined-C / ycle Gas"). Put a line break
- * after each hyphen of a word that would not fit; short names stay whole.
- * The width estimate is the usual sans-serif average of 0.55 em per glyph.
- */
+/** Breaks a hyphenated word that would not fit `width` after its hyphens, since ECharts wraps only at spaces. */
 export function breakAtHyphens(name: string, width: number | undefined, fontSize: number): string {
   if (width === undefined || !name.includes("-")) return name
   const fits = (text: string) => text.length * fontSize * 0.55 <= width
@@ -268,12 +258,7 @@ interface TooltipParams {
   data?: unknown
 }
 
-/**
- * The numbers of one point: the encoded value dimensions of a dataset row, or
- * the value itself. Under an axis-triggered tooltip the header already carries
- * the axis value, so a point on a numeric x axis (a year, a share of hours)
- * shows its y alone.
- */
+/** The numbers of one point; under an axis trigger the header already carries a numeric x. */
 function pointValues(p: TooltipParams, axisTriggered = false): unknown[] {
   const value = p.value
   if (!Array.isArray(value)) return [value]
@@ -332,15 +317,7 @@ function itemDetail(p: TooltipParams): string {
   return data && typeof data === "object" && typeof data.detail === "string" ? data.detail : ""
 }
 
-/**
- * Renders a tooltip the way ECharts' default does (a header, one marker
- * line per series), but with display names for every id and the value
- * axis unit beside the number, so ids never reach the reader. Under an axis
- * trigger a line names its series alone: the item name is the axis value the
- * header already shows (a timestamp, a category). A template the figure
- * carried ("{b}: {c} TWh ({d}%)") is honoured with the same substitutions,
- * since it names the unit the client cannot know.
- */
+/** A tooltip with display names and the value axis unit beside each number; a figure-carried template keeps its own unit. */
 function tooltipFormatter(
   template: string | undefined,
   unitFor: (p: TooltipParams) => string,
@@ -418,15 +395,7 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
   }
 }
 
-/**
- * Deep-copies the option, fills every `dataset[i]` that has an `id` and no
- * `source` from `datasets[id]`, colours every series (and named data item)
- * that carries no colour of its own, installs display-name formatters (the
- * legend, category axes, and the labels of pies, sankeys and treemaps),
- * renames the maps to content hashes for a shared ECharts registration and
- * lays the bottom legend out for `layout.width` (the chat column's when
- * unknown), growing the height by the rows it needs.
- */
+/** Binds `spec` for `style` and `layout.width`, returning the option, maps and the grown height. */
 export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureLayout = {}): BoundFigure {
   const option = structuredClone(spec.option)
   const { colorFor } = style
@@ -445,8 +414,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     dataset.source = [bound.columns, ...bound.rows]
   }
 
-  // Maps: ECharts keeps registrations for the page's lifetime with no way to
-  // drop one, so the name is the content's hash and identical maps share it.
+  // ECharts cannot drop a map registration, so identical maps share a content hash.
   const maps: Record<string, unknown> = {}
   const renamed = new Map<string, string>()
   for (const [name, geojson] of Object.entries(spec.maps ?? {})) {
@@ -533,11 +501,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     }
   }
 
-  // The unit of a point is the name of the value axis its series reads: its
-  // y axis, or its x axis when the y is categorical (horizontal bars). A
-  // point that names no series falls back to the first named value axis, y
-  // axes first so a named numeric x axis (a share of hours) is never taken
-  // for the unit.
+  // Unit is the name of the value axis the series reads, y axes first so a named numeric x axis never wins.
   const xAxes = asList<AxisEntry>(option.xAxis)
   const yAxes = asList<AxisEntry>(option.yAxis)
   const isValue = (a: AxisEntry | undefined) => a !== undefined && (a.type === "value" || a.type === "log")

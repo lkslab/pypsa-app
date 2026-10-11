@@ -1,13 +1,8 @@
 /**
- * The one ECharts instance every chart in the app mounts through, reports'
- * report chart nodes among them, assistant-authored figure.json options
- * once the chat renders them. Assistant figures can ask for any series or
- * component ECharts ships, so this loads the full build rather than a
- * curated core bundle. The lazy `import("echarts")` keeps that weight out of
- * the initial page and off any route that never draws a chart. Every option
- * runs through `layoutOption` here, right before `setOption`, so the
- * collision-free grid/legend/dataZoom layout applies identically wherever a
- * chart mounts, chat or report, instead of each caller reserving its own space.
+ * The one ECharts instance every chart in the app mounts through.
+ *
+ * Loads the full build lazily, so no route that never draws a chart pays for it,
+ * and runs every option through `layoutOption` right before `setOption`.
  */
 import { useEffect, useRef, useState } from "react"
 import type { ECharts, EChartsOption as FullEChartsOption } from "echarts"

@@ -1,10 +1,6 @@
 """The chart render cache: an in-process LRU in front of the Redis layer.
 
-Records are immutable once written, so a cached render never goes stale: there
-is no TTL on the in-process side and eviction is capacity-based. The Redis layer
-carries `settings.chart_cache_ttl` so an idle entry falls out of a shared
-server's cache. The key holds the engine salt, so a compiler change never
-serves an old render.
+The key holds the engine salt, so a compiler change never serves an old render.
 """
 
 from __future__ import annotations

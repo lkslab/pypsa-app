@@ -1,12 +1,5 @@
 /// <reference types="node" />
-/**
- * The chart gallery renderer: binds every stored-chart JSON a backend run wrote
- * (`CHART_GALLERY_DIR` in tests/charts/test_gallery.py) in light and dark, the
- * way the app does, draws it with ECharts server-side rendering and writes
- * `<case>-{light,dark}.svg` plus an `index.html` grid. Run it through
- * `npm run gallery`, which points GALLERY_IN at the JSON dir and GALLERY_OUT
- * at the output dir. Test-time tooling only, never part of the app bundle.
- */
+/** The chart gallery renderer: binds each stored-chart JSON in light and dark, writes SVGs and an `index.html`. Test tooling only. */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import * as echarts from "echarts"

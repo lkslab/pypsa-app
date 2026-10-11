@@ -1,21 +1,8 @@
 """The `sankey` recipe: a network's energy balance as flows between carriers.
 
-Built from `energy_balance` grouped by `[carrier, bus_carrier]` and summed over
-time; the numbers are the engine's, unchanged. A carrier that supplies a bus
-carrier is an edge `carrier -> bus_carrier`, one that withdraws from it
-`bus_carrier -> carrier`, so a conversion reads `A -> carrier -> B`. A name
-that is both a carrier and a bus carrier is one node.
-
-A member named like its bus carrier would be a flow from a node to itself, so
-it gets a node of its own: a generator or load is `<X> supply` or `<X> load`
-(the fossil `gas` generator, the `rural heat` load), each component read on its
-own so a generator and a load sharing a name never cancel. A store or storage
-unit is `<X> net discharge` or `<X> net charge`: the time-summed balance is the
-net change, not the gross flow. Lines and transformers are passive, so what
-they report is loss, drawn as `<X> losses`. A link or process named like its
-bus carrier is that bus's own port: the bus node stands for it and its flow
-there is not drawn (noted). Bus carriers in tonnes (co2) are mass, not energy,
-and are left out (noted). An empty or missing carrier or bus carrier is `unassigned`.
+A member named like its bus carrier gets a node of its own (`<X> supply`, `<X>
+load`, `<X> net discharge`, `<X> net charge`, `<X> losses`) so no flow loops onto
+its own node.
 """
 
 from __future__ import annotations
@@ -88,11 +75,8 @@ def _mass_bus_carriers(record: Path) -> dict[str, str]:
 def _edges(
     rows: list[tuple[str, str, str, float]],
 ) -> tuple[list[Edge], dict[str, str], int]:
-    """Edges from `(kind, carrier, bus_carrier, value)` rows.
-
-    Returns the edges, the raw carrier behind each edge-end node named apart
-    from it, and how many link rows were a bus's own port. `kind` is
-    `storage`, `link`, `passive` or `rest`.
+    """Edges from `(kind, carrier, bus_carrier, value)` rows, the raw carrier behind
+    each renamed node, and the count of bus-own link ports.
     """
     edges: list[Edge] = []
     raw: dict[str, str] = {}

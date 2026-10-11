@@ -330,7 +330,7 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 
 Recipes: one module per chart recipe, each exposing a `RECIPE` instance.
 
-- `attribute.py`: The `attribute` recipe: any component's source, over its members or over time.
+- `attribute.py`: The `attribute` recipe: any component source, over its members or over time.
 - `capacity_map.py`: The `capacity_map` recipe: capacity by carrier as a pie at every bus.
 - `conversion_graph.py`: The `conversion_graph` recipe: what converts into what, by carrier.
 - `cost_treemap.py`: The `cost_treemap` recipe: system cost by bus carrier, then carrier.

@@ -1,9 +1,8 @@
 """Agent service FastAPI app: assistant + execution host.
 
 `/turns` is the assistant: it accepts a turn and runs it as a detached job that
-pushes its events to the api. `/figures/run` and
-`/cells/run` host runner's per-call execution (`runner.percall`) for backend
-features, since this container holds `/dev/kvm`.
+pushes its events to the api. `/cells/run` hosts runner's per-call execution
+(`runner.percall`) for backend features, since this container holds `/dev/kvm`.
 
 The lifespan builds the `ExecRuntime` named by `AgentSettings.exec_runtime` and
 starts it; a `RuntimeUnavailableError` there propagates out of the lifespan,

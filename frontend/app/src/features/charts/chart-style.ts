@@ -1,10 +1,4 @@
-/**
- * The `FigureStyle` for one stored chart: carriers colour through the token
- * file, then the record's own colour, then a hash; networks and every other
- * dimension take the theme's categorical palette in first-seen order, so a
- * value keeps its colour for as long as the style lives. Display names come
- * from the same places, networks from the chart's current network names.
- */
+/** The `FigureStyle` for one stored chart: carrier colours from tokens, record, then hash; other dimensions from the palette. */
 import type { FigureStyle } from "@/components/chart"
 import type { ChartResponse } from "@/lib/api/client"
 import { hashColor } from "@/lib/registry/carriers"

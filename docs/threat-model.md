@@ -46,7 +46,7 @@ carries `SCOPED_CREDENTIAL_ROUTE` (the `x-scoped-credential` marker) accepts a
 credential; every other public route that resolves a user refuses it with 403. A route that
 forgot a scope check therefore fails closed. A marked route must resolve the
 project through `require_project`/`resolve_access` (or pass `credential_scope`
-explicitly via `credential_scope`) so the credential's project is checked against the
+explicitly) so the credential's project is checked against the
 one the request addresses; a marked cross-project list built on
 `visible_projects_clause` would leak.
 

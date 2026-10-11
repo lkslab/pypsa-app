@@ -2630,7 +2630,7 @@
     "type": "object"
    },
    "ChartSpec": {
-    "description": "One rendered chart.\n\n`option` is theme-neutral: no colours. Every series, and every\npie/sankey/treemap/graph data item, carries `colorKey` and its raw id as\n`name`; the client resolves colour and display name from them. Heatmap\nseries are exempt: they colour through the `visualMap`'s `colorKey`, and\nthe client resolves the y-axis member display names from `encoding.series`\nplus `carriers`.",
+    "description": "One rendered chart whose `option` is theme-neutral: series and data items\ncarry `colorKey` and a raw `name` for the client to resolve.",
     "properties": {
      "carriers": {
       "additionalProperties": {

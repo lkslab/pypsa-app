@@ -48,16 +48,10 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
     components: Sequence[str] | None = None,
     allow_empty: bool = False,
 ) -> tuple[pd.DataFrame, str | None]:
-    """`metric` grouped by `keys`, summed over time and components.
+    """`[keys[0], keys[1], value]` and the unit of `metric`, summed over time and
+    components.
 
-    Returns `[keys[0], keys[1], value]` and the unit. The values are the
-    engine's own; the only arithmetic here is summing the component rows the
-    engine reports per group. A network with several periods or scenarios is
-    refused, since summing across them would not be a flow or a cost.
-
-    Empty and missing values of either key become `UNASSIGNED`. `components`
-    restricts the query to those components; an empty result is refused
-    unless `allow_empty`, which returns the empty frame.
+    Several periods or scenarios are refused, and an empty result unless `allow_empty`.
     """
     (network_id,) = network_ids  # the registry already refuses several
     (record,) = records

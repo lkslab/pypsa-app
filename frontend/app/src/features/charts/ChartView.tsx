@@ -1,11 +1,4 @@
-/**
- * Draws one stored chart live: fetches `GET /charts/{id}`, binds the spec's
- * theme-neutral option for the current theme and the container's width
- * (colours, display names, the bottom legend's rows) and mounts `EChart`.
- * A refusal (the recipe cannot draw these networks or params) shows the
- * server's own detail instead of a canvas. Frame chrome (title, caption)
- * belongs to the caller.
- */
+/** Draws one stored chart live; a refusal shows the server's detail, and frame chrome belongs to the caller. */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { bindFigure, EChart, loadEcharts, type BoundFigure, type ECharts, type EChartsOption } from "@/components/chart"
 import type { ChartResponse } from "@/lib/api/client"

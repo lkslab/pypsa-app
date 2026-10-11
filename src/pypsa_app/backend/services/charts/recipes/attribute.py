@@ -1,22 +1,7 @@
-"""The `attribute` recipe: any component's source, over its members or over time.
+"""The `attribute` recipe: any component source, over its members or over time.
 
-Generic over `statistics.sources.resolve_source`'s whole vocabulary rather than a
-fixed statistic: a static column, a manifest input attribute or a numeric output
-attribute, for any component type the record holds. It is not a statistics
-query, so it builds its own frame and `Encoding` and hands them to the shared
-bar, line and heatmap compilers.
-
-`over="members"` collapses a time-varying source to one value per member with
-`source_aggregation(unit)` (sum for MWh-extensive units, mean otherwise) over
-the whole horizon, ranks members by absolute value and keeps the top `limit`.
-`over="time"` buckets by the resolved step: `line` aggregates across every
-member per step with the same sum/mean rule, `heatmap` keeps the top `limit`
-members (by the same horizon-wide ranking) per step.
-
-`_member_time_varying_values` reimplements the sparse-row coalesce over the
-whole horizon rather than reusing `time_varying_values`: a NaN-default member
-contributes nothing at all instead of poisoning the aggregate, and an
-all-uncovered member with a NaN default masks to `None` instead of `0.0`.
+`_member_time_varying_values` bypasses `time_varying_values` so a NaN default
+contributes nothing instead of poisoning the aggregate.
 """
 
 from __future__ import annotations
@@ -145,17 +130,8 @@ def _reduce_over_horizon(
     *,
     how: Literal["sum", "mean"],
 ) -> list[float | None]:
-    """One value per column of `step_values`, exact regardless of how coarsely
-    the caller bucketed it.
-
-    `sum` is the sum of the buckets' own sums - exact for any bucketing,
-    since `time_varying_values`'s `"sum"` rule never divides a bucket by its
-    weight. `mean` is the buckets' own weighted mean (`weights`, each
-    bucket's summed `generators` weighting from `steps_meta["weight"]`),
-    skipping a bucket with no value at all (never treating it as 0) - the
-    same formula a `step="snapshot"` bucketing computes one row at a time;
-    bucketing coarser only cuts how much `time_varying_values` ever
-    has to materialise; it never changes the result.
+    """One value per column of `step_values`, exact at any bucketing: sum of sums,
+    or the weighted mean of covered buckets.
     """
     if not step_values:
         return []
@@ -176,26 +152,8 @@ def _member_time_varying_values(
     member_names: list[str],
     rows: list[dict[str, object]],
 ) -> list[float | None]:
-    """One value per member, exact over the WHOLE horizon, at any bucket size.
-
-    Deliberately bypasses `time_varying_values`: its per-bucket coalesce
-    (`covered_sum + (weight - covered_weight) * fallback`) fills in a NaN
-    fallback for an uncovered snapshot too, which poisons that ENTIRE
-    bucket's otherwise-genuine covered sum the moment even one snapshot in
-    it is uncovered - wrong the instant a NaN-default source (`mu_upper`,
-    `marginal_price`, ...) has just one unassigned snapshot in an otherwise
-    fully-covered bucket. `covered_grouped` gives the covered weighted
-    sum/weight with no such fill mixed in; summing it across buckets is exact
-    for any bucket size (a bucket boundary never changes what a plain SUM
-    would report), so bucketing coarse (`"W"`) here is purely a query-size
-    knob, never a source of the fallback-poisoning bug above.
-
-    A member's own fallback (its broadcast override, else the source's
-    registry default) is folded in once, over the whole horizon, exactly
-    the way `time_varying_values` folds it in per bucket - except a NaN
-    fallback here contributes nothing at all rather than poisoning
-    anything, matching `pandas.sum`/`.mean`'s own `skipna=True` default over
-    the member's raw per-snapshot series.
+    """One value per member over the whole horizon, a NaN fallback contributing
+    nothing.
     """
     is_datetime = sql.snapshot_is_timestamp
     step: Step = "W" if is_datetime else "snapshot"
@@ -224,22 +182,14 @@ def _member_time_varying_values(
     uncovered_weight = uncovered_weight.where(
         uncovered_weight.abs() > weight_crumb_threshold(total_weight), 0.0
     )
-    # A NaN fallback contributes nothing at all, regardless of how many
-    # snapshots it would otherwise have covered - never `uncovered * NaN`,
-    # which is NaN even when there is nothing uncovered to poison with.
+    # A NaN fallback adds nothing, and `uncovered * NaN` would poison a fully
+    # covered member.
     extra = uncovered_weight.mul(fallback).where(fallback.notna(), 0.0)
-    # A member with nothing covered at all and a NaN fallback has genuinely
-    # nothing to sum - mask it to `None` rather than let `covered_sum`'s own
-    # `fill_value=0.0` read back as a real zero (a `"mean"` source already
-    # divides by a zero `covered_weight` into NaN below; `"sum"` never
-    # divides at all, so it needs this mask to match).
+    # No coverage and a NaN fallback means no value, not a real zero.
     total = covered_sum.add(extra).where(fallback.notna() | (covered_weight > 0))
 
     if source_aggregation(resolved.unit) == "mean":
-        # Divide by the full horizon once the fallback is real (an
-        # uncovered snapshot counts as that value); by the covered weight
-        # alone once it's NaN (skipna - an uncovered snapshot with nothing
-        # to fall back to was never really "there" to average in).
+        # A NaN fallback is skipped in the mean, so divide by the covered weight alone.
         denominator = pd.Series(total_weight, index=member_names).where(
             fallback.notna(), covered_weight
         )

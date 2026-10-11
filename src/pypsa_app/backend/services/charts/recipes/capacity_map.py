@@ -1,11 +1,7 @@
 """The `capacity_map` recipe: capacity by carrier as a pie at every bus.
 
-The numbers are the engine's `optimal_capacity` or `installed_capacity`
-grouped by `[bus, carrier]`; a bus sits where the record's static `Bus` `x`
-and `y` put it. A bus without coordinates (empty, or the `0, 0` pypsa leaves
-on a bus nobody placed) is not drawn, and a note names how many. Only
-generation and storage components are queried: a line or link rating is
-transmission capacity, not something to slice a bus pie with.
+Buses without coordinates are not drawn (noted). Only generation and storage are
+queried, since line and link ratings are transmission.
 """
 
 from __future__ import annotations

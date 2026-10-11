@@ -28,16 +28,11 @@ VALUE = "value"
 def assign_encoding(
     frame: StatisticsFrame, query: StatisticsQuery
 ) -> tuple[pd.DataFrame, Encoding, list[str]]:
-    """The frame to draw, its encoding and the notes for dropped columns.
+    """The frame to draw, its encoding and a `<column>: <value>` note per dropped
+    column.
 
-    Each dropped column yields a `"<column>: <value>"` note.
-
-    Categorical and structural columns holding one value are dropped first and
-    noted, since they cannot split anything; if that leaves no time column and
-    no candidate, the last one dropped stays as x. x is then the time column
-    when there is one, else the first candidate; the series are the next
-    candidate. Candidates are the categorical columns in frame order, then the
-    structural ones. `component` is summed out unless `groupby` is False.
+    Single-valued categorical and structural columns are dropped, then x is the
+    time column or the first candidate and the series the next.
     """
     data = frame.frame
     if data.empty:

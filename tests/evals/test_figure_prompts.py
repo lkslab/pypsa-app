@@ -1,26 +1,8 @@
 """Prompt evals: can a real model author a valid stored chart?
 
-Marker `eval`, gated by `conftest.py` on EVAL_MODEL_URL/EVAL_MODEL_KEY/
-EVAL_MODEL (see its docstring). Each family case drives one turn through the
-app's real HTTP surface -- POST /sessions, POST /sessions/{id}/messages, then
-the SSE stream at GET /sessions/{id}/events -- the same path a browser takes,
-in process (`app_factory`, local mode), against a project holding one solved
-network record. A model that reaches for `create_chart` stores a recipe call
-through the real `/agent/charts` back channel, whose own validation and render
-lint refuse a bad call, so a pass here means the whole authoring loop works
-against that provider, not just the plumbing.
-
-Each case asserts: exactly one `chart` SSE event, the stored chart renders
-through `GET /charts/{id}`, its recipe and first series type match the
-family's expectation, and the tool needed at most two `create_chart` attempts
-(one refusal-and-retry round).
-
-The one test that must survive the directory's `eval` auto-mark
-(`test_eval_suite_is_skipped_without_credentials`) is a structural check, not
-a prompt case: it proves the other cases stay out of a plain `uv run pytest`
-by actually running them in a subprocess with no credentials and reading
-back "skipped" from the result, rather than trusting the marker wiring by
-inspection alone.
+Marker `eval`, gated by `conftest.py` on EVAL_MODEL_URL/EVAL_MODEL_KEY/EVAL_MODEL.
+Each case drives one turn through the real HTTP surface and asserts one `chart`
+event that renders, matches the family's recipe and took at most two attempts.
 """
 
 import json

@@ -1,15 +1,7 @@
 /**
- * Lays the house legend out below the chart. A figure's option places its
- * legend at `bottom: 0` and reserves no room for it: the rows a plain (never
- * paged) legend wraps into depend on the card's width, which only the client
- * knows. `layoutBottomLegends` estimates those rows from the display names,
- * pushes every box with a numeric `bottom` (grids, dataZoom sliders, the
- * geo, a graph series) up by the legend's height and returns that height so
- * the caller grows the chart slot by it, keeping the plot area the size the
- * template asked for. Plain module, no DOM, so the headless gallery renderer
- * uses it too; text is measured by a per-character estimate on purpose,
- * erring high, since an overestimate costs a little blank space and an
- * underestimate draws the legend over the axis.
+ * Lays the house legend out below the chart and returns its height for the caller to grow the slot by.
+ * Text is a per-character estimate that errs high, since an underestimate draws the legend over the axis.
+ * No DOM, so the headless gallery renderer uses it too.
  */
 
 /** The chat column's usable width, what a card gets in a session. */

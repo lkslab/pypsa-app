@@ -1,11 +1,7 @@
 """The `conversion_graph` recipe: what converts into what, by carrier.
 
-Pure topology, no numbers, so no engine call: the record's `Bus`, `Generator`,
-`Store`, `StorageUnit` and `Link` connection views say which carrier attaches
-to which bus carrier. Every bus carrier is a hub. A link carrier between two
-or more bus carriers, with inputs and outputs, is a conversion; one touching a
-single bus carrier is transmission and left out (noted). A link port with a
-negative efficiency is an input. An empty or `-` carrier is skipped.
+Pure topology from the record's connection views, no engine call. A link carrier
+touching a single bus carrier is transmission and left out (noted).
 """
 
 from __future__ import annotations

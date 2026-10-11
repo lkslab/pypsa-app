@@ -1,11 +1,4 @@
-/**
- * The React view `chartDirective` renders through (attached in `doc/chart-node.ts`):
- * a stored chart drawn live by `ChartView` inside a `ChartFrame`.
- * Node attrs are the frame's own overrides; the chart's stored title and its networks'
- * names back whatever an override leaves blank. A directive naming no id never reaches
- * `ChartView`. The pill carries width (in a row), PNG export, Fullscreen and Delete, and no
- * edit action: a chart changes by asking the assistant for another.
- */
+/** The view `chartDirective` renders through: a stored chart in a `ChartFrame`, with no edit action. */
 import { useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts, EChartsOption } from "@/components/chart"
