@@ -175,8 +175,11 @@ function collectDimensions(option: Record<string, unknown>, encoding: FigureSpec
       note(entry && typeof entry === "object" ? (entry as { value?: unknown }).value : entry, dimension)
     }
   }
-  for (const axis of asList<AxisEntry>(option.xAxis)) members(axis, encoding?.time ? undefined : encoding?.x)
-  for (const axis of asList<AxisEntry>(option.yAxis)) members(axis, heatmap ? encoding?.series : undefined)
+  // Heatmaps carry time on x and the series on y; every other chart's category
+  // axis holds x's members, on whichever axis (horizontal bars use y).
+  const categories = encoding?.time ? undefined : encoding?.x
+  for (const axis of asList<AxisEntry>(option.xAxis)) members(axis, heatmap ? undefined : categories)
+  for (const axis of asList<AxisEntry>(option.yAxis)) members(axis, heatmap ? encoding?.series : categories)
   return dims
 }
 

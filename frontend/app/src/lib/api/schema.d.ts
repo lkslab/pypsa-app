@@ -5318,7 +5318,7 @@ export interface components {
             storage: boolean;
             /**
              * Weighting
-             * @description prices only: weight by load or by time.
+             * @description prices only: weight by load or by time. Leave unset unless metric is "prices"; any other metric refuses an explicit value.
              * @default load
              * @enum {string}
              */

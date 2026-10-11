@@ -94,7 +94,10 @@ class AttributeParams(BaseModel):
             "members per step (heatmap)."
         ),
     )
-    chart: Literal["line", "bar", "heatmap"] = "bar"
+    chart: Literal["line", "bar", "heatmap"] = Field(
+        default="bar",
+        description="over=members: bar. over=time: line or heatmap.",
+    )
     step: Literal["M", "W", "D", "snapshot"] | None = Field(
         default=None,
         description="Time bucket for over=time; omitted picks one from the horizon.",

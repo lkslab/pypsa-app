@@ -108,7 +108,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RATELIMIT_ENABLED` | Enable per route rate limiting. | `true` | server |
 | `RATELIMIT_DEFAULT` | Default per key rate limit applied to all routes | `120/minute` | server |
 | `RATELIMIT_LOGIN` | Rate limit for the auth routes (setup, register, login). | `5/minute;20/hour` | server |
-| `RATELIMIT_EXPENSIVE` | Rate limit for the app's expensive synchronous routes (network export and statistics). | `60/minute;600/hour` | server |
+| `RATELIMIT_EXPENSIVE` | Rate limit for the app's expensive synchronous routes (network export, statistics and chart renders). | `60/minute;600/hour` | server |
 | `TRUST_CLOUDFLARE_IP` | Trust the CF-Connecting-IP header as the client IP for rate limiting. Only enable when the app sits behind a Cloudflare tunnel. | `false` | server |
 
 ## Email

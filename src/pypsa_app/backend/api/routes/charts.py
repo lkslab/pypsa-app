@@ -16,6 +16,7 @@ from pypsa_app.backend.api.deps import (
     require_project,
 )
 from pypsa_app.backend.models import Chart, Project, ProjectRole
+from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.charts import (
     ChartCreate,
     ChartListItem,
@@ -36,7 +37,7 @@ def get_chart_recipes() -> list[RecipeInfo]:
     return recipe_infos()
 
 
-@router.get("/charts/{chart_id}")
+@router.get("/charts/{chart_id}", dependencies=[Depends(rate_limit_expensive)])
 def get_chart_route(
     auth: Annotated[Authorized[Chart], Depends(require_chart())],
     db: Annotated[Session, Depends(get_db)],

@@ -46,7 +46,8 @@ def bars(
     horizontal = not enc.time and goes_horizontal(categories)
     if horizontal:
         totals = [
-            sum(v[i] or 0.0 for v in values.values()) for i in range(len(categories))
+            abs(sum(v[i] or 0.0 for v in values.values()))
+            for i in range(len(categories))
         ]
         order = sorted(range(len(categories)), key=lambda i: -totals[i])
         categories = [categories[i] for i in order]

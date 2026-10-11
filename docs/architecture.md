@@ -534,7 +534,7 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.
 - `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
 - `runtime.py`: The tool-call execution runtime seam.
-- `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
+- `script_run.py`: The generic script-running seam: `stream_script` streams one script's stdout line by line, handing it `input_text` as `sys.argv[1]` to read - the shape the IPython cell driver needs. The runner never inspects the script's content, so the same seam works for any model-authored script.
 - `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 - `vmstream.py`: The per-call microVM exec event pump: draining a handle's event stream into buffers, or into a line queue under a deadline and a backlog cap.
 

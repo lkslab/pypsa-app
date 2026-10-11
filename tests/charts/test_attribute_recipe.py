@@ -177,7 +177,9 @@ def test_time_varying_member_values_aggregate_over_the_whole_horizon(
     body = render(record(n, tmp_path), component="Link", attribute="p0")
 
     for member, value in bar_values(body).items():
-        assert value == pytest.approx(float(n.links_t.p0[member].mean()), abs=1e-6)
+        assert value == pytest.approx(
+            float(n.links_t.p0[member].mean()), rel=1e-9, abs=1e-9
+        )
 
 
 def test_member_mean_is_exact_across_uneven_weekly_buckets(tmp_path: Path) -> None:
@@ -187,7 +189,9 @@ def test_member_mean_is_exact_across_uneven_weekly_buckets(tmp_path: Path) -> No
     body = render(record(n, tmp_path), component="Link", attribute="p0")
 
     for member, value in bar_values(body).items():
-        assert value == pytest.approx(float(n.links_t.p0[member].mean()), abs=1e-6)
+        assert value == pytest.approx(
+            float(n.links_t.p0[member].mean()), rel=1e-9, abs=1e-9
+        )
 
 
 def test_member_sum_is_exact_across_uneven_weekly_buckets(tmp_path: Path) -> None:
@@ -195,7 +199,7 @@ def test_member_sum_is_exact_across_uneven_weekly_buckets(tmp_path: Path) -> Non
     body = render(record(n, tmp_path), component="Store", attribute="e_set")
 
     assert bar_values(body)["store_a"] == pytest.approx(
-        float(n.stores_t.e_set["store_a"].sum()), abs=1e-6
+        float(n.stores_t.e_set["store_a"].sum()), rel=1e-9, abs=1e-9
     )
 
 
@@ -229,7 +233,7 @@ def test_member_mean_skips_a_single_null_snapshot(tmp_path: Path) -> None:
 
     reference = n.links_t.mu_upper["lk_ext"].drop(index=gap)
     assert bar_values(body)["lk_ext"] == pytest.approx(
-        float(reference.mean()), abs=1e-6
+        float(reference.mean()), rel=1e-9, abs=1e-9
     )
 
 
@@ -243,7 +247,7 @@ def test_member_sum_skips_a_single_null_snapshot(tmp_path: Path) -> None:
 
     reference = n.get_switchable_as_dense("Store", "e_set")["store_a"].drop(index=gap)
     assert bar_values(body)["store_a"] == pytest.approx(
-        float(reference.sum()), abs=1e-6
+        float(reference.sum()), rel=1e-9, abs=1e-9
     )
 
 
@@ -271,7 +275,7 @@ def test_member_mean_uses_the_default_for_a_single_null_snapshot(
     reference = n.get_switchable_as_dense("Link", "p_max_pu")["lk_series"].copy()
     reference.loc[gap] = 1.0
     assert bar_values(body)["lk_series"] == pytest.approx(
-        float(reference.mean()), abs=1e-6
+        float(reference.mean()), rel=1e-9, abs=1e-9
     )
 
 
@@ -284,8 +288,10 @@ def test_a_power_source_means_over_the_generators_weighted_horizon(
     weights = n.snapshot_weightings["generators"]
     expected = (n.generators_t.p["wind1"] * weights).sum() / weights.sum()
     actual = bar_values(body)["wind1"]
-    assert actual == pytest.approx(float(expected), abs=1e-6)
-    assert actual != pytest.approx(float(n.generators_t.p["wind1"].mean()), abs=1e-6)
+    assert actual == pytest.approx(float(expected), rel=1e-9, abs=1e-9)
+    assert actual != pytest.approx(
+        float(n.generators_t.p["wind1"].mean()), rel=1e-9, abs=1e-9
+    )
 
 
 # --- over=time ---------------------------------------------------------------
@@ -308,7 +314,7 @@ def test_time_line_of_a_mean_rule_input_matches_the_switchable_frame(
     actual = line_values(body)
     assert len(actual) == len(reference)
     for step, value in reference.items():
-        assert actual[step] == pytest.approx(float(value), abs=1e-6)
+        assert actual[step] == pytest.approx(float(value), rel=1e-9, abs=1e-9)
     assert body["encoding"] == {"x": "step", "series": None, "time": True}
 
 
@@ -328,7 +334,7 @@ def test_time_line_of_a_sum_rule_input_matches_the_switchable_frame(
     reference.index = [ts.isoformat() for ts in reference.index]
     actual = line_values(body)
     for step, value in reference.items():
-        assert actual[step] == pytest.approx(float(value), abs=1e-6)
+        assert actual[step] == pytest.approx(float(value), rel=1e-9, abs=1e-9)
 
 
 def test_automatic_step_gives_per_snapshot_buckets_on_a_short_horizon(
@@ -367,7 +373,7 @@ def test_heatmap_carries_every_kept_member_at_every_step(tmp_path: Path) -> None
     dense = n.get_switchable_as_dense("Store", "e_set")
     for x, y, value in cells:
         assert value == pytest.approx(
-            float(dense.loc[pd.Timestamp(steps[x]), members[y]]), abs=1e-6
+            float(dense.loc[pd.Timestamp(steps[x]), members[y]]), rel=1e-9, abs=1e-9
         )
     assert body["encoding"] == {"x": "step", "series": "member", "time": True}
 

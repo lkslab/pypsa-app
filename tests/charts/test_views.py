@@ -142,3 +142,15 @@ def test_heatmap_time_steps_sorted() -> None:
     steps = drawn.option["xAxis"]["data"]
     assert steps == sorted(steps)
     assert len(steps) == 2
+
+
+def test_heatmap_string_steps_keep_first_seen_order() -> None:
+    frame = pd.DataFrame(
+        {
+            "step": ["t1", "t10", "t2", "t1"],
+            "carrier": ["a", "a", "a", "b"],
+            "value": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    drawn = heatmap(frame, Encoding(x="step", series="carrier", time=True), None)
+    assert drawn.option["xAxis"]["data"] == ["t1", "t10", "t2"]

@@ -100,10 +100,12 @@ class CapacityMapRecipe:
         if params.carrier is not None:
             frame = frame[frame["carrier"].isin(params.carrier)]
         if frame.empty:
-            msg = (
-                "no capacity to draw for this metric and carrier selection; "
-                "check the carrier names, or use metric installed_capacity"
+            hint = (
+                "check the carrier names"
+                if params.metric == "installed_capacity"
+                else "check the carrier names, or use metric installed_capacity"
             )
+            msg = f"no capacity to draw for this metric and carrier selection; {hint}"
             raise ChartRenderError(msg)
         located = _coordinates(records[0])
         per_bus: dict[str, dict[str, float]] = {}

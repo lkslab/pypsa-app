@@ -7,6 +7,9 @@ import { useIsDark } from "@/stores/theme"
 import { chartStyle } from "./chart-style"
 import { useChart } from "./queries"
 
+/** Width steps in px: a drag-resize re-binds the figure per step, not per pixel. */
+const WIDTH_BUCKET = 32
+
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState<number | undefined>()
@@ -14,7 +17,7 @@ function useWidth() {
     const el = ref.current
     if (!el || typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(([entry]) => {
-      const next = Math.round(entry?.contentRect.width ?? 0)
+      const next = Math.round((entry?.contentRect.width ?? 0) / WIDTH_BUCKET) * WIDTH_BUCKET
       if (next > 0) setWidth(next)
     })
     observer.observe(el)
@@ -24,23 +27,28 @@ function useWidth() {
 }
 
 /** Registers the bound figure's basemaps before the chart sets its option. */
-function useMapsRegistered(maps: BoundFigure["maps"] | undefined): boolean {
+function useMapsRegistered(maps: BoundFigure["maps"] | undefined): { ready: boolean; error: string | null } {
   const names = maps ? Object.keys(maps).join(",") : ""
   const [registered, setRegistered] = useState("")
+  const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     if (!maps || !names) return
     let cancelled = false
-    void loadEcharts().then((echarts) => {
-      for (const [name, geojson] of Object.entries(maps)) {
-        echarts.registerMap(name, geojson as Parameters<typeof echarts.registerMap>[1])
-      }
-      if (!cancelled) setRegistered(names)
-    })
+    loadEcharts()
+      .then((echarts) => {
+        for (const [name, geojson] of Object.entries(maps)) {
+          echarts.registerMap(name, geojson as Parameters<typeof echarts.registerMap>[1])
+        }
+        if (!cancelled) setRegistered(names)
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err))
+      })
     return () => {
       cancelled = true
     }
   }, [maps, names])
-  return names === "" || registered === names
+  return { ready: names === "" || registered === names, error }
 }
 
 export function ChartView({
@@ -66,7 +74,7 @@ export function ChartView({
       return { bound: null, bindError: err instanceof Error ? err.message : String(err) }
     }
   }, [data, isDark, width])
-  const mapsReady = useMapsRegistered(bound?.maps)
+  const { ready: mapsReady, error: mapsError } = useMapsRegistered(bound?.maps)
 
   const option = bound?.option ?? null
   useEffect(() => {
@@ -74,7 +82,7 @@ export function ChartView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chart, option, data])
 
-  const failure = error ? error.message : bindError
+  const failure = error ? error.message : (bindError ?? mapsError)
   const height = bound?.height ?? data?.spec.height ?? 360
 
   return (

@@ -8,7 +8,7 @@ from agent_contract.statistics import MAX_NETWORKS, StatisticsParams
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.lines import lines
-from pypsa_app.backend.services.charts.encoding import assign_encoding
+from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, assign_encoding
 from pypsa_app.backend.services.charts.spec import (
     ChartRenderError,
     ChartSpec,
@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     import pandas as pd
     from pydantic import BaseModel
 
+NO_TIME_AXIS = 'needs a time axis: set groupby_time="none" or a step'
+
 Kind = Literal["bar", "stacked_bar", "line", "area"]
 
 
@@ -46,12 +48,11 @@ def compute_encoded(
     network_ids: Sequence[str],
     *,
     exclude: set[str],
-    time_refusal: str | None = None,
+    require_time: bool = False,
 ) -> tuple[StatisticsFrame, pd.DataFrame, Encoding, list[str]]:
     """Run the statistics query `params` names and encode its frame.
 
-    `time_refusal`, when set, is raised before encoding if the frame has no
-    time column.
+    `require_time` refuses a frame with no time column before encoding.
     """
     query = StatisticsQuery(
         networks=list(network_ids),
@@ -60,8 +61,8 @@ def compute_encoded(
     result = compute_statistics(query, records)
     if len(result.frame) > MAX_ROWS:
         raise StatisticsResultTooLargeError(len(result.frame), MAX_ROWS)
-    if time_refusal and not {"snapshot", "step"} & set(result.frame.columns):
-        raise ChartRenderError(time_refusal)
+    if require_time and not set(TIME_COLUMNS) & set(result.frame.columns):
+        raise ChartRenderError(NO_TIME_AXIS)
     frame, enc, notes = assign_encoding(result, query)
     return result, frame, enc, notes
 

@@ -289,19 +289,19 @@ export default function ReportEditor({
   }
 
   return (
-      <CellRunProvider reportId={report.id} editor={editor} flush={flush}>
-        <ReportEditorBody
-          report={report}
-          editor={editor}
-          project={project}
-          titleDraft={titleDraft}
-          titleRef={titleRef}
-          onTitleChange={onTitleChange}
-          editable={editable}
-          saveState={saveState}
-          saveError={saveError}
-          retry={retry}
-        />
-      </CellRunProvider>
+    <CellRunProvider reportId={report.id} editor={editor} flush={flush}>
+      <ReportEditorBody
+        report={report}
+        editor={editor}
+        project={project}
+        titleDraft={titleDraft}
+        titleRef={titleRef}
+        onTitleChange={onTitleChange}
+        editable={editable}
+        saveState={saveState}
+        saveError={saveError}
+        retry={retry}
+      />
+    </CellRunProvider>
   )
 }

@@ -364,6 +364,21 @@ def test_exec_off_appends_the_exec_disabled_fragment(
     assert TREE.render("exec-disabled") in text
 
 
+def test_exec_disabled_chart_guide_join_has_one_blank_line(
+    project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
+    )
+
+    text = project_instructions(run_context(deps))
+
+    disabled_last_line = TREE.render("exec-disabled").splitlines()[-1]
+    chart_guide_first_line = TREE.render("chart-guide").splitlines()[0]
+    assert f"{disabled_last_line}\n\n{chart_guide_first_line}" in text
+    assert f"{disabled_last_line}\n\n\n" not in text
+
+
 def test_exec_on_appends_the_workflow_guidance_and_chart_guide(
     project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
 ) -> None:

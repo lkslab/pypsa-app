@@ -22,8 +22,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.charts.compilers.axes import Drawn
     from pypsa_app.backend.services.charts.spec import Encoding
 
-NO_TIME_AXIS = 'needs a time axis: set groupby_time="none" or a step'
-
 
 class _TimeView:
     """A view over a statistic that keeps a time column."""
@@ -50,10 +48,8 @@ class _TimeView:
             )
             raise ChartRenderError(msg)
         result, frame, enc, notes = compute_encoded(
-            params, records, network_ids, exclude=set(), time_refusal=NO_TIME_AXIS
+            params, records, network_ids, exclude=set(), require_time=True
         )
-        if not enc.time:
-            raise ChartRenderError(NO_TIME_AXIS)
         drawn = self._draw(frame, enc, result.unit)
         used = (
             {str(v) for v in frame["carrier"].unique()}

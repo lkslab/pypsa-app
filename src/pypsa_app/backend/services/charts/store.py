@@ -66,10 +66,12 @@ def create_chart(
 ) -> CreatedChart:
     """Validate and store a recipe call on the project's networks.
 
-    Refuses an unknown recipe, invalid params, or a network outside the project
-    (404). A `lint` recipe renders once through the cache and its result is
-    returned as `ChartLint`; a render failure refuses the create with that
-    error's detail. Other recipes store without rendering.
+    Refuses an unknown recipe, invalid params, a foreign network (404), more
+    networks than the recipe's `max_networks` (422), a duplicate network (422),
+    and a network with no record (404). A `lint` recipe renders once through
+    the cache and its result is returned as `ChartLint`; a render failure
+    refuses the create with that error's detail. Other recipes store without
+    rendering.
     """
     chosen = get_recipe(recipe)
     validated = validate_params(recipe, params)

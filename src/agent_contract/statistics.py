@@ -114,5 +114,9 @@ class StatisticsParams(BaseModel):
         )
     )
     weighting: Literal["load", "time"] = Field(
-        default="load", description="prices only: weight by load or by time."
+        default="load",
+        description=(
+            "prices only: weight by load or by time. Leave unset unless metric "
+            'is "prices"; any other metric refuses an explicit value.'
+        ),
     )

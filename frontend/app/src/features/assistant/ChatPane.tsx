@@ -287,40 +287,40 @@ export function ChatPane({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <Conversation>
-          <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-            {/* One keyed list, so the live turn keeps its state (the logo's landing)
-                when it hands over to its persisted row. */}
-            {[
-              ...persisted.map((m, i) => (
-                <ChatMessage
-                  key={m.id}
-                  view={views[i]}
-                  onRegenerate={getRegenerate(m, i)}
-                  onSetVersion={getSetVersion(m, i)}
-                  versionPending={i === persisted.length - 1 && busy}
-                  isLast={!liveMessageId && i === persisted.length - 1}
-                />
-              )),
-              liveMessageId && (
-                <ChatMessage
-                  key={liveMessageId}
-                  view={{
-                    id: liveMessageId,
-                    sessionId,
-                    role: "assistant",
-                    parts: turn.parts,
-                    status: liveStatus(turn.status),
-                    usage: turn.usage,
-                    error: turn.error,
-                    configError: turn.configError,
-                  }}
-                  isLast
-                />
-              ),
-            ]}
-          </ConversationContent>
-        </Conversation>
+      <Conversation>
+        <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
+          {/* One keyed list, so the live turn keeps its state (the logo's landing)
+              when it hands over to its persisted row. */}
+          {[
+            ...persisted.map((m, i) => (
+              <ChatMessage
+                key={m.id}
+                view={views[i]}
+                onRegenerate={getRegenerate(m, i)}
+                onSetVersion={getSetVersion(m, i)}
+                versionPending={i === persisted.length - 1 && busy}
+                isLast={!liveMessageId && i === persisted.length - 1}
+              />
+            )),
+            liveMessageId && (
+              <ChatMessage
+                key={liveMessageId}
+                view={{
+                  id: liveMessageId,
+                  sessionId,
+                  role: "assistant",
+                  parts: turn.parts,
+                  status: liveStatus(turn.status),
+                  usage: turn.usage,
+                  error: turn.error,
+                  configError: turn.configError,
+                }}
+                isLast
+              />
+            ),
+          ]}
+        </ConversationContent>
+      </Conversation>
       <div className="px-6 pb-4">
         <MonitorCard monitors={monitors} sessionId={sessionId} />
         {composer}

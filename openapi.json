@@ -7516,7 +7516,7 @@
      },
      "weighting": {
       "default": "load",
-      "description": "prices only: weight by load or by time.",
+      "description": "prices only: weight by load or by time. Leave unset unless metric is \"prices\"; any other metric refuses an explicit value.",
       "enum": [
        "load",
        "time"

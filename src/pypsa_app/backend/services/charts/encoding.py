@@ -18,7 +18,7 @@ __all__ = ["MAX_SERIES", "Encoding", "assign_encoding"]
 
 MAX_SERIES = 24
 
-_TIME = ("snapshot", "step")
+TIME_COLUMNS = ("snapshot", "step")
 _STRUCTURAL = ("network", "period", "scenario")
 # Ratios and prices do not add up across components.
 _INTENSIVE = frozenset({"capacity_factor", "market_value", "prices"})
@@ -44,9 +44,9 @@ def assign_encoding(
     data = _collapse_component(data, query)
 
     columns = [c for c in data.columns if c != VALUE]
-    time = [c for c in columns if c in _TIME]
+    time = [c for c in columns if c in TIME_COLUMNS]
     structural = [c for c in columns if c in _STRUCTURAL]
-    categorical = [c for c in columns if c not in _TIME and c not in _STRUCTURAL]
+    categorical = [c for c in columns if c not in TIME_COLUMNS and c not in _STRUCTURAL]
     candidates = categorical + structural
 
     dropped = [c for c in candidates if (data[c] == data[c].iloc[0]).all()]
@@ -76,7 +76,7 @@ def assign_encoding(
                 f"draws; filter {series} to fewer values"
             )
             raise ChartRenderError(msg)
-    return data, Encoding(x=x, series=series, time=x in _TIME), notes
+    return data, Encoding(x=x, series=series, time=x in TIME_COLUMNS), notes
 
 
 def _collapse_component(data: pd.DataFrame, query: StatisticsQuery) -> pd.DataFrame:
