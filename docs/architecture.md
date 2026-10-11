@@ -178,7 +178,7 @@ Endpoints the agent service calls with a scoped credential.
 Authentication module
 
 - `authenticate.py`: Identity resolution: scoped-credential bearer, session and auth-disabled mode.
-- `credentials.py`: Scoped credentials: one signed token binding a user, a project and a turn.
+- `credentials.py`: Scoped credentials: one signed token binding a user, a project and a job.
 - `federation.py`: JIT provisioning of a local user from a validated OIDC identity.
 - `oidc.py`: OIDC client adapter for discovery, PKCE code flow, and ID-token validation.
 - `password.py`: Argon2id password hashing for internal accounts.

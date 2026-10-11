@@ -597,6 +597,13 @@ class Settings(BaseSettings):
     )
 
     @property
+    def report_run_job_timeout(self) -> int:
+        """The outer bound on one report run: the agent's run timeout, the token
+        lifetime base and the reaper backstop base. It leaves the driver process
+        room to report its own `report_run_timeout` first."""
+        return self.report_run_timeout + 30
+
+    @property
     def agent_enabled(self) -> bool:
         """The assistant needs both a service to call and a secret to sign with."""
         return bool(self.agent_service_url and self.agent_service_secret)

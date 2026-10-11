@@ -192,7 +192,7 @@ def test_turn_token_round_trips_with_generated_secret(
     user_id, project_id, turn_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     token = mint_scoped_credential(user_id, project_id, turn_id)
     assert verify_scoped_credential(token) == ScopedCredential(
-        user_id, project_id, turn_id
+        user_id, project_id, turn_id, "turn"
     )
 
 

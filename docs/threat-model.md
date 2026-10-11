@@ -39,11 +39,11 @@ It grants:
 
 - one user: the session's user, with that user's project role;
 - one project: the session's project, and no other;
-- one turn: it lives `agent_turn_timeout + 60` seconds.
+- one job of one kind: a `turn` credential lives `agent_turn_timeout + 60` seconds; a `report_run` credential (one report cell run) lives `report_run_job_timeout + 60` seconds.
 
 Public routes do not honor it by default. Only a route whose `openapi_extra`
-carries `SCOPED_CREDENTIAL_ROUTE` (the `x-scoped-credential` marker) accepts a
-credential; every other public route that resolves a user refuses it with 403. A route that
+carries `SCOPED_CREDENTIAL_ROUTE` (the `x-scoped-credential` marker, value `turn`) accepts a
+turn credential, and only `REPORT_RUN_CREDENTIAL_ROUTE` (value `report_run`) accepts a report-run credential, so each kind is honored only by routes marked for it, and a report-run credential grants nothing but its own push; every other public route that resolves a user refuses it with 403. A route that
 forgot a scope check therefore fails closed. A marked route must resolve the
 project through `require_project`/`resolve_access` (or pass `credential_scope`
 explicitly, as `plots.py` does) so the credential's project is checked against the

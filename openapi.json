@@ -11879,7 +11879,7 @@
     "tags": [
      "agent"
     ],
-    "x-scoped-credential": true
+    "x-scoped-credential": "turn"
    }
   },
   "/api/v1/agent/workdir/live-run": {
@@ -13336,7 +13336,7 @@
     "tags": [
      "plots"
     ],
-    "x-scoped-credential": true
+    "x-scoped-credential": "turn"
    }
   },
   "/api/v1/projects/": {
@@ -14308,7 +14308,7 @@
     "tags": [
      "projects"
     ],
-    "x-scoped-credential": true
+    "x-scoped-credential": "turn"
    }
   },
   "/api/v1/projects/{project_id}/workdir": {
@@ -14543,7 +14543,7 @@
     "tags": [
      "projects"
     ],
-    "x-scoped-credential": true
+    "x-scoped-credential": "turn"
    },
    "post": {
     "description": "Clone the project's workflow into its workdir in the background.",

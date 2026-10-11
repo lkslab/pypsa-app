@@ -28,9 +28,9 @@ def get_turn_context(
     """Resolve the Bearer credential to its user, turn and project, else 401."""
     user = resolve_current_user(request, db)
     credential: ScopedCredential | None = getattr(request.state, "credential", None)
-    if user is None or credential is None:
+    if user is None or credential is None or credential.kind != "turn":
         raise HTTPException(401, "Invalid turn token")
-    turn = db.get(AgentMessage, credential.turn_id)
+    turn = db.get(AgentMessage, credential.job_id)
     if (
         turn is None
         or turn.session.user_id != user.id

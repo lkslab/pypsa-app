@@ -43,6 +43,7 @@ from pypsa_app.backend.services.agent.turn_spec import (
     project_networks_payload,
 )
 from pypsa_app.backend.services.execution import ExecutionHostError
+from pypsa_app.backend.settings import settings
 from runner.percall.cell_run import CellRunRequest, CellSpec
 from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
 
@@ -55,11 +56,6 @@ logger = logging.getLogger(__name__)
 
 # A run whose owning instance stopped heartbeating, settled by the reaper.
 _ORPHANED_REASON = "The app instance running this report went away"
-
-# The outer guard past the executor's own tight bound (`report_run_timeout`),
-# giving the driver process room to notice its own timeout and report it
-# before this task's guard would otherwise fire first.
-_OUTER_TIMEOUT_SLACK = 30
 
 # How long `_consume`'s `finally` waits, once, for a per-cell write already
 # in flight when the run ends -- long enough for a normal disk write, short
@@ -567,7 +563,7 @@ async def start_run(
         db.commit()
         write_report_outputs(project, report.id, sidecar)
 
-        outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK
+        outer_timeout = settings.report_run_job_timeout
         registry.schedule(
             report.id,
             _consume(
