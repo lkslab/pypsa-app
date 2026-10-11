@@ -81,7 +81,11 @@ class MemoryTurnLog:
             self._touched[turn_id] = now
             waiters = self._waiters.pop(turn_id, []) if fresh else []
         for loop, event in waiters:
-            loop.call_soon_threadsafe(event.set)
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:
+                # The waiter's loop closed; its wait is gone with it.
+                continue
 
     def _read(self, turn_id: uuid.UUID, after: int) -> list[LogEntry]:
         with self._lock:
@@ -96,27 +100,32 @@ class MemoryTurnLog:
         after: int,
         timeout: float,  # noqa: ASYNC109 - the blocking-read bound
     ) -> list[LogEntry]:
-        event = asyncio.Event()
-        waiter = (asyncio.get_running_loop(), event)
-        # Register before reading so an append in between cannot be missed.
-        with self._lock:
-            self._waiters.setdefault(turn_id, []).append(waiter)
-        try:
-            found = self._read(turn_id, after)
-            if found:
-                return found
-            try:
-                await asyncio.wait_for(event.wait(), timeout)
-            except TimeoutError:
-                return []
-            return self._read(turn_id, after)
-        finally:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            event = asyncio.Event()
+            waiter = (loop, event)
+            # Register before reading so an append in between cannot be missed.
             with self._lock:
-                waiters = self._waiters.get(turn_id)
-                if waiters and waiter in waiters:
-                    waiters.remove(waiter)
-                    if not waiters:
-                        del self._waiters[turn_id]
+                self._waiters.setdefault(turn_id, []).append(waiter)
+            try:
+                found = self._read(turn_id, after)
+                if found:
+                    return found
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    return []
+                try:
+                    await asyncio.wait_for(event.wait(), remaining)
+                except TimeoutError:
+                    return []
+            finally:
+                with self._lock:
+                    waiters = self._waiters.get(turn_id)
+                    if waiters and waiter in waiters:
+                        waiters.remove(waiter)
+                        if not waiters:
+                            del self._waiters[turn_id]
 
     async def aclose(self) -> None:
         return None
@@ -126,6 +135,7 @@ class RedisTurnLog:
     """One Redis Stream per turn, with entry id `{seq}-0`."""
 
     def __init__(self, url: str) -> None:
+        # Any: redis-py's stream stubs are sync/async-ambiguous and unusable.
         self._client: Any = aioredis.Redis.from_url(url, decode_responses=True)
 
     @staticmethod
@@ -192,8 +202,7 @@ class RedisTurnLog:
 def build_turn_log(settings: "Settings") -> TurnLog:
     """Redis in server mode, where `redis_url` is required, memory in local mode."""
     if settings.mode == "server":
-        if not settings.redis_url:
-            msg = "redis_url is required in server mode"
-            raise ValueError(msg)
+        # Settings validation already requires redis_url in server mode.
+        assert settings.redis_url  # noqa: S101
         return RedisTurnLog(settings.redis_url)
     return MemoryTurnLog()

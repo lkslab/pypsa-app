@@ -374,6 +374,36 @@ async def test_a_title_event_writes_the_session_title(
     assert entries["title"].seq == 2
 
 
+async def test_a_failed_post_commit_append_does_not_lose_the_title_tail(
+    turn: _Turn, log: MemoryTurnLog
+) -> None:
+    real_append = log.append
+
+    async def _append(turn_id: uuid.UUID, entries: Any) -> None:
+        if any(e.event == "title" for e in entries):
+            msg = "redis hiccup"
+            raise ConnectionError(msg)
+        await real_append(turn_id, entries)
+
+    log.append = _append  # type: ignore[method-assign]
+
+    with pytest.raises(ConnectionError):
+        await ingest_push(
+            log,
+            turn.id,
+            _batch(
+                _delta(1, "a"),
+                (2, "title", {"session_title": "Peak load", "project_name": None}),
+                _delta(3, "tail"),
+            ),
+        )
+
+    row = turn.row()
+    assert row.parts["parts"] == [{"type": "text", "text": "atail"}]
+    assert row.parts_seq == 3
+    assert row.acked_seq == 3
+
+
 async def test_a_title_refused_by_a_user_rename_is_dropped_from_the_log(
     turn: _Turn, log: MemoryTurnLog, engine_db: Session
 ) -> None:

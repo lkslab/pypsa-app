@@ -223,12 +223,29 @@ async def _hand_over(log: TurnLog, spec: TurnSpec) -> None:
         request = await asyncio.to_thread(_build_request, spec)
         await start_agent_turn(request)
     except AgentServiceError as e:
-        await fail_turn(log, message_id, "service", e.detail)
+        await _fail_quietly(log, message_id, "service", e.detail)
     except Exception as e:
         logger.exception(
             "Agent turn failed to start", extra={"message_id": str(message_id)}
         )
-        await fail_turn(log, message_id, "internal", f"{type(e).__name__}: {e}"[:500])
+        await _fail_quietly(
+            log, message_id, "internal", f"{type(e).__name__}: {e}"[:500]
+        )
+
+
+async def _fail_quietly(
+    log: TurnLog, message_id: uuid.UUID, kind: str, message: str
+) -> None:
+    """``fail_turn`` that cannot lose the committed row's id to its own failure
+    (the reaper settles a row it could not)."""
+    try:
+        await fail_turn(log, message_id, kind, message)
+    except Exception:
+        logger.warning(
+            "Failed to settle agent turn that never started",
+            extra={"message_id": str(message_id)},
+            exc_info=True,
+        )
 
 
 async def _start(log: TurnLog, open_fn: OpenFn) -> uuid.UUID | None:

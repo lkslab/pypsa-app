@@ -279,8 +279,7 @@ def _apply_title(
     """Write the proposed names through their guards, inside the caller's
     transaction. The event to log, or None when neither write landed."""
     session = db.get(AgentSession, session_id)
-    if session is None:
-        return None
+    assert session is not None  # noqa: S101 - the locked row's FK
     title = data.get("session_title")
     name = data.get("project_name")
     applied_session = (
@@ -330,7 +329,9 @@ def _fold_pending(
 ) -> list[dict[str, Any]] | None:
     """Fold the entries above ``parts_seq`` into the row's parts.
 
-    Through the last part boundary, or all of them when ``closing``, so the
+    Through the last part boundary, or all of them when ``closing`` (a title
+    in the batch counts as one, since its post-commit append may fail and the
+    text behind it would then reach neither log nor parts), so otherwise the
     trailing open text stays in the log. The folded parts, None when nothing
     was folded.
     """
@@ -394,7 +395,9 @@ def _commit_push(
         outcome.after_commit.sort(key=lambda e: e.seq)
 
         final = batch.final
-        parts = _fold_pending(row, log_entries, fresh, closing=final is not None)
+        parts = _fold_pending(
+            row, log_entries, fresh, closing=final is not None or bool(tail)
+        )
 
         row.acked_seq = max(locked_ack, last_seq)
         outcome.ack = PushAck(acked_seq=row.acked_seq, cancel=row.cancel_requested)
@@ -486,7 +489,7 @@ async def ingest_push(log: TurnLog, message_id: uuid.UUID, batch: PushBatch) -> 
 
     crosses = any(e.event in _BOUNDARY_EVENTS for e in fresh)
     log_entries: list[LogEntry] = []
-    if crosses or batch.final is not None:
+    if crosses or tail or batch.final is not None:
         log_entries = await log.read_after(message_id, state.parts_seq)
 
     outcome = await asyncio.to_thread(

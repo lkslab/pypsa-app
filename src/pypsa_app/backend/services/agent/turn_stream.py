@@ -62,7 +62,16 @@ async def turn_sse(
     cursor = last_event_id
     if cursor is None:
         row = await asyncio.to_thread(_read_row, message_id)
-        if row is None or row.settled:
+        if row is None:
+            yield _frame(None, "done", {})
+            return
+        if row.settled:
+            # The log after parts_seq carries what the parts do not (error,
+            # title); an empty log falls back to a synthetic done.
+            for entry in await log.read_after(message_id, row.parts_seq):
+                yield _entry_frame(entry)
+                if entry.event == "done":
+                    return
             yield _frame(None, "done", {})
             return
         yield _frame(row.parts_seq, "snapshot", {"parts": row.parts})

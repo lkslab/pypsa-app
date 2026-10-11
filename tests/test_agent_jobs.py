@@ -93,6 +93,23 @@ async def test_a_job_pushes_numbered_events_ending_in_one_final_batch(
     assert sink.batches[-1].final == "complete"
 
 
+async def test_events_flow_to_the_sink_while_the_run_is_still_going(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hold = asyncio.Event()
+    _script(monkeypatch, _RUN, hold=hold)
+    sink = FakeSink()
+    jobs = TurnJobs()
+    jobs.start(_request(), None, sink)
+
+    # Only the pusher's started flush loop delivers before the final batch.
+    await _wait_for(lambda: len(sink.events) == 3)
+    assert sink.final is None
+    hold.set()
+    await _settled(jobs)
+    assert sink.final == "complete"
+
+
 async def test_the_same_message_id_is_refused_while_running(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

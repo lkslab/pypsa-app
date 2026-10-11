@@ -142,8 +142,9 @@ async def test_a_reconnect_with_last_event_id_gets_only_later_events(
         (3, "text-delta"),
         (everything[-1][0], "done"),
     ]
-    # A header that is no integer is no cursor: the row is settled, so a bare done.
-    assert malformed == [(None, "done", {})]
+    # A header that is no integer is no cursor: a fresh join on a settled row
+    # replays the log past parts_seq, which is just the done.
+    assert malformed == [(everything[-1][0], "done", {})]
 
 
 async def test_a_fresh_join_mid_turn_gets_the_snapshot_then_the_tail(
@@ -230,7 +231,7 @@ async def test_an_unreachable_agent_ends_the_turn_in_error_then_done(
     session_id = new_chat_session()
     async with viewer(api) as client:
         message_id = await post_message(client, session_id)
-        frames = await read_events(client, session_id, message_id, last_event_id="0")
+        frames = await read_events(client, session_id, message_id)
 
     assert _names(frames) == ["error", "done"]
     assert frames[0][2]["kind"] == "service"

@@ -4,10 +4,12 @@ import asyncio
 import os
 import threading
 import uuid
+from collections.abc import AsyncIterator
 
 import pytest
 import redis.asyncio as aioredis
 
+from pypsa_app.backend.services.agent import turn_log as turn_log_module
 from pypsa_app.backend.services.agent.turn_log import (
     LOG_TTL,
     LogEntry,
@@ -15,6 +17,34 @@ from pypsa_app.backend.services.agent.turn_log import (
     RedisTurnLog,
     TurnLog,
 )
+
+
+def _turn_log_params() -> list:
+    redis_mark = (
+        pytest.mark.xdist_group("redis")
+        if os.environ.get("TEST_REDIS_URL")
+        else pytest.mark.skip(reason="TEST_REDIS_URL not set")
+    )
+    return [
+        pytest.param("memory", id="memory"),
+        pytest.param("redis", id="redis", marks=redis_mark),
+    ]
+
+
+@pytest.fixture(params=_turn_log_params())
+async def turn_log(request: pytest.FixtureRequest) -> AsyncIterator[TurnLog]:
+    """A turn log over the in-memory and Redis implementations.
+
+    The Redis leg skips without `TEST_REDIS_URL`. Tests use fresh turn ids, so
+    the shared database needs no flushing.
+    """
+    log: TurnLog
+    if request.param == "redis":
+        log = RedisTurnLog(os.environ["TEST_REDIS_URL"])
+    else:
+        log = MemoryTurnLog()
+    yield log
+    await log.aclose()
 
 
 def _entries(*seqs: int) -> list[LogEntry]:
@@ -75,6 +105,21 @@ async def test_turns_are_isolated(turn_log: TurnLog) -> None:
     await turn_log.append(b, _entries(1, 2))
     assert await turn_log.read_after(a, 0) == _entries(1)
     assert await turn_log.read_after(b, 0) == _entries(1, 2)
+
+
+async def test_memory_log_prunes_turns_untouched_past_the_ttl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(turn_log_module.time, "monotonic", lambda: clock[0])
+    log = MemoryTurnLog()
+    old, fresh = uuid.uuid4(), uuid.uuid4()
+    await log.append(old, _entries(1))
+    clock[0] += LOG_TTL + 1
+    await log.append(fresh, _entries(1))
+
+    assert await log.read_after(old, 0) == []
+    assert await log.read_after(fresh, 0) == _entries(1)
 
 
 @pytest.mark.skipif(

@@ -1897,12 +1897,12 @@ describe("ChatPane live titles", () => {
     act(() => {
       const source = ScriptedEventSource.instances[0]
       source.emit("text-delta", { delta: "Hello" })
-      source.emit("done")
       source.emit("title", {
         session_title: "Nordic grid study",
         project_name: "Nordic Grid 2040",
         project_id: "p1",
       })
+      source.emit("done")
     })
 
     // The caches are written directly on the event, before any refetch could
@@ -1945,8 +1945,8 @@ describe("ChatPane live titles", () => {
 
     act(() => {
       const source = ScriptedEventSource.instances[0]
-      source.emit("done")
       source.emit("title", { session_title: "Nordic grid study", project_name: null, project_id: "p1" })
+      source.emit("done")
     })
 
     const current = client.getQueryData<AgentSession>(keys.agentSession("s1"))

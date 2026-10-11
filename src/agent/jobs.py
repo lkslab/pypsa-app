@@ -20,9 +20,10 @@ logger = logging.getLogger(__name__)
 
 # Bounds the titling that delays the final push.
 TITLE_TIMEOUT = 15.0
-# Seconds past the turn timeout the final push may still retry, inside the
-# turn token's lifetime (timeout + 60).
-DEADLINE_SLACK = 55.0
+# Seconds past the turn timeout the final push may still retry. The turn token
+# lives timeout + 60 from its minting, which precedes the job start by up to the
+# hand-over's 10s request timeout, so 45 keeps the deadline inside it.
+DEADLINE_SLACK = 45.0
 
 
 class _Run:

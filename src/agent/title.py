@@ -140,9 +140,9 @@ async def _drifted(
 
 def _kept(result: str | BaseException | None, kind: str, session_id: str) -> str | None:
     """One title of a concurrent pair: its value, or None after a WARNING."""
-    if isinstance(result, asyncio.CancelledError):
+    if result is not None and not isinstance(result, str | Exception):
         raise result
-    if isinstance(result, BaseException):
+    if isinstance(result, Exception):
         logger.warning(
             "Title failed",
             extra={"session_id": session_id, "kind": kind},

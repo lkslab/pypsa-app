@@ -22,8 +22,6 @@ async def start_agent_turn(request: "TurnRequest") -> None:
     try:
         async with endpoint.agent_client(timeout) as client:
             response = await client.post("/turns", json=request.model_dump(mode="json"))
-    except httpx.ConnectError as e:
-        raise AgentServiceError(503, "Agent service is unreachable") from e
     except httpx.TimeoutException as e:
         raise AgentServiceError(504, "Agent service request timed out") from e
     except httpx.TransportError as e:

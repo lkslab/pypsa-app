@@ -2,7 +2,7 @@ import contextvars
 import os
 import secrets
 import tempfile
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -34,11 +34,7 @@ from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
-from pypsa_app.backend.services.agent.turn_log import (
-    MemoryTurnLog,
-    RedisTurnLog,
-    TurnLog,
-)
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -325,34 +321,6 @@ def alembic_config() -> dict[str, str]:
 def alembic_engine(db_engine: Engine) -> Engine:
     """Engine alias pytest-alembic looks up by name."""
     return db_engine
-
-
-def _turn_log_params() -> list:
-    redis_mark = (
-        pytest.mark.xdist_group("redis")
-        if os.environ.get("TEST_REDIS_URL")
-        else pytest.mark.skip(reason="TEST_REDIS_URL not set")
-    )
-    return [
-        pytest.param("memory", id="memory"),
-        pytest.param("redis", id="redis", marks=redis_mark),
-    ]
-
-
-@pytest.fixture(params=_turn_log_params())
-async def turn_log(request: pytest.FixtureRequest) -> AsyncIterator[TurnLog]:
-    """A turn log over the in-memory and Redis implementations.
-
-    The Redis leg skips without `TEST_REDIS_URL`. Tests use fresh turn ids, so
-    the shared database needs no flushing.
-    """
-    log: TurnLog
-    if request.param == "redis":
-        log = RedisTurnLog(os.environ["TEST_REDIS_URL"])
-    else:
-        log = MemoryTurnLog()
-    yield log
-    await log.aclose()
 
 
 @pytest.fixture
