@@ -287,7 +287,7 @@ async def statistics(  # noqa: PLR0913 - one parameter per query option
     prices.
 
     groupby names the grouping columns from bus, bus_carrier, carrier,
-    country, location, name, sector, unit; omit it for the metric's default
+    country, location, name, unit; omit it for the metric's default
     (usually carrier) and pass false to keep every asset. carrier,
     bus_carrier, at_port (a port number or "all") and components filter the
     assets. groupby_time is "sum", "mean" or "none" (one row per snapshot)
