@@ -51,7 +51,10 @@ class ChartSpec(BaseModel):
 
     `option` is theme-neutral: no colours. Every series, and every
     pie/sankey/treemap/graph data item, carries `colorKey` and its raw id as
-    `name`; the client resolves colour and display name from them.
+    `name`; the client resolves colour and display name from them. Heatmap
+    series are exempt: they colour through the `visualMap`'s `colorKey`, and
+    the client resolves the y-axis member display names from `encoding.series`
+    plus `carriers`.
     """
 
     recipe: str

@@ -5,10 +5,12 @@ from __future__ import annotations
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
 import pytest
 
+from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
-from pypsa_app.backend.services.charts.spec import ChartRenderError
+from pypsa_app.backend.services.charts.spec import ChartRenderError, Encoding
 
 if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore
@@ -98,12 +100,45 @@ def test_heatmap_cell_count_is_steps_times_members(
 
 
 @pytest.mark.parametrize("recipe", ["duration_curve", "heatmap"])
-def test_static_metric_refused(stats_fixtures: FixtureStore, recipe: str) -> None:
+@pytest.mark.parametrize("extra", [{}, {"groupby_time": "none"}])
+def test_static_metric_refused_up_front(
+    stats_fixtures: FixtureStore, recipe: str, extra: dict[str, Any]
+) -> None:
     with pytest.raises(ChartRenderError) as raised:
         render(
             stats_fixtures,
             "ac_dc_meshed",
             recipe,
-            {"metric": "installed_capacity", "groupby": ["carrier"]},
+            {"metric": "installed_capacity", "groupby": ["carrier"], **extra},
+        )
+    assert raised.value.detail == (
+        "installed_capacity has no time axis; chart a time-resolved metric instead"
+    )
+
+
+@pytest.mark.parametrize("recipe", ["duration_curve", "heatmap"])
+def test_time_axis_refusal_precedes_dimension_refusal(
+    stats_fixtures: FixtureStore, recipe: str
+) -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        render(
+            stats_fixtures,
+            "comparison",
+            recipe,
+            {"metric": "energy_balance", "groupby": ["carrier"]},
         )
     assert raised.value.detail == NO_TIME
+
+
+def test_heatmap_time_steps_sorted() -> None:
+    frame = pd.DataFrame(
+        {
+            "snapshot": pd.to_datetime(["2030-01-02", "2030-01-01", "2030-01-02"]),
+            "carrier": ["a", "a", "b"],
+            "value": [1.0, 2.0, 3.0],
+        }
+    )
+    drawn = heatmap(frame, Encoding(x="snapshot", series="carrier", time=True), None)
+    steps = drawn.option["xAxis"]["data"]
+    assert steps == sorted(steps)
+    assert len(steps) == 2

@@ -16,9 +16,9 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.charts.recipe import Recipe
 
-# The registry order. Each recipe task appends its module's `RECIPE` here, in
-# the order duration_curve, heatmap, attribute, sankey, cost_treemap,
-# capacity_map, conversion_graph.
+# The registry order. Each recipe task appends its module's recipe instances
+# (e.g. views.DURATION_CURVE, views.HEATMAP) here, in the order duration_curve,
+# heatmap, attribute, sankey, cost_treemap, capacity_map, conversion_graph.
 _BUILTIN: tuple[Recipe, ...] = (
     statistics.RECIPE,
     views.DURATION_CURVE,

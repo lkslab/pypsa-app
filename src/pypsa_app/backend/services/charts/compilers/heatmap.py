@@ -28,7 +28,7 @@ def heatmap(frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
     the data crosses zero, and the client applies the theme's ramp.
     """
     assert enc.x is not None  # noqa: S101
-    steps = [label(v) for v in frame[enc.x].drop_duplicates()]
+    steps = [label(v) for v in frame[enc.x].drop_duplicates().sort_values()]
     step_index = {s: i for i, s in enumerate(steps)}
     if enc.series is None:
         members = [TOTAL]

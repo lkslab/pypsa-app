@@ -15,14 +15,13 @@ from pypsa_app.backend.services.charts.compilers.axes import (
     value_axis,
 )
 from pypsa_app.backend.services.charts.compilers.frames import color_key, series_groups
-from pypsa_app.backend.services.charts.spec import ChartRenderError
+from pypsa_app.backend.services.charts.spec import DEFAULT_HEIGHT, ChartRenderError
 
 if TYPE_CHECKING:
     import pandas as pd
 
     from pypsa_app.backend.services.charts.spec import Encoding
 
-HEIGHT = 360
 MAX_POINTS = 500
 _MIN_GRID = 2
 
@@ -83,4 +82,4 @@ def duration(frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
     }
     if enc.series is not None:
         option["legend"] = legend([name for name, _ in curves])
-    return Drawn(option, HEIGHT)
+    return Drawn(option, DEFAULT_HEIGHT)

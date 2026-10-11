@@ -10,6 +10,7 @@ from pypsa_app.backend.services.charts.compilers.duration import duration
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.recipes.statistics import compute_encoded
 from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
+from pypsa_app.backend.services.statistics.query import STATIC_METRICS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -41,8 +42,15 @@ class _TimeView:
         network_ids: Sequence[str],
     ) -> ChartSpec:
         """Compute the statistic and draw it, refusing a frame with no time."""
+        params = cast("StatisticsParams", params)
+        if params.metric in STATIC_METRICS:
+            msg = (
+                f"{params.metric} has no time axis; "
+                "chart a time-resolved metric instead"
+            )
+            raise ChartRenderError(msg)
         result, frame, enc, notes = compute_encoded(
-            cast("StatisticsParams", params), records, network_ids, exclude=set()
+            params, records, network_ids, exclude=set(), time_refusal=NO_TIME_AXIS
         )
         if not enc.time:
             raise ChartRenderError(NO_TIME_AXIS)
