@@ -6,11 +6,13 @@ workdir file the caller only pays for when it's actually asked for
 """
 
 import logging
+import uuid
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
+from agent_contract.schemas import PushAck, PushBatch
 from pypsa_app.backend.api.deps import (
     Authorized,
     get_active_user,
@@ -18,8 +20,10 @@ from pypsa_app.backend.api.deps import (
     get_report_run_registry,
     load_project,
     require_report,
+    require_report_run_credential,
     resolve_access,
 )
+from pypsa_app.backend.auth.credentials import REPORT_RUN_CREDENTIAL_ROUTE
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import (
@@ -34,6 +38,7 @@ from pypsa_app.backend.schemas.report import (
 from pypsa_app.backend.services.reports import cell_runs as report_runs
 from pypsa_app.backend.services.reports import report as report_service
 from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
+from pypsa_app.backend.services.reports.run_push import ingest_report_push
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -162,3 +167,18 @@ async def delete_report_outputs(
 ) -> MessageResponse:
     await report_runs.clear_outputs(auth.model, auth.model.project, registry)
     return MessageResponse(message="Report outputs cleared")
+
+
+@router.post(
+    "/{report_id}/runs/{run_id}/push",
+    openapi_extra=REPORT_RUN_CREDENTIAL_ROUTE,
+    dependencies=[Depends(require_report_run_credential)],
+)
+def push_report_run_events(
+    report_id: uuid.UUID, run_id: uuid.UUID, batch: PushBatch
+) -> PushAck:
+    """Take a batch of a report run's cell events from its agent job.
+
+    Only the credential minted for this run may call it.
+    """
+    return ingest_report_push(report_id, run_id, batch)

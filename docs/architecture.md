@@ -355,6 +355,7 @@ Reports: report documents and the cell runs that execute their code.
 
 - `cell_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
+- `run_push.py`: Push ingestion for report cell runs: the api's half of a detached agent job.
 
 ### src/pypsa_app/backend/services/runs
 
