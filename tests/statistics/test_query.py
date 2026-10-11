@@ -198,3 +198,13 @@ def test_parse_query_turns_schema_errors_into_domain_errors() -> None:
 def test_negative_at_port_is_refused_naming_the_field(at_port: Any) -> None:
     with pytest.raises(StatisticsQueryError, match=r"filters\.at_port"):
         query("supply", filters={"at_port": at_port})
+
+
+def test_query_is_the_shared_params_plus_networks() -> None:
+    from agent_contract.statistics import StatisticsParams
+
+    assert set(StatisticsQuery.model_fields) == {
+        *StatisticsParams.model_fields,
+        "networks",
+    }
+    assert issubclass(StatisticsQuery, StatisticsParams)

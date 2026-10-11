@@ -5483,40 +5483,61 @@ export interface components {
          * @description One statistics request: a metric over one or several networks.
          */
         StatisticsQuery: {
-            /** Cost Types */
+            /**
+             * Cost Types
+             * @description opex and system_cost only: cost types to count.
+             */
             cost_types?: ("marginal_cost" | "marginal_cost_quadratic" | "marginal_cost_storage" | "spill_cost" | "start_up_cost" | "shut_down_cost" | "stand_by_cost")[] | null;
-            /** Direction */
+            /**
+             * Direction
+             * @description energy_balance: supply, withdrawal or both; revenue: input, output or both.
+             */
             direction?: ("supply" | "withdrawal" | "both" | "input" | "output") | null;
             /**
              * Drop Zero
+             * @description Drop all-zero rows.
              * @default true
              */
             drop_zero: boolean;
+            /** @description Which assets to count: carrier, bus_carrier, at_port, components. */
             filters?: components["schemas"]["StatisticsFilters"];
-            /** Groupby */
+            /**
+             * Groupby
+             * @description Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Omit for the metric's default (usually carrier); false keeps every asset.
+             */
             groupby?: string[] | false | null;
-            /** Groupby Time */
+            /**
+             * Groupby Time
+             * @description Time aggregation; "none" keeps one row per snapshot.
+             */
             groupby_time?: ("sum" | "mean" | "none") | null;
             /**
              * Metric
+             * @description The statistic to compute.
              * @enum {string}
              */
             metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
             /** Networks */
             networks: string[];
-            /** Step */
+            /**
+             * Step
+             * @description Time resolution of the result.
+             */
             step?: ("M" | "W" | "D" | "snapshot") | null;
             /**
              * Storage
+             * @description Capacity metrics only: count storage units.
              * @default false
              */
             storage: boolean;
             /**
              * Weighting
+             * @description prices only: weight by load or by time.
              * @default load
              * @enum {string}
              */
             weighting: "load" | "time";
+            /** @description Restrict a time metric to a snapshot range. */
             window?: components["schemas"]["SnapshotWindow"] | null;
         };
         /**

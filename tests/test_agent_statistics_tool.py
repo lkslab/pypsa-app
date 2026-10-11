@@ -11,8 +11,9 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from agent.tools import STATISTICS_ROW_CAP, TurnDeps, statistics_impl
+from agent.tools import STATISTICS_ROW_CAP, TurnDeps, core_toolset, statistics_impl
 from agent_contract.schemas import ProjectDirInfo
+from agent_contract.statistics import StatisticsFilters, StatisticsParams
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
     statistics as backchannel_statistics,
@@ -74,18 +75,12 @@ async def test_tool_posts_the_query_and_shows_the_table(deps: TurnDeps) -> None:
     result = await statistics_impl(
         deps,
         [NETWORK_ID],
-        "supply",
-        groupby=["carrier"],
-        carrier="wind",
-        bus_carrier=None,
-        at_port=None,
-        components=None,
-        groupby_time="sum",
-        step=None,
-        storage=False,
-        cost_types=None,
-        direction=None,
-        weighting=None,
+        StatisticsParams(
+            metric="supply",
+            groupby=["carrier"],
+            filters=StatisticsFilters(carrier="wind"),
+            groupby_time="sum",
+        ),
     )
 
     assert json.loads(route.calls.last.request.content) == {
@@ -111,7 +106,9 @@ async def test_tool_truncates_at_200_rows(deps: TurnDeps) -> None:
         return_value=httpx.Response(200, json=_table(STATISTICS_ROW_CAP + 5))
     )
 
-    result = await statistics_impl(deps, [NETWORK_ID], "supply")
+    result = await statistics_impl(
+        deps, [NETWORK_ID], StatisticsParams(metric="supply")
+    )
 
     assert len(result["rows"]) == STATISTICS_ROW_CAP == 200
     assert result["total_rows"] == 205
@@ -124,7 +121,9 @@ async def test_tool_reports_the_back_channels_full_row_count(deps: TurnDeps) -> 
         return_value=httpx.Response(200, json=_table(STATISTICS_ROW_CAP, 5000))
     )
 
-    result = await statistics_impl(deps, [NETWORK_ID], "supply")
+    result = await statistics_impl(
+        deps, [NETWORK_ID], StatisticsParams(metric="supply")
+    )
 
     assert len(result["rows"]) == STATISTICS_ROW_CAP
     assert result["total_rows"] == 5000
@@ -137,7 +136,9 @@ async def test_tool_refusal_returns_the_detail_as_an_error(deps: TurnDeps) -> No
         return_value=httpx.Response(422, json={"detail": "groupby: unknown grouper"})
     )
 
-    result = await statistics_impl(deps, [NETWORK_ID], "supply", groupby=["nope"])
+    result = await statistics_impl(
+        deps, [NETWORK_ID], StatisticsParams(metric="supply", groupby=["nope"])
+    )
 
     assert result == {"error": "groupby: unknown grouper"}
 
@@ -293,7 +294,9 @@ async def test_tool_passes_groupby_false_and_drops_unset_options(
     )
 
     await statistics_impl(
-        deps, [NETWORK_ID], "installed_capacity", groupby=False, storage=True
+        deps,
+        [NETWORK_ID],
+        StatisticsParams(metric="installed_capacity", groupby=False, storage=True),
     )
 
     assert json.loads(route.calls.last.request.content) == {
@@ -302,3 +305,54 @@ async def test_tool_passes_groupby_false_and_drops_unset_options(
         "groupby": False,
         "storage": True,
     }
+
+
+@respx.mock
+async def test_tool_passes_drop_zero_false_and_a_window(deps: TurnDeps) -> None:
+    route = respx.post(STATISTICS_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json=_table(1))
+    )
+    params = StatisticsParams.model_validate(
+        {
+            "metric": "supply",
+            "drop_zero": False,
+            "window": {"start": "2013-01-01T00:00:00", "end": "2013-02-01T00:00:00"},
+        }
+    )
+
+    await statistics_impl(deps, [NETWORK_ID], params)
+
+    assert json.loads(route.calls.last.request.content) == {
+        "networks": [NETWORK_ID],
+        "metric": "supply",
+        "drop_zero": False,
+        "window": {"start": "2013-01-01T00:00:00", "end": "2013-02-01T00:00:00"},
+    }
+
+
+@respx.mock
+async def test_tool_refusal_of_a_metric_option_comes_back_verbatim(
+    deps: TurnDeps,
+) -> None:
+    respx.post(STATISTICS_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            422, json={"detail": "storage: is not an option of opex"}
+        )
+    )
+
+    result = await statistics_impl(
+        deps, [NETWORK_ID], StatisticsParams(metric="opex", storage=True)
+    )
+
+    assert result == {"error": "storage: is not an option of opex"}
+
+
+def test_tool_schema_is_networks_plus_the_shared_params() -> None:
+    tool = core_toolset.tools["statistics"]
+    schema = tool.function_schema.json_schema
+    assert set(schema["properties"]) == {"networks", "query"}
+    query = schema["properties"]["query"]
+    query = (
+        schema["$defs"][query["$ref"].rsplit("/", 1)[1]] if "$ref" in query else query
+    )
+    assert set(query["properties"]) == set(StatisticsParams.model_fields)

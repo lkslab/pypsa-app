@@ -23,7 +23,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import Field
 from pydantic_ai import Agent, RunContext
@@ -75,6 +75,7 @@ from agent.subagents import (
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import ArmedMonitor, BackendInfo, MonitorContext
 from agent_contract.skills import LOAD_TOOL_NAME
+from agent_contract.statistics import StatisticsParams
 
 logger = logging.getLogger(__name__)
 
@@ -200,29 +201,6 @@ async def query_network(
 STATISTICS_ROW_CAP = 200
 
 
-def _statistics_body(
-    networks: list[str],
-    metric: str,
-    options: dict[str, Any],
-) -> dict[str, Any]:
-    """The `StatisticsQuery` body, leaving out whatever the model left unset."""
-    filter_keys = ("carrier", "bus_carrier", "at_port", "components")
-    filters = {k: options[k] for k in filter_keys if options.get(k) is not None}
-    body: dict[str, Any] = {"metric": metric, "networks": networks}
-    if filters:
-        body["filters"] = filters
-    if options.get("groupby") is not None:
-        body["groupby"] = options["groupby"]  # false keeps every asset
-    body |= {
-        key: value
-        for key, value in options.items()
-        if key not in {*filter_keys, "groupby"}
-        and value is not None
-        and value is not False
-    }
-    return body
-
-
 def _statistics_view(table: dict[str, Any]) -> dict[str, Any]:
     """What the model sees of a statistics table: the first rows, in full."""
     columns: dict[str, list[Any]] = table["columns"]
@@ -243,11 +221,10 @@ def _statistics_view(table: dict[str, Any]) -> dict[str, Any]:
 async def statistics_impl(
     deps: TurnDeps,
     networks: list[str],
-    metric: str,
-    **options: Any,
+    query: StatisticsParams,
 ) -> dict[str, Any]:
     """Post a statistics query through the back channel, rows capped."""
-    body = _statistics_body(networks, metric, options)
+    body = {"networks": networks, **query.model_dump(exclude_unset=True, mode="json")}
     result = await back_channel(deps, "POST", "/agent/statistics", json=body)
     if "error" in result:
         return result
@@ -255,65 +232,26 @@ async def statistics_impl(
 
 
 @core_toolset.tool(prepare=_project_present)
-async def statistics(  # noqa: PLR0913 - one parameter per query option
+async def statistics(
     ctx: RunContext[TurnDeps],
     networks: list[str],
-    metric: str,
-    *,
-    groupby: list[str] | Literal[False] | None = None,
-    carrier: str | list[str] | None = None,
-    bus_carrier: str | list[str] | None = None,
-    at_port: int | list[int] | str | None = None,
-    components: list[str] | None = None,
-    groupby_time: str | None = None,
-    step: str | None = None,
-    storage: bool = False,
-    cost_types: list[str] | None = None,
-    direction: str | None = None,
-    weighting: str | None = None,
+    query: StatisticsParams,
 ) -> dict[str, Any]:
     """Compute an energy system statistic over one or several networks.
 
     The same engine as pypsa's n.statistics, with snapshot and period
     weightings applied, so quote it instead of summing by hand. networks are
-    ids from list_networks (all in this project). Returns metric, unit,
-    columns, rows (the first 200), total_rows and truncated; narrow with
-    groupby or filters when truncated is true.
+    ids from list_networks (all in this project). query holds the metric and
+    its options. Returns metric, unit, columns, rows (the first 200),
+    total_rows and truncated; narrow with groupby or filters when truncated
+    is true.
 
-    metric is one of: system_cost, capex, installed_capex, expanded_capex,
-    overnight_cost, fom, optimal_capacity, installed_capacity,
-    expanded_capacity, opex, supply, withdrawal, transmission,
-    energy_balance, curtailment, capacity_factor, revenue, market_value,
-    prices.
-
-    groupby names the grouping columns from bus, bus_carrier, carrier,
-    country, location, name, unit; omit it for the metric's default
-    (usually carrier) and pass false to keep every asset. carrier,
-    bus_carrier, at_port (a port number or "all") and components filter the
-    assets. groupby_time is "sum", "mean" or "none" (one row per snapshot)
-    and step is "M", "W", "D" or "snapshot"; neither applies to the capacity,
-    capex, fom and overnight cost metrics. storage (capacity metrics), cost_types (opex,
-    system_cost), direction (energy_balance: supply, withdrawal or both;
-    revenue: input, output or both) and weighting (prices: "load" or
-    "time") only apply to the metrics named. A refused option surfaces as a
-    retry naming it.
+    Neither groupby_time, step nor window applies to the capacity, capex, fom
+    and overnight cost metrics. storage (capacity metrics), cost_types (opex,
+    system_cost), direction and weighting (prices) only apply to the metrics
+    named. A refused option surfaces as a retry naming it.
     """
-    return await statistics_impl(
-        ctx.deps,
-        networks,
-        metric,
-        groupby=groupby,
-        carrier=carrier,
-        bus_carrier=bus_carrier,
-        at_port=at_port,
-        components=components,
-        groupby_time=groupby_time,
-        step=step,
-        storage=storage,
-        cost_types=cost_types,
-        direction=direction,
-        weighting=weighting,
-    )
+    return await statistics_impl(ctx.deps, networks, query)
 
 
 def _backends_notice(backends: list[BackendInfo]) -> str:

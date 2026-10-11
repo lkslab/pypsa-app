@@ -7749,6 +7749,7 @@
         "type": "null"
        }
       ],
+      "description": "opex and system_cost only: cost types to count.",
       "title": "Cost Types"
      },
      "direction": {
@@ -7767,15 +7768,18 @@
         "type": "null"
        }
       ],
+      "description": "energy_balance: supply, withdrawal or both; revenue: input, output or both.",
       "title": "Direction"
      },
      "drop_zero": {
       "default": true,
+      "description": "Drop all-zero rows.",
       "title": "Drop Zero",
       "type": "boolean"
      },
      "filters": {
-      "$ref": "#/components/schemas/StatisticsFilters"
+      "$ref": "#/components/schemas/StatisticsFilters",
+      "description": "Which assets to count: carrier, bus_carrier, at_port, components."
      },
      "groupby": {
       "anyOf": [
@@ -7793,6 +7797,7 @@
         "type": "null"
        }
       ],
+      "description": "Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Omit for the metric's default (usually carrier); false keeps every asset.",
       "title": "Groupby"
      },
      "groupby_time": {
@@ -7809,9 +7814,11 @@
         "type": "null"
        }
       ],
+      "description": "Time aggregation; \"none\" keeps one row per snapshot.",
       "title": "Groupby Time"
      },
      "metric": {
+      "description": "The statistic to compute.",
       "enum": [
        "system_cost",
        "capex",
@@ -7860,15 +7867,18 @@
         "type": "null"
        }
       ],
+      "description": "Time resolution of the result.",
       "title": "Step"
      },
      "storage": {
       "default": false,
+      "description": "Capacity metrics only: count storage units.",
       "title": "Storage",
       "type": "boolean"
      },
      "weighting": {
       "default": "load",
+      "description": "prices only: weight by load or by time.",
       "enum": [
        "load",
        "time"
@@ -7884,7 +7894,8 @@
        {
         "type": "null"
        }
-      ]
+      ],
+      "description": "Restrict a time metric to a snapshot range."
      }
     },
     "required": [

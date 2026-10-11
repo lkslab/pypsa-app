@@ -478,6 +478,7 @@ The wire contract shared by the backend and the agent service.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `skills.py`: The skill names both sides agree on.
+- `statistics.py`: The statistics parameters the agent tool and chart recipes share.
 
 ## src/runner
 

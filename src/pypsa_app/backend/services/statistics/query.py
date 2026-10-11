@@ -9,48 +9,23 @@ silently ignored `storage=True` never reaches the engine.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime  # noqa: TC003 - pydantic resolves it at runtime
 from typing import TYPE_CHECKING, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import Field, ValidationError, model_validator
 
+from agent_contract.statistics import (
+    MAX_NETWORKS,
+    CostType,
+    Metric,
+    SnapshotWindow,
+    StatisticsFilters,
+    StatisticsParams,
+)
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.statistics.groupers import known_groupers
 
 if TYPE_CHECKING:
     import pandas as pd
-
-Metric = Literal[
-    "system_cost",
-    "capex",
-    "installed_capex",
-    "expanded_capex",
-    "overnight_cost",
-    "fom",
-    "optimal_capacity",
-    "installed_capacity",
-    "expanded_capacity",
-    "opex",
-    "supply",
-    "withdrawal",
-    "transmission",
-    "energy_balance",
-    "curtailment",
-    "capacity_factor",
-    "revenue",
-    "market_value",
-    "prices",
-]
-
-CostType = Literal[
-    "marginal_cost",
-    "marginal_cost_quadratic",
-    "marginal_cost_storage",
-    "spill_cost",
-    "start_up_cost",
-    "shut_down_cost",
-    "stand_by_cost",
-]
 
 # pypsa's default component set, `sorted(branch | one_port)`.
 COMPONENTS: tuple[str, ...] = (
@@ -90,8 +65,6 @@ _DIRECTIONS: dict[str, frozenset[str]] = {
     "revenue": frozenset({"input", "output", "both"}),
 }
 
-MAX_NETWORKS = 8
-
 
 class StatisticsQueryError(DomainError):
     """A statistics query the engine refuses, naming the offending field."""
@@ -99,46 +72,10 @@ class StatisticsQueryError(DomainError):
     status_code = 422
 
 
-class StatisticsFilters(BaseModel):
-    """Which assets a statistic counts."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    carrier: str | list[str] | None = None
-    bus_carrier: str | list[str] | None = None
-    at_port: int | list[int] | Literal["all"] | None = None
-    components: list[str] | None = None
-
-
-class SnapshotWindow(BaseModel):
-    """A snapshot range to restrict a time metric to.
-
-    An app extension on top of pypsa's statistics, so it is not parity-gated.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    start: datetime | None = None
-    end: datetime | None = None
-
-
-class StatisticsQuery(BaseModel):
+class StatisticsQuery(StatisticsParams):
     """One statistics request: a metric over one or several networks."""
 
-    model_config = ConfigDict(extra="forbid")
-
-    metric: Metric
     networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
-    groupby: list[str] | Literal[False] | None = None
-    filters: StatisticsFilters = Field(default_factory=StatisticsFilters)
-    groupby_time: Literal["sum", "mean", "none"] | None = None
-    step: Literal["M", "W", "D", "snapshot"] | None = None
-    window: SnapshotWindow | None = None
-    drop_zero: bool = True
-    storage: bool = False
-    cost_types: list[CostType] | None = None
-    direction: Literal["supply", "withdrawal", "both", "input", "output"] | None = None
-    weighting: Literal["load", "time"] = "load"
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -279,6 +216,7 @@ class StatisticsFrame:
 __all__ = [
     "CAPACITY_METRICS",
     "COMPONENTS",
+    "MAX_NETWORKS",
     "STATIC_METRICS",
     "CostType",
     "Metric",
