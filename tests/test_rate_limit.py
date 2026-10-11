@@ -330,7 +330,7 @@ def test_expensive_route_enforces_the_configured_tier(
 ) -> None:
     """The plots route answers 429 once settings.ratelimit_expensive is spent.
 
-    Requests under the limit are 404s because the network id is invented, which
+    Requests under the limit are 404s because the project id is invented, which
     proves the limiter ran before the handler body did.
     """
     limit = 3

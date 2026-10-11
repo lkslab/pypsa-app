@@ -24,7 +24,7 @@ export const encodeRefId = (path: string): string =>
  * no other percent sequence is touched.
  */
 export const decodeRefId = (id: string): string =>
-  id.replace(/%(25|22|0A)/g, (_, hex: string) => ({ "25": "%", "22": '"', "0A": "\n" })[hex.toUpperCase()] as string)
+  id.replace(/%(25|22|0A)/g, (_, hex: string) => ({ "25": "%", "22": '"', "0A": "\n" })[hex] as string)
 
 /** A usable record path: non-empty, relative, and never climbing out of the project. */
 export const isNetworkPath = (path: string): boolean =>

@@ -1210,14 +1210,14 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
 
 @respx.mock
 async def test_render_plot_emits_plot_event() -> None:
-    network_id = "results/a.record"
-    directive = f'::plot{{kind="capacity_mix" network={network_id}}}'
+    network_path = "results/a.record"
+    directive = f'::plot{{kind="capacity_mix" network={network_path}}}'
     respx.post("http://app:8000/api/v1/plots/render").mock(
         return_value=httpx.Response(
             200,
             json={
                 "kind": "capacity_mix",
-                "network": network_id,
+                "network": network_path,
                 "chart": "bar",
                 "params": {},
                 "option": {},
@@ -1234,7 +1234,7 @@ async def test_render_plot_emits_plot_event() -> None:
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
-            args = json.dumps({"kind": "capacity_mix", "network": network_id})
+            args = json.dumps({"kind": "capacity_mix", "network": network_path})
             yield {0: DeltaToolCall(name="render_plot", json_args=args)}
         else:
             yield "Here is the chart."
@@ -1265,7 +1265,7 @@ async def test_render_plot_emits_plot_event() -> None:
 
     created = next(d for n, d in events if n == "plot")
     assert created["kind"] == "capacity_mix"
-    assert created["network"] == network_id
+    assert created["network"] == network_path
     assert created["directive"] == directive
 
 
