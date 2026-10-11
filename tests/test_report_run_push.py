@@ -209,6 +209,37 @@ def test_end_settles_the_row_and_a_later_batch_acks_with_cancel(
     assert run.row().acked_seq == 1
 
 
+def test_a_long_end_detail_is_truncated_to_the_reason_column(
+    app: FastAPI, run: _Run
+) -> None:
+    _push(app, run, _ev(1, "end", outcome="error", detail="x" * 4000))
+
+    row = run.row()
+    assert row.status == ReportRunStatus.ERROR
+    assert row.reason == "x" * 500
+
+
+def test_events_after_an_end_in_one_batch_are_not_folded(
+    app: FastAPI, run: _Run
+) -> None:
+    _push(app, run, _ev(1, "end", outcome="done", detail=None), _cell(2, 0, "late"))
+
+    assert run.cells()[0]["hash"] == "old"
+    assert run.row().cell_index == 0
+
+
+def test_a_cell_beyond_the_sidecar_warns(
+    app: FastAPI, run: _Run, caplog: pytest.LogCaptureFixture
+) -> None:
+    write_report_outputs(run.project, run.report_id, {"cells": []})
+
+    with caplog.at_level(logging.WARNING):
+        _push(app, run, _cell(1, 0))
+
+    assert str(run.id) in caplog.text
+    assert "beyond the sidecar" in caplog.text
+
+
 def test_a_final_batch_without_end_settles_error(app: FastAPI, run: _Run) -> None:
     response = _push(app, run, _cell(1, 0), final="error")
 

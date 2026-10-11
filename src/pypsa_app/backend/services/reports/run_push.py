@@ -10,7 +10,7 @@ dropped and acked with ``cancel``. The sidecar is ``{"cells": [...]}``.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import select, update
 
@@ -24,6 +24,7 @@ from pypsa_app.backend.models import Report, ReportCellRun, ReportRunStatus
 if TYPE_CHECKING:
     import uuid
 
+    from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ _OUTCOMES = {
     "error": ReportRunStatus.ERROR,
     "timeout": ReportRunStatus.TIMEOUT,
 }
+_REASON_MAX = 500
 _NO_OUTCOME_REASON = "The run ended without reporting an outcome"
 
 
@@ -65,6 +67,14 @@ def _write_cells(
     for index, entry in updates.items():
         if index < len(cells):
             cells[index] = entry
+        else:
+            logger.warning(
+                "Report run %s cell %d is beyond the sidecar's %d cells, dropped",
+                row.id,
+                index,
+                len(cells),
+                extra={"run_id": str(row.id), "report_id": str(row.report_id)},
+            )
     write_report_outputs(report.project, report.id, {"cells": cells})
 
 
@@ -81,14 +91,17 @@ def ingest_report_push(
     last_seq = batch.events[-1].seq if batch.events else 0
     with new_session() as db:
         # The guarded write fences first: it takes the row lock before any read.
-        fenced = db.execute(
-            update(ReportCellRun)
-            .where(
-                ReportCellRun.id == run_id,
-                ReportCellRun.report_id == report_id,
-                ReportCellRun.status == ReportRunStatus.RUNNING,
-            )
-            .values(heartbeat_at=db_now())
+        fenced = cast(
+            "CursorResult[Any]",
+            db.execute(
+                update(ReportCellRun)
+                .where(
+                    ReportCellRun.id == run_id,
+                    ReportCellRun.report_id == report_id,
+                    ReportCellRun.status == ReportRunStatus.RUNNING,
+                )
+                .values(heartbeat_at=db_now())
+            ),
         ).rowcount
         row = db.scalars(
             select(ReportCellRun).where(
@@ -110,19 +123,31 @@ def ingest_report_push(
         cells: dict[int, dict[str, Any]] = {}
         for event in (e for e in batch.events if e.seq > acked):
             data = event.data
-            index = data.get("index")
-            in_range = isinstance(index, int) and 0 <= index < row.total
-            if event.event == "started" and in_range:
+            if row.status != ReportRunStatus.RUNNING:
+                break
+            raw_index = data.get("index")
+            index = (
+                raw_index
+                if isinstance(raw_index, int) and 0 <= raw_index < row.total
+                else None
+            )
+            if event.event == "started" and index is not None:
                 row.current = index
-            elif event.event == "cell" and in_range:
+            elif event.event == "cell" and index is not None:
                 cells[index] = {
                     "hash": data.get("hash", ""),
                     "outputs": data.get("outputs", []),
                 }
                 row.cell_index = index + 1
             elif event.event == "end":
-                row.status = _OUTCOMES.get(data.get("outcome"), ReportRunStatus.ERROR)
-                row.reason = data.get("detail")
+                outcome = data.get("outcome")
+                detail = data.get("detail")
+                row.status = (
+                    _OUTCOMES.get(outcome, ReportRunStatus.ERROR)
+                    if isinstance(outcome, str)
+                    else ReportRunStatus.ERROR
+                )
+                row.reason = detail[:_REASON_MAX] if isinstance(detail, str) else None
                 row.finished_at = db_now()
 
         if cells:
