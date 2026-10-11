@@ -353,7 +353,7 @@ Project lifecycle: creation, membership, registry, git and workflow.
 
 Reports: report documents and the cell runs that execute their code.
 
-- `cell_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
+- `cell_runs.py`: Report cell runs: the fence extractor, the run rows, and the sidecar.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
 - `run_push.py`: Push ingestion for report cell runs: the api's half of a detached agent job.
 
@@ -414,7 +414,7 @@ Background flows, their serving layer, and dispatch helpers.
 
 - `dispatch.py`: Submitting background flows and answering status polls.
 - `flows.py`: Prefect flows for long-running PyPSA operations
-- `reaper.py`: The reaper: settle rows owned by api instances that stopped heartbeating.
+- `reaper.py`: The reaper: settle rows whose owner stopped heartbeating.
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
 - `serving.py`: Publishing the background flows to a Prefect serve loop.
 - `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.

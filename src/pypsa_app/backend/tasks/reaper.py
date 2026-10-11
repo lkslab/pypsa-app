@@ -1,6 +1,9 @@
-"""The reaper: settle rows owned by api instances that stopped heartbeating.
+"""The reaper: settle rows whose owner stopped heartbeating.
 
-One pass per tick (phase 0), under an advisory lock so one instance sweeps at a time.
+Turns and monitors are owned by api instances; a report cell run is a detached
+agent job whose own pushes keep its row's heartbeat fresh, so a stale heartbeat
+(or a run past its backstop) settles it. One pass per tick, under an advisory
+lock so one instance sweeps at a time.
 """
 
 from __future__ import annotations

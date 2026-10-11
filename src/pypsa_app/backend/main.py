@@ -59,7 +59,6 @@ from pypsa_app.backend.services.agent.local_process import (
     stop_local_agent,
 )
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
-from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     load_configured_backends,
@@ -464,7 +463,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # schema-only build, or a route test with its own lifespan) still has one.
     app.state.backend_registry = BackendRegistry()
     app.state.turn_log = build_turn_log(settings)
-    app.state.report_runs = ReportRunRegistry()
     app.state.local_prefect = LocalPrefect()
 
     init_error_tracking(settings)

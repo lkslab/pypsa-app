@@ -31,7 +31,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turn_log import TurnLog
-from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 
@@ -55,12 +54,6 @@ def get_turn_log(request: Request) -> TurnLog:
     """The turn log, set on ``app.state`` by ``create_app``."""
     log: TurnLog = request.app.state.turn_log
     return log
-
-
-def get_report_run_registry(request: Request) -> ReportRunRegistry:
-    """The process-wide report-run registry, set on ``app.state`` by ``create_app``."""
-    registry: ReportRunRegistry = request.app.state.report_runs
-    return registry
 
 
 def get_current_user_optional(
@@ -586,7 +579,6 @@ __all__ = [
     "get_backend_registry",
     "get_current_user_optional",
     "get_db",
-    "get_report_run_registry",
     "get_unscoped_user_optional",
     "get_user",
     "load_networks",

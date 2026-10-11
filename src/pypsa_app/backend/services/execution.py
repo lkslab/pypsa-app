@@ -6,10 +6,7 @@ agent service container, which holds `/dev/kvm`, in server mode), reached
 through `endpoint.agent_client`. Failures raise `ExecutionHostError`.
 """
 
-import json
-from collections.abc import AsyncIterator
 from http import HTTPStatus
-from typing import Any
 
 import httpx
 
@@ -17,7 +14,6 @@ from agent_contract.schemas import CellRunJob
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.agent.errors import AgentServiceError
-from runner.percall.cell_run import CellRunRequest
 from runner.percall.figure_run import FigureRunRequest, FigureRunResult
 
 _TIMEOUT = httpx.Timeout(10.0, read=None)
@@ -87,28 +83,3 @@ async def start_cell_run(job: CellRunJob) -> None:
         raise ExecutionHostError(504, "Execution host request timed out") from e
     except httpx.TransportError as e:
         raise ExecutionHostError(502, "Execution host connection dropped") from e
-
-
-async def stream_cell_run(request: CellRunRequest) -> AsyncIterator[dict[str, Any]]:
-    """Run one report's cells on the execution host, streaming events."""
-    try:
-        async with (
-            _client() as client,
-            client.stream(
-                "POST", "/cells/run", json=request.model_dump(mode="json")
-            ) as response,
-        ):
-            if response.status_code >= HTTPStatus.BAD_REQUEST:
-                await response.aread()
-                _raise_for_status(response)
-            async for line in response.aiter_lines():
-                if line:
-                    yield json.loads(line)
-    except httpx.ConnectError as e:
-        raise ExecutionHostError(503, "Execution host is unreachable") from e
-    except httpx.TimeoutException as e:
-        raise ExecutionHostError(504, "Execution host request timed out") from e
-    except httpx.TransportError as e:
-        raise ExecutionHostError(502, "Execution host connection dropped") from e
-    except json.JSONDecodeError as e:
-        raise ExecutionHostError(502, "Execution host sent a malformed line") from e

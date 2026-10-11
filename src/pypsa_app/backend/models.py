@@ -355,8 +355,6 @@ class Report(Base):
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255))
-    # Instance ids carry no FK, so deletes can be in any order.
-    run_owner_instance_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
