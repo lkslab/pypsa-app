@@ -123,7 +123,7 @@ def project_contents_response(db: Session, project: Project) -> ProjectContentsR
     """`project_contents` as the API reports it, with report network links."""
     contents = project_contents(db, project)
     linked = report_network_ids(
-        project, contents.reports, {n.id for n in contents.networks}
+        db, project, contents.reports, {n.id for n in contents.networks}
     )
     return ProjectContentsResponse(
         networks=[ProjectNetworkRef.model_validate(n) for n in contents.networks],

@@ -73,8 +73,9 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `layers`
 - Containers: `pypsa_app.backend.services`
 - Layers, highest first:
-  1. `projects | map | charts`
-  2. `runs | networks | statistics`
+  1. `projects | map`
+  2. `charts`
+  3. `runs | networks | statistics`
 
 ## src/pypsa_app
 
@@ -115,6 +116,7 @@ PyPSA App
 
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
+- `charts.py`: Charts: stored recipe calls over a project's networks, rendered on read.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `network_ingest.py`: Network import routes (upload, from-url).
 - `networks.py`: Network routes.
@@ -156,6 +158,7 @@ Endpoints the agent service calls with a scoped credential.
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission.
+- `charts.py`: Chart creation over a scoped credential: the agent stores a recipe call and gets back the directive to paste, never the spec.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
 - `figure_bundles.py`: Custom figure bundles, uploaded over the back channel and served by the project route (`api/routes/projects.py`) and here alike.
 - `figures.py`: Agent figure storage: session-scoped `.png`/`.svg` uploads.
@@ -234,6 +237,7 @@ Pydantic schemas for API request/response models.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
+- `charts.py`: Chart schemas: the stored recipe call and its rendered spec.
 - `common.py`: Common response schemas shared across routes
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `figures.py`: Custom figure bundle schemas: what the project route and the agent's project-figure back channel serve for a `.pypsa-app/figures/<id>/` bundle.
@@ -300,11 +304,16 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 
 Charts as recipe calls, rendered to theme-neutral ECharts options.
 
+- `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
+- `directive.py`: The `::chart{id="..."}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
 - `recipe.py`: The recipe protocol every chart recipe satisfies.
 - `registry.py`: The recipe registry: lookup, listing and the one validated render entry point.
+- `render.py`: Rendering a stored chart: records from its networks, through the cache.
 - `spec.py`: The rendered chart: a theme-neutral option plus what styles it.
+- `store.py`: Chart rows: create, read, list. A chart is a validated, stored recipe call.
+- `titles.py`: A chart's default title, derived from its recipe call.
 
 ### src/pypsa_app/backend/services/charts/compilers
 

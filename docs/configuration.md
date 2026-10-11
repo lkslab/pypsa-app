@@ -99,7 +99,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `REDIS_URL` | Redis connection URL for caching (optional) | - | server |
-| `PLOT_CACHE_TTL` | Time-to-live in seconds for the plot registry's Redis cache entries, keyed by record, plot kind and params. | `86400` | server |
+| `CHART_CACHE_TTL` | Time-to-live in seconds for the chart and plot render Redis cache entries. | `86400` | server |
 
 ## Rate limiting
 

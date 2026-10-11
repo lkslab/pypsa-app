@@ -370,6 +370,37 @@ class Report(Base):
     )
 
 
+class Chart(Base):
+    """A stored recipe call: what to draw, never the drawn option.
+
+    The option is compiled at render time from the networks' records, so a
+    chart follows recipe and engine fixes. ``network_ids`` is the ordered list
+    of the project networks it draws, as uuid strings; they carry no FK, so a
+    deleted network leaves a chart that 404s on render rather than a dangling
+    constraint.
+    """
+
+    __tablename__ = "charts"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
+
+    recipe: Mapped[str] = mapped_column(String(64))
+    params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    network_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+
+
 DEFAULT_SESSION_NAME = "New session"
 
 

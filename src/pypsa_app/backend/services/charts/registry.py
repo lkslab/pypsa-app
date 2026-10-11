@@ -78,10 +78,7 @@ def render_recipe(
 ) -> ChartSpec:
     """Validate `params`, check the network count, then render `recipe`."""
     chosen = get_recipe(recipe)
-    try:
-        validated = chosen.params_model.model_validate(params)
-    except ValidationError as err:
-        raise ChartRenderError(_describe(recipe, err)) from err
+    validated = validate_params(recipe, params)
     if not network_ids:
         msg = f"recipe {recipe!r} needs at least one network"
         raise ChartRenderError(msg)
@@ -92,6 +89,14 @@ def render_recipe(
         )
         raise ChartRenderError(msg)
     return chosen.render(validated, records, network_ids)
+
+
+def validate_params(recipe: str, params: dict[str, Any]) -> BaseModel:
+    """`params` as the recipe's params model, else a `ChartRenderError`."""
+    try:
+        return get_recipe(recipe).params_model.model_validate(params)
+    except ValidationError as err:
+        raise ChartRenderError(_describe(recipe, err)) from err
 
 
 def _describe(recipe: str, err: ValidationError) -> str:

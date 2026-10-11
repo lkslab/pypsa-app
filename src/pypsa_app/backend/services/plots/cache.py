@@ -2,7 +2,7 @@
 
 Records are immutable once written, so a cached render never goes stale -
 there is no TTL on the in-process side and eviction is purely capacity-based.
-The Redis layer (`cache.get_cache_service`) still carries `settings.plot_cache_ttl`
+The Redis layer (`cache.get_cache_service`) still carries `settings.chart_cache_ttl`
 so a long-idle entry eventually falls out of a shared server's cache.
 """
 
@@ -106,5 +106,5 @@ def cached_render(
 
     result = compute()
     lru.set(key, result)
-    get_cache_service().set(key, result, ttl=settings.plot_cache_ttl)
+    get_cache_service().set(key, result, ttl=settings.chart_cache_ttl)
     return result

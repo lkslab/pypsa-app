@@ -34,6 +34,7 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import (
     AgentSession,
+    Chart,
     Network,
     Project,
     ProjectRole,
@@ -715,6 +716,26 @@ def test_contents_report_lists_the_networks_of_its_figures(
     report = _report_with(db, project, f'::figure{{id="{figure_id}"}}\n')
 
     assert _report_network_ids(app, project, report) == [str(first.id), str(second.id)]
+
+
+def test_contents_report_lists_the_networks_of_its_charts(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    first = _add_network_row(db, project, name="a")
+    second = _add_network_row(db, project, name="b")
+    chart = Chart(
+        project_id=project.id,
+        recipe="statistics",
+        params={},
+        network_ids=[str(second.id), str(first.id)],
+        meta={},
+    )
+    db.add(chart)
+    db.commit()
+    report = _report_with(db, project, f'::chart{{id="{chart.id.hex}"}}\n')
+
+    assert _report_network_ids(app, project, report) == [str(second.id), str(first.id)]
 
 
 def test_contents_report_lists_inline_network_refs(app: FastAPI, db: Session) -> None:

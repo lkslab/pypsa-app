@@ -28,6 +28,8 @@ from pypsa_app.backend.kernel.workdir import (
 from pypsa_app.backend.models import Project, Report, utcnow
 from pypsa_app.backend.policy import effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
+from pypsa_app.backend.services.charts.directive import parse_chart_directives
+from pypsa_app.backend.services.charts.store import charts_by_id
 from pypsa_app.backend.services.figures.bundles import (
     parse_figure_directives,
     read_bundle_metas,
@@ -158,10 +160,23 @@ def _uuid_or_none(raw: str) -> uuid.UUID | None:
 
 
 def report_network_ids(
-    project: Project, reports: Sequence[Report], network_ids: set[uuid.UUID]
+    db: Session,
+    project: Project,
+    reports: Sequence[Report],
+    network_ids: set[uuid.UUID],
 ) -> dict[uuid.UUID, list[uuid.UUID]]:
-    """Per report id, the project networks it draws on, in order of appearance."""
+    """Per report id, the project networks it draws on, in order of appearance.
+
+    `::chart` directives resolve through the chart store. The `::figure` leg
+    stays until the figure bundles are removed.
+    """
     bodies = {r.id: read_report_file(project, r.id) for r in reports}
+    chart_directives = {
+        rid: parse_chart_directives(body) for rid, body in bodies.items()
+    }
+    charts = charts_by_id(
+        db, {cid for ds in chart_directives.values() for _, cid in ds}
+    )
     directives = {rid: parse_figure_directives(body) for rid, body in bodies.items()}
     figure_ids = {fid for ds in directives.values() for _, fid in ds}
     metas = read_bundle_metas(project, figure_ids)
@@ -172,6 +187,14 @@ def report_network_ids(
             meta = metas.get(figure_id)
             if meta is not None and meta.networks != "custom":
                 found.extend((offset, nid) for nid in meta.networks)
+        for offset, chart_id in chart_directives[report_id]:
+            chart = charts.get(chart_id)
+            if chart is not None and chart.project_id == project.id:
+                found.extend(
+                    (offset, nid)
+                    for raw in chart.network_ids
+                    if (nid := _uuid_or_none(raw)) is not None
+                )
         for offset, (kind, raw) in parse_entity_ref_offsets(body):
             if kind == "network" and (parsed := _uuid_or_none(raw)) is not None:
                 found.append((offset, parsed))

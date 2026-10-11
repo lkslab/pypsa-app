@@ -112,3 +112,5 @@ nothing equivalent.
 | `PUT` | `/api/v1/agent/project-figures/{figure_id}` | - | Agent-only data: replaces a project figure bundle |
 | `POST` | `/api/v1/agent/backends` | - | Agent-only data: registers a compute backend from chat (local mode only; 403 in server mode) |
 | `POST` | `/api/v1/agent/statistics` | `POST /api/v1/statistics` | Shape drift: row cap plus `total_rows` in the response |
+| `GET` | `/api/v1/agent/charts/recipes` | `GET /api/v1/charts/recipes` | Shape drift: same recipe list, served under the agent prefix so the credential reaches it |
+| `POST` | `/api/v1/agent/charts` | `POST /api/v1/projects/{project_id}/charts` | Shape drift: project is the turn's, and the response is the directive and lint rather than the row |

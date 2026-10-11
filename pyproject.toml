@@ -315,7 +315,7 @@ forbidden_modules = ["pypsa_app"]
 name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
-layers = ["projects | map | charts", "runs | networks | statistics"]
+layers = ["projects | map", "charts", "runs | networks | statistics"]
 
 [tool.ruff]
 # submodules: the fork, the knowledge base and pypsa-app-dev lint themselves
