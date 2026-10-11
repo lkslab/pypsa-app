@@ -57,7 +57,8 @@ async def turn_sse(
 
     ``last_event_id`` is the cursor a reconnecting client sends. Without one,
     a streaming row opens with a ``snapshot`` of its folded parts, and a
-    settled row answers a bare ``done``.
+    settled row replays the log after its folded parts, or a bare ``done``
+    when the log is gone.
     """
     cursor = last_event_id
     if cursor is None:

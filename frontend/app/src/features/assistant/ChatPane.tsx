@@ -101,7 +101,7 @@ export function ChatPane({
   // messages cache. A reload, a switch back to this session, or a reveal after
   // the frame hid the chat can find the cached session detail still saying null.
   // A stale streaming row for a finished turn self-corrects, the events route
-  // answers with a bare `done` and the handover refetches.
+  // replays the settled log and ends in `done`, and the handover refetches.
   useEffect(() => {
     if (liveMessageId) return
     const candidate =
