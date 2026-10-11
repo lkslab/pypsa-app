@@ -304,6 +304,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 
 Charts as recipe calls, rendered to theme-neutral ECharts options.
 
+- `aggregate.py`: One statistics query over one network, collapsed onto two grouping columns.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
 - `directive.py`: The `::chart{id="..."}` report directive: write and parse.
@@ -325,12 +326,16 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 - `frames.py`: Frame to series plumbing shared by the compilers.
 - `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
 - `lines.py`: Line and area charts over a time or category x.
+- `sankey.py`: Sankeys: weighted edges between named nodes, loops broken at their weakest edge.
+- `treemap.py`: Treemaps: an outer group, its members inside, sized by value.
 
 ### src/pypsa_app/backend/services/charts/recipes
 
 Recipes: one module per chart recipe, each exposing a `RECIPE` instance.
 
 - `attribute.py`: The `attribute` recipe: any component's source, over its members or over time.
+- `cost_treemap.py`: The `cost_treemap` recipe: system cost by bus carrier, then carrier.
+- `sankey.py`: The `sankey` recipe: a network's energy balance as flows between carriers.
 - `statistics.py`: The generic recipe: any statistics query as a bar, stacked bar, line or area.
 - `views.py`: Two views of the generic statistics: the duration curve and the heatmap.
 
