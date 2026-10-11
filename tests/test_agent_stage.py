@@ -28,7 +28,7 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
 )
-from pypsa_app.backend.services.agent import artifacts, llm, turns
+from pypsa_app.backend.services.agent import artifacts, llm, turn_spec
 from pypsa_app.backend.services.agent.stage import (
     SETTLED,
     latest_bundle_run_id,
@@ -205,8 +205,8 @@ def test_no_settled_run_is_none(db: Session) -> None:
 def test_build_turn_request_carries_the_stage(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turns.settings, "agent_app_url", "http://app:8000")
+    monkeypatch.setattr(turn_spec.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turn_spec.settings, "agent_app_url", "http://app:8000")
     llm._discovery_cache.clear()
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
@@ -246,8 +246,8 @@ def test_a_turn_without_a_project_has_no_stage() -> None:
 async def test_a_study_session_walks_through_its_stages(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turns.settings, "agent_app_url", "http://app:8000")
+    monkeypatch.setattr(turn_spec.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turn_spec.settings, "agent_app_url", "http://app:8000")
     llm._discovery_cache.clear()
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
@@ -324,8 +324,8 @@ async def test_a_study_session_walks_through_its_stages(
 def _turn_for(
     db: Session, monkeypatch: pytest.MonkeyPatch, workflow_url: str | None
 ) -> TurnRequest:
-    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turns.settings, "agent_app_url", "http://app:8000")
+    monkeypatch.setattr(turn_spec.settings, "agent_service_secret", "test-secret")
+    monkeypatch.setattr(turn_spec.settings, "agent_app_url", "http://app:8000")
     llm._discovery_cache.clear()
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
@@ -388,7 +388,7 @@ async def test_an_unprofiled_project_turn_has_no_knowledge_model(
 def test_a_project_without_a_workflow_takes_the_default_profile(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(turns.settings, "default_workflow", "pypsa-eur")
+    monkeypatch.setattr(turn_spec.settings, "default_workflow", "pypsa-eur")
     request = _turn_for(db, monkeypatch, None)
 
     assert request.knowledge is not None
