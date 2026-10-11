@@ -35,6 +35,7 @@ import { useAuth } from "@/stores/auth"
 import { RunChip } from "@/features/runs"
 import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
 import { ChatChart } from "./ChatChart"
+import { ChatPlotChart } from "./ChatPlotChart"
 import { TaskChip } from "./TaskChip"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
 
@@ -351,9 +352,11 @@ function PartView({
           <ReferenceChip kind="report" id={part.report_id} />
         </div>
       )
+    case "chart":
+      return <ChatChart part={part} />
     case "plot":
     case "custom-figure":
-      return <ChatChart part={part} />
+      return <ChatPlotChart part={part} />
     default:
       return null
   }

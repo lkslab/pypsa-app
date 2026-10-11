@@ -81,6 +81,8 @@ export interface ChartPillActions {
      * node's Parameters wording. Undefined falls back to a plain disabled Parameters button, a node
      * kind that resolves to neither a registered kind nor a figure. */
     regenerate?: { run: () => void; pending: boolean; disabled?: boolean }
+    /** No primary edit action at all (a stored chart is edited by asking the assistant). */
+    noPrimary?: boolean
     onDelete: () => void
   }
   /** Trailing surface-specific buttons, rendered between Fullscreen and Delete (chat). */
@@ -134,6 +136,7 @@ export function ChartPill({
       )}
 
       {edit &&
+        !edit.noPrimary &&
         (edit.kind ? (
           <ParamsPopover
             kind={edit.kind}

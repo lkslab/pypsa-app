@@ -103,7 +103,7 @@ export function FigureChart({
     () => {
       if (!spec) return { option: null, bindError: null }
       try {
-        return { option: bindFigure(spec, colorFor), bindError: null }
+        return { option: bindFigure(spec, { colorFor, nameFor: (name) => name }).option, bindError: null }
       } catch (err) {
         return { option: null, bindError: err instanceof Error ? err.message : String(err) }
       }

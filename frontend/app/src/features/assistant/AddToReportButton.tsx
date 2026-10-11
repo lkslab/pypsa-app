@@ -1,5 +1,5 @@
 /**
- * "Add to report", mounted inside `ChatChart`'s pill. Renders nothing unless
+ * "Add to report", mounted inside `ChatChart`'s pill (and `ChatPlotChart`'s). Renders nothing unless
  * the focused tab is a report with a registered, editable editor.
  * `useInsertTarget` carries that whole gate, this component is just the button.
  */

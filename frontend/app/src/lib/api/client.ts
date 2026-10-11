@@ -88,6 +88,9 @@ export type PlotFrameDefaults = Schemas["PlotFrameDefaults"]
 export type PlotKindInfo = Schemas["PlotKindInfo"]
 export type PlotKindsResponse = Schemas["PlotKindsResponse"]
 export type PlotParamFieldInfo = Schemas["PlotParamFieldInfo"]
+export type ChartResponse = Schemas["ChartResponse"]
+export type ChartSpec = Schemas["ChartSpec"]
+export type ChartListItem = Schemas["ChartListItem"]
 export type FigureMetaResponse = Schemas["FigureMetaResponse"]
 export type FigureListItemResponse = Schemas["FigureListItemResponse"]
 export type WorkflowStatusResponse = Schemas["WorkflowStatusResponse"]
@@ -106,6 +109,7 @@ export type TaskRefPart = Extract<MessagePart, { type: "task-ref" }>
 export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 export type FigurePart = Extract<MessagePart, { type: "figure" }>
 export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
+export type ChartPart = Extract<MessagePart, { type: "chart" }>
 export type PlotPart = Extract<MessagePart, { type: "plot" }>
 export type CustomFigurePart = Extract<MessagePart, { type: "custom-figure" }>
 

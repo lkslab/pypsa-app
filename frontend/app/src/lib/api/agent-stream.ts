@@ -10,7 +10,7 @@
  */
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import type { ChangeCardPart, CustomFigurePart, FigurePart, MessagePart, PlotPart, ReportRefPart, ToolCallPart } from "./client"
+import type { ChangeCardPart, ChartPart, CustomFigurePart, FigurePart, MessagePart, PlotPart, ReportRefPart, ToolCallPart } from "./client"
 import { applyGeneratedTitles } from "./queries/agent"
 import { keys } from "./queries/keys"
 import { toolEffectKeys, type ToolEffectContext } from "./tool-effects"
@@ -214,6 +214,24 @@ export function useAgentTurn(
         ? partsRef.current.map((p) => (p.type === "report-ref" && p.report_id === data.report_id ? part : p))
         : [...partsRef.current, part]
       invalidateAll(qcRef.current, [keys.report(data.report_id)])
+      dirty = true
+    })
+    source.addEventListener("chart", (e) => {
+      const data = parse<Omit<ChartPart, "type">>(e, "chart")
+      if (!data) return
+      const part: ChartPart = {
+        type: "chart",
+        chart_id: data.chart_id,
+        project_id: data.project_id,
+        title: data.title,
+        directive: data.directive,
+      }
+      // A repeat under the same chart_id replaces that chart in place.
+      const replaces = partsRef.current.some((p) => p.type === "chart" && p.chart_id === data.chart_id)
+      partsRef.current = replaces
+        ? partsRef.current.map((p) => (p.type === "chart" && p.chart_id === data.chart_id ? part : p))
+        : [...partsRef.current, part]
+      invalidateAll(qcRef.current, [keys.projectCharts(data.project_id)])
       dirty = true
     })
     source.addEventListener("plot", (e) => {

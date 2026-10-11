@@ -154,6 +154,7 @@
         "**/features/map/**",
         "**/features/reports/FigureChart.tsx",
         "**/features/reports/PlotChart.tsx",
+        "**/features/charts/ChartView.tsx",
         "**/features/runs/detail/JobTimeline.tsx",
         "**/components/ComponentValue.tsx"
       ],

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { editorMarkdown, newReportEditor } from "./editor"
 import { ENTITY_REF_NAME } from "./entity-ref-node"
+import { CHART_NAME } from "./chart-node"
 import { FIGURE_NAME } from "./figure-node"
 import { PLOT_NAME } from "./plot-node"
 import { ROW_NAME } from "./row-node"
@@ -161,6 +162,34 @@ describe("figure directive", () => {
   it("round trips an unknown brace attr instead of dropping it", () => {
     const md = '::figure{id="x" note="y"}'
     expect(roundtrip(md)).toBe(md)
+  })
+})
+
+describe("chart directive", () => {
+  it("round trips id and title", () => {
+    const md = '::chart{id="0123456789abcdef0123456789abcdef" title="Capacity"}'
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips every frame attr and an unknown brace attr", () => {
+    const md =
+      '::chart{id="abc" width="1/2" title="T" subtitle="S" caption="C" source="Src" note="n"}'
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("parses into a chart node, not the unknown fallback", () => {
+    const editor = newReportEditor({ content: '::chart{id="abc"}', editable: true })
+    const node = editor.getJSON().content?.[0]
+    expect(node?.type).toBe(CHART_NAME)
+    expect(node?.attrs?.id).toBe("abc")
+    editor.destroy()
+  })
+
+  it("becomes a chart node when a chart directive line is pasted", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    editor.view.pasteText('::chart{id="deadbeef"}')
+    expect(editor.getJSON().content?.[0]?.type).toBe(CHART_NAME)
+    editor.destroy()
   })
 })
 

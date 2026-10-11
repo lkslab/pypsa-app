@@ -22,8 +22,14 @@ export function EChart({
   className,
   onInit,
   onOptionSet,
+  layout = true,
 }: {
   option: EChartsOption
+  /**
+   * Run the option through `layoutOption`'s band layout. A bound stored chart
+   * (`bindFigure`) lays out its own bottom legend and passes `false`.
+   */
+  layout?: boolean
   className?: string
   /** The live instance, for callers that need to reach past the option (PNG export). */
   onInit?: (chart: ECharts | null) => void
@@ -81,11 +87,11 @@ export function EChart({
     if (!chart) return
     // The screen-reader default sits before the spread so a spec's own `aria` wins.
     chart.setOption(
-      { backgroundColor: "transparent", aria: { enabled: true }, ...layoutOption(option) },
+      { backgroundColor: "transparent", aria: { enabled: true }, ...(layout ? layoutOption(option) : option) },
       true,
     )
     onOptionSetRef.current?.(chart)
-  }, [option, isDark, echarts])
+  }, [option, isDark, echarts, layout])
 
   // Nothing to draw into until the module has loaded and the init effect above has run.
   if (!echarts) return null

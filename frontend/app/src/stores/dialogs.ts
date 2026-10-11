@@ -40,6 +40,8 @@ export type DialogRequest =
    * captured at that call site the same way `swapNetwork`'s `swap` is bound
    * to its own caller's editor.
    */
+  /** The Chart slash item's picker; `insert` is bound to the caller's editor like `insertFigure`'s. */
+  | { kind: "insertChart"; projectId: string; insert: (chartId: string) => void }
   | { kind: "insertFigure"; projectId: string; insert: (figureId: string) => void }
   /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
   | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }

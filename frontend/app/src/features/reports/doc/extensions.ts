@@ -46,6 +46,7 @@ import { SLASH_ITEMS, type SlashItem } from "../slash-items"
 import { CalloutNode } from "./callout"
 import { ReportCodeBlock } from "./code-block"
 import { ENTITY_REF_NAME, EntityRefNode } from "./entity-ref-node"
+import { ChartDirective } from "./chart-node"
 import { FigureDirective } from "./figure-node"
 import { CodeHighlight } from "./highlight"
 import { HtmlComment } from "./html-comment"
@@ -68,6 +69,7 @@ export function reportExtensions(
     CalloutNode,
     PlotDirective,
     FigureDirective,
+    ChartDirective,
     RowContainer,
     UnknownDirective,
     HtmlComment,
