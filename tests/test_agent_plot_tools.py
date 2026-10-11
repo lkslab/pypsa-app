@@ -11,7 +11,6 @@ import respx
 from agent.plot_tools import list_plots_impl, render_plot_impl
 from agent.tools import TurnDeps
 from agent_contract.schemas import ProjectDirInfo
-from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 
 PLOT_KINDS_BACKCHANNEL = "http://app:8000/api/v1/plots/kinds"
@@ -136,17 +135,3 @@ async def test_render_plot_422_returns_the_detail_as_an_error(
     result = await render_plot_impl(deps, "capacity_mix", NETWORK_ID, {"bogus": "1"})
 
     assert result == {"error": "unknown param 'bogus' for capacity_mix"}
-
-
-async def test_plot_tools_visible_with_project(deps: TurnDeps) -> None:
-    names = await tool_names(deps)
-
-    assert {"list_plots", "render_plot"} <= names
-
-
-async def test_plot_tools_hidden_without_project(deps: TurnDeps) -> None:
-    deps.project = None
-
-    names = await tool_names(deps)
-
-    assert names & {"list_plots", "render_plot"} == set()

@@ -30,6 +30,7 @@ SUMMARY_CAP = 200
 # Tool name -> (SSE event name, result key that must be present to fire it).
 _REF_EVENTS: dict[str, tuple[str, str]] = {
     "attach_figure": ("figure", "figure_id"),
+    "create_chart": ("chart", "chart_id"),
     "render_plot": ("plot", "kind"),
     "create_figure": ("custom-figure", "figure_id"),
     "regenerate_figure": ("custom-figure", "figure_id"),

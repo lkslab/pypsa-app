@@ -557,6 +557,22 @@ def test_fold_custom_figure_regenerate_into_one_part() -> None:
     ]
 
 
+def test_fold_chart_event_into_a_chart_part() -> None:
+    data = {
+        "chart_id": "c1",
+        "project_id": "p1",
+        "title": "Capacity",
+        "directive": '::chart{id="c1"}',
+        "lint": {"x": "carrier"},
+    }
+
+    out = _fold(("chart", data), ("chart", {**data, "title": "Again"}))
+
+    assert out == [
+        {"type": "chart", **{k: data[k] for k in list(data)[:4]}, "title": "Again"}
+    ]
+
+
 def test_fold_merges_text_and_fills_tool_summaries_by_id() -> None:
     out = _fold(
         ("text-delta", {"delta": "a"}),

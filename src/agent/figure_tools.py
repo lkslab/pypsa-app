@@ -16,7 +16,6 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.back_channel import BackChannelError, back_channel, error_result, send
 from agent.deps import TurnDeps, json_dict
-from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import live_run_or_error
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import results_ready as _results_ready
@@ -163,7 +162,7 @@ async def attach_figure(
     return await attach_figure_impl(ctx.deps, path, name, caption)
 
 
-@figure_toolset.tool(prepare=_exec_enabled, retries=1)
+# Unregistered until T10 deletes them: charts replace bundles.
 async def create_figure(
     ctx: RunContext[TurnDeps],
     script: str,
@@ -188,7 +187,6 @@ async def create_figure(
     )
 
 
-@figure_toolset.tool(prepare=_exec_enabled, retries=1)
 async def regenerate_figure(
     ctx: RunContext[TurnDeps], figure_id: str
 ) -> dict[str, Any]:

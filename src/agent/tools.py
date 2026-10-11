@@ -41,6 +41,7 @@ from agent.back_channel import (
     send,
 )
 from agent.bundle_tools import bundle_toolset
+from agent.chart_tools import chart_toolset
 from agent.check_tools import check_toolset
 from agent.context import TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps, halt_turn, json_dict, json_list
@@ -93,6 +94,7 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "knowledge": knowledge_toolset,
     "policy": policy_toolset,
     "plot": plot_toolset,
+    "chart": chart_toolset,
     "figure": figure_toolset,
     "runs": runs_toolset,
     "artifact": artifact_toolset,
@@ -303,7 +305,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         text = f"{text}\n\n{_backends_notice(deps.backends)}"
     if deps.exec_config is None:
         return f"{text}\n\n{TREE.render('exec-disabled')}"
-    return f"{text}\n\n{TREE.render('exec-workflow')}\n\n{TREE.render('figure-guide')}"
+    return f"{text}\n\n{TREE.render('exec-workflow')}\n\n{TREE.render('chart-guide')}"
 
 
 @agent.instructions

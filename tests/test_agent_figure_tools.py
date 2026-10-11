@@ -41,7 +41,7 @@ _WRITE_SPEC_SCRIPT = (
     "json.dump({'version': 1, 'option': {}}, open(sys.argv[1], 'w'))\n"
 )
 
-FIGURE_GUIDE = TREE.render("figure-guide")
+CHART_GUIDE = TREE.render("chart-guide")
 
 
 @pytest.fixture
@@ -370,12 +370,13 @@ async def test_regenerate_figure_422_returns_the_findings_as_an_error(
 # --- gating and instructions --------------------------------------------------
 
 
-async def test_figure_tools_exposed_with_exec_config_and_project(
-    deps: TurnDeps,
-) -> None:
+async def test_only_attach_figure_stays_registered(deps: TurnDeps) -> None:
+    """Charts replace bundles: the script tools are unregistered until their
+    code is deleted."""
     names = await tool_names(deps)
 
-    assert {"attach_figure", "create_figure", "regenerate_figure"} <= names
+    assert "attach_figure" in names
+    assert names & {"create_figure", "regenerate_figure"} == set()
 
 
 async def test_figure_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
@@ -386,77 +387,38 @@ async def test_figure_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
     assert names & {"attach_figure", "create_figure", "regenerate_figure"} == set()
 
 
-async def test_instructions_contain_the_figure_guide(deps: TurnDeps) -> None:
-    """The figure guide reaches an exec turn's instructions regardless of
-    the study skill, since attach_figure is visible whenever exec is on."""
+async def test_instructions_contain_the_chart_guide(deps: TurnDeps) -> None:
     instructions = tools.project_instructions(run_context(deps))
 
-    assert FIGURE_GUIDE in instructions
+    assert CHART_GUIDE in instructions
 
 
-def test_figure_guide_carves_sankey_out_of_the_dataset_recommendation() -> None:
-    """Sankey's series reads nodes/links directly, not a dataset. The guide
-    must not lump it in with the dataset-plus-encode shapes, and the no-row-
-    data rule must be scoped to dataset-driven charts so it doesn't contradict
-    the sankey exception."""
-    assert "sankey" not in FIGURE_GUIDE.split("Sankey is the one exception")[0]
-    assert "nodes and links" in FIGURE_GUIDE
-    assert "For a dataset-driven chart, never put row data" in FIGURE_GUIDE
+def test_chart_guide_states_the_encoding_rule_and_its_remedies() -> None:
+    assert "kind:" in CHART_GUIDE
+    for kind in ("bar", "stacked_bar", "line", "area"):
+        assert kind in CHART_GUIDE
+    assert "duration_curve" in CHART_GUIDE
+    assert "heatmap" in CHART_GUIDE
+    assert "bus_carrier" in CHART_GUIDE
+    assert "set groupby to false" in " ".join(CHART_GUIDE.split())
+    assert "component is not a valid groupby value" in " ".join(CHART_GUIDE.split())
+    assert "add component to groupby" not in CHART_GUIDE
 
 
-def test_figure_guide_describes_the_script_convention() -> None:
-    """The script writes its figure.json to sys.argv[1], reading the
-    record's own directory layout, per Task 8."""
-    assert "sys.argv[1]" in FIGURE_GUIDE
-    assert "manifest.json" in FIGURE_GUIDE
-    assert "dims/snapshots.parquet" in FIGURE_GUIDE
-    assert "dims/components/<Type>.parquet" in FIGURE_GUIDE
-    assert "dims/connections/<Type>.parquet" in FIGURE_GUIDE
-    assert "inputs/<attribute>.parquet" in FIGURE_GUIDE
-    assert "outputs/<attribute>.parquet" in FIGURE_GUIDE
-    for column in (
-        "name",
-        "bus",
-        "snapshot",
-        "period",
-        "scenario",
-        "attribute",
-        "breakpoint",
-        "value",
-    ):
-        assert column in FIGURE_GUIDE
-
-
-def test_figure_guide_prefers_render_plot_over_a_script() -> None:
-    assert "render_plot" in FIGURE_GUIDE
-    assert "list_plots" in FIGURE_GUIDE
-    assert "regenerate_figure" in FIGURE_GUIDE
-
-
-def test_figure_guide_drops_the_write_file_attach_figure_workflow() -> None:
-    """Stale wording (Task 8's known-stale spot): figure.json is no longer
-    written with write_file and attached with attach_figure, and there is no
-    figure_id re-attach-replaces-in-place claim -- create_figure/
-    regenerate_figure own the whole round trip now."""
-    assert "attach_figure" not in FIGURE_GUIDE
-    assert "write_file" not in FIGURE_GUIDE
-    assert "replaces the chart in place" not in FIGURE_GUIDE
-
-
-async def test_figure_guide_absent_without_exec_config(deps: TurnDeps) -> None:
+async def test_chart_guide_absent_without_exec_config(deps: TurnDeps) -> None:
     deps.exec_config = None
 
     instructions = tools.project_instructions(run_context(deps))
 
-    assert FIGURE_GUIDE not in instructions
+    assert CHART_GUIDE not in instructions
 
 
-async def test_figure_guide_absent_without_project(deps: TurnDeps) -> None:
+async def test_chart_guide_absent_without_project(deps: TurnDeps) -> None:
     deps.project = None
 
     instructions = tools.project_instructions(run_context(deps))
 
-    assert FIGURE_GUIDE not in instructions
+    assert CHART_GUIDE not in instructions
 
 
 class _RefusingExecutor(LocalExecutor):

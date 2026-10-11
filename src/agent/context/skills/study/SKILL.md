@@ -67,8 +67,7 @@ record the agreed value under specs.yaml's assumptions key.
 ## Pre-bundle
 
 Validation stage. Put the validation figures into Findings, each as a
-finding: `render_plot`'s own `::plot{...}` line for a registered kind, or
-`create_figure`'s `::figure{...}` line for a bundle, its caption in the
+finding: `create_chart`'s own `::chart{...}` line, its caption in the
 directive's own caption="..." attribute rather than a separate line. Ask
 once whether the
 user wants anything else charted, then call
@@ -84,8 +83,8 @@ On pass, append the run id to specs.yaml's runs key, promote the run's
 solved output with `promote_network` (passing the run id, so the network
 records which run produced it), then put a finding into Findings for each
 figure worth keeping, together covering the study's extraction numbers,
-drawn from that network; `create_figure`'s own networks=[...] argument is
-what records a bundle's source network. Lead the results findings with one
+drawn from that network; `create_chart`'s own networks=[...] argument is
+what records a chart's source network. Lead the results findings with one
 whose gist carries the headline numbers, and move or revise the existing
 policy prose to close Findings, outside any finding. Call
 `check_artifacts` before presenting, then tell the user the

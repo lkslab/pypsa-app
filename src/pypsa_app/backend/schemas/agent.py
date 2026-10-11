@@ -104,6 +104,16 @@ class CustomFigurePart(BaseModel):
     directive: str
 
 
+class ChartPart(BaseModel):
+    """A stored chart a turn created, drawn live from its recipe in chat."""
+
+    type: Literal["chart"]
+    chart_id: str
+    project_id: UUID
+    title: str
+    directive: str
+
+
 class ReportRefPart(BaseModel):
     """A write to the session's report, rendered as a chip linking it."""
 
@@ -121,6 +131,7 @@ MessagePart = Annotated[
     | FigurePart
     | PlotPart
     | CustomFigurePart
+    | ChartPart
     | ReportRefPart,
     Field(discriminator="type"),
 ]

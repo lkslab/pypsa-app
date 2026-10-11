@@ -718,6 +718,7 @@
        "discriminator": {
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
+         "chart": "#/components/schemas/ChartPart",
          "custom-figure": "#/components/schemas/CustomFigurePart",
          "figure": "#/components/schemas/FigurePart",
          "plot": "#/components/schemas/PlotPart",
@@ -753,6 +754,9 @@
         },
         {
          "$ref": "#/components/schemas/CustomFigurePart"
+        },
+        {
+         "$ref": "#/components/schemas/ChartPart"
         },
         {
          "$ref": "#/components/schemas/ReportRefPart"
@@ -2628,6 +2632,42 @@
      "name"
     ],
     "title": "ChartNetwork",
+    "type": "object"
+   },
+   "ChartPart": {
+    "description": "A stored chart a turn created, drawn live from its recipe in chat.",
+    "properties": {
+     "chart_id": {
+      "title": "Chart Id",
+      "type": "string"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "type": {
+      "const": "chart",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "chart_id",
+     "project_id",
+     "title",
+     "directive"
+    ],
+    "title": "ChartPart",
     "type": "object"
    },
    "ChartResponse": {

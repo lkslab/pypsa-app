@@ -16,4 +16,4 @@ after a failed run, still wait for confirmation. Once a run has solved a network
 `promote_network` turns its output file (.nc, .h5 or .xlsx) into a saved
 network in the app. `attach_figure` shows a `.png` or `.svg` file from the
 project directory in the chat as a static image; a chart instead follows
-the figure guide below, through `create_figure`.
+the chart guide below, through `create_chart`.
