@@ -11,8 +11,13 @@ from sqlalchemy import select
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import Chart
 from pypsa_app.backend.schemas.charts import ChartLint
-from pypsa_app.backend.services.charts.registry import get_recipe, validate_params
+from pypsa_app.backend.services.charts.registry import (
+    check_network_count,
+    get_recipe,
+    validate_params,
+)
 from pypsa_app.backend.services.charts.render import render_cached
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import default_title
 from pypsa_app.backend.services.networks.queries import (
     get_project_networks,
@@ -70,22 +75,24 @@ def create_chart(
     validated = validate_params(recipe, params)
     stored = validated.model_dump(mode="json", exclude_unset=True)
 
+    check_network_count(chosen, network_ids)
     networks = get_project_networks(db, project.id, network_ids)
+    canonical = [str(n.id) for n in networks]
+    if len(set(canonical)) != len(canonical):
+        dup = next(i for i in canonical if canonical.count(i) > 1)
+        msg = f"duplicate network {dup} in the chart's networks"
+        raise ChartRenderError(msg)
+    records = [readable_record_path(n) for n in networks]
     lint: ChartLint | None = None
     if chosen.lint:
-        spec = render_cached(
-            recipe,
-            stored,
-            [readable_record_path(n) for n in networks],
-            network_ids,
-        )
+        spec = render_cached(recipe, stored, records, canonical)
         lint = _lint(spec)
 
     chart = Chart(
         project_id=project.id,
         recipe=recipe,
         params=stored,
-        network_ids=[str(n.id) for n in networks],
+        network_ids=canonical,
         meta={"title": default_title(recipe, stored)},
         created_by=user.id if user is not None else None,
     )

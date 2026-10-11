@@ -79,16 +79,21 @@ def render_recipe(
     """Validate `params`, check the network count, then render `recipe`."""
     chosen = get_recipe(recipe)
     validated = validate_params(recipe, params)
+    check_network_count(chosen, network_ids)
+    return chosen.render(validated, records, network_ids)
+
+
+def check_network_count(recipe: Recipe, network_ids: Sequence[str]) -> None:
+    """Refuse an empty network list or one beyond the recipe's `max_networks`."""
     if not network_ids:
-        msg = f"recipe {recipe!r} needs at least one network"
+        msg = f"recipe {recipe.name!r} needs at least one network"
         raise ChartRenderError(msg)
-    if len(network_ids) > chosen.max_networks:
+    if len(network_ids) > recipe.max_networks:
         msg = (
-            f"recipe {recipe!r} draws at most {chosen.max_networks} "
+            f"recipe {recipe.name!r} draws at most {recipe.max_networks} "
             f"network(s), got {len(network_ids)}"
         )
         raise ChartRenderError(msg)
-    return chosen.render(validated, records, network_ids)
 
 
 def validate_params(recipe: str, params: dict[str, Any]) -> BaseModel:

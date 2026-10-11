@@ -6,7 +6,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.backchannel_deps import TurnContext, require_editor
+from pypsa_app.backend.api.backchannel_deps import (
+    TurnContext,
+    get_turn_context,
+    require_editor,
+)
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.charts import AgentChartResponse, ChartCreate, RecipeInfo
 from pypsa_app.backend.services.charts.directive import chart_directive
@@ -16,7 +20,7 @@ from pypsa_app.backend.services.charts.store import create_chart
 router = APIRouter()
 
 
-@router.get("/charts/recipes")
+@router.get("/charts/recipes", dependencies=[Depends(get_turn_context)])
 def agent_chart_recipes() -> list[RecipeInfo]:
     """Every registered recipe with its params schema."""
     return recipe_infos()

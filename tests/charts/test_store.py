@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import uuid
 from typing import TYPE_CHECKING
 
@@ -211,6 +212,52 @@ def test_a_handcrafted_recipe_stores_without_rendering(
     assert created.chart.recipe == "attribute"
 
 
+def test_create_enforces_recipe_limits_without_a_render(
+    db: Session, tmp_path: Path, solved_network
+) -> None:
+    user, project, net = _project_with_network(db, tmp_path, solved_network)
+    second = add_recorded_network(db, project, tmp_path, solved_network)
+    attr = {"component": "Generator", "attribute": "p_nom"}
+
+    def create(ids: list[str]) -> None:
+        create_chart(
+            db, project, recipe="attribute", network_ids=ids, params=attr, user=user
+        )
+
+    with pytest.raises(ChartRenderError, match="at most 1"):
+        create([str(net.id), str(second.id)])
+    with pytest.raises(ChartRenderError, match="duplicate"):
+        create_chart(
+            db,
+            project,
+            recipe="statistics",
+            network_ids=[str(net.id), net.id.hex.upper()],
+            params=BAR,
+            user=user,
+        )
+    shutil.rmtree(net.record_path)
+    with pytest.raises(NotFoundError):
+        create([str(net.id)])
+    assert list_charts(db, project.id) == []
+
+
+def test_create_caches_canonical_network_ids(
+    db: Session, tmp_path: Path, solved_network
+) -> None:
+    user, project, net = _project_with_network(db, tmp_path, solved_network)
+    created = create_chart(
+        db,
+        project,
+        recipe="statistics",
+        network_ids=[net.id.hex.upper()],
+        params=BAR,
+        user=user,
+    )
+    assert created.chart.network_ids == [str(net.id)]
+    spec = render_chart(db, created.chart).spec
+    assert net.id.hex.upper() not in str(spec.model_dump())
+
+
 # --- render ----------------------------------------------------------------
 
 
@@ -354,3 +401,9 @@ def test_backchannel_creates_a_chart_and_returns_the_directive(
     assert db.get(Chart, uuid.UUID(out["chart_id"])) is not None
     recipes = TestClient(app).get("/api/v1/agent/charts/recipes")
     assert recipes.status_code == 200
+
+
+def test_backchannel_recipes_refuse_a_caller_without_a_credential(
+    app: FastAPI,
+) -> None:
+    assert TestClient(app).get("/api/v1/agent/charts/recipes").status_code == 401

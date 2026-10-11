@@ -6,8 +6,6 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
-
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.charts.cache import cached_spec
@@ -69,14 +67,10 @@ def render_chart(db: Session, chart: Chart) -> RenderedChart:
         rows.append(network)
     records = [readable_record_path(n) for n in rows]
     spec = render_cached(chart.recipe, chart.params, records, chart.network_ids)
-    names = {
-        n.id: n.name
-        for n in db.scalars(select(Network).where(Network.id.in_([r.id for r in rows])))
-    }
     return RenderedChart(
         chart=chart,
         spec=spec,
-        networks=[{"id": n.id, "name": names[n.id]} for n in rows],
+        networks=[{"id": n.id, "name": n.name} for n in rows],
     )
 
 
