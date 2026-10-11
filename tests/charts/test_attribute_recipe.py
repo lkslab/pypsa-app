@@ -18,6 +18,7 @@ import pytest
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.services.charts.recipes.attribute import _zero_noise
 from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from tests.helpers.networks import (
@@ -133,6 +134,13 @@ def _sparse_output_network() -> pypsa.Network:
     n.add("Generator", "g0", bus="b0", p_nom=50.0, marginal_cost=1.0, carrier="gas")
     n.add("Load", "load0", bus="b1", p_set=20.0)
     return n
+
+
+def test_float_noise_snaps_to_zero_but_real_values_survive() -> None:
+    noisy = pd.DataFrame({"value": [1e-13, -2e-13, None]})
+    assert _zero_noise(noisy)["value"].dropna().tolist() == [0.0, 0.0]
+    mixed = _zero_noise(pd.DataFrame({"value": [1000.0, 1e-9, 0.5]}))
+    assert mixed["value"].tolist() == [1000.0, 0.0, 0.5]
 
 
 def test_registered() -> None:

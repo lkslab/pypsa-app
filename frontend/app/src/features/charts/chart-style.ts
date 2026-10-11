@@ -48,6 +48,11 @@ function tokenFor(id: string) {
   return TOKENS_LOWER.get(lower) ?? (alias ? CARRIER_TOKENS[alias] : undefined)
 }
 
+/** A raw id made presentable for display: the first letter of each word capitalised, the rest kept. */
+function humanize(id: string): string {
+  return id.replace(/(^|\s)(\p{L})/gu, (_, space: string, letter: string) => space + letter.toUpperCase())
+}
+
 export function chartStyle(chart: Pick<ChartResponse, "networks" | "spec">, isDark: boolean): FigureStyle {
   const theme = chartTheme(isDark)
   const records = chart.spec.carriers ?? {}
@@ -88,7 +93,7 @@ export function chartStyle(chart: Pick<ChartResponse, "networks" | "spec">, isDa
       const record = records[candidate]?.nice_name
       if (record) return record
     }
-    return candidates(id).at(-1)!
+    return humanize(candidates(id).at(-1)!)
   }
 
   return {

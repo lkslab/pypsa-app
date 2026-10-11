@@ -18,6 +18,18 @@ describe("colour maths", () => {
     expect(liftForDark("dodgerblue")).toBe("dodgerblue")
   })
 
+  it("lifts a saturated pure blue and keeps it apart from a lifted navy", () => {
+    const navy = parseColor(liftForDark("#110D63"))!
+    const blue = parseColor(liftForDark("#0000FF"))!
+    expect(luminance(blue)).toBeGreaterThan(0.2)
+    expect(luminance(navy)).toBeGreaterThan(0.2)
+    // the darker input is lifted further, and the two stay visibly different
+    expect(luminance(navy) / luminance(parseColor("#110D63")!)).toBeGreaterThan(
+      luminance(blue) / luminance(parseColor("#0000FF")!),
+    )
+    expect(Math.hypot(navy[0] - blue[0], navy[1] - blue[1], navy[2] - blue[2])).toBeGreaterThan(40)
+  })
+
   it("picks dark ink on light fills and light ink on dark ones", () => {
     expect(inkOn("#f5e6a0", "dark", "light")).toBe("dark")
     expect(inkOn("#184f95", "dark", "light")).toBe("light")

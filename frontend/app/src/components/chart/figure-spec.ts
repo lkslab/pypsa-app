@@ -146,12 +146,10 @@ function colourItems(items: unknown, colorFor: FigureStyle["colorFor"], inkOnFil
     const color = item.colorKey ? colorFor(item.colorKey.value, item.colorKey.dimension) : colorFor(item.name)
     if (!color) continue
     item.itemStyle = { ...item.itemStyle, color }
-    // Labels drawn on the fill (treemap cells and their group headers) take the ink that reads on it.
-    const ink = inkOnFill ? inkOn(color, LABEL_DARK, LABEL_LIGHT) : null
-    if (ink) {
-      const key = item.children !== undefined ? "upperLabel" : "label"
-      if (item[key]?.color === undefined) item[key] = { ...item[key], color: ink }
-    }
+    // Leaf labels sit on their fill and take the ink that reads on it; a group header
+    // is drawn on the page ground, so it keeps the theme ink (`applyTheme`).
+    const ink = inkOnFill && item.children === undefined ? inkOn(color, LABEL_DARK, LABEL_LIGHT) : null
+    if (ink && item.label?.color === undefined) item.label = { ...item.label, color: ink }
   }
 }
 
@@ -425,6 +423,7 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
   // A sankey names its nodes beside the bars, on the page ground.
   for (const entry of asList<Styled>(option.series)) {
     if (entry.type === "sankey") tint(entry, "label", theme.ink)
+    if (entry.type === "treemap") tint(entry, "upperLabel", theme.ink)
   }
   for (const map of asList<Styled & { colorKey?: ColorKey }>(option.visualMap)) {
     const ramp = map.colorKey?.value === "diverging" ? theme.diverging : theme.sequential
@@ -437,6 +436,15 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
       map.controller = { ...controller, inRange: { ...controllerRange, color: (map.inRange as Styled).color } }
     }
     tint(map, "textStyle", theme.muted)
+  }
+}
+
+/** A visualMap's end labels: thousands separators, then the unit the spec names. */
+function formatVisualMaps(option: Record<string, unknown>) {
+  for (const map of asList<Styled & { unit?: unknown }>(option.visualMap)) {
+    const unit = typeof map.unit === "string" && map.unit !== "" ? ` ${map.unit}` : ""
+    delete map.unit
+    if (map.formatter === undefined) map.formatter = (value: number) => `${formatNumber(value)}${unit}`
   }
 }
 
@@ -582,6 +590,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     tooltip.formatter = tooltipFormatter(template, unitFor, nameFor, noteFor)
   }
 
+  formatVisualMaps(option)
   if (style.theme) applyTheme(option, style.theme)
 
   // Light house defaults for a model-authored option that set none.

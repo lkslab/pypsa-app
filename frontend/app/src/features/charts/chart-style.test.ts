@@ -80,7 +80,7 @@ describe("chartStyle through bindFigure", () => {
     const style = chartStyle(spec, false)
     expect(colorsOf(bindFigure(spec.spec, style).option)).toEqual([CARRIER_TOKENS.solar.color, hashColor("mystery")])
     expect(style.nameFor("solar", "carrier")).toBe(CARRIER_TOKENS.solar.niceName)
-    expect(style.nameFor("mystery", "carrier")).toBe("mystery")
+    expect(style.nameFor("mystery", "carrier")).toBe("Mystery")
   })
 
   it("retries with a trailing -Carrier stripped", () => {
@@ -131,7 +131,7 @@ describe("chartStyle through bindFigure", () => {
 
   it("drops the -Carrier suffix from the displayed name", () => {
     const spec = chart({ option: {} })
-    expect(chartStyle(spec, false).nameFor("foo bar-Carrier", "carrier")).toBe("foo bar")
+    expect(chartStyle(spec, false).nameFor("foo bar-Carrier", "carrier")).toBe("Foo Bar")
   })
 
   it("paints treemap labels in the ink that reads on each fill", () => {

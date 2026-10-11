@@ -93,7 +93,7 @@ def test_revenues_panel_and_net_total_note(
     f = stats_fixtures.get("ac_dc_meshed")
     spec = render_recipe("cost_treemap", {}, f.records, f.networks).model_dump()
     costs, revenues = spec["option"]["series"]
-    assert (costs["name"], revenues["name"]) == ("costs", "revenues")
+    assert (costs["name"], revenues["name"]) == ("System cost", "Revenues")
 
     def total(series: dict[str, Any]) -> float:
         return sum(c["value"] for g in series["data"] for c in g["children"])

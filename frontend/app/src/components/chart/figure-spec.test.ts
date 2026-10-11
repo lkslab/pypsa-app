@@ -21,6 +21,48 @@ const spec = (overrides: Partial<FigureSpec> = {}): FigureSpec => ({
 })
 
 describe("bindFigure", () => {
+  const theme = {
+    categorical: ["#111111"],
+    sequential: ["#000000", "#ffffff"],
+    diverging: ["#000000", "#ffffff"],
+    ink: "#123456",
+    muted: "#888888",
+    grid: "#dddddd",
+    axis: "#cccccc",
+    land: "#eeeeee",
+    landBorder: "#bbbbbb",
+  }
+
+  it("inks a treemap group header with the theme ink, not the fill's", () => {
+    const input = spec({
+      option: {
+        series: [
+          {
+            type: "treemap",
+            upperLabel: { show: true },
+            data: [{ name: "AC", colorKey: { dimension: "carrier", value: "AC" }, children: [{ name: "x", value: 1 }] }],
+          },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, { ...styled("#102030"), theme }).option as {
+      series: Array<{ upperLabel: { color: string }; data: Array<{ upperLabel?: unknown }> }>
+    }
+    expect(out.series[0].upperLabel.color).toBe("#123456")
+    expect(out.series[0].data[0].upperLabel).toBeUndefined()
+  })
+
+  it("formats a visualMap's end labels with separators and the spec's unit", () => {
+    const input = spec({
+      option: { visualMap: { type: "continuous", min: 0, max: 32547.6, unit: "MW" }, series: [] },
+      datasets: {},
+    })
+    const map = bindFigure(input, plain).option.visualMap as { formatter: (v: number) => string; unit?: string }
+    expect(map.unit).toBeUndefined()
+    expect(map.formatter(32547.6)).toBe("32,547.6 MW")
+  })
+
   it("fills a dataset entry that has an id and no source", () => {
     const out = bindFigure(spec(), plain).option
     expect(out.dataset).toEqual([

@@ -360,6 +360,28 @@ def _time_frame(
     return _typed_steps(frame, is_datetime=is_datetime)
 
 
+_NOISE_RELATIVE = 1e-9
+
+
+def _zero_noise(frame: pd.DataFrame) -> pd.DataFrame:
+    """`frame` with values at float-noise level snapped to exactly 0.
+
+    Noise is below `_NOISE_RELATIVE` of the largest magnitude, or below that
+    absolute amount when every value is tiny, so a constant attribute that sums
+    to rounding error plots as a flat zero line.
+    """
+    if frame.empty or "value" not in frame:
+        return frame
+    values = pd.to_numeric(frame["value"], errors="coerce")
+    peak = values.abs().max()
+    if pd.isna(peak):
+        return frame
+    floor = max(peak * _NOISE_RELATIVE, _NOISE_RELATIVE)
+    out = frame.copy()
+    out["value"] = values.mask(values.abs() < floor, 0.0).where(values.notna())
+    return out
+
+
 def _attribute_frame(
     sql: RecordSQL, params: AttributeParams
 ) -> tuple[pd.DataFrame, Encoding, str | None]:
@@ -384,6 +406,7 @@ def _attribute_frame(
         sql, params, resolved, member_names, rows, is_datetime=is_datetime
     )
     series = MEMBER if params.chart == "heatmap" else None
+    frame = _zero_noise(frame)
     return frame, Encoding(x=STEP, series=series, time=is_datetime), resolved.unit
 
 

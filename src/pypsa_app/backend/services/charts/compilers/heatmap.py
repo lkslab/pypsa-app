@@ -80,7 +80,8 @@ def heatmap(frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
         "colorKey": {"dimension": "value", "value": ramp},
     }
     if unit:
-        visual_map["text"] = [unit, ""]
+        # The binding formats the end labels (a function), appending this unit.
+        visual_map["unit"] = unit
     option: dict[str, Any] = {
         "grid": {"left": 8, "right": 24, "top": 24, "bottom": 64, "containLabel": True},
         "tooltip": {"trigger": "item"},

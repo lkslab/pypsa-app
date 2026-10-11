@@ -23,6 +23,10 @@ _GAP_PX = 16
 _EDGE_PX = 12
 REVENUES = "revenues"
 COSTS = "costs"
+# What a panel is called on the canvas; the ids above stay the panel keys.
+_PANEL_TITLES = {COSTS: "System cost", REVENUES: "Revenues"}
+# Inset of a panel title from the canvas edge, matching the cartesian grid.
+_TITLE_INSET = 8
 
 
 def _panel(
@@ -95,7 +99,14 @@ def treemap(frame: pd.DataFrame, outer: str, inner: str, unit: str | None) -> Dr
         option: dict[str, Any] = {
             "tooltip": {"trigger": "item", "formatter": "{b}: {c}" + suffix},
             "series": [
-                _panel(part, outer, inner, name=title, top=0, height=height - _EDGE_PX)
+                _panel(
+                    part,
+                    outer,
+                    inner,
+                    name=_PANEL_TITLES[title],
+                    top=0,
+                    height=height - _EDGE_PX,
+                )
             ],
         }
         return Drawn(option, height)
@@ -110,11 +121,25 @@ def treemap(frame: pd.DataFrame, outer: str, inner: str, unit: str | None) -> Dr
     series: list[dict[str, Any]] = []
     top = 0
     for index, (title, part, wanted) in enumerate(panels):
-        titles.append({"id": f"panel-{index}", "text": title, "left": 0, "top": top})
+        titles.append(
+            {
+                "id": f"panel-{index}",
+                "text": _PANEL_TITLES[title],
+                "left": _TITLE_INSET,
+                "top": top + _TITLE_INSET // 2,
+            }
+        )
         top += _TITLE_PX
         panel_height = round(wanted * scale)
         series.append(
-            _panel(part, outer, inner, name=title, top=top, height=panel_height)
+            _panel(
+                part,
+                outer,
+                inner,
+                name=_PANEL_TITLES[title],
+                top=top,
+                height=panel_height,
+            )
         )
         top += panel_height + _GAP_PX
     option = {

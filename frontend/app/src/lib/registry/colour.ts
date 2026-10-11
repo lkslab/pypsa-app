@@ -50,20 +50,37 @@ export function luminance(rgb: Rgb): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-/** HSL lightness below which a colour is lifted on a dark ground. */
-const DARK_FLOOR = 0.45
+/** Relative luminance below which a colour is lifted on a dark ground (about 4:1 against the dark page). */
+const DARK_LUMINANCE_FLOOR = 0.2
+/** How far above the floor the darkest colours land: lifted luminance spans the floor to floor + this. */
+const DARK_LUMINANCE_SPAN = 0.3
+/** The most saturation a lift gives up, for a colour that starts black. */
+const DARK_DESATURATION = 0.4
 
 /**
- * `color` made legible on a dark ground: a lightness under `DARK_FLOOR` is mapped
- * onto `DARK_FLOOR`..`DARK_FLOOR + 0.1` (monotone, hue and saturation kept);
- * lighter colours and unparseable ones pass through.
+ * `color` made legible on a dark ground. A luminance under `DARK_LUMINANCE_FLOOR`
+ * is lifted onto `floor`..`floor + span` (monotone, hue kept), so a saturated
+ * pure blue is lifted too, which an HSL lightness test would pass over. The
+ * further a colour is lifted the more saturation it gives up, so two dark blues
+ * that land at a similar lightness still differ in chroma. Lighter colours and
+ * unparseable ones pass through.
  */
 export function liftForDark(color: string): string {
   const rgb = parseColor(color)
   if (!rgb) return color
-  const [h, s, l] = rgbToHsl(rgb)
-  if (l >= DARK_FLOOR) return color
-  return toHex(hslToRgb(h, s, DARK_FLOOR + (l / DARK_FLOOR) * 0.1))
+  const lum = luminance(rgb)
+  if (lum >= DARK_LUMINANCE_FLOOR) return color
+  const depth = 1 - lum / DARK_LUMINANCE_FLOOR
+  const [h, s] = rgbToHsl(rgb)
+  const sat = s * (1 - DARK_DESATURATION * depth)
+  const target = DARK_LUMINANCE_FLOOR + DARK_LUMINANCE_SPAN * (lum / DARK_LUMINANCE_FLOOR)
+  let [lo, hi] = [0, 1]
+  for (let i = 0; i < 20; i++) {
+    const mid = (lo + hi) / 2
+    if (luminance(hslToRgb(h, sat, mid)) < target) lo = mid
+    else hi = mid
+  }
+  return toHex(hslToRgb(h, sat, hi))
 }
 
 /** The ink that reads on `fill`: `dark` over a light fill, `light` over a dark one; null when the fill cannot be parsed. */
