@@ -32,6 +32,8 @@ export interface ChartTheme {
   /** A map's land fill and its hairline border; the sea is the page ground. */
   land: string
   landBorder: string
+  /** The card ground a treemap's level bands and gaps take, so they sit on the page instead of glaring white. */
+  surface: string
 }
 
 export interface FigureStyle {
@@ -394,6 +396,19 @@ function tint(box: Styled, key: string, color: string) {
   if (current.color === undefined) box[key] = { ...current, color }
 }
 
+/** A treemap's level bands and the gaps between cells (the border colour) take the card ground, the header text the theme ink. */
+function themeTreemap(entry: Styled, theme: ChartTheme) {
+  tint(entry, "upperLabel", theme.ink)
+  const ground = (box: Styled) => {
+    const style = (box.itemStyle ?? {}) as Styled
+    if (style.color === undefined) style.color = theme.surface
+    if (style.borderColor === undefined) style.borderColor = theme.surface
+    box.itemStyle = style
+  }
+  ground(entry)
+  for (const level of asList<Styled>(entry.levels)) ground(level)
+}
+
 /**
  * The theme's chrome: ink for text and legends, muted axis labels and names,
  * hairline grid and axis lines, and the ramp a heatmap's visualMap colours by
@@ -423,7 +438,7 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
   // A sankey names its nodes beside the bars, on the page ground.
   for (const entry of asList<Styled>(option.series)) {
     if (entry.type === "sankey") tint(entry, "label", theme.ink)
-    if (entry.type === "treemap") tint(entry, "upperLabel", theme.ink)
+    if (entry.type === "treemap") themeTreemap(entry, theme)
   }
   for (const map of asList<Styled & { colorKey?: ColorKey }>(option.visualMap)) {
     const ramp = map.colorKey?.value === "diverging" ? theme.diverging : theme.sequential
@@ -510,11 +525,14 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
           : undefined
       if (color) link.lineStyle = { ...link.lineStyle, color }
     }
-    const named = entry.type === "pie" || entry.type === "sankey" || entry.type === "treemap"
-    if (named && entry.label?.formatter === undefined) {
+    const named =
+      entry.type === "pie" || entry.type === "sankey" || entry.type === "treemap" || entry.type === "graph"
+    // A bare `{b}` template is the raw id: bind it to the display name like an unset formatter.
+    const rawTemplate = (formatter: unknown) => formatter === undefined || formatter === "{b}"
+    if (named && rawTemplate(entry.label?.formatter)) {
       entry.label = { ...entry.label, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
     }
-    if (entry.type === "treemap" && entry.upperLabel?.formatter === undefined) {
+    if (entry.type === "treemap" && rawTemplate(entry.upperLabel?.formatter)) {
       entry.upperLabel = { ...entry.upperLabel, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
     }
   }

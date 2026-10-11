@@ -1659,7 +1659,8 @@
   "grid": "#e1e0d9",
   "axis": "#c3c2b7",
   "land": "#dedcd3",
-  "landBorder": "#c3c2b7"
+  "landBorder": "#c3c2b7",
+  "surface": "#ffffff"
  },
  "dark": {
   "categorical": [
@@ -1699,6 +1700,7 @@
   "grid": "#2c2c2a",
   "axis": "#383835",
   "land": "#232326",
-  "landBorder": "#323236"
+  "landBorder": "#323236",
+  "surface": "#18181b"
  }
 }

@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest"
 import { inkOn, liftForDark, luminance, parseColor } from "./colour"
 
 describe("colour maths", () => {
-  it("parses hex, rgb and hsl, and rejects named colours", () => {
+  it("parses hex, rgb and hsl, and rejects gradients", () => {
     expect(parseColor("#123456")).toEqual([18, 52, 86])
     expect(parseColor("#fff")).toEqual([255, 255, 255])
     expect(parseColor("rgb(10, 20, 30)")).toEqual([10, 20, 30])
     expect(parseColor("hsl(0, 100%, 50%)")).toEqual([255, 0, 0])
-    expect(parseColor("dodgerblue")).toBeNull()
+    expect(parseColor("linear-gradient(red, blue)")).toBeNull()
   })
 
   it("lifts only dark colours, keeping the hue, deterministically", () => {
@@ -33,6 +33,16 @@ describe("colour maths", () => {
   it("picks dark ink on light fills and light ink on dark ones", () => {
     expect(inkOn("#f5e6a0", "dark", "light")).toBe("dark")
     expect(inkOn("#184f95", "dark", "light")).toBe("light")
-    expect(inkOn("tomato", "dark", "light")).toBeNull()
+    expect(inkOn("linear-gradient(red, blue)", "dark", "light")).toBeNull()
+  })
+
+  it("reads CSS named colours and lifts a dark one for the dark ground", () => {
+    expect(parseColor("Blue")).toEqual([0, 0, 255])
+    expect(parseColor("rebeccapurple")).toEqual([102, 51, 153])
+    const lifted = liftForDark("blue")
+    expect(lifted).toMatch(/^#[0-9a-f]{6}$/)
+    expect(lifted).not.toBe("blue")
+    expect(luminance(parseColor(lifted)!)).toBeGreaterThanOrEqual(0.2)
+    expect(liftForDark("white")).toBe("white")
   })
 })

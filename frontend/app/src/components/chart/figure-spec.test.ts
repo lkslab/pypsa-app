@@ -31,6 +31,7 @@ describe("bindFigure", () => {
     axis: "#cccccc",
     land: "#eeeeee",
     landBorder: "#bbbbbb",
+    surface: "#fafafa",
   }
 
   it("inks a treemap group header with the theme ink, not the fill's", () => {
@@ -51,6 +52,21 @@ describe("bindFigure", () => {
     }
     expect(out.series[0].upperLabel.color).toBe("#123456")
     expect(out.series[0].data[0].upperLabel).toBeUndefined()
+  })
+
+  it("grounds a treemap's level bands and gaps on the theme surface", () => {
+    const input = spec({
+      option: {
+        series: [{ type: "treemap", levels: [{ itemStyle: { gapWidth: 3 } }, { itemStyle: { borderColor: "#123" } }], data: [] }],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, { ...plain, theme }).option as {
+      series: Array<{ itemStyle: Record<string, unknown>; levels: Array<{ itemStyle: Record<string, unknown> }> }>
+    }
+    expect(out.series[0].itemStyle).toMatchObject({ color: "#fafafa", borderColor: "#fafafa" })
+    expect(out.series[0].levels[0].itemStyle).toEqual({ gapWidth: 3, color: "#fafafa", borderColor: "#fafafa" })
+    expect(out.series[0].levels[1].itemStyle.borderColor).toBe("#123")
   })
 
   it("formats a visualMap's end labels with separators and the spec's unit", () => {
@@ -481,6 +497,36 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(out.series[0].label.formatter({ name: "onwind" })).toBe("Onshore Wind")
     expect(out.series[0].upperLabel.formatter({ name: "Power" })).toBe("Power")
     expect(out.tooltip.formatter({ name: "onwind", value: 3 })).toBe("Onshore Wind: 3 bn EUR/a")
+  })
+
+  it("routes a compiler's bare {b} treemap labels and graph node labels through the display name", () => {
+    const named: FigureStyle = { ...plain, nameFor: (n) => (n === "wind" ? "Wind" : n) }
+    const input = spec({
+      option: {
+        series: [
+          { type: "treemap", label: { formatter: "{b}" }, upperLabel: { formatter: "{b}" }, data: [{ name: "wind", value: 1 }] },
+          { type: "graph", label: { show: true }, data: [{ name: "wind" }], links: [] },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, named).option as {
+      series: Array<{ label: { formatter: (p: { name?: string }) => string }; upperLabel?: { formatter: (p: { name?: string }) => string } }>
+    }
+    expect(out.series[0].label.formatter({ name: "wind" })).toBe("Wind")
+    expect(out.series[0].upperLabel?.formatter({ name: "wind" })).toBe("Wind")
+    expect(out.series[1].label.formatter({ name: "wind" })).toBe("Wind")
+  })
+
+  it("inks a treemap leaf against its dark-adapted fill", () => {
+    const input = spec({
+      option: { series: [{ type: "treemap", colorBy: "data", data: [{ name: "wind", value: 1 }] }] },
+      datasets: {},
+    })
+    const ink = (fill: string) =>
+      (bindFigure(input, styled(fill)).option as { series: Array<{ data: Array<{ label: { color: string } }> }> }).series[0].data[0].label.color
+    expect(ink("#96a9da")).toBe("#0b0b0b")
+    expect(ink("#1a2a5a")).toBe("#ffffff")
   })
 
   it("materialises a dataset-driven pie into coloured items", () => {
