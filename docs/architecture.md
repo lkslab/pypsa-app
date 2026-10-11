@@ -321,6 +321,7 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 
 Recipes: one module per chart recipe, each exposing a `RECIPE` instance.
 
+- `attribute.py`: The `attribute` recipe: any component's source, over its members or over time.
 - `statistics.py`: The generic recipe: any statistics query as a bar, stacked bar, line or area.
 - `views.py`: Two views of the generic statistics: the duration curve and the heatmap.
 

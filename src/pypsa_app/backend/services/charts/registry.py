@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ValidationError
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.charts.recipes import statistics, views
+from pypsa_app.backend.services.charts.recipes import attribute, statistics, views
 from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
 
 if TYPE_CHECKING:
@@ -23,6 +23,7 @@ _BUILTIN: tuple[Recipe, ...] = (
     statistics.RECIPE,
     views.DURATION_CURVE,
     views.HEATMAP,
+    attribute.RECIPE,
 )
 
 RECIPES: dict[str, Recipe] = {recipe.name: recipe for recipe in _BUILTIN}
