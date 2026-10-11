@@ -41,6 +41,14 @@ def test_unknown_grouper_lists_the_known_ones() -> None:
         assert name in err.value.detail
 
 
+def test_sector_is_no_longer_a_grouper() -> None:
+    with pytest.raises(StatisticsQueryError) as err:
+        query(groupby=["sector"])
+    assert "unknown grouper 'sector'" in err.value.detail
+    known = err.value.detail.split("known groupers:")[1]
+    assert "sector" not in known
+
+
 def test_empty_groupby_is_refused_naming_the_field() -> None:
     with pytest.raises(StatisticsQueryError, match="groupby"):
         query(groupby=[])
@@ -146,7 +154,6 @@ def test_prices_none_refuses_a_grouper_but_name() -> None:
     [
         ({"groupby_time": "sum"}, "groupby_time"),
         ({"groupby": ["bus"]}, "groupby"),
-        ({"groupby": ["sector"]}, "groupby"),
         ({"filters": {"carrier": "wind"}}, "filters.carrier"),
         ({"filters": {"at_port": 0}}, "filters.at_port"),
         ({"filters": {"components": ["Load"]}}, "filters.components"),
