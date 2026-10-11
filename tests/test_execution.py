@@ -3,6 +3,7 @@
 Every call goes over HTTP to the execution host: the real agent app over ASGI
 (`agent_asgi`) for the end-to-end tests, a mocked URL for the error mapping."""
 
+import asyncio
 import hashlib
 import json
 import sys
@@ -15,9 +16,11 @@ import respx
 
 import pypsa_app.backend.settings as settings_module
 import runner.percall.executor as executor_module
+from agent_contract.schemas import CellRunJob
 from pypsa_app.backend.services.execution import (
     ExecutionHostError,
     run_figure_script,
+    start_cell_run,
     stream_cell_run,
 )
 from runner.percall.cell_run import CellRunRequest, CellSpec
@@ -356,3 +359,105 @@ async def test_stream_cell_run_mid_stream_drop_closes_response(
         _ = [e async for e in stream_cell_run(_cells_request(tmp_path, []))]
     assert err.value.status_code == 502
     assert closed
+
+
+# ---------------------------------------------------------------------------
+# Detached cell runs
+# ---------------------------------------------------------------------------
+
+
+def _cell_job(tmp_path: Path, codes: list[str] | None = None) -> CellRunJob:
+    return CellRunJob(
+        run_id="r1",
+        report_id="rep1",
+        push_url="http://api/api/v1/reports/rep1/runs/r1/push",
+        token="tok",
+        timeout=30,
+        run=_cells_request(tmp_path, codes or ["1"]),
+    )
+
+
+async def test_start_cell_run_hands_the_job_to_the_agent_and_it_pushes(
+    tmp_path: Path,
+) -> None:
+    from agent.main import create_app
+    from pypsa_app.backend.services.agent import endpoint
+    from tests.helpers.agent_asgi import StreamingASGITransport
+    from tests.helpers.agent_push import FakeSink
+
+    sink = FakeSink()
+    urls: list[tuple[str, str]] = []
+
+    def factory(url: str, token: str) -> FakeSink:
+        urls.append((url, token))
+        return sink
+
+    app = create_app(runtime=ProcessRuntime(), sink_factory=factory)
+    async with app.router.lifespan_context(app):
+        endpoint.configure("http://agent", lambda: StreamingASGITransport(app))
+        try:
+            await start_cell_run(_cell_job(tmp_path))
+            async with asyncio.timeout(30):
+                while sink.final is None:  # noqa: ASYNC110 polling a fake sink
+                    await asyncio.sleep(0.01)
+        finally:
+            endpoint.reset()
+
+    assert urls == [("http://api/api/v1/reports/rep1/runs/r1/push", "tok")]
+    assert sink.final == "complete"
+
+
+@respx.mock
+async def test_start_cell_run_posts_the_job_and_accepts_202(tmp_path: Path) -> None:
+    route = respx.post(f"{HOST}/cell-runs").mock(
+        return_value=httpx.Response(202, json={"accepted": True})
+    )
+    job = _cell_job(tmp_path)
+
+    await start_cell_run(job)
+
+    assert json.loads(route.calls[0].request.content) == job.model_dump(mode="json")
+
+
+@respx.mock
+async def test_start_cell_run_503_keeps_its_detail(tmp_path: Path) -> None:
+    respx.post(f"{HOST}/cell-runs").mock(
+        return_value=httpx.Response(503, json={"detail": "VM busy"})
+    )
+    with pytest.raises(ExecutionHostError) as err:
+        await start_cell_run(_cell_job(tmp_path))
+    assert (err.value.status_code, err.value.detail) == (503, "VM busy")
+
+
+@respx.mock
+async def test_start_cell_run_other_statuses_map_to_502(tmp_path: Path) -> None:
+    respx.post(f"{HOST}/cell-runs").mock(return_value=httpx.Response(500, text="boom"))
+    with pytest.raises(ExecutionHostError) as err:
+        await start_cell_run(_cell_job(tmp_path))
+    assert err.value.status_code == 502
+
+
+@respx.mock
+async def test_start_cell_run_unreachable_maps_to_503(tmp_path: Path) -> None:
+    respx.post(f"{HOST}/cell-runs").mock(side_effect=httpx.ConnectError("boom"))
+    with pytest.raises(ExecutionHostError) as err:
+        await start_cell_run(_cell_job(tmp_path))
+    assert err.value.status_code == 503
+
+
+@respx.mock
+async def test_start_cell_run_timeout_maps_to_504(tmp_path: Path) -> None:
+    respx.post(f"{HOST}/cell-runs").mock(side_effect=httpx.ReadTimeout("slow"))
+    with pytest.raises(ExecutionHostError) as err:
+        await start_cell_run(_cell_job(tmp_path))
+    assert err.value.status_code == 504
+
+
+@respx.mock
+async def test_start_cell_run_dropped_connection_maps_to_502(tmp_path: Path) -> None:
+    respx.post(f"{HOST}/cell-runs").mock(
+        side_effect=httpx.RemoteProtocolError("dropped")
+    )
+    with pytest.raises(ExecutionHostError) as err:
+        await start_cell_run(_cell_job(tmp_path))
+    assert err.value.status_code == 502

@@ -1,7 +1,8 @@
 """Agent service FastAPI app: assistant + execution host.
 
 `/turns` is the assistant: it accepts a turn and runs it as a detached job that
-pushes its events to the api. `/figures/run` and
+pushes its events to the api; `/cell-runs` does the same for a report's cells.
+`/figures/run` and
 `/cells/run` host runner's per-call execution (`runner.percall`) for backend
 features, since this container holds `/dev/kvm`.
 
@@ -24,10 +25,11 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from agent.jobs import TurnJobs
+from agent.cell_jobs import run_cell_job
+from agent.jobs import Jobs, run_turn_job
 from agent.push import HttpPushSink, PushSink
 from agent.settings import AgentSettings
-from agent_contract.schemas import TurnRequest
+from agent_contract.schemas import CellRunJob, TurnRequest
 from runner.percall.admission import VmAdmission
 from runner.percall.cell_run import CellRunRequest, run_cells
 from runner.percall.executor import Executor, ExecutorError
@@ -81,21 +83,19 @@ async def watch_parent(
 router = APIRouter()
 
 
-def _http_sink(request: TurnRequest) -> PushSink:
-    return HttpPushSink(
-        request.app.base_url, request.app.turn_token, request.message_id
-    )
+def _http_sink(url: str, token: str) -> PushSink:
+    return HttpPushSink(url, token)
 
 
 def create_app(
     *,
     runtime: ExecRuntime | None = None,
-    sink_factory: Callable[[TurnRequest], PushSink] | None = None,
+    sink_factory: Callable[[str, str], PushSink] | None = None,
 ) -> FastAPI:
     """Build the agent app, with the lifespan building a runtime unless one is given.
 
-    `sink_factory` builds the sink a turn pushes its events to; it defaults to
-    the HTTP push to the api.
+    `sink_factory(push_url, token)` builds the sink a turn or a cell run pushes
+    its events to; it defaults to the HTTP push to the api.
     """
 
     @asynccontextmanager
@@ -131,7 +131,7 @@ def create_app(
                 await active.stop()
 
     app = FastAPI(title="pypsa-app agent service", lifespan=lifespan)
-    app.state.jobs = TurnJobs()
+    app.state.jobs = Jobs()
     app.state.sink_factory = sink_factory or _http_sink
     app.include_router(router)
     return app
@@ -151,7 +151,7 @@ async def post_turn(
 
     `accepted` is False when that message id is already running.
     """
-    jobs: TurnJobs = request.app.state.jobs
+    jobs: Jobs = request.app.state.jobs
     if jobs.draining:
         return JSONResponse(
             status_code=503, content={"detail": "Agent service is shutting down"}
@@ -165,8 +165,39 @@ async def post_turn(
     # disabled runtime hands out a refusing executor, so a tool reaching
     # `deps.executor` can never run on the host by accident.
     executor = runtime.executor_for(turn_request.user_id)
-    sink = request.app.state.sink_factory(turn_request)
-    return {"accepted": jobs.start(turn_request, executor, sink)}
+    push_url = (
+        f"{turn_request.app.base_url.rstrip('/')}"
+        f"/api/v1/agent/turns/{turn_request.message_id}/push"
+    )
+    sink = request.app.state.sink_factory(push_url, turn_request.app.turn_token)
+    return {
+        "accepted": jobs.start(
+            turn_request.message_id, run_turn_job(turn_request, executor, sink)
+        )
+    }
+
+
+@router.post("/cell-runs", status_code=202, response_model=None)
+async def post_cell_run(
+    job: CellRunJob, request: Request
+) -> dict[str, bool] | JSONResponse:
+    """Accept one report cell run and run it detached, pushing its events to
+    the api. It replaces any live run of the same report."""
+    jobs: Jobs = request.app.state.jobs
+    if jobs.draining:
+        return JSONResponse(
+            status_code=503, content={"detail": "Agent service is shutting down"}
+        )
+    runtime: ExecRuntime = request.app.state.runtime
+    if not runtime.exec_allowed:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Code execution is disabled on this instance"},
+        )
+    executor = runtime.executor_for(job.run.user_id)
+    sink = request.app.state.sink_factory(job.push_url, job.token)
+    jobs.replace(f"report:{job.report_id}", run_cell_job(job, executor, sink))
+    return {"accepted": True}
 
 
 @router.post("/figures/run", response_model=None)

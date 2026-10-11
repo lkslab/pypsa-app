@@ -4750,7 +4750,7 @@ export interface components {
         };
         /**
          * PushBatch
-         * @description A contiguous run of events, optionally closing the turn.
+         * @description A contiguous run of events, optionally closing the job.
          *
          *     No events and no `final` is a keepalive.
          */

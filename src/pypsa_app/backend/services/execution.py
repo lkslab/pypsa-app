@@ -13,6 +13,7 @@ from typing import Any
 
 import httpx
 
+from agent_contract.schemas import CellRunJob
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.agent.errors import AgentServiceError
@@ -66,6 +67,26 @@ async def run_figure_script(request: FigureRunRequest) -> FigureRunResult:
         raise ExecutionHostError(502, "Execution host connection dropped") from e
     except ValueError as e:
         raise ExecutionHostError(502, "Execution host sent a malformed result") from e
+
+
+async def start_cell_run(job: CellRunJob) -> None:
+    """Hand one report cell run to the execution host, which runs it detached
+    and pushes its events to the api."""
+    try:
+        async with _client() as http_client:
+            response = await http_client.post(
+                "/cell-runs", json=job.model_dump(mode="json")
+            )
+        _raise_for_status(response)
+        if response.status_code != HTTPStatus.ACCEPTED:
+            msg = f"Execution host error: unexpected status {response.status_code}"
+            raise ExecutionHostError(502, msg)
+    except httpx.ConnectError as e:
+        raise ExecutionHostError(503, "Execution host is unreachable") from e
+    except httpx.TimeoutException as e:
+        raise ExecutionHostError(504, "Execution host request timed out") from e
+    except httpx.TransportError as e:
+        raise ExecutionHostError(502, "Execution host connection dropped") from e
 
 
 async def stream_cell_run(request: CellRunRequest) -> AsyncIterator[dict[str, Any]]:

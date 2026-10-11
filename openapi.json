@@ -5724,7 +5724,7 @@
     "type": "object"
    },
    "PushBatch": {
-    "description": "A contiguous run of events, optionally closing the turn.\n\nNo events and no `final` is a keepalive.",
+    "description": "A contiguous run of events, optionally closing the job.\n\nNo events and no `final` is a keepalive.",
     "properties": {
      "events": {
       "items": {
