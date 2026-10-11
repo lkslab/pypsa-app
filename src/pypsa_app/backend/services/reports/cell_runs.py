@@ -405,24 +405,34 @@ async def start_run(
     push_url = f"{resolve_app_url()}/api/v1/reports/{report_id}/runs/{run_id}/push"
     token = mint_scoped_credential(user_id, project.id, run_id, kind="report_run")
 
-    request, run = await asyncio.to_thread(
-        _begin_run, report_id, run_id, upto, user_id, payload_exec
-    )
-    job = CellRunJob(
-        run_id=str(run_id),
-        report_id=str(report_id),
-        push_url=push_url,
-        token=token,
-        timeout=settings.report_run_job_timeout,
-        ordered_at=run.started.replace(tzinfo=UTC).timestamp(),
-        run=request,
-    )
-    try:
-        await asyncio.shield(execution.start_cell_run(job))
-    except ExecutionHostError as e:
-        settled = await asyncio.to_thread(_settle_handover_failure, run_id, e.detail)
-        return settled or run
-    return run
+    async def begin_and_hand_over() -> ReportRun:
+        request, run = await asyncio.to_thread(
+            _begin_run, report_id, run_id, upto, user_id, payload_exec
+        )
+        job = CellRunJob(
+            run_id=str(run_id),
+            report_id=str(report_id),
+            push_url=push_url,
+            token=token,
+            timeout=settings.report_run_job_timeout,
+            ordered_at=run.started.replace(tzinfo=UTC).timestamp(),
+            run=request,
+        )
+        try:
+            await execution.start_cell_run(job)
+        except ExecutionHostError as e:
+            settled = await asyncio.to_thread(
+                _settle_handover_failure, run_id, e.detail
+            )
+            return settled or run
+        return run
+
+    # One shielded task covers the commit, the hand-over and the error settle,
+    # so a cancelled request can neither leave a RUNNING row no job received
+    # nor orphan the task's exception.
+    task = asyncio.create_task(begin_and_hand_over())
+    task.add_done_callback(lambda t: t.cancelled() or t.exception())
+    return await asyncio.shield(task)
 
 
 def stop_run(db: Session, report: Report) -> ReportOutputs:

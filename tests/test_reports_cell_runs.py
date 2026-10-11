@@ -40,6 +40,7 @@ from pypsa_app.backend.models import (
     ReportRunStatus,
 )
 from pypsa_app.backend.services.agent import endpoint
+from pypsa_app.backend.services.execution import ExecutionHostError
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.reports import cell_runs as report_runs
 from pypsa_app.backend.services.reports import report as report_service
@@ -488,6 +489,39 @@ async def test_an_unreachable_agent_leaves_the_run_in_error_with_the_detail(
     assert outputs["run"]["state"] == "error"
     assert outputs["run"]["reason"] == "Agent service is shutting down"
     assert _statuses(report_id) == [ReportRunStatus.ERROR]
+
+
+async def test_a_cancelled_start_still_settles_a_failed_handover_to_error(
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    db: Session,
+    project: Project,
+) -> None:
+    report_id = _new_report(db, project, _doc(PRINT_CELL))
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def failing_handover(job: CellRunJob) -> None:
+        entered.set()
+        await release.wait()
+        raise ExecutionHostError(503, "Agent service is shutting down")
+
+    monkeypatch.setattr(report_runs.execution, "start_cell_run", failing_handover)
+    caller = asyncio.create_task(
+        report_runs.start_run(report_id, project, None, user_id=uuid.uuid4())
+    )
+    await asyncio.wait_for(entered.wait(), 10)
+    assert _statuses(report_id) == [ReportRunStatus.RUNNING]
+
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    release.set()
+
+    await _wait(
+        lambda: _statuses(report_id) == [ReportRunStatus.ERROR], "the row to settle"
+    )
+    assert _rows(report_id)[0].reason == "Agent service is shutting down"
 
 
 # ---------------------------------------------------------------------------
