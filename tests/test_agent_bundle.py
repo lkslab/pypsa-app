@@ -60,6 +60,7 @@ from pypsa_app.backend.services.agent.bundle import (
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
+from tests.helpers.agent import capture_turn_specs
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -1101,13 +1102,12 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
         message="watching the bundle run",
     )
 
-    calls: list[object] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda spec: calls.append(spec))
+    calls = capture_turn_specs(monkeypatch)
 
     asyncio.run(monitors_module.evaluate_monitors())
     deliveries = monitors_module.claim_deliveries()
     assert len(deliveries) == 1
-    asyncio.run(start_resume_turn(deliveries[0], app.state.turns))
+    asyncio.run(start_resume_turn(deliveries[0], app.state.turn_log))
 
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]

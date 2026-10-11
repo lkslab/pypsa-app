@@ -182,7 +182,7 @@ async def workflow_status(project: Project) -> WorkflowStatusInfo:
         )
 
     # Imported lazily, tasks/__init__.py pulls in tasks.flows, which pulls in
-    # services.agent.turns for default_workflow_url, which would otherwise
+    # services.agent.turn_spec for default_workflow_url, which would otherwise
     # cycle straight back here at module-import time.
     from pypsa_app.backend.tasks.dispatch import status_from_flow_run  # noqa: PLC0415
 

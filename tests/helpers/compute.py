@@ -222,9 +222,14 @@ def install_fake_backend(
 
 
 def wait_for_create_calls(
-    fake: FakeComputeBackend, count: int, timeout: float = 5.0
+    fake: FakeComputeBackend, count: int, timeout: float = 30.0
 ) -> None:
-    """Block until the flow's background ``create`` call has run ``count`` times."""
+    """Block until the flow's background ``create`` call has run ``count`` times.
+
+    The deadline matches the suite's other flow waits: before ``create`` the
+    flow acquires its slots through the shared Prefect server, which under
+    xdist load has taken over 5s.
+    """
     deadline = time.monotonic() + timeout
     while len(fake.created) < count:
         if time.monotonic() > deadline:

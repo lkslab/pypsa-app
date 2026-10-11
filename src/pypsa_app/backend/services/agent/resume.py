@@ -21,8 +21,8 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
     from pypsa_app.backend.services.agent.monitors import Delivery
+    from pypsa_app.backend.services.agent.turn_log import TurnLog
     from pypsa_app.backend.services.agent.turn_spec import TurnSpec
-    from pypsa_app.backend.services.agent.turns import TurnRegistry
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -167,7 +167,7 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | N
         return spec
 
 
-async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
+async def start_resume_turn(delivery: Delivery, log: TurnLog) -> None:
     """Carry ``delivery`` into its session through ``start_turn``, contained
     so it cannot kill reconcile.
 
@@ -175,7 +175,7 @@ async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
     monitors is all the cleanup there is.
     """
     try:
-        await start_turn(turns, partial(_prepare_delivery, delivery))
+        await start_turn(log, partial(_prepare_delivery, delivery))
     except Exception:
         logger.warning(
             "Delivery preparation failed for session %s",

@@ -34,8 +34,8 @@ from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
-from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
@@ -583,7 +583,7 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         # Empty by default: a test that needs a backend registers it on this
         # same instance (app.state.backend_registry), mirroring create_app.
         app.state.backend_registry = BackendRegistry()
-        app.state.turns = TurnRegistry()
+        app.state.turn_log = MemoryTurnLog()
         app.state.report_runs = ReportRunRegistry()
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)

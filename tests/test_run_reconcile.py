@@ -1613,6 +1613,7 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
     )
     app_factory(
         mode="server",
+        redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         backends_file=str(backends_path),
     )
@@ -1665,6 +1666,7 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backe
     )
     app_factory(
         mode="server",
+        redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         backends_file=str(backends_path),
     )
@@ -1706,6 +1708,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
     the registry ends up empty."""
     app_factory(
         mode="server",
+        redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
     )
     with new_session() as db:
@@ -1768,6 +1771,7 @@ def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
     run container needed."""
     app_factory(
         mode="server",
+        redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         run_runtime="unsafe-process",
     )
@@ -1809,6 +1813,7 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_run_runtime_di
     absent-name deactivation a removed backends-file entry gets."""
     app_factory(
         mode="server",
+        redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         run_runtime="unsafe-process",
     )
@@ -1866,7 +1871,12 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
     default path (unset setting), a caller who names a path this way
     almost certainly typoed it or forgot to mount it."""
     missing_path = tmp_path / "does-not-exist.yaml"
-    app_factory(mode="server", ratelimit_enabled=False, backends_file=str(missing_path))
+    app_factory(
+        mode="server",
+        redis_url="redis://localhost:6379/0",
+        ratelimit_enabled=False,
+        backends_file=str(missing_path),
+    )
     monkeypatch.setattr(
         main_module,
         "get_cache_service",

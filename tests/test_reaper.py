@@ -1,4 +1,4 @@
-"""The reaper: rows of stopped instances settle, live instances' rows stay."""
+"""The reaper: rows of stopped instances and silent turns settle, live ones stay."""
 
 from __future__ import annotations
 
@@ -27,6 +27,10 @@ from pypsa_app.backend.models import (
     Project,
     Report,
 )
+from pypsa_app.backend.services.agent.status import (
+    TURN_BACKSTOP_SLACK,
+    TURN_STALE_AFTER,
+)
 from pypsa_app.backend.tasks import reaper
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.users import add_project, add_user
@@ -35,6 +39,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.orm import ORMExecuteState, Session
+
+_STALE_TURN = TURN_STALE_AFTER + timedelta(seconds=30)
 
 _RUNNING = {
     "run": {
@@ -77,7 +83,13 @@ def _live() -> uuid.UUID:
 class _Rows:
     """One streaming turn, one half-claimed monitor and one running report."""
 
-    def __init__(self, db: Session, tmp_path: Path, owner: uuid.UUID | None) -> None:
+    def __init__(
+        self,
+        db: Session,
+        tmp_path: Path,
+        owner: uuid.UUID | None,
+        turn_age: timedelta = timedelta(seconds=1),
+    ) -> None:
         user = add_user(db)
         project = add_project(db, user)
         project.path = str(tmp_path / uuid.uuid4().hex)
@@ -89,7 +101,7 @@ class _Rows:
             role="assistant",
             parts={"version": 1, "parts": []},
             status=MessageStatus.STREAMING,
-            owner_instance_id=owner,
+            heartbeat_at=db_now(-turn_age),
         )
         db.add(self.message)
         run = add_run(db, project=project)
@@ -128,7 +140,7 @@ class _Rows:
 
 
 def test_reaps_a_stale_instances_rows(engine_db: Session, tmp_path: Path) -> None:
-    rows = _Rows(engine_db, tmp_path, _stale())
+    rows = _Rows(engine_db, tmp_path, _stale(), turn_age=_STALE_TURN)
 
     result = reaper.reap()
 
@@ -155,12 +167,67 @@ def test_leaves_a_live_instances_rows(engine_db: Session, tmp_path: Path) -> Non
 def test_reaps_rows_whose_owner_has_no_instance_row(
     engine_db: Session, tmp_path: Path
 ) -> None:
-    rows = _Rows(engine_db, tmp_path, uuid.uuid4())
+    rows = _Rows(engine_db, tmp_path, uuid.uuid4(), turn_age=_STALE_TURN)
 
     result = reaper.reap()
 
     assert (result.turns, result.claims, result.report_runs) == (1, 1, 1)
     assert rows.state(engine_db) == ("interrupted", False, None, "error")
+
+
+def _turn(db: Session, tmp_path: Path, *, heartbeat_age: timedelta) -> uuid.UUID:
+    user = add_user(db)
+    project = add_project(db, user)
+    project.path = str(tmp_path / uuid.uuid4().hex)
+    session = add_session(db, user, project)
+    message = AgentMessage(
+        session_id=session.id,
+        role="assistant",
+        parts={"version": 1, "parts": [{"type": "text", "text": "kept"}]},
+        status=MessageStatus.STREAMING,
+        heartbeat_at=db_now(-heartbeat_age),
+    )
+    db.add(message)
+    db.commit()
+    return message.id
+
+
+def test_a_stale_turn_heartbeat_is_interrupted_with_its_parts_kept(
+    engine_db: Session, tmp_path: Path
+) -> None:
+    stale = _turn(engine_db, tmp_path, heartbeat_age=_STALE_TURN)
+    fresh = _turn(engine_db, tmp_path, heartbeat_age=timedelta(seconds=5))
+
+    assert reaper.reap().turns == 1
+
+    engine_db.expire_all()
+    row = engine_db.get(AgentMessage, stale)
+    assert row.status == MessageStatus.INTERRUPTED
+    assert row.completed_at is not None
+    assert row.parts["parts"][0]["text"] == "kept"
+    assert engine_db.get(AgentMessage, fresh).status == MessageStatus.STREAMING
+
+
+def test_a_turn_past_the_backstop_is_interrupted_despite_a_fresh_heartbeat(
+    engine_db: Session, tmp_path: Path
+) -> None:
+    turn = _turn(engine_db, tmp_path, heartbeat_age=timedelta(seconds=1))
+    old = db_now(
+        -(
+            timedelta(seconds=settings_module.settings.agent_turn_timeout)
+            + TURN_BACKSTOP_SLACK
+        )
+        - timedelta(seconds=10)
+    )
+    engine_db.execute(
+        update(AgentMessage).where(AgentMessage.id == turn).values(created_at=old)
+    )
+    engine_db.commit()
+
+    assert reaper.reap().turns == 1
+
+    engine_db.expire_all()
+    assert engine_db.get(AgentMessage, turn).status == MessageStatus.INTERRUPTED
 
 
 def test_deletes_stale_instances_and_keeps_live_and_self(engine_db: Session) -> None:
@@ -286,7 +353,7 @@ def test_concurrent_reap_returns_zeros_while_the_lock_is_held(
 ) -> None:
     if engine_db.get_bind().dialect.name != "postgresql":
         pytest.skip("advisory locks need postgres")
-    _Rows(engine_db, tmp_path, _stale())
+    _Rows(engine_db, tmp_path, _stale(), turn_age=_STALE_TURN)
     holding = threading.Event()
     release = threading.Event()
 
@@ -313,7 +380,7 @@ def test_boot_leaves_stale_rows_for_the_reaper(app_factory, tmp_path: Path) -> N
     app_factory()
     owner = uuid.uuid4()
     with new_session() as db:
-        rows = _Rows(db, tmp_path, owner)
+        rows = _Rows(db, tmp_path, owner, turn_age=_STALE_TURN)
 
     with TestClient(create_app(settings_module.settings)):
         pass

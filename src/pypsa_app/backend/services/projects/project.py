@@ -533,7 +533,7 @@ def _clean_generated_project_name(name: str) -> str:
 
 
 def apply_generated_project_name(
-    db: Session, project_id: uuid.UUID, name: str
+    db: Session, project_id: uuid.UUID, name: str, *, commit: bool = True
 ) -> str | None:
     """Write an auto-generated project name, guarded on ``name_is_default``
     inside the UPDATE itself so a user rename (or the registered-directory
@@ -543,7 +543,7 @@ def apply_generated_project_name(
     already clear, or the cleaned name is empty (the flag stays set in that
     last case, so a later attempt may still land). Never audited: project
     renames aren't audited today (see ``update_project``), and this keeps it
-    that way.
+    that way. With ``commit=False`` the caller owns the transaction.
     """
     project = db.get(Project, project_id)
     if project is None or not project.name_is_default:
@@ -561,7 +561,8 @@ def apply_generated_project_name(
             .values(name=new_name, name_is_default=False, updated_at=Project.updated_at)
         ),
     )
-    db.commit()
+    if commit:
+        db.commit()
     if result.rowcount == 0:
         return None
     return new_name

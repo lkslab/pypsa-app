@@ -147,6 +147,7 @@ Admin routes (users, networks, projects, runs, backends, cache).
 Agent routes (chat sessions and the service back-channel).
 
 - `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes. A project's other members and editors reach a session's project-scoped side effects through the back channel instead, gated by role rather than ownership.
+- `turns.py`: The agent's push route: numbered turn events in, an ack out.
 
 ### src/pypsa_app/backend/api/routes/agent/backchannel
 
@@ -280,16 +281,18 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
-- `retitle.py`: Title staleness: a drift check every few answered turns after a generated title.
+- `retitle.py`: The api's half of titling: which plan, if any, a turn's request carries.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its specs and bundle runs.
 - `status.py`: The one writer moving an agent message off ``streaming``.
+- `turn_ingest.py`: Push ingestion: the api's half of a turn the agent runs on its own.
+- `turn_log.py`: Per-turn event log with memory and Redis stream implementations.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
-- `turns.py`: Run agent turns in the background and buffer their events for the browser.
+- `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
@@ -446,6 +449,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
+- `jobs.py`: Detached turn jobs: a turn runs on the agent, not on the request that began it.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
@@ -454,6 +458,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `policy_tools.py`: Policy registry tools over `agent.projections`.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
+- `push.py`: Push a turn's events to the api: numbered, batched and retried.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runs_tools.py`: The `runs` toolset: `diagnose_run` over the diagnostician, and `add_backend`.
 - `settings.py`: The agent service's own environment configuration.

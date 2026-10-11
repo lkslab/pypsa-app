@@ -7,6 +7,7 @@ holds a delegating tool.
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
@@ -177,6 +178,7 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
         raise RuntimeError(msg)
     deps = ctx.deps
     delegation_id = uuid4().hex
+    started_at = datetime.now(UTC).isoformat()
     tag = {"agent": spec.name, "parent_id": ctx.tool_call_id}
     await deps.events.put(
         (
@@ -250,6 +252,8 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
             {
                 "id": delegation_id,
                 **tag,
+                "input": input.model_dump(mode="json"),
+                "started_at": started_at,
                 "status": "failed" if failure is not None else "succeeded",
                 "partial": result is not None and result.partial,
                 "output": result.output.model_dump(mode="json")

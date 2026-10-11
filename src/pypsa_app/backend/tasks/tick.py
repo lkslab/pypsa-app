@@ -16,7 +16,7 @@ split in two) raised.
 
 This module, not ``services/runs/reconcile.py``, imports the agent services
 (``evaluate_monitors``, ``claim_deliveries``, ``start_resume_turn``,
-``TurnRegistry``) the monitor-delivery phases need. The tasks layer may
+``TurnLog``) the monitor-delivery phases need. The tasks layer may
 import services, so the eager import here is unremarkable, and it keeps
 ``reconcile.py``'s own ``reconcile_runs`` ignorant of the agent package,
 breaking the reconcile-imports-agent cycle this split exists for.
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
-    from pypsa_app.backend.services.agent.turns import TurnRegistry
+    from pypsa_app.backend.services.agent.turn_log import TurnLog
 
     # What `run_tick_loop`'s local `_track` closure looks like to the phase
     # functions it is threaded into, so they can track a fire-and-forget
@@ -128,12 +128,12 @@ async def _claim_phase() -> tuple[list[Delivery], Exception | None]:
 
 
 async def _resume_phase(
-    deliveries: list[Delivery], turns: TurnRegistry, track: _Track
+    deliveries: list[Delivery], log: TurnLog, track: _Track
 ) -> Exception | None:
     """Phase 3: carry each claimed delivery into its session as a resume turn."""
     try:
         for delivery in deliveries:
-            track(asyncio.create_task(start_resume_turn(delivery, turns)))
+            track(asyncio.create_task(start_resume_turn(delivery, log)))
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
         return exc
     return None
@@ -169,7 +169,7 @@ def _record_tick(health: TickHealth, last_exc: Exception | None) -> None:
 
 async def tick_once(
     health: TickHealth,
-    turns: TurnRegistry,
+    log: TurnLog,
     track: _Track,
     *,
     reconcile: bool = True,
@@ -179,7 +179,7 @@ async def tick_once(
     reconcile_exc = await _reconcile_phase(track) if reconcile else None
     evaluate_exc = await _evaluate_phase()
     deliveries, claim_exc = await _claim_phase()
-    resume_exc = await _resume_phase(deliveries, turns, track)
+    resume_exc = await _resume_phase(deliveries, log, track)
 
     last_exc = next(
         (
@@ -202,7 +202,7 @@ async def run_tick_loop(
     interval: float,
     health: TickHealth,
     *,
-    turns: TurnRegistry,
+    log: TurnLog,
     reconcile: bool = True,
 ) -> None:
     """Periodically reconcile non-terminal runs and deliver settled monitors.
@@ -231,7 +231,7 @@ async def run_tick_loop(
     try:
         while True:
             await asyncio.sleep(_jittered(interval))
-            await tick_once(health, turns, _track, reconcile=reconcile)
+            await tick_once(health, log, _track, reconcile=reconcile)
     finally:
         await asyncio.gather(*tasks, return_exceptions=True)
 
