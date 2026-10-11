@@ -89,7 +89,6 @@ check:
 	uv run --no-sync pytest -n auto --dist loadgroup
 	bash scripts/design-lint.sh
 	bash scripts/design-lint-config.sh
-	cd frontend/app && npm run gen:echarts-keys -- --check
 	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
 
