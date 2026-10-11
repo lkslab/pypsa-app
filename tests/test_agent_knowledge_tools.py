@@ -200,6 +200,14 @@ async def test_data_quality_for_a_few_countries_is_one_card_each(
     assert result["cards"]["DE"]["families"]["grid"] == "C"
     assert result["cards"]["FR"]["families"]["renewables-land"] == "D"
     assert "datasets" not in result["cards"]["DE"]
+    assert result["cards"]["FR"]["absent"] == {
+        "renewables-land": {
+            "corine-landcover": (
+                "Land cover is absent, so eligible land silently disappears."
+            )
+        }
+    }
+    assert "absent" not in result["cards"]["DE"]
 
 
 async def test_data_quality_for_all_countries_rolls_up_per_family(
@@ -216,6 +224,10 @@ async def test_data_quality_for_all_countries_rolls_up_per_family(
         "by_grade": {"C": ["DE"], "B": ["FR"]},
     }
     assert result["families"]["renewables-land"]["worst"] == "D"
+    assert result["families"]["renewables-land"]["absent"] == {
+        "corine-landcover": ["FR"]
+    }
+    assert "absent" not in result["families"]["grid"]
 
 
 @pytest.mark.parametrize("code", ["deu", "d", "", "Germany"])

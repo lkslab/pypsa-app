@@ -18,8 +18,12 @@ consultant to state once, later. Retrieval discipline:
    per-family roll-up (worst grade, countries by grade) for many. Grades A
    and B are native or continental data. C is a borrowed number (a proxy or
    a default) the model runs on routinely: it is never a flag on its own.
-   D means the feature silently disappears for that country. If the consultant
-   or user wonders about data gaps, report these back.
+   D means the feature silently disappears for that country; `absent` names
+   the dataset behind each D and what disappears with it. Flag a D only when
+   the question rests on that dataset, and name the dataset, not the family:
+   an industry family graded D because no ammonia plants are listed is no
+   flag for a steel question. If the consultant or user wonders about data
+   gaps, report these back.
 2. Call list_topics, pick the one topic whose question and when_to_use
    match the question, and open it with get_topic_card; a Topic: line marked
    (chosen) is that pick already made, so open it without listing. Read approach,

@@ -189,6 +189,24 @@ def _family_grades(card: knowledge.DataQuality) -> dict[str, str]:
     }
 
 
+def _absent_datasets(card: knowledge.DataQuality) -> dict[str, dict[str, str]]:
+    """Per family, the datasets graded D and what silently disappears with
+    each, so a flag names the gap and not the whole family: an industry family
+    graded D for want of ammonia plants says nothing about steel."""
+    absent: dict[str, dict[str, str]] = {}
+    for family, entry in card.families.items():
+        detail = entry.get("detail") if isinstance(entry, dict) else None
+        if not isinstance(detail, dict):
+            continue
+        for dataset, grade in detail.items():
+            if str(grade) != "D":
+                continue
+            info = card.datasets.get(dataset)
+            what = info.get("detail", "") if isinstance(info, dict) else ""
+            absent.setdefault(str(family), {})[str(dataset)] = str(what)
+    return absent
+
+
 def _grade_rank(grade: str) -> int:
     return _GRADE_ORDER.index(grade) if grade in _GRADE_ORDER else len(_GRADE_ORDER)
 
@@ -198,9 +216,11 @@ async def study_data_quality_impl(
 ) -> dict[str, Any]:
     """The study's countries' data quality, by data family.
 
-    Up to `_PER_COUNTRY_CARDS_MAX` countries get one card each (name and
-    family grades); a larger set, or `all`, gets one roll-up per family: the
-    worst grade across the set and the countries at each grade.
+    Up to `_PER_COUNTRY_CARDS_MAX` countries get one card each (name, family
+    grades and, under `absent`, each D family's absent datasets with what
+    disappears); a larger set, or `all`, gets one roll-up per family: the
+    worst grade across the set, the countries at each grade and, under
+    `absent`, the countries missing each absent dataset.
     """
     root = knowledge_root(deps)
     wanted = normalize_countries(countries)
@@ -208,11 +228,16 @@ async def study_data_quality_impl(
         codes = resolve_countries(root, model, wanted)
         cards = {code: knowledge.load_data_quality(root, model, code) for code in codes}
     grades = {code: _family_grades(card) for code, card in cards.items()}
+    absent = {code: _absent_datasets(card) for code, card in cards.items()}
     if len(codes) <= _PER_COUNTRY_CARDS_MAX:
         return {
             "countries": codes,
             "cards": {
-                code: {"name": cards[code].name, "families": grades[code]}
+                code: {
+                    "name": cards[code].name,
+                    "families": grades[code],
+                    **({"absent": absent[code]} if absent[code] else {}),
+                }
                 for code in codes
             },
         }
@@ -223,6 +248,10 @@ async def study_data_quality_impl(
             if _grade_rank(grade) > _grade_rank(entry["worst"]):
                 entry["worst"] = grade
             entry["by_grade"].setdefault(grade, []).append(code)
+        for name, datasets in absent[code].items():
+            missing = families[name].setdefault("absent", {})
+            for dataset in datasets:
+                missing.setdefault(dataset, []).append(code)
     return {"countries": codes, "families": families}
 
 

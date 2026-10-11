@@ -46,9 +46,10 @@ class DataQuality(BaseModel):
     # Worst grade (A to D) per data family across the study's countries, kept
     # whole so the consultant can answer a data question later.
     families: dict[str, str] = Field(default_factory=dict)
-    # The gaps that matter: a family the answer rests on that is absent (D) for
-    # some of the studied countries, one sentence each naming family and
-    # countries. Usually empty; a borrowed number (C) is never a flag.
+    # The gaps that matter: an absent (D) dataset the answer rests on, one
+    # sentence each naming the dataset, what disappears and the countries.
+    # Usually empty; a borrowed number (C) is never a flag, and a family's D
+    # from a dataset the question does not use is none either.
     flags: list[str] = Field(default_factory=list)
 
 
