@@ -198,7 +198,11 @@ services:
         # compose commands never need it, the Dockerfile requires it at build time.
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
     container_name: pypsa-app-agent
-    command: ["watchfiles", "--filter", "python", "uvicorn agent.main:app --host 0.0.0.0 --port 8000", "/app/src"]
+    # Room for the agent's own 25s drain of in-flight turns before SIGKILL.
+    stop_grace_period: 30s
+    # watchfiles SIGINTs uvicorn and kills it after --sigint-timeout (default 5s): sized
+    # past the drain so the stop grace period, not watchfiles, is the limit.
+    command: ["watchfiles", "--filter", "python", "--sigint-timeout", "28", "uvicorn agent.main:app --host 0.0.0.0 --port 8000", "/app/src"]
     environment:
       # Only the agent runs the turn loop in server mode, so it alone exports
       # assistant traces. An empty passthrough counts as unset, leaving tracing

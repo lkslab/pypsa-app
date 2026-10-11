@@ -126,6 +126,7 @@ from pypsa_app.backend.services.runs.dispatch import (
 from pypsa_app.backend.services.runs.record import failed_job_of
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workflows.profile import profile_for_url, resolve_workflow
 
 if TYPE_CHECKING:
     import uuid
@@ -133,8 +134,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from agent_contract.knowledge import Model
     from pypsa_app.backend.models import AgentSession, User
-    from pypsa_app.backend.referee.bundle import ModelName
 
 logger = logging.getLogger(__name__)
 
@@ -181,7 +182,7 @@ class BundleSubmission:
     """A gated bundle folded into the one run it dispatches."""
 
     bundle: Bundle
-    model: ModelName
+    model: str
     methods: list[str]
     # The submission index the files are addressed under.
     index: int
@@ -249,6 +250,7 @@ def _gate(
         return None, parse_verdict, specs_text, empty_staging("")
     staging, staging_verdict = stage_for(project, session_id, parsed)
 
+    resolved = resolve_workflow(project.workflow_url)
     bundle, verdict = check_bundle_static(
         text,
         specs_text,
@@ -257,10 +259,18 @@ def _gate(
         project.workflow_sha,
         layers=staging.layers,
         consumers=staging.texts(),
+        profile=resolved.profile,
     )
     verdict.merge(staging_verdict)
     if bundle is None:
         return None, verdict, specs_text, staging
+
+    if resolved.model_id is not None and resolved.model_id != bundle.model:
+        verdict.fail(
+            "model-mismatch",
+            f"bundle model '{bundle.model}' but the project's workflow is "
+            f"'{resolved.model_id}'",
+        )
 
     if _extraction_declared(bundle) and not settings.agent_exec_active:
         verdict.fail(
@@ -270,7 +280,7 @@ def _gate(
         )
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
-    verdict.merge(check_specs(sdir, "pre-bundle"))
+    verdict.merge(check_specs(sdir, "pre-bundle", resolved.profile))
     return bundle, verdict, specs_text, staging
 
 
@@ -819,6 +829,7 @@ def _settle_scenario(
     entry: dict[str, Any],
     extraction_dir: Path,
     reference: tuple[NetworkStage, str] | None,
+    knowledge_model: Model | None,
 ) -> ScenarioResult:
     """Post-run checks for one scenario: cited asserts against the picked
     network, the scenario's own effects against the reference's network
@@ -834,7 +845,9 @@ def _settle_scenario(
         network_stage = stage
         network = workdir / relpath
         checks.merge(
-            check_network_asserts(bundle, network, stage, settings.knowledge_path)
+            check_network_asserts(
+                bundle, network, stage, settings.knowledge_path, knowledge_model
+            )
         )
         checks.merge(
             check_scenario_effects(
@@ -887,11 +900,15 @@ def _settle_scenarios(
 
     workdir = project_dir(project)
     extraction_dir = submission_dir(project, session_id, submission) / "extraction"
+    profile = profile_for_url(project.workflow_url)
+    knowledge_model = profile.knowledge_model if profile else None
     # The first scenario is the reference every other one is held against.
     results: list[ScenarioResult] = []
     reference: tuple[NetworkStage, str] | None = None
     for index, entry in enumerate(_scenario_entries(manifest)):
-        result = _settle_scenario(bundle, workdir, entry, extraction_dir, reference)
+        result = _settle_scenario(
+            bundle, workdir, entry, extraction_dir, reference, knowledge_model
+        )
         if index == 0 and result.network_stage and result.network_path:
             reference = (result.network_stage, result.network_path)
         results.append(result)

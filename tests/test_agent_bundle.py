@@ -31,6 +31,7 @@ from pypsa_app.backend.kernel.workdir import (
     submission_dir,
     submission_file_relpath,
 )
+from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -48,6 +49,7 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
     UserStatus,
+    utcnow,
 )
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent.bundle import (
@@ -69,6 +71,7 @@ from pypsa_app.backend.services.agent.model_profile import PROFILES, sharing_dec
 from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
+from tests.helpers.agent import capture_turn_specs
 from tests.helpers.git import MODEL_SNAKEFILE, clone_into, git, init_repo, tree_digest
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -91,6 +94,9 @@ def _fired_run_delivery(db: Session, session: AgentSession, run: Run) -> Deliver
         "exit_code": run.exit_code,
         "status_reason": None,
     }
+    # Claimed the way claim_deliveries stamps it, or resume drops the turn.
+    monitor.delivered_at = utcnow()
+    monitor.claimed_by_instance_id = current_instance_id()
     db.commit()
     return Delivery(session_id=session.id, monitor_ids=[monitor.id])
 
@@ -353,8 +359,14 @@ def _add_backend(
     return backend
 
 
-def _registered_project(db: Session, user: User, repo: Path) -> Project:
-    project = Project(name="p", path=str(repo))
+EUR_URL = "https://github.com/lkslab/pypsa-eur"
+FIXTURE_URL = "http://gitserver/workflow.git"
+
+
+def _registered_project(
+    db: Session, user: User, repo: Path, workflow_url: str = EUR_URL
+) -> Project:
+    project = Project(name="p", path=str(repo), workflow_url=workflow_url)
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
@@ -381,7 +393,9 @@ def _provisioned_project(db: Session, user: User, repo: Path) -> Project:
     db.commit()
     db.refresh(project)
     sha = clone_into(repo, project_dir(project))
-    project.workflow_url = str(repo)
+    # The URL is metadata here (the checkout is the local clone); an
+    # EUR-named one keeps the project profiled, like _registered_project.
+    project.workflow_url = EUR_URL
     project.workflow_sha = sha
     db.commit()
     db.refresh(project)
@@ -1525,11 +1539,10 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     assert study["network_path"] == "results/networks/prepared.nc"
     assert "assert-pass" in [f["code"] for f in study["findings"]]
 
-    calls: list[object] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda spec: calls.append(spec))
+    calls = capture_turn_specs(monkeypatch)
 
     delivery = _fired_run_delivery(db, session, run)
-    asyncio.run(start_resume_turn(delivery, app.state.turns))
+    asyncio.run(start_resume_turn(delivery, app.state.turn_log))
 
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]

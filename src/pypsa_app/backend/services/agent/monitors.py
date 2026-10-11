@@ -35,9 +35,11 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
+from pypsa_app.backend.claims import claim
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import run_label
+from pypsa_app.backend.liveness import current_instance_id, owner_gone
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -418,8 +420,17 @@ def _fire_early_failure(
     """Deliver a live run's first failed job once, through a FIRED sibling row.
 
     The watch itself stays armed for the terminal status, so the sibling rides
-    the ordinary claim/delivery/heal path unchanged.
+    the ordinary claim/delivery/heal path unchanged. The stamp is a guarded
+    UPDATE, so a second evaluator inserts no second sibling even on SQLite.
     """
+    stamped = db.execute(
+        update(AgentMonitor)
+        .where(AgentMonitor.id == monitor.id, AgentMonitor.early_fired_at.is_(None))
+        .values(early_fired_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if cast("CursorResult[Any]", stamped).rowcount == 0:
+        return
     monitor.early_fired_at = now
     db.add(
         AgentMonitor(
@@ -458,17 +469,18 @@ def _apply_monitor_updates(
 ) -> None:
     """Write every row's transition, run off the event loop by the caller.
 
-    Re-selects the rows fresh and re-checks each is still armed, since a row
-    another writer settled between the select and this write must be left
-    alone. One monitor's evaluation raising is isolated from the rest of the
-    batch, logged at WARNING with the monitor id. `pulling` names the run
+    Re-selects the still-armed rows through ``claim``, so rows another writer
+    settled or another replica holds are skipped. One monitor raising is logged
+    with its id and isolated from the batch. `pulling` names the run
     subjects whose flow is still finalizing, held back from firing.
     """
     now = utcnow()
     with new_session() as db:
         monitors = db.scalars(
-            select(AgentMonitor).where(
-                AgentMonitor.id.in_(ids), AgentMonitor.state == MonitorState.ARMED
+            claim(
+                select(AgentMonitor).where(
+                    AgentMonitor.id.in_(ids), AgentMonitor.state == MonitorState.ARMED
+                )
             )
         ).all()
         for monitor in monitors:
@@ -570,7 +582,10 @@ def _claim_delivered(
     same write, so an inline-claimed row leaves the pending list for good
     instead of waiting on a resume turn that will never come.
     """
-    values: dict[str, Any] = {"delivered_at": now}
+    values: dict[str, Any] = {
+        "delivered_at": now,
+        "claimed_by_instance_id": current_instance_id(),
+    }
     if delivered_message_id is not None:
         values["delivered_message_id"] = delivered_message_id
     result = db.execute(
@@ -581,10 +596,33 @@ def _claim_delivered(
     return cast("CursorResult[Any]", result).rowcount > 0
 
 
+def stamp_delivered(
+    db: Session, monitor_ids: list[uuid.UUID], message_id: uuid.UUID
+) -> bool:
+    """Stamp ``delivered_message_id`` on ``monitor_ids``, true only if every
+    one was stamped.
+
+    Guarded on this instance still holding the claim: a reaper that gave the
+    monitors to someone else in the meantime matches fewer rows. Caller
+    commits, or rolls back on False.
+    """
+    result = db.execute(
+        update(AgentMonitor)
+        .where(
+            AgentMonitor.id.in_(monitor_ids),
+            AgentMonitor.claimed_by_instance_id == current_instance_id(),
+            AgentMonitor.delivered_message_id.is_(None),
+        )
+        .values(delivered_message_id=message_id)
+        .execution_options(synchronize_session=False)
+    )
+    return cast("CursorResult[Any]", result).rowcount == len(monitor_ids)
+
+
 def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
     """Reset ``delivered_at`` and ``delivered_message_id`` back to NULL for
     exactly ``monitor_ids``, the failure-path mirror of ``_claim_delivered``
-    (and of ``_prepare_delivery``'s own ``delivered_message_id`` write).
+    (and of ``stamp_delivered``).
 
     Narrowed to this delivery's own ids, same as the claim it undoes, so a
     monitor another delivery has since claimed in the meantime is left
@@ -592,8 +630,15 @@ def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
     """
     db.execute(
         update(AgentMonitor)
-        .where(AgentMonitor.id.in_(monitor_ids))
-        .values(delivered_at=None, delivered_message_id=None)
+        .where(
+            AgentMonitor.id.in_(monitor_ids),
+            AgentMonitor.claimed_by_instance_id == current_instance_id(),
+        )
+        .values(
+            delivered_at=None,
+            delivered_message_id=None,
+            claimed_by_instance_id=None,
+        )
     )
 
 
@@ -605,27 +650,24 @@ def unclaim_delivery(monitor_ids: list[uuid.UUID]) -> None:
         db.commit()
 
 
-def heal_half_claimed_monitors() -> int:
-    """Release every monitor claimed but never delivered, run once at startup.
+def reap_stale_claims(db: Session) -> int:
+    """Release monitors claimed but never delivered by an instance now gone.
 
     A crash between ``claim_deliveries`` and ``_prepare_delivery``'s commit
     leaves ``delivered_at`` set without ``delivered_message_id``, and nothing
-    claims it again. At startup no delivery is in flight, so every such row is
-    stranded. Returns the count released.
-
-    Sound only for a single API process, like ``heal_orphaned_streaming``.
+    claims it again. Caller commits. Returns the count released.
     """
-    with new_session() as db:
-        result = db.execute(
-            update(AgentMonitor)
-            .where(
-                AgentMonitor.delivered_at.is_not(None),
-                AgentMonitor.delivered_message_id.is_(None),
-            )
-            .values(delivered_at=None)
+    result = db.execute(
+        update(AgentMonitor)
+        .where(
+            AgentMonitor.delivered_at.is_not(None),
+            AgentMonitor.delivered_message_id.is_(None),
+            owner_gone(AgentMonitor.claimed_by_instance_id),
         )
-        db.commit()
-        return cast("CursorResult[Any]", result).rowcount
+        .values(delivered_at=None, claimed_by_instance_id=None)
+        .execution_options(synchronize_session=False)
+    )
+    return cast("CursorResult[Any]", result).rowcount
 
 
 def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:

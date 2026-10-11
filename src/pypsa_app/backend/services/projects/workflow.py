@@ -34,12 +34,17 @@ from pypsa_app.backend.services.runs.limits import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
-from pypsa_app.backend.workflow_catalog import get_entry, supported_ids
+from pypsa_app.backend.workflows.profile import (
+    get_profile,
+    profile_for_url,
+    supported_ids,
+)
 
 if TYPE_CHECKING:
     import uuid
 
     from pypsa_app.backend.schemas.task import TaskStatusResponse
+    from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +182,7 @@ async def workflow_status(project: Project) -> WorkflowStatusInfo:
         )
 
     # Imported lazily, tasks/__init__.py pulls in tasks.flows, which pulls in
-    # services.agent.turns for default_workflow_url, which would otherwise
+    # services.agent.turn_spec for default_workflow_url, which would otherwise
     # cycle straight back here at module-import time.
     from pypsa_app.backend.tasks.dispatch import status_from_flow_run  # noqa: PLC0415
 
@@ -267,9 +272,9 @@ def resolve_workflow_selection(
         selection = settings.default_workflow
         from_default = True
 
-    entry = get_entry(selection)
-    if entry is not None:
-        return entry.repo_url, ref if ref is not None else entry.pinned_ref
+    profile = get_profile(selection)
+    if profile is not None:
+        return profile.repo_url, ref if ref is not None else profile.pinned_ref
 
     if is_http_git_url(selection):
         if ref is not None:
@@ -286,6 +291,16 @@ def resolve_workflow_selection(
 def default_workflow_url() -> str:
     """The url `settings.default_workflow` resolves to."""
     return resolve_workflow_selection(None, None)[0]
+
+
+def effective_profile(project: Project) -> WorkflowProfile | None:
+    """The profile governing `project`: its clone's, else the default workflow's.
+
+    A provisioned project has no `workflow_url` before `clone_workflow`, so
+    the default workflow's profile stands in, the same fallback the turn
+    request applies.
+    """
+    return profile_for_url(project.workflow_url or default_workflow_url())
 
 
 async def prepare_workflow_clone(

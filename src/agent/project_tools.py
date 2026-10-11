@@ -31,7 +31,6 @@ from agent.workdir import (
     read_file_impl,
     workflow_status_impl,
 )
-from agent_contract.knowledge import Model
 
 project_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -87,13 +86,13 @@ async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
 @project_toolset.tool(prepare=project_present)
 async def clone_workflow(
     ctx: RunContext[TurnDeps],
-    model: Model | None = None,
+    model: str | None = None,
     url: str | None = None,
     ref: str | None = None,
 ) -> dict[str, Any]:
     """Clone a workflow into the project directory to work on.
 
-    Pass `model` (a catalog model id, e.g. pypsa-eur) or `url` (an http(s)
+    Pass `model` (a profiled model id, e.g. pypsa-eur) or `url` (an http(s)
     git URL), never both; omit both for the app's default workflow. The
     clone runs in the background under a monitor that wakes this session
     when it lands, so end your turn after calling it; {"status": "ready"}

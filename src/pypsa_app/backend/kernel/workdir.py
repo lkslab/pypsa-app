@@ -512,7 +512,7 @@ def read_report_outputs(
     A sidecar that exists but fails to parse or decode (hand-edited, truncated
     by a crash mid-write outside the usual mkstemp-then-replace path) heals to
     ``None`` too, logged, rather than 500ing every route that reads it
-    (`GET /outputs`, `start_run`'s carry-over) or blocking boot healing. Same
+    (`GET /outputs`, `start_run`'s carry-over) or blocking the reaper. Same
     for one that parses to something other than a JSON object -- a bare list
     or scalar is not a shape any writer here ever produces, so it heals the
     same way rather than blowing up on ``data["run"]`` downstream.

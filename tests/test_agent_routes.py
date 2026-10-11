@@ -1,12 +1,12 @@
 """Agent route authorization and back-channel behavior."""
 
+import asyncio
 import json
 import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import httpx
@@ -70,6 +70,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.agent.turn_log import LogEntry
 from pypsa_app.backend.services.figures.bundles import (
     read_bundle,
 )
@@ -86,8 +87,9 @@ from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
-from pypsa_app.backend.workflow_catalog import CATALOG
+from pypsa_app.backend.workflows.profile import PROFILES
 from runner.models import JobStatusResponse, TailResponse
+from tests.helpers.agent import capture_turn_specs
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
@@ -95,9 +97,6 @@ from tests.helpers.git import mark_checkout
 from tests.helpers.networks import add_network
 from tests.helpers.prompts import LANDING_HEADING, STATE_EMPTY
 from tests.helpers.users import add_member, authenticate_as
-
-if TYPE_CHECKING:
-    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 
 pytestmark = pytest.mark.prefect
 
@@ -181,10 +180,8 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
     install_exception_handlers(other_app)
     other_app.include_router(agent_router, prefix=AGENT_PREFIX)
     other_app.dependency_overrides[get_current_user_optional] = _override
-    # Shares the primary app's turn registry: a live buffer is process-global
-    # by design (keyed only by message id), and these two apps stand in for
-    # two requests hitting the same process.
-    other_app.state.turns = app.state.turns
+    # Shares the primary app's turn log, as two replicas on one Redis would.
+    other_app.state.turn_log = app.state.turn_log
     return TestClient(other_app)
 
 
@@ -1128,10 +1125,7 @@ def test_post_message_delivers_a_fired_monitor_inline_and_clears_it(
     turn's own prompt row, so the outcome reaches the model right away and
     the monitor drops out of the session's `monitors` list for good instead
     of showing "pending" forever."""
-    started: dict = {}
-    monkeypatch.setattr(
-        app.state.turns, "start", lambda spec: started.update(monitors=spec.monitors)
-    )
+    specs = capture_turn_specs(monkeypatch)
 
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
@@ -1157,8 +1151,8 @@ def test_post_message_delivers_a_fired_monitor_inline_and_clears_it(
     assert r.status_code == 200
 
     # The note delivery happened: the opened turn's own spec carried it.
-    assert len(started["monitors"]["notes"]) == 1
-    assert str(run.id) in started["monitors"]["notes"][0]
+    assert len(specs[0].monitors["notes"]) == 1
+    assert str(run.id) in specs[0].monitors["notes"][0]
 
     assert (
         agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()["monitors"]
@@ -2047,21 +2041,15 @@ def test_session_list_filters_by_project(agent_client, db: Session) -> None:
 def test_post_message_starts_turn(
     agent_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
-    started: dict = {}
-
-    def fake_start_turn(spec) -> None:
-        started["prompt"] = spec.prompt
-        started["history"] = spec.history
-
-    monkeypatch.setattr(app.state.turns, "start", fake_start_turn)
+    specs = capture_turn_specs(monkeypatch)
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hello"}
     )
     assert r.status_code == 200
-    assert started["prompt"] == "hello"
-    assert started["history"] == []
+    assert specs[0].prompt == "hello"
+    assert specs[0].history == []
 
     messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").json()
     assert [m["role"] for m in messages] == ["user", "assistant"]
@@ -2070,8 +2058,8 @@ def test_post_message_starts_turn(
 
 
 @pytest.fixture
-def stub_turn(app: FastAPI, monkeypatch) -> None:
-    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
+def stub_turn(monkeypatch) -> None:
+    capture_turn_specs(monkeypatch)
 
 
 def _default_session(agent_client, project_id: str) -> str:
@@ -2170,8 +2158,7 @@ def test_custom_session_name_survives_first_message(
 def test_post_message_passes_session_instructions_to_start_turn(
     agent_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
-    calls: list[object] = []
-    monkeypatch.setattr(app.state.turns, "start", lambda spec: calls.append(spec))
+    calls = capture_turn_specs(monkeypatch)
     project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
@@ -2191,8 +2178,7 @@ def test_post_message_passes_session_instructions_to_start_turn(
 def test_post_message_passes_session_study_type_to_start_turn(
     agent_client, app: FastAPI, monkeypatch, db: Session
 ) -> None:
-    calls: list[TurnSpec] = []
-    monkeypatch.setattr(app.state.turns, "start", calls.append)
+    calls = capture_turn_specs(monkeypatch)
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
         json={
@@ -2225,7 +2211,7 @@ def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
 def test_second_message_while_streaming_conflicts(
     agent_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
-    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
+    capture_turn_specs(monkeypatch)
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     agent_client.post(
@@ -2253,28 +2239,39 @@ def test_events_for_finished_turn_replays_done(agent_client, db: Session) -> Non
     assert body == "event: done\ndata: {}\n\n"
 
 
-def test_events_for_streaming_row_without_buffer_ends_and_leaves_the_row(
-    agent_client, db: Session
+def test_events_for_streaming_row_resume_from_the_log_and_leave_the_row(
+    agent_client, app: FastAPI, db: Session
 ) -> None:
-    """A streaming row with no buffer is a restart orphan the boot heal owns,
-    so the stream just ends and the row is not touched."""
+    """A reconnect reads the log after its Last-Event-ID, ends at done, and
+    never touches the row."""
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
-    orphan = AgentMessage(
+    live = AgentMessage(
         session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
     )
-    db.add(orphan)
+    db.add(live)
     db.commit()
+    asyncio.run(
+        app.state.turn_log.append(
+            live.id,
+            [
+                LogEntry(1, "text-delta", {"delta": "a"}),
+                LogEntry(2, "done", {}),
+            ],
+        )
+    )
 
     with agent_client.stream(
-        "GET", f"{AGENT_PREFIX}/sessions/{session_id}/events?message={orphan.id}"
+        "GET",
+        f"{AGENT_PREFIX}/sessions/{session_id}/events?message={live.id}",
+        headers={"Last-Event-ID": "1"},
     ) as resp:
         body = "".join(chunk for chunk in resp.iter_text())
-    assert body == "event: done\ndata: {}\n\n"
+    assert body == "id: 2\nevent: done\ndata: {}\n\n"
 
-    db.refresh(orphan)
-    assert orphan.status == "streaming"
-    assert orphan.completed_at is None
+    db.refresh(live)
+    assert live.status == "streaming"
+    assert live.completed_at is None
 
 
 def test_a_stranger_cannot_reach_someone_else_s_orphan(
@@ -2303,9 +2300,9 @@ def test_a_stranger_cannot_reach_someone_else_s_orphan(
 def test_events_cannot_tail_another_users_live_buffer(
     agent_client, other_user_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
-    """A live buffer is keyed only by message id (process-global); the route
-    must still reject subscribing to it through a session the caller does not
-    own, even while the turn is actively streaming (not yet orphaned)."""
+    """The turn log is keyed only by message id; the route must still reject
+    subscribing to it through a session the caller does not own, even while
+    the turn is actively streaming."""
     project = _add_project(db, _caller(db))
     a_session_id = _create_session(agent_client, str(project.id))
     a_message = AgentMessage(
@@ -2317,16 +2314,6 @@ def test_events_cannot_tail_another_users_live_buffer(
     db.add(a_message)
     db.commit()
     db.refresh(a_message)
-
-    class _StubBuffer:
-        async def subscribe(self):
-            return
-            yield  # pragma: no cover - never reached, makes this an async generator
-
-    def fake_get_buffer(message_id):
-        return _StubBuffer() if message_id == a_message.id else None
-
-    monkeypatch.setattr(app.state.turns, "get_buffer", fake_get_buffer)
 
     stranger = db.scalars(select(User).where(User.username != "system")).one()
     stranger_project = _add_project(db, stranger)
@@ -3577,7 +3564,7 @@ def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
             "tags": [WORKFLOW_CLONE_TAG, project_tag(project.id)],
             "project_id": str(project.id),
             "url": default_workflow_url(),
-            "ref": CATALOG["pypsa-eur"].pinned_ref,
+            "ref": PROFILES["pypsa-eur"].pinned_ref,
         }
     ]
     # Nothing lands on the row until an actual clone completes (the stub

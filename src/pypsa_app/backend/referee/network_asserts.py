@@ -22,8 +22,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Literal
 
-from agent_contract.knowledge import CARRIER_BOOKS
-from pypsa_app.backend.referee.bundle import Bundle, Change, ModelName, Rung, fold
+from agent_contract.knowledge import CARRIER_BOOKS, Model
+from pypsa_app.backend.referee.bundle import Bundle, Change, Rung, fold
 from pypsa_app.backend.referee.citations import (
     knowledge_available,
     resolve_carrier_section,
@@ -39,7 +39,7 @@ CitationKey = tuple[str, str, Rung]
 class _Context:
     """Everything a per-citation check needs, besides the citation itself."""
 
-    model: ModelName
+    model: Model
     stage: NetworkStage
     knowledge_root: Path
     scope: dict[str, Any]
@@ -145,6 +145,7 @@ def check_network_asserts(
     network_path: Path,
     stage: NetworkStage,
     knowledge_root: Path | None,
+    knowledge_model: Model | None,
 ) -> Verdict:
     """Evaluate the folded bundle's cited carrier asserts against a network.
     Pure: bundle + network path + roots in, verdict out."""
@@ -152,6 +153,13 @@ def check_network_asserts(
     changes = fold(bundle)
     if not changes:
         verdict.skip("no-changes", "no changes in scope")
+        return verdict
+
+    if knowledge_model is None:
+        verdict.skip(
+            "citation-skip",
+            "asserts not checked -- no knowledge base covers this workflow",
+        )
         return verdict
 
     if knowledge_root is None or not knowledge_available(knowledge_root):
@@ -170,7 +178,7 @@ def check_network_asserts(
         return verdict
     n = pypsa.Network(str(network_path))
     ctx = _Context(
-        model=bundle.model,
+        model=knowledge_model,
         stage=stage,
         knowledge_root=knowledge_root,
         scope={"n": n, "np": np, "pd": pd},

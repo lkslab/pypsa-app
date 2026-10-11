@@ -5,8 +5,8 @@ A run drives `execution.stream_cell_run` over a document-prefix of a report's
 python cells, rewriting the sidecar as each cell reports in. The task itself
 is DB-free: `start_run` snapshots every DB-derived value (the cells, the
 project's networks, the exec config) before scheduling it, so cancelling or
-superseding a run never needs a session. `ReportRunRegistry` mirrors
-`services.agent.turns.TurnRegistry`'s task-per-subject shape, with an extra
+superseding a run never needs a session. `ReportRunRegistry` keeps one
+task per subject, with an extra
 `_marks` map so a cancelled run's own except clause knows which terminal state
 (`stopped`/`superseded`) to write.
 """
@@ -21,7 +21,7 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.database import new_session
@@ -33,6 +33,7 @@ from pypsa_app.backend.kernel.workdir import (
     read_report_outputs,
     write_report_outputs,
 )
+from pypsa_app.backend.liveness import current_instance_id, owner_gone
 from pypsa_app.backend.models import Project, Report, utcnow
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
 from pypsa_app.backend.services import execution
@@ -52,9 +53,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The report restarted while orphaned by a hard process death, mirroring
-# `services.agent.status.heal_orphaned_streaming`'s reason text.
-_ORPHANED_REASON = "The app restarted while the run was active"
+# A run whose owning instance stopped heartbeating, settled by the reaper.
+_ORPHANED_REASON = "The app instance running this report went away"
 
 # The outer guard past the executor's own tight bound (`report_run_timeout`),
 # giving the driver process room to notice its own timeout and report it
@@ -249,8 +249,7 @@ class ReportRunRegistry:
     """The live report-run tasks for one API process.
 
     A process-wide singleton lives on ``app.state.report_runs``, reached from
-    routes through ``api/deps.get_report_run_registry``, mirroring
-    ``services.agent.turns.TurnRegistry``.
+    routes through ``api/deps.get_report_run_registry``.
 
     ``lock`` serialises start/stop/clear/delete per report: two concurrent
     starts (a double-click, two editors) would otherwise both observe the
@@ -341,6 +340,30 @@ def _apply_event(sidecar: dict[str, Any], event: dict[str, Any]) -> bool:
     return False
 
 
+def release_report_run_owner(report_id: uuid.UUID, owner: uuid.UUID) -> None:
+    """Clear the report's run owner, only while it still names `owner`."""
+    with new_session() as db:
+        db.execute(
+            update(Report)
+            .where(Report.id == report_id, Report.run_owner_instance_id == owner)
+            .values(run_owner_instance_id=None, updated_at=Report.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
+
+
+async def _release_owner(report_id: uuid.UUID, owner: uuid.UUID) -> None:
+    """`release_report_run_owner` off-loop, a failure only logs for the reaper."""
+    try:
+        await asyncio.to_thread(release_report_run_owner, report_id, owner)
+    except Exception:
+        logger.warning(
+            "Could not release a report run's owner",
+            extra={"report_id": str(report_id)},
+            exc_info=True,
+        )
+
+
 # ── the run task ─────────────────────────────────────────────────────────────
 async def _consume(
     report_id: uuid.UUID,
@@ -349,10 +372,12 @@ async def _consume(
     request: CellRunRequest,
     sidecar: dict[str, Any],
     outer_timeout: float,
+    owner: uuid.UUID,
 ) -> None:
     """Drive one run to completion, rewriting the sidecar as it goes.
 
-    DB-free: `request`/`sidecar` already carry everything `start_run` derived
+    DB-free apart from releasing the report's run owner in `finally`:
+    `request`/`sidecar` already carry everything `start_run` derived
     from the database. Cancelling this task (`registry.cancel`) closes
     `execution.stream_cell_run`'s stream at whatever await it is suspended on, which
     tears down the child process or microVM through the transport's own path.
@@ -429,6 +454,9 @@ async def _consume(
                 exc_info=True,
             )
         finally:
+            # Before the registry pop: a superseding `start_run` awaits this
+            # task, so its own owner stamp must land after this release.
+            await _release_owner(report_id, owner)
             # Only pop an entry that is still ours: a task cancelled by
             # something other than `registry.cancel` (should not happen, but
             # cheap to guard) must never remove a run that has since
@@ -520,12 +548,31 @@ async def start_run(
                 ReportCellEntry.model_validate(e).model_dump() for e in cell_entries
             ],
         }
+        owner = current_instance_id()
+        # Stamp (and commit) the owner before the sidecar write, so a `running`
+        # sidecar is never left behind a NULL owner no reaper selects. Accepted
+        # edge: if the sidecar write fails right after this commit, a previous
+        # stale owner's `running` sidecar sits behind this live owner until this
+        # instance goes stale; the next successful run self-heals it.
+        db.execute(
+            update(Report)
+            .where(Report.id == report.id)
+            .values(
+                run_owner_instance_id=owner,
+                # Pinned: `updated_at` is the editor's save token, not run state.
+                updated_at=Report.updated_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
         write_report_outputs(project, report.id, sidecar)
 
         outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK
         registry.schedule(
             report.id,
-            _consume(report.id, project, registry, request, sidecar, outer_timeout),
+            _consume(
+                report.id, project, registry, request, sidecar, outer_timeout, owner
+            ),
         )
     return run
 
@@ -549,50 +596,65 @@ async def clear_outputs(
         delete_report_outputs(project, report.id)
 
 
-def mark_orphaned_report_runs() -> int:
-    """Settle every sidecar stranded `running` by a crash, run once at boot,
-    mirroring `services.agent.status.heal_orphaned_streaming`. Returns the
-    count healed.
+def reap_stale_report_runs(db: Session) -> int:
+    """Settle the runs of reports whose owning instance is gone.
 
-    Sound only for a single API process: at boot no run task is live yet
-    (the registry is fresh), so a `running` sidecar is provably orphaned.
+    A sidecar still `running` becomes `error`, then the owner column is cleared
+    guarded on the stale id. An unwritable sidecar logs and keeps the column for
+    the next pass. Sidecar writes carry no fence, so a blipped owner's later write
+    may land. Caller commits. Returns the count reaped.
     """
-    healed = 0
-    with new_session() as db:
-        reports = (
-            db.scalars(select(Report).options(joinedload(Report.project)))
-            .unique()
-            .all()
+    reports = (
+        db.scalars(
+            select(Report)
+            .options(joinedload(Report.project))
+            .where(
+                Report.run_owner_instance_id.is_not(None),
+                owner_gone(Report.run_owner_instance_id),
+            )
         )
-        for report in reports:
-            try:
-                data = read_report_outputs(report.project, report.id)
-            except OSError:
-                logger.warning(
-                    "Could not read a report's run sidecar during boot healing",
-                    extra={"report_id": str(report.id)},
-                    exc_info=True,
-                )
-                continue
-            if data is None:
-                continue
-            run = data.get("run")
-            if not isinstance(run, dict) or run.get("state") != "running":
-                continue
-            run["state"] = "error"
-            run["reason"] = _ORPHANED_REASON
-            run["finished"] = utcnow().isoformat()
-            try:
+        .unique()
+        .all()
+    )
+    reaped = 0
+    for report in reports:
+        stale = report.run_owner_instance_id
+        # Lock the row and re-check the owner before touching the sidecar, so a
+        # live instance's start_run cannot have its fresh sidecar overwritten.
+        locked = db.scalar(
+            select(Report.id)
+            .where(Report.id == report.id, Report.run_owner_instance_id == stale)
+            .with_for_update()
+        )
+        if locked is None:
+            continue
+        try:
+            data = read_report_outputs(report.project, report.id)
+            run = data.get("run") if data is not None else None
+            if (
+                data is not None
+                and isinstance(run, dict)
+                and run.get("state") == "running"
+            ):
+                run["state"] = "error"
+                run["reason"] = _ORPHANED_REASON
+                run["finished"] = utcnow().isoformat()
                 write_report_outputs(report.project, report.id, data)
-            except OSError:
-                logger.warning(
-                    "Could not write a report's healed run sidecar",
-                    extra={"report_id": str(report.id)},
-                    exc_info=True,
-                )
-                continue
-            healed += 1
-    return healed
+        except OSError:
+            logger.warning(
+                "Could not settle a stale report run's sidecar",
+                extra={"report_id": str(report.id)},
+                exc_info=True,
+            )
+            continue
+        db.execute(
+            update(Report)
+            .where(Report.id == report.id, Report.run_owner_instance_id == stale)
+            .values(run_owner_instance_id=None, updated_at=Report.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        reaped += 1
+    return reaped
 
 
 __all__ = [
@@ -604,7 +666,7 @@ __all__ = [
     "clear_outputs",
     "extract_cells",
     "load_outputs",
-    "mark_orphaned_report_runs",
+    "reap_stale_report_runs",
     "start_run",
     "stop_run",
 ]

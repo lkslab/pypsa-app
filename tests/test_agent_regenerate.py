@@ -19,6 +19,7 @@ from pypsa_app.backend.services.agent.errors import TurnInProgressError
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.turn_open import open_regenerate_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
+from tests.helpers.agent import capture_turn_specs
 from tests.helpers.agent_llm import stub_models_fetch
 from tests.test_agent_routes import _add_project, _caller, _create_session
 
@@ -53,11 +54,9 @@ def client(app: FastAPI) -> TestClient:
 
 
 @pytest.fixture
-def specs(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list:
-    """Every spec handed to the turn registry, in order; no turn runs."""
-    captured: list = []
-    monkeypatch.setattr(app.state.turns, "start", captured.append)
-    return captured
+def specs(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Every spec handed to the agent, in order; no turn runs."""
+    return capture_turn_specs(monkeypatch)
 
 
 def _seed(

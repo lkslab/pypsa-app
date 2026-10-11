@@ -13,7 +13,6 @@ from pydantic import (
 )
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
-from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Finding, Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.figures import AgentFigureBundleResponse
@@ -640,7 +639,7 @@ class AgentNetworkQueryResponse(BaseModel):
 class AgentWorkflowClone(BaseModel):
     """Clone ``workflow`` at ``ref`` into the session project's workdir.
 
-    ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+    ``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous
     since a URL has a scheme). A null value falls back to the app's default
     workflow.
     """
@@ -874,7 +873,7 @@ class AgentBundleSubmitResponse(BaseModel):
     """A submitted bundle: the one run that carries every scenario."""
 
     submission: int
-    model: ModelName
+    model: str
     run_id: UUID
     name: str
     status: RunStatus
@@ -913,7 +912,7 @@ class AgentBundlePreviewResponse(BaseModel):
     passed: bool
     findings: list[Finding] = Field(default_factory=list)
     submission: int | None = None
-    model: ModelName | None = None
+    model: str | None = None
     run_names: list[str] = Field(default_factory=list)
     config_text: str | None = None
     scenarios_text: str | None = None

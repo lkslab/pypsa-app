@@ -17,6 +17,7 @@ from pypsa_app.backend.kernel.workdir import (
     project_dir,
     session_dir,
 )
+from pypsa_app.backend.liveness import current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -25,6 +26,7 @@ from pypsa_app.backend.models import (
     Network,
     Run,
     RunStatus,
+    utcnow,
 )
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent import bundle as bundle_module
@@ -40,6 +42,7 @@ from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.utils.refs import network_ref
+from tests.helpers.agent import capture_turn_specs
 from tests.test_agent_bundle import (
     AGENT_PREFIX,
     KNOWLEDGE_ROOT,
@@ -57,7 +60,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession, Project, Run, User
-    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 
 SOLVED = "results/networks/solved.nc"
 PREPARED = "results/networks/prepared.nc"
@@ -102,6 +104,9 @@ def _fired_run_delivery(db: Session, session: AgentSession, run: Run) -> Deliver
         "exit_code": run.exit_code,
         "status_reason": None,
     }
+    # Claimed the way claim_deliveries stamps it, or resume drops the turn.
+    monitor.delivered_at = utcnow()
+    monitor.claimed_by_instance_id = current_instance_id()
     db.commit()
     return Delivery(session_id=session.id, monitor_ids=[monitor.id])
 
@@ -163,11 +168,10 @@ def test_the_resume_turn_after_a_handover_runs_without_the_study_skill(
     _user, _project, session, run = _study_session(
         db, tmp_path, nc_file, stage="solved", path=SOLVED
     )
-    calls: list[TurnSpec] = []
-    monkeypatch.setattr(app.state.turns, "start", calls.append)
+    calls = capture_turn_specs(monkeypatch)
 
     delivery = _fired_run_delivery(db, session, run)
-    asyncio.run(start_resume_turn(delivery, app.state.turns))
+    asyncio.run(start_resume_turn(delivery, app.state.turn_log))
 
     assert len(calls) == 1
     assert calls[0].skills == ()

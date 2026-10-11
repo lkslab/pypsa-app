@@ -19,7 +19,7 @@ out. Findings are client-facing and path-free.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from agent_contract.knowledge import KnowledgeError, load_method, locate_method
 from pypsa_app.backend.referee.bundle import (
@@ -34,6 +34,8 @@ from pypsa_app.backend.referee.verdict import Verdict
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from agent_contract.knowledge import Model
 
 # Execution kinds a card may carry that nothing here can apply: prose
 # instructions for a human, shipped as a payload once they are meant to run.
@@ -78,8 +80,9 @@ def method_config_changes(
             # Python mode, never JSON: a year-keyed value (`{2030: 0.25}`)
             # must keep its int keys, or the folded config carries '2030'
             # beside the default's 2030 and Snakemake's cache hashing dies
-            # sorting int against str.
-            section = card.section(bundle.model).model_dump()
+            # sorting int against str. The bundle's model is any workflow
+            # string; section() itself refuses one no card covers.
+            section = card.section(cast("Model", bundle.model)).model_dump()
         except KnowledgeError as e:
             verdict.fail("citation-unresolvable", f"methods/{method}: {e}")
             continue
@@ -156,7 +159,7 @@ def method_payload_specs(
     for method in bundle.methods:
         try:
             card = load_method(knowledge_root, method)
-            section = card.section(bundle.model).model_dump()
+            section = card.section(cast("Model", bundle.model)).model_dump()
         except KnowledgeError:
             continue
         for idx, entry in enumerate(_entries(section)):

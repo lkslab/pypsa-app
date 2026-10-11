@@ -24,9 +24,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pypsa_app.backend.referee.verdict import Verdict
+    from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 
-def check_bundle_static(
+def check_bundle_static(  # noqa: PLR0913, PLR0917 a pure check's full input surface
     text: str,
     specs_text: str | None,
     model_root: Path,
@@ -34,6 +35,7 @@ def check_bundle_static(
     workflow_sha: str | None,
     layers: Sequence[Mapping[str, Any]] | None = None,
     consumers: Mapping[str, str] | None = None,
+    profile: WorkflowProfile | None = None,
 ) -> tuple[Bundle | None, Verdict]:
     """The parsed bundle (None when it does not parse) and the merged verdict."""
     bundle, verdict = check_bundle(text)
@@ -47,6 +49,7 @@ def check_bundle_static(
             workflow_sha=workflow_sha,
             layers=layers,
             consumers=consumers,
+            profile=profile,
         )
     )
     if specs_text is None:

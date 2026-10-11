@@ -50,6 +50,7 @@ from typing import Any, cast
 
 import yaml
 
+from agent_contract.knowledge import Model
 from pypsa_app.backend.referee.bundle import (
     Bundle,
     ConfigChange,
@@ -68,6 +69,13 @@ from pypsa_app.backend.referee.citations import (
 from pypsa_app.backend.referee.config_semantics import check_config_semantics
 from pypsa_app.backend.referee.methods import method_config_changes
 from pypsa_app.backend.referee.verdict import Verdict
+from pypsa_app.backend.workflows.profile import (
+    GENERIC_CONFIG,
+    ConfigLayout,
+    WorkflowProfile,
+)
+
+_NO_KNOWLEDGE = "citation not checked -- no knowledge base covers this workflow"
 
 _GREP_CAP = 25
 _MISSING = object()
@@ -147,9 +155,6 @@ def _deep_get(cfg: Any, dotted: str) -> Any:
     return node
 
 
-_DEFAULT_CONFIG_PATHS = ("config/config.default.yaml", "config.default.yaml")
-
-
 def _merge_layer(base: Mapping[str, Any], layer: Mapping[str, Any]) -> dict[str, Any]:
     """Recursive dict merge, the layer wins; lists and scalars replace.
 
@@ -166,15 +171,21 @@ def _merge_layer(base: Mapping[str, Any], layer: Mapping[str, Any]) -> dict[str,
 
 
 def _load_default_config(
-    model_root: Path, verdict: Verdict, layers: Sequence[Mapping[str, Any]]
+    model_root: Path,
+    layout: ConfigLayout,
+    verdict: Verdict,
+    layers: Sequence[Mapping[str, Any]],
+    *,
+    profiled: bool,
 ) -> dict[str, Any] | None:
-    """The model's default config: config/ for eur, the repo root for earth,
+    """The workflow's key-existence source: the first present default config,
     with the staged payload `layers` deep-merged over it in order.
 
-    Ported from zygon's common.load_model_config, over an explicit root
-    instead of a bundle-derived one.
+    Without a profile, the first present installed config stands in when no
+    default exists.
     """
-    for rel in _DEFAULT_CONFIG_PATHS:
+    candidates = layout.defaults if profiled else (*layout.defaults, *layout.installed)
+    for rel in candidates:
         candidate = model_root / rel
         if not candidate.is_file():
             continue
@@ -193,37 +204,46 @@ def _load_default_config(
         for layer in layers:
             doc = _merge_layer(doc, layer)
         return cast("dict[str, Any]", doc)
-    verdict.warn(
-        "config-default-missing",
-        "no config.default.yaml in the model checkout -- is it checked out?",
-    )
+    if profiled:
+        verdict.warn(
+            "config-default-missing",
+            "no default config in the workflow checkout -- is it checked out?",
+        )
+    else:
+        verdict.warn(
+            "config-default-missing",
+            "no default config in this workflow -- config keys not checked",
+        )
     return None
 
 
-_SCHEMA_REL = "config/schema.default.json"
+def _load_default_schema(
+    model_root: Path, layout: ConfigLayout, verdict: Verdict
+) -> dict[str, Any] | None:
+    """The workflow's config JSON schema, None when none is declared, absent
+    or unreadable.
 
-
-def _load_default_schema(model_root: Path, verdict: Verdict) -> dict[str, Any] | None:
-    """The model's config JSON schema, None when absent or unreadable.
-
-    An absent one records `schema-skip`, an unreadable one fails
+    An absent declared one records `schema-skip`, an unreadable one fails
     `schema-unparseable`.
     """
-    candidate = model_root / _SCHEMA_REL
+    rel = layout.schema_file
+    if rel is None:
+        return None
+    candidate = model_root / rel
     if not candidate.is_file():
         verdict.skip(
             "schema-skip",
-            f"no {_SCHEMA_REL} in the model checkout -- keys "
-            "checked against config.default.yaml instead",
+            f"no {rel} in the model checkout -- keys "
+            "checked against the default config instead",
         )
         return None
     try:
         doc = json.loads(candidate.read_text())
     except (OSError, ValueError) as e:
-        verdict.fail("schema-unparseable", f"{_SCHEMA_REL}: {e}")
+        verdict.fail("schema-unparseable", f"{rel}: {e}")
         return None
     if not isinstance(doc, dict):
-        verdict.fail("schema-unparseable", f"{_SCHEMA_REL}: top level is not an object")
+        verdict.fail("schema-unparseable", f"{rel}: top level is not an object")
         return None
     return doc
 
@@ -452,14 +472,19 @@ class _Model:
     def __init__(
         self,
         model_root: Path,
+        layout: ConfigLayout,
         verdict: Verdict,
         layers: Sequence[Mapping[str, Any]] | None,
         consumers: Mapping[str, str] | None,
+        *,
+        profiled: bool,
     ) -> None:
         self.root = model_root
         self.consumers: Mapping[str, str] = consumers or {}
-        self.default_cfg = _load_default_config(model_root, verdict, layers or [])
-        self.schema = _load_default_schema(model_root, verdict)
+        self.default_cfg = _load_default_config(
+            model_root, layout, verdict, layers or [], profiled=profiled
+        )
+        self.schema = _load_default_schema(model_root, layout, verdict)
 
     def check_key(self, addr: str, key: str, value: Any, verdict: Verdict) -> None:
         """The key exists and its value fits.
@@ -548,6 +573,7 @@ def _check_citation(
     addr: str,
     change: ConfigChange,
     bundle: Bundle,
+    knowledge_model: Model | None,
     knowledge_root: Path | None,
     workflow_sha: str | None,
     verdict: Verdict,
@@ -558,6 +584,9 @@ def _check_citation(
         verdict.ok("frame-citation", f"{addr}: '{key}' cites specs key '{jb.card}'")
         return
 
+    if knowledge_model is None:
+        verdict.skip("citation-skip", f"{addr}: {_NO_KNOWLEDGE}")
+        return
     if not knowledge_available(knowledge_root):
         verdict.skip(
             "citation-skip",
@@ -574,14 +603,14 @@ def _check_citation(
                 "list does not name",
             )
         section = resolve_method_section(
-            addr, jb, bundle.model, root, verdict, workflow_sha
+            addr, jb, knowledge_model, root, verdict, workflow_sha
         )
         if section is not None:
             verdict.ok("citation", f"{addr}: methods/{jb.card} resolves")
         return
 
     section = resolve_carrier_section(
-        addr, jb, bundle.model, root, verdict, workflow_sha
+        addr, jb, knowledge_model, root, verdict, workflow_sha
     )
     if section is None:
         return
@@ -615,15 +644,23 @@ def check_config_static(
     workflow_sha: str | None = None,
     layers: Sequence[Mapping[str, Any]] | None = None,
     consumers: Mapping[str, str] | None = None,
+    profile: WorkflowProfile | None = None,
 ) -> Verdict:
-    """Validate the folded bundle's config surface. Pure: bundle, roots and
-    the staged submission (config `layers`, `consumers` texts) in, verdict out."""
+    """Validate the folded bundle's config surface. Pure: bundle, roots, the
+    staged submission (config `layers`, `consumers` texts) and the workflow's
+    profile in, verdict out."""
     verdict = Verdict(checker="config-static")
     config_changes = bundle_config_changes(bundle)
+    knowledge_model = profile.knowledge_model if profile else None
 
     method_changes: list[tuple[str, ConfigChange]] = []
     if bundle.methods:
-        if knowledge_available(knowledge_root):
+        if knowledge_model is None:
+            verdict.skip(
+                "methods-skip",
+                "method entries not checked -- no knowledge base covers this workflow",
+            )
+        elif knowledge_available(knowledge_root):
             method_changes, method_verdict = method_config_changes(
                 bundle, cast("Path", knowledge_root), workflow_sha
             )
@@ -638,7 +675,10 @@ def check_config_static(
         verdict.skip("no-config-changes", "nothing of kind 'config' in scope")
         return verdict
 
-    model = _Model(model_root, verdict, layers, consumers)
+    layout = profile.config if profile else GENERIC_CONFIG
+    model = _Model(
+        model_root, layout, verdict, layers, consumers, profiled=profile is not None
+    )
 
     bundle_keys = {change.payload.key for _addr, change in config_changes}
     for addr, change in method_changes:
@@ -651,7 +691,9 @@ def check_config_static(
 
     for addr, change in config_changes:
         model.check_key(addr, change.payload.key, change.payload.value, verdict)
-        _check_citation(addr, change, bundle, knowledge_root, workflow_sha, verdict)
+        _check_citation(
+            addr, change, bundle, knowledge_model, knowledge_root, workflow_sha, verdict
+        )
 
     verdict.merge(
         check_config_semantics(bundle.model, config_changes, model.default_cfg)

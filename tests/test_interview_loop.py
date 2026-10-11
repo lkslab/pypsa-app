@@ -57,6 +57,7 @@ from pypsa_app.backend.services.figures.bundles import (
 )
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
+from tests.helpers.agent import capture_turn_specs
 from tests.test_agent_bundle import (
     FIXTURE_NETWORK,
     GOOD_SPECS,
@@ -181,10 +182,10 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     pixi: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # evaluate_monitors/outcome_text never call turns.start themselves, but a
-    # delivery that did would otherwise try to reach a real model. Stubbed
+    # evaluate_monitors/outcome_text never start a turn themselves, but a
+    # delivery that did would otherwise try to reach a real agent. Stubbed
     # defensively.
-    monkeypatch.setattr(app.state.turns, "start", lambda spec: None)
+    capture_turn_specs(monkeypatch)
 
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
@@ -203,7 +204,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             project=ProjectDirInfo(
                 project_id=str(project.id), workflow_url=None, workdir=str(repo)
             ),
-            knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT)),
+            knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT), model="pypsa-eur"),
         )
 
         # 1. the one registry read a policy dispatch makes, for the coal row.

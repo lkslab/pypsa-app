@@ -2,7 +2,7 @@
 
 Both ways into the main agent (Bob, `agents/bob.md`) end here: a study whose passed
 run's networks were promoted, or a project the user brought a network to.
-`landing_state` is what `services.agent.turns` puts on the turn payload and
+`landing_state` is what `services.agent.turn_spec` puts on the turn payload and
 what the Context tab mirrors, and `project_networks` is also what the agent's
 `GET /agent/networks` lists, so the model and the observer read one summary.
 `solved` is read off the record's output frames per call (pypsa's own

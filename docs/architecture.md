@@ -99,8 +99,10 @@ PyPSA App
 - `__version__.py`: Package metadata from pyproject.toml
 - `audit.py`: The one logger every client-relevant security event goes through.
 - `cache.py`: Redis cache infrastructure, decorator, and in-process network cache
+- `claims.py`: Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
 - `database.py`: The engine and session factory, built on first use rather than on import.
 - `errors.py`: The one exception type every client-facing refusal is expressed through.
+- `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.
 - `main.py`: The ASGI application and everything that assembles it.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
 - `models.py`: SQLAlchemy database models
@@ -110,7 +112,6 @@ PyPSA App
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `runtime_settings.py`: Generic global key-value settings store.
 - `settings.py`: Application configuration using environment variables
-- `workflow_catalog.py`: The workflow catalog, which model ids map to a repo and a pinned ref.
 
 ### src/pypsa_app/backend/api
 
@@ -155,6 +156,7 @@ Agent routes (chat sessions and the service back-channel).
 
 - `gallery.py`: The figure gallery: every chart the app can draw, for the Figures tab.
 - `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes. A project's other members and editors reach a session's project-scoped side effects through the back channel instead, gated by role rather than ownership.
+- `turns.py`: The agent's push route: numbered turn events in, an ack out.
 
 ### src/pypsa_app/backend/api/routes/agent/backchannel
 
@@ -307,7 +309,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `network_figures.py`: Draw one of the app's standard network figures for a session.
 - `renewable_profiles.py`: Capacity factor ranges from the checkout's renewable profiles.
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
-- `retitle.py`: Title staleness: a drift check every few answered turns after a generated title.
+- `retitle.py`: The api's half of titling: which plan, if any, a turn's request carries.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
@@ -316,9 +318,11 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
 - `staging.py`: The staged files a submission carries in its own directory.
 - `status.py`: The one writer moving an agent message off ``streaming``.
+- `turn_ingest.py`: Push ingestion: the api's half of a turn the agent runs on its own.
+- `turn_log.py`: Per-turn event log with memory and Redis stream implementations.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
-- `turns.py`: Run agent turns in the background and buffer their events for the browser.
+- `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
@@ -440,9 +444,10 @@ Background flows, their serving layer, and dispatch helpers.
 
 - `dispatch.py`: Submitting background flows and answering status polls.
 - `flows.py`: Prefect flows for long-running PyPSA operations
+- `reaper.py`: The reaper: settle rows owned by api instances that stopped heartbeating.
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
 - `serving.py`: Publishing the background flows to a Prefect serve loop.
-- `tick.py`: The periodic tick: reconcile runs, evaluate monitors, resume settled turns.
+- `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
 
 ### src/pypsa_app/backend/utils
 
@@ -452,6 +457,12 @@ Background flows, their serving layer, and dispatch helpers.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
+
+### src/pypsa_app/backend/workflows
+
+Workflow profiles: per-model data (repo, pin, config layout, run templates).
+
+- `profile.py`: Workflow profiles: per-model data loaded from packaged YAML.
 
 ### src/pypsa_app/scenarios
 
@@ -481,6 +492,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
 - `inventory.py`: The tool definitions a turn hands the model, listed for an observer.
+- `jobs.py`: Detached turn jobs: a turn runs on the agent, not on the request that began it.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
@@ -495,6 +507,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `project_tools.py`: The project floor: networks, the workflow clone, files.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `prompt.py`: The instruction text a turn hands the model, composed from the context tree.
+- `push.py`: Push a turn's events to the api: numbered, batched and retried.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `results_analyst.py`: The results analyst: a nested agent that reads a settled scenario set and charts it.
 - `run_tools.py`: The post-oracle results analysis, a nested `results_analyst` dispatch.

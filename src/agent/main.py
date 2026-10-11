@@ -1,6 +1,7 @@
 """Agent service FastAPI app: assistant + execution host.
 
-`/turns`, `/titles` and `/decisions` are the assistant. `/figures/run` and
+`/turns` is the assistant: it accepts a turn and runs it as a detached job that
+pushes its events to the api. `/figures/run` and
 `/cells/run` host runner's per-call execution (`runner.percall`) for backend
 features, since this container holds `/dev/kvm`.
 
@@ -23,10 +24,9 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from agent.decide import DecisionError, DecisionRequest, DecisionResponse, decide
-from agent.loop import turn_sse
+from agent.jobs import TurnJobs
+from agent.push import HttpPushSink, PushSink
 from agent.settings import AgentSettings
-from agent.title import TitleRequest, TitleResponse, generate_title
 from agent_contract.schemas import TurnRequest
 from runner.percall.admission import VmAdmission
 from runner.percall.cell_run import CellRunRequest, run_cells
@@ -81,8 +81,22 @@ async def watch_parent(
 router = APIRouter()
 
 
-def create_app(*, runtime: ExecRuntime | None = None) -> FastAPI:
-    """Build the agent app, with the lifespan building a runtime unless one is given."""
+def _http_sink(request: TurnRequest) -> PushSink:
+    return HttpPushSink(
+        request.app.base_url, request.app.turn_token, request.message_id
+    )
+
+
+def create_app(
+    *,
+    runtime: ExecRuntime | None = None,
+    sink_factory: Callable[[TurnRequest], PushSink] | None = None,
+) -> FastAPI:
+    """Build the agent app, with the lifespan building a runtime unless one is given.
+
+    `sink_factory` builds the sink a turn pushes its events to; it defaults to
+    the HTTP push to the api.
+    """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -105,6 +119,10 @@ def create_app(*, runtime: ExecRuntime | None = None) -> FastAPI:
         try:
             yield
         finally:
+            # Refuse new turns, let the running ones finish within the grace,
+            # then cancel the rest with no terminal push, the api's reaper
+            # marks those interrupted.
+            await app.state.jobs.drain(settings.drain_grace)
             if watchdog is not None:
                 watchdog.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -113,6 +131,8 @@ def create_app(*, runtime: ExecRuntime | None = None) -> FastAPI:
                 await active.stop()
 
     app = FastAPI(title="pypsa-app agent service", lifespan=lifespan)
+    app.state.jobs = TurnJobs()
+    app.state.sink_factory = sink_factory or _http_sink
     app.include_router(router)
     return app
 
@@ -123,9 +143,21 @@ def health(request: Request) -> dict[str, Any]:
     return {"status": "ok", **runtime.health().model_dump()}
 
 
-@router.post("/turns")
-def post_turn(turn_request: TurnRequest, request: Request) -> StreamingResponse:
-    """Run one turn. The SSE stream is the turn."""
+@router.post("/turns", status_code=202, response_model=None)
+async def post_turn(
+    turn_request: TurnRequest, request: Request
+) -> dict[str, bool] | JSONResponse:
+    """Accept one turn and run it detached, pushing its events to the api.
+
+    `accepted` is False when that message id is already running.
+    """
+    jobs: TurnJobs = request.app.state.jobs
+    if jobs.draining:
+        return JSONResponse(
+            status_code=503, content={"detail": "Agent service is shutting down"}
+        )
+    if turn_request.message_id in jobs:
+        return {"accepted": False}
     runtime: ExecRuntime = request.app.state.runtime
     if not runtime.exec_allowed:
         turn_request.exec = None
@@ -133,9 +165,8 @@ def post_turn(turn_request: TurnRequest, request: Request) -> StreamingResponse:
     # disabled runtime hands out a refusing executor, so a tool reaching
     # `deps.executor` can never run on the host by accident.
     executor = runtime.executor_for(turn_request.user_id)
-    return StreamingResponse(
-        turn_sse(turn_request, executor=executor), media_type="text/event-stream"
-    )
+    sink = request.app.state.sink_factory(turn_request)
+    return {"accepted": jobs.start(turn_request, executor, sink)}
 
 
 @router.post("/figures/run", response_model=None)
@@ -279,21 +310,6 @@ async def post_cells_run(
                 yield line
 
     return StreamingResponse(_replay(), media_type="application/x-ndjson")
-
-
-@router.post("/titles")
-async def post_title(body: TitleRequest) -> TitleResponse:
-    """Generate a session title. Needs no exec runtime."""
-    return TitleResponse(title=await generate_title(body))
-
-
-@router.post("/decisions", response_model=DecisionResponse)
-async def post_decisions(body: DecisionRequest) -> DecisionResponse | JSONResponse:
-    """Answer a question set over a state. Needs no exec runtime."""
-    try:
-        return await decide(body)
-    except DecisionError as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=502)
 
 
 app = create_app()

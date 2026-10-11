@@ -25,6 +25,8 @@ dependencies = [
     "pydantic[email]>=2.13.4,<3",
     "pydantic-settings>=2.14.2,<3",
     "sqlalchemy>=2.0.51,<3",
+    # The turn log's Redis stream (services/agent/turn_log.py imports it in every mode).
+    "redis>=6.4,<9",
     # excel + hdf5 extras: the ingest formats the app accepts besides netCDF
     # are read by pandas, which needs openpyxl and pytables to do it. The
     # datarecord extra brings the record reader/writer. Pinned to the PyPSA
@@ -133,7 +135,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-"pypsa_app" = ["knowledge/**/*"]
+"pypsa_app" = ["knowledge/**/*", "backend/workflows/profiles/*.yaml"]
 "pypsa_app.backend" = ["static/**/*"]
 "pypsa_app.backend.services.figures" = ["echarts_function_keys.json"]
 "pypsa_app.backend.services.agent" = ["basemaps/*.json"]

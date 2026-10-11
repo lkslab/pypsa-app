@@ -58,7 +58,7 @@ def _deps(http: httpx.AsyncClient, *skills: str, **fields: object) -> TurnDeps:
         turn_token="tok",
         http=http,
         skills=set(skills),
-        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT)),
+        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"),
     )
     for name, value in fields.items():
         setattr(deps, name, value)

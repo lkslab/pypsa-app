@@ -355,6 +355,8 @@ class Report(Base):
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255))
+    # Instance ids carry no FK, so deletes can be in any order.
+    run_owner_instance_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -467,7 +469,7 @@ class MessageStatus(enum.StrEnum):
 
     STREAMING is the only open status. Every move off it goes through
     ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
-    a process restart, settled at boot.
+    a stopped instance, settled by the reaper.
     """
 
     COMPLETE = "complete"
@@ -548,6 +550,21 @@ class AgentMessage(Base):
     # Stamped when the row moves out of "streaming" into a terminal status.
     # Null for a row created already complete (created_at suffices there).
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
+    # Bumped by every push from the agent. A streaming row whose heartbeat goes
+    # stale is the reaper's to interrupt. Null on a row that never streamed.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
+    # Set by Stop, so the next push ack tells the agent to cancel.
+    cancel_requested: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    # The highest seq the api took from the agent, so a resend is idempotent.
+    acked_seq: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    # The seq of the last event folded into `parts`, the turn log holds the rest.
+    parts_seq: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
 
 
 class AgentRun(Base):
@@ -570,6 +587,8 @@ class AgentRun(Base):
     agent: Mapped[str] = mapped_column(String(255))
     # The parent's tool-call id that opened this delegation.
     parent_call_id: Mapped[str | None] = mapped_column(String(255))
+    # This delegation's own call id, as the agent's events name it.
+    call_id: Mapped[str | None] = mapped_column(String(255))
     input: Mapped[Any] = mapped_column(JSON)
     output: Mapped[Any | None] = mapped_column(JSON, default=None)
     # "succeeded" or "failed"; plain string like the other agent statuses.
@@ -653,6 +672,8 @@ class AgentMonitor(Base):
     delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
         index=True, default=None
     )
+    # Instance ids carry no FK, so deletes can be in any order.
+    claimed_by_instance_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
 
 
 class Feedback(Base):
@@ -879,6 +900,8 @@ class Run(Base):
     # alone (hub-wins). Null until a collect has run, empty once one has and
     # found nothing to skip.
     skipped_paths: Mapped[Any | None] = mapped_column(JSON)
+    # Lease the reconcile pass claims the row with: due once NULL or past.
+    next_check_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, index=True)
 
     networks: Mapped[list["Network"]] = relationship(
         foreign_keys="Network.source_run_id", viewonly=True
@@ -886,6 +909,22 @@ class Run(Base):
     jobs: Mapped[list["RunJob"]] = relationship(
         cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
     )
+
+
+class Instance(Base):
+    """One running api process, alive while its heartbeat is fresh.
+
+    Rows owned by an instance carry its id without a foreign key, so the reaper
+    deletes instances and the rows they owned in either order.
+    """
+
+    __tablename__ = "instances"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+    heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+    hostname: Mapped[str] = mapped_column(String(255))
+    pid: Mapped[int] = mapped_column(Integer)
 
 
 class TaskOwner(Base):

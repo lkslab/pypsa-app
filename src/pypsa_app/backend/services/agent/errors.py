@@ -69,16 +69,17 @@ class TurnInProgressError(DomainError):
         super().__init__("A turn is already running in this session")
 
 
-class DecisionError(DomainError):
-    """The agent service could not produce a decision: emulation failed, the
-    service is unreachable, or the request was malformed. The detail is
-    client-facing."""
-
-    status_code = 502
-
-
 class AgentServiceError(DomainError):
     """Error communicating with the agent service."""
 
     def __init__(self, status_code: int, detail: str) -> None:
         super().__init__(detail, status_code=status_code)
+
+
+class TurnGoneError(DomainError):
+    """Refused: the turn's row no longer exists, so the agent stops pushing."""
+
+    status_code = 410
+
+    def __init__(self) -> None:
+        super().__init__("Turn not found")
