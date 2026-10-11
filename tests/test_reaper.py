@@ -353,7 +353,7 @@ def test_concurrent_reap_returns_zeros_while_the_lock_is_held(
 ) -> None:
     if engine_db.get_bind().dialect.name != "postgresql":
         pytest.skip("advisory locks need postgres")
-    _Rows(engine_db, tmp_path, _stale())
+    _Rows(engine_db, tmp_path, _stale(), turn_age=_STALE_TURN)
     holding = threading.Event()
     release = threading.Event()
 
