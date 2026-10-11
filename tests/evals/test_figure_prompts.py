@@ -1,20 +1,19 @@
-"""Prompt evals: can a real model author a valid figure.json chart artifact?
+"""Prompt evals: can a real model author a valid stored chart?
 
 Marker `eval`, gated by `conftest.py` on EVAL_MODEL_URL/EVAL_MODEL_KEY/
 EVAL_MODEL (see its docstring). Each family case drives one turn through the
 app's real HTTP surface -- POST /sessions, POST /sessions/{id}/messages, then
 the SSE stream at GET /sessions/{id}/events -- the same path a browser takes,
-in process (`app_factory`, local mode). A model that reaches for
-`create_figure` runs its own script through the real VM and the real
-`/project-figures` back channel's `validate_figure` call, so a pass here
-means the whole authoring loop works against that provider, not just the
-plumbing.
+in process (`app_factory`, local mode), against a project holding one solved
+network record. A model that reaches for `create_chart` stores a recipe call
+through the real `/agent/charts` back channel, whose own validation and render
+lint refuse a bad call, so a pass here means the whole authoring loop works
+against that provider, not just the plumbing.
 
-Each case asserts: exactly one `custom-figure` SSE event, the stored bundle's
-figure.json passes `validate_figure`, its first series' type matches the
-family's expectation, and the tool needed at most two `create_figure`
-attempts (pydantic-ai's own retry budget on that tool -- one retry round --
-so a third attempt would have meant the model exhausted it).
+Each case asserts: exactly one `chart` SSE event, the stored chart renders
+through `GET /charts/{id}`, its recipe and first series type match the
+family's expectation, and the tool needed at most two `create_chart` attempts
+(one refusal-and-retry round).
 
 The one test that must survive the directory's `eval` auto-mark
 (`test_eval_suite_is_skipped_without_credentials`) is a structural check, not
@@ -34,17 +33,14 @@ import httpx
 import pytest
 
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.figures.bundles import FIGURE_JSON_MAX_BYTES
-from pypsa_app.backend.services.figures.spec import SERIES_TYPES, validate_figure
 from pypsa_app.backend.settings import API_V1_PREFIX
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
-PROJECTS_PREFIX = f"{API_V1_PREFIX}/projects"
+CHARTS_PREFIX = f"{API_V1_PREFIX}/charts"
 MAX_CREATE_ATTEMPTS = 2
 # A family whose prompt does not pin one chart form (see the "vague" case in
-# prompts.json) uses this sentinel instead of a specific ECharts series type.
-# The assertion loosens to "any real series type", not a coin flip on taste.
-ANY_SERIES_TYPE = "any"
+# prompts.json) uses this sentinel instead of a specific recipe or series type.
+ANY = "any"
 
 FAMILIES: list[dict[str, Any]] = json.loads(
     (Path(__file__).parent / "prompts.json").read_text()
@@ -103,24 +99,22 @@ def _events_named(events: list[TurnEvent], name: str) -> list[dict[str, Any]]:
     return [data for event_name, data in events if event_name == name]
 
 
-def _create_figure_attempts(events: list[TurnEvent]) -> int:
+def _create_chart_attempts(events: list[TurnEvent]) -> int:
     return sum(
         1
         for event_name, data in events
-        if event_name == "tool-call" and data.get("name") == "create_figure"
+        if event_name == "tool-call" and data.get("name") == "create_chart"
     )
 
 
-async def _fetch_and_validate(http: httpx.AsyncClient, project_id: str, figure_id: str):
-    got = await http.get(
-        f"{PROJECTS_PREFIX}/{project_id}/figures/{figure_id}/figure.json"
-    )
+async def _fetch_chart(http: httpx.AsyncClient, chart_id: str) -> dict[str, Any]:
+    got = await http.get(f"{CHARTS_PREFIX}/{chart_id}")
     assert got.status_code == 200, got.text
-    return validate_figure(got.content, max_bytes=FIGURE_JSON_MAX_BYTES)
+    return got.json()
 
 
 @pytest.mark.parametrize("family", FAMILIES, ids=[f["name"] for f in FAMILIES])
-async def test_family_produces_a_valid_figure(
+async def test_family_produces_a_valid_chart(
     http: httpx.AsyncClient, project: Project, family: dict[str, Any]
 ) -> None:
     session_id = await _create_session(http, str(project.id))
@@ -129,36 +123,34 @@ async def test_family_produces_a_valid_figure(
     errors = _events_named(events, "error")
     assert not errors, f"turn errored: {errors}"
 
-    figures = _events_named(events, "custom-figure")
-    assert len(figures) == 1, (
-        f"expected exactly one custom-figure event, got {len(figures)}"
-    )
+    charts = _events_named(events, "chart")
+    assert len(charts) == 1, f"expected exactly one chart event, got {len(charts)}"
 
-    attempts = _create_figure_attempts(events)
+    attempts = _create_chart_attempts(events)
     assert attempts <= MAX_CREATE_ATTEMPTS, (
-        f"create_figure needed {attempts} attempts, "
+        f"create_chart needed {attempts} attempts, "
         f"more than the {MAX_CREATE_ATTEMPTS} budget"
     )
 
-    spec = await _fetch_and_validate(http, str(project.id), figures[0]["figure_id"])
-    raw_series = spec.option.get("series")
-    # `series` may be a single object rather than an array (both are valid
-    # ECharts shapes, and validate_figure accepts either) -- wrap it so
+    chart = await _fetch_chart(http, charts[0]["chart_id"])
+    raw_series = chart["spec"]["option"].get("series")
+    # `series` may be a single object rather than an array: wrap it so
     # series[0] below reads the object itself instead of raising KeyError.
     series = [raw_series] if isinstance(raw_series, dict) else list(raw_series or [])
-    assert series, "figure.json option has no series"
+    assert series, "chart option has no series"
     actual_type = series[0].get("type")
 
     print(
-        f"[eval] {family['name']}: create_figure attempts={attempts}, "
+        f"[eval] {family['name']}: create_chart attempts={attempts}, "
+        f"recipe={chart['recipe']!r} (expected {family['expected_recipe']!r}), "
         f"series[0].type={actual_type!r} (expected {family['expected_series_type']!r})"
     )
-    if family["expected_series_type"] == ANY_SERIES_TYPE:
-        assert actual_type in SERIES_TYPES, (
-            f"series[0].type={actual_type!r} is not a real ECharts series type"
-        )
-    else:
+    if family["expected_recipe"] != ANY:
+        assert chart["recipe"] == family["expected_recipe"]
+    if family["expected_series_type"] != ANY:
         assert actual_type == family["expected_series_type"]
+    else:
+        assert actual_type, "series[0] has no type"
 
 
 def test_eval_suite_is_skipped_without_credentials(

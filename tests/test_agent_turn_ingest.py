@@ -512,51 +512,6 @@ def test_fold_replaces_figure_part_with_same_figure_id() -> None:
     assert out[1]["caption"] == "v2"
 
 
-def test_fold_plot_event_into_plot_part() -> None:
-    out = _fold(
-        (
-            "plot",
-            {
-                "kind": "capacity_mix",
-                "network_id": "n1",
-                "chart": "bar",
-                "params": {"step": "2030"},
-                "option": {},
-                "directive": "::plot{}",
-            },
-        )
-    )
-
-    assert out == [
-        {
-            "type": "plot",
-            "kind": "capacity_mix",
-            "network_id": "n1",
-            "params": {"step": "2030"},
-            "directive": "::plot{}",
-        }
-    ]
-
-
-def test_fold_custom_figure_regenerate_into_one_part() -> None:
-    def fig(title: str) -> tuple[str, dict[str, Any]]:
-        return (
-            "custom-figure",
-            {
-                "figure_id": "deadbeef",
-                "project_id": "p1",
-                "title": title,
-                "directive": "::figure{}",
-            },
-        )
-
-    out = _fold(fig("Capacity mix"), fig("Capacity mix (refreshed)"))
-
-    assert [(p["type"], p["title"]) for p in out] == [
-        ("custom-figure", "Capacity mix (refreshed)")
-    ]
-
-
 def test_fold_chart_event_into_a_chart_part() -> None:
     data = {
         "chart_id": "c1",

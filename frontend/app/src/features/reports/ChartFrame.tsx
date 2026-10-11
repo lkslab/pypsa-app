@@ -1,7 +1,7 @@
 /**
  * Shared editorial chrome around a chart's canvas, title and subtitle above, a caption and
  * a source line below. `children` is the canvas itself (a chart, or a loading/error
- * stand-in the same size). Shared with the figure node, nothing here is plot-specific.
+ * stand-in the same size).
  *
  * A frame attr overrides its kind's own default. A field that still resolves to nothing
  * renders nothing at all while the node isn't selected, no empty line taking up space, and
@@ -22,17 +22,13 @@ export interface ChartFrameAttrs {
 export interface ChartFrameDefaults {
   title?: string | null
   subtitle?: string | null
-  /** A figure bundle's own `meta.json` caption, a plot kind has no equivalent
-   * (the registry's `frame_defaults` carries no caption), so a plot chart's
-   * defaults never set this. */
+  /** The stored chart's own `meta.caption`. */
   caption?: string | null
-  /** The plot registry's own unit for the rendered frame, not shown by
-   * name here, kept only so a caller can pass `frame_defaults` straight
-   * through without picking it apart. */
+  /** The rendered chart's unit, not shown by name here. */
   unit?: string | null
   /** The kind's own wording for the source line, composed by the caller before the
    * `Source: ` label this frame adds. ChartFrame stays agnostic of what that line means
-   * for a given node kind, a figure node's default reads nothing like a plot's. */
+   * for a given node kind, a chart's default source names its networks. */
   source?: string | null
 }
 

@@ -28,17 +28,11 @@ const DeleteRunConfirm = lazy(() =>
 const DeleteReportConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DeleteReportConfirm })),
 )
-const SwapNetworkDialog = lazy(() =>
-  import("@/features/reports/SwapNetworkDialog").then((m) => ({ default: m.SwapNetworkDialog })),
-)
 const DiscardEditsConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DiscardEditsConfirm })),
 )
 const InsertChartDialog = lazy(() =>
   import("@/features/reports/InsertChartDialog").then((m) => ({ default: m.InsertChartDialog })),
-)
-const InsertFigureDialog = lazy(() =>
-  import("@/features/reports/InsertFigureDialog").then((m) => ({ default: m.InsertFigureDialog })),
 )
 const OpenLocalDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.OpenLocalDialog })),
@@ -98,25 +92,8 @@ export function AppDialogs() {
       {open?.kind === "deleteReport" && (
         <DeleteReportConfirm request={open} onOpenChange={onOpenChange} />
       )}
-      {open?.kind === "swapNetwork" && (
-        <SwapNetworkDialog
-          projectId={open.projectId}
-          plotNetworks={open.plotNetworks}
-          swap={open.swap}
-          open
-          onOpenChange={onOpenChange}
-        />
-      )}
       {open?.kind === "insertChart" && (
         <InsertChartDialog
-          projectId={open.projectId}
-          insert={open.insert}
-          open
-          onOpenChange={onOpenChange}
-        />
-      )}
-      {open?.kind === "insertFigure" && (
-        <InsertFigureDialog
           projectId={open.projectId}
           insert={open.insert}
           open

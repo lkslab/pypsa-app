@@ -1,7 +1,7 @@
 """run_script/stream_script: the generic VM-run script-running seam,
 seamed through LocalExecutor and a real python3 (mirrors
-tests/runner/test_percall_executor.py's seam). run_figure_script's own behavioral
-suite lives in tests/runner/test_percall_figure_run.py."""
+tests/runner/test_percall_executor.py's seam). run_cells' own behavioral
+suite lives in tests/runner/test_percall_cell_run.py."""
 
 import json
 import sys

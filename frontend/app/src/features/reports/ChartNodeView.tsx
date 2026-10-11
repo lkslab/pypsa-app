@@ -1,6 +1,6 @@
 /**
  * The React view `chartDirective` renders through (attached in `doc/chart-node.ts`):
- * a stored chart drawn live by `ChartView` inside the same `ChartFrame` a plot gets.
+ * a stored chart drawn live by `ChartView` inside a `ChartFrame`.
  * Node attrs are the frame's own overrides; the chart's stored title and its networks'
  * names back whatever an override leaves blank. A directive naming no id never reaches
  * `ChartView`. The pill carries width (in a row), PNG export, Fullscreen and Delete, and no
@@ -60,14 +60,7 @@ export function ChartNodeView({ node, editor, getPos, updateAttributes, deleteNo
               chart,
               option,
               title: frame.title ?? text(meta?.title) ?? "chart",
-              edit: {
-                kind: undefined,
-                noPrimary: true,
-                paramValues: {},
-                onParamChange: () => {},
-                effectiveChart: null,
-                onDelete: deleteNode,
-              },
+              edit: { onDelete: deleteNode },
             }}
           />
         )}

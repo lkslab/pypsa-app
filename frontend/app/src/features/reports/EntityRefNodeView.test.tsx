@@ -1,6 +1,5 @@
 /**
- * `entityRef`'s React node view, mounted through a real Tiptap editor the
- * same way `FigureNodeView.test.tsx` does. Resolution itself is
+ * `entityRef`'s React node view, mounted through a real Tiptap editor. Resolution itself is
  * `ReferenceChip`'s own contract, covered by `ReferenceChip.test.tsx`. This
  * file only checks the node view wires an `entityRef` node to it and that a
  * real Backspace keypress right after the atom deletes it as one unit,

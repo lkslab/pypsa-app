@@ -1,5 +1,5 @@
 """Builders for inline reference directives like `:run{id="..."}`, distinct
-from the block `::plot{...}` directives in `services/plots/service.py`, plus
+from the block `::chart{...}` directive, plus
 the parser that finds them in a document.
 """
 

@@ -27,7 +27,6 @@ from pypsa_app.backend.tasks.flows import (
     clone_workflow_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
-    regenerate_figure_flow,
 )
 from pypsa_app.backend.tasks.run_flow import adopt_run_flow, run_workflow_flow
 
@@ -37,7 +36,6 @@ SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     clone_workflow_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
-    regenerate_figure_flow,
 )
 
 RUN_SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (run_workflow_flow, adopt_run_flow)

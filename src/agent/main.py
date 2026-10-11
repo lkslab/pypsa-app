@@ -31,11 +31,6 @@ from agent_contract.schemas import TurnRequest
 from runner.percall.admission import VmAdmission
 from runner.percall.cell_run import CellRunRequest, run_cells
 from runner.percall.executor import Executor, ExecutorError
-from runner.percall.figure_run import (
-    FigureRunRequest,
-    FigureRunResult,
-    run_figure_script,
-)
 from runner.percall.runtime import ExecRuntime, build_runtime
 from runner.settings import VmSettings
 
@@ -167,32 +162,6 @@ async def post_turn(
     executor = runtime.executor_for(turn_request.user_id)
     sink = request.app.state.sink_factory(turn_request)
     return {"accepted": jobs.start(turn_request, executor, sink)}
-
-
-@router.post("/figures/run", response_model=None)
-async def post_figure_run(
-    body: FigureRunRequest, request: Request
-) -> FigureRunResult | JSONResponse:
-    """Run one figure script, shared by the create/regenerate figure tools
-    and the human pill's regenerate flow."""
-    runtime: ExecRuntime = request.app.state.runtime
-    if not runtime.exec_allowed:
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Code execution is disabled on this instance"},
-        )
-    executor = runtime.executor_for(body.user_id)
-    try:
-        return await run_figure_script(
-            executor,
-            script=body.script,
-            exec_config=body.exec,
-            project=body.project,
-            workdir_readonly=body.project.live_run_id is not None,
-        )
-    except ExecutorError as e:
-        # Admission exhaustion or a VM that failed to start is retryable, not a bug.
-        return JSONResponse(status_code=503, content={"detail": e.detail})
 
 
 async def _cells_ndjson(

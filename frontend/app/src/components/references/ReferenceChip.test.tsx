@@ -53,7 +53,7 @@ const REPORT: ReportResponse = {
     "",
     "## Section one",
     "",
-    '::plot{id="x"}',
+    '::chart{id="x"}',
     "",
     "## Section two",
     "",
@@ -145,7 +145,7 @@ describe("ReferenceChip", () => {
     await waitFor(() => expect(screen.queryByText("Run · Completed")).toBeNull())
   })
 
-  it("shows the report card's excerpt and section/figure counts", async () => {
+  it("shows the report card's excerpt and section/chart counts", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     http.route("/api/v1/reports/rep1", REPORT)
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
@@ -158,7 +158,7 @@ describe("ReferenceChip", () => {
     })
 
     expect(await screen.findByText("Some excerpt text.")).toBeInTheDocument()
-    expect(screen.getByText("2 sections · 1 figures")).toBeInTheDocument()
+    expect(screen.getByText("2 sections · 1 charts")).toBeInTheDocument()
     vi.useRealTimers()
   })
 

@@ -79,20 +79,9 @@ export type MapSnapshotsResponse = Schemas["MapSnapshotsResponse"]
 export type MapSourcesResponse = Schemas["MapSourcesResponse"]
 export type SourceEntry = Schemas["SourceEntry"]
 export type SourceValuesResponse = Schemas["SourceValuesResponse"]
-export type PlotBatchSpec = Schemas["PlotBatchSpec"]
-export type PlotBatchResponse = Schemas["PlotBatchResponse"]
-export type PlotRenderRequest = Schemas["PlotRenderRequest"]
-export type PlotRender = Schemas["PlotRender"]
-export type PlotRenderResponse = Schemas["PlotRenderResponse"]
-export type PlotFrameDefaults = Schemas["PlotFrameDefaults"]
-export type PlotKindInfo = Schemas["PlotKindInfo"]
-export type PlotKindsResponse = Schemas["PlotKindsResponse"]
-export type PlotParamFieldInfo = Schemas["PlotParamFieldInfo"]
 export type ChartResponse = Schemas["ChartResponse"]
 export type ChartSpec = Schemas["ChartSpec"]
 export type ChartListItem = Schemas["ChartListItem"]
-export type FigureMetaResponse = Schemas["FigureMetaResponse"]
-export type FigureListItemResponse = Schemas["FigureListItemResponse"]
 export type WorkflowStatusResponse = Schemas["WorkflowStatusResponse"]
 export type RatingRequest = Schemas["RatingRequest"]
 export type FeedbackContext = Schemas["FeedbackContext"]
@@ -110,8 +99,6 @@ export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 export type FigurePart = Extract<MessagePart, { type: "figure" }>
 export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
 export type ChartPart = Extract<MessagePart, { type: "chart" }>
-export type PlotPart = Extract<MessagePart, { type: "plot" }>
-export type CustomFigurePart = Extract<MessagePart, { type: "custom-figure" }>
 
 export class ApiError extends Error {
   status: number

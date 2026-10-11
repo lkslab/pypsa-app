@@ -58,7 +58,6 @@ from agent.exec_tools import (
 )
 from agent.figure_tools import figure_toolset
 from agent.knowledge_tools import knowledge_toolset
-from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
 from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import project_dir_path as _project_dir_path
@@ -93,7 +92,6 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "core": core_toolset,
     "knowledge": knowledge_toolset,
     "policy": policy_toolset,
-    "plot": plot_toolset,
     "chart": chart_toolset,
     "figure": figure_toolset,
     "runs": runs_toolset,

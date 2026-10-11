@@ -1,9 +1,8 @@
 /**
  * `::chart{...}`, an atom leaf node referencing a stored chart by id. The
  * leaf directive grammar itself lives in `unknown-directive.ts`, shared with
- * `plotDirective`, `figureDirective` and the unknown-directive fallback. The
- * React view it renders through (`ChartNodeView.tsx`) lives one level up,
- * since it needs JSX.
+ * the unknown-directive fallback. The React view it renders through
+ * (`ChartNodeView.tsx`) lives one level up, since it needs JSX.
  */
 import { Node } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"
@@ -47,8 +46,7 @@ export const ChartDirective = Node.create({
 
   markdownTokenName: CHART_NAME,
 
-  // Any brace attr outside NAMED_ATTRS is bucketed into `params` (like
-  // plotDirective) rather than dropped, so a round trip through the editor
+  // Any brace attr outside NAMED_ATTRS is bucketed into `params` rather than dropped, so a round trip through the editor
   // preserves it.
   parseMarkdown: (token, helpers) => {
     const attributes = (token.attributes ?? {}) as Record<string, string>

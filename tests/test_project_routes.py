@@ -28,7 +28,6 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import (
     project_dir,
-    project_figure_dir,
     report_file_path,
     write_report_file,
 )
@@ -47,7 +46,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.figures.bundles import FigureMeta, create_bundle
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
@@ -637,24 +635,6 @@ def test_contents_lists_runs_and_reports_newest_first(
     ]
 
 
-FIGURE_JSON = json.dumps(
-    {
-        "version": 1,
-        "option": {"series": [{"type": "bar", "data": [1, 2, 3]}]},
-        "datasets": {},
-    }
-).encode()
-
-
-def _bundle(project: Project, networks: list[uuid.UUID] | str) -> str:
-    return create_bundle(
-        project,
-        figure_json=FIGURE_JSON,
-        script="print(1)",
-        meta=FigureMeta(title="Chart", networks=networks),
-    )
-
-
 def _report_with(db: Session, project: Project, body: str) -> Report:
     report = add_report(db, project)
     write_report_file(project, report.id, body)
@@ -706,18 +686,6 @@ def test_contents_network_source_run_id_is_null_for_uploads_and_deleted_runs(
     assert by_id[str(promoted.id)]["source_run_id"] is None
 
 
-def test_contents_report_lists_the_networks_of_its_figures(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, admin_user(db))
-    first = _add_network_row(db, project, name="a")
-    second = _add_network_row(db, project, name="b")
-    figure_id = _bundle(project, [first.id, second.id])
-    report = _report_with(db, project, f'::figure{{id="{figure_id}"}}\n')
-
-    assert _report_network_ids(app, project, report) == [str(first.id), str(second.id)]
-
-
 def test_contents_report_lists_the_networks_of_its_charts(
     app: FastAPI, db: Session
 ) -> None:
@@ -746,33 +714,6 @@ def test_contents_report_lists_inline_network_refs(app: FastAPI, db: Session) ->
     assert _report_network_ids(app, project, report) == [str(network.id)]
 
 
-def test_contents_report_unions_figure_and_inline_networks_without_duplicates(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, admin_user(db))
-    first = _add_network_row(db, project, name="a")
-    second = _add_network_row(db, project, name="b")
-    figure_id = _bundle(project, [first.id])
-    body = (
-        f'::figure{{id="{figure_id}"}}\n\n'
-        f':network{{id="{first.id}"}} and :network{{id="{second.id}"}} '
-        f':network{{id="{second.id}"}}\n'
-    )
-    report = _report_with(db, project, body)
-
-    assert _report_network_ids(app, project, report) == [str(first.id), str(second.id)]
-
-
-def test_contents_custom_figure_contributes_no_networks(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, admin_user(db))
-    figure_id = _bundle(project, "custom")
-    report = _report_with(db, project, f'::figure{{id="{figure_id}"}}\n')
-
-    assert _report_network_ids(app, project, report) == []
-
-
 def test_contents_report_drops_foreign_deleted_and_malformed_refs(
     app: FastAPI, db: Session
 ) -> None:
@@ -792,7 +733,7 @@ def test_contents_report_drops_foreign_deleted_and_malformed_refs(
     assert _report_network_ids(app, project, report) == []
 
 
-def test_contents_report_without_figures_or_refs_has_no_networks(
+def test_contents_report_without_charts_or_refs_has_no_networks(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
@@ -801,56 +742,28 @@ def test_contents_report_without_figures_or_refs_has_no_networks(
     assert _report_network_ids(app, project, report) == []
 
 
-def test_contents_report_ignores_a_figure_without_a_bundle(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, admin_user(db))
-    report = _report_with(db, project, f'::figure{{id="{"a" * 32}"}}\n')
-
-    assert _report_network_ids(app, project, report) == []
-
-
-def test_contents_report_matches_figure_directives_with_attributes(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, admin_user(db))
-    first = _add_network_row(db, project, name="a")
-    second = _add_network_row(db, project, name="b")
-    one = _bundle(project, [first.id])
-    two = _bundle(project, [second.id])
-    body = (
-        f'::figure{{caption="Total cost" id="{one}"}}\n\n'
-        f'::figure{{id="{two}" width="1/2" title="T"}}\n'
-    )
-    report = _report_with(db, project, body)
-
-    assert _report_network_ids(app, project, report) == [str(first.id), str(second.id)]
-
-
 def test_contents_report_network_ids_follow_document_order(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
     inline = _add_network_row(db, project, name="inline")
     figured = _add_network_row(db, project, name="figured")
-    figure_id = _bundle(project, [figured.id])
-    body = f':network{{id="{inline.id}"}}\n\n::figure{{id="{figure_id}"}}\n'
+    chart = Chart(
+        project_id=project.id,
+        recipe="statistics",
+        params={},
+        network_ids=[str(figured.id)],
+        meta={},
+    )
+    db.add(chart)
+    db.commit()
+    body = f':network{{id="{inline.id}"}}\n\n::chart{{id="{chart.id.hex}"}}\n'
     report = _report_with(db, project, body)
 
     assert _report_network_ids(app, project, report) == [
         str(inline.id),
         str(figured.id),
     ]
-
-
-def test_contents_report_skips_a_bundle_without_meta(app: FastAPI, db: Session) -> None:
-    project = add_project(db, admin_user(db))
-    network = _add_network_row(db, project)
-    figure_id = _bundle(project, [network.id])
-    (project_figure_dir(project, figure_id) / "meta.json").unlink()
-    report = _report_with(db, project, f'::figure{{id="{figure_id}"}}\n')
-
-    assert _report_network_ids(app, project, report) == []
 
 
 def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> None:

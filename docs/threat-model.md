@@ -8,7 +8,7 @@ document covers the agent side.
 ## Boundary
 
 The microVM is the security boundary. Model-generated code (exec tool calls,
-notebook cells, figure scripts) runs inside it under the `microvm` runtime, with
+notebook cells) runs inside it under the `microvm` runtime, with
 only the mounts the mount table grants. Anything the model can make a process do
 is assumed to be hostile to the host, and the VM is what contains it.
 
@@ -29,7 +29,7 @@ a command's inputs (which writes VM-shadowed scratch). That is the single write
 policy. Under `microvm` the VM mount table enforces it, so a path the policy
 refuses is also a path the VM cannot write. Agent tools never write a project path
 with host Python. The backchannel routes and the marked public routes (e.g. promote) are the
-app-side writers (reports, artifacts, figures, bundles, networks), acting for the
+app-side writers (reports, charts, artifacts, figures, bundles, networks), acting for the
 agent with the credential's scope.
 
 ## Agent credential
@@ -46,7 +46,7 @@ carries `SCOPED_CREDENTIAL_ROUTE` (the `x-scoped-credential` marker) accepts a
 credential; every other public route that resolves a user refuses it with 403. A route that
 forgot a scope check therefore fails closed. A marked route must resolve the
 project through `require_project`/`resolve_access` (or pass `credential_scope`
-explicitly, as `plots.py` does) so the credential's project is checked against the
+explicitly via `credential_scope`) so the credential's project is checked against the
 one the request addresses; a marked cross-project list built on
 `visible_projects_clause` would leak.
 
@@ -107,9 +107,6 @@ nothing equivalent.
 | `GET` | `/api/v1/agent/runs/{run_id}` | `GET /api/v1/runs/{run_id}` | Shape drift: the run is project-scoped like the public one; private adds the session-relative `dispatched_by_session` flag and the `log_lines` tail |
 | `PUT` | `/api/v1/agent/artifacts/{name}` | - | Agent-only data: writes a session artifact |
 | `POST` | `/api/v1/agent/artifacts/{name}/edit` | - | Agent-only data: edits a session artifact in place |
-| `POST` | `/api/v1/agent/project-figures` | - | Agent-only data: creates a project figure bundle |
-| `GET` | `/api/v1/agent/project-figures/{figure_id}` | `GET /api/v1/projects/{project_id}/figures/{figure_id}/meta.json` | Shape drift: returns `generate.py` and meta, and `generate.py` is served by no public route |
-| `PUT` | `/api/v1/agent/project-figures/{figure_id}` | - | Agent-only data: replaces a project figure bundle |
 | `POST` | `/api/v1/agent/backends` | - | Agent-only data: registers a compute backend from chat (local mode only; 403 in server mode) |
 | `POST` | `/api/v1/agent/statistics` | `POST /api/v1/statistics` | Shape drift: row cap plus `total_rows` in the response |
 | `GET` | `/api/v1/agent/charts/recipes` | `GET /api/v1/charts/recipes` | Shape drift: same recipe list, served under the agent prefix so the credential reaches it |

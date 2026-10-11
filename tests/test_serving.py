@@ -22,7 +22,6 @@ EXPECTED_FLOW_NAMES = {
     "clone-workflow-flow",
     "import-network-from-file-flow",
     "import-network-from-url-flow",
-    "regenerate-figure-flow",
 }
 
 

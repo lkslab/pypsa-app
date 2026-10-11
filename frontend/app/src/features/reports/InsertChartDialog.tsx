@@ -3,9 +3,8 @@
  * `GET .../charts` route, `useProjectCharts`) newest first, filterable by
  * title and recipe. Picking a row hands the chart's id to the caller's own
  * `insert` (see `stores/dialogs.ts`'s `insertChart` request, raised by
- * `slash-items.ts`'s "Chart" item) and closes, the same shape `SwapNetworkDialog`
- * uses: this dialog owns no editor state of its own, the caller's `insert`
- * does the actual document edit.
+ * `slash-items.ts`'s "Chart" item) and closes. This dialog owns no editor state of
+ * its own, the caller's `insert` does the actual document edit.
  */
 import { useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"

@@ -7,10 +7,7 @@ adds what the spec still lacks -- the resolved model and API key, a freshly
 minted turn token, the app's own base URL, the exec and knowledge blocks --
 and returns the typed ``agent_contract.schemas.TurnRequest`` the agent service's wire
 contract defines. This module is a leaf. It must not import ``monitors``,
-``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``,
-since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
-from here directly, and a lazy-import workaround for that edge is exactly what
-the module split removes.
+``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``.
 """
 
 from __future__ import annotations
@@ -130,11 +127,7 @@ def _roles_block(model: str | None, db: Session) -> dict[str, dict[str, Any]]:
 
 
 def exec_payload() -> dict[str, Any] | None:
-    """The turn payload's `exec` block, absent when exec is disabled instance-wide.
-
-    Shared with the figure-regeneration flow, which needs the same block to
-    hand the agent service's `/figures/run` route.
-    """
+    """The turn payload's `exec` block, absent when exec is disabled instance-wide."""
     if not settings.agent_exec_active:
         return None
     return {
@@ -150,11 +143,7 @@ def exec_payload() -> dict[str, Any] | None:
 def project_networks_payload(
     db: Session, project_id: uuid.UUID
 ) -> list[dict[str, str]]:
-    """A project's present networks (record on disk), as the agent-facing list.
-
-    Shared with the figure-regeneration flow, which needs the same list to
-    hand a bundle's script its read-only record mounts.
-    """
+    """A project's present networks (record on disk), as the agent-facing list."""
     return [
         {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
         for n in list_project_networks(db, project_id)

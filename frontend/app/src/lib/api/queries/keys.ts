@@ -72,23 +72,6 @@ export const keys = {
   /** The whole workdir tree of one project, every directory at once. */
   projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
-  /** A project's whole figure list, the Figure slash item's picker. Distinct from
-   *  `projectFigure`'s per-bundle key below, so listing and reading one bundle
-   *  invalidate independently. */
-  projectFigures: (projectId: string | undefined) => ["project", projectId, "figures"],
-  projectFigure: (projectId: string | undefined, figureId: string | undefined) => [
-    "project",
-    projectId,
-    "figure",
-    figureId,
-  ],
-  projectFigureMeta: (projectId: string | undefined, figureId: string | undefined) => [
-    "project",
-    projectId,
-    "figure",
-    figureId,
-    "meta",
-  ],
   /** One stored chart's rendered response (recipe call, networks, spec). */
   chart: (chartId: string | undefined) => ["chart", chartId],
   /** A project's chart list, the Chart slash item's picker. */
@@ -105,12 +88,6 @@ export const keys = {
    * to a report cannot say which one its save_report or edit_report wrote. */
   reportRoot: () => ["report"],
   reportOutputs: (reportId: string | undefined) => ["report", reportId, "outputs"],
-
-  /** One rendered chart, for `usePlotRender`'s cache. A kind, a network and
-   * its params fully determine a plot's option, so this is the whole key. */
-  plot: (kind: string, networkId: string, params: Record<string, string>) => ["plot", kind, networkId, params],
-  /** The plot registry's discovery payload, one list, no params. */
-  plotKinds: () => ["plot-kinds"],
 
   runs: () => ["runs"],
   runsList: (params: RunListParams) => ["runs", params],

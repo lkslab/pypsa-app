@@ -1,5 +1,5 @@
 """run_cells: drives `cell_driver.py` through the generic `stream_script`
-seam, the report cell's analogue of `run_figure_script`. Yields a `started`
+seam. Yields a `started`
 event as each cell begins, one `cell` event per finished cell, and a terminal
 `end` event, so the route can forward
 the same stream as NDJSON without buffering the whole run.

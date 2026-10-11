@@ -82,28 +82,6 @@ class FigurePart(BaseModel):
     media_type: str
 
 
-class PlotPart(BaseModel):
-    """A deterministic chart a turn rendered, drawn by the report page's own
-    plot component from the same registry the render came from."""
-
-    type: Literal["plot"]
-    kind: str
-    network_id: UUID
-    params: dict[str, Any] = Field(default_factory=dict)
-    directive: str
-
-
-class CustomFigurePart(BaseModel):
-    """A custom figure bundle a turn created or regenerated, rendered inline
-    in chat and reused from a report alike."""
-
-    type: Literal["custom-figure"]
-    figure_id: str
-    project_id: UUID
-    title: str
-    directive: str
-
-
 class ChartPart(BaseModel):
     """A stored chart a turn created, drawn live from its recipe in chat."""
 
@@ -129,8 +107,6 @@ MessagePart = Annotated[
     | TaskRefPart
     | ChangeCardPart
     | FigurePart
-    | PlotPart
-    | CustomFigurePart
     | ChartPart
     | ReportRefPart,
     Field(discriminator="type"),

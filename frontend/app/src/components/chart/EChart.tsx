@@ -1,6 +1,6 @@
 /**
  * The one ECharts instance every chart in the app mounts through, reports'
- * plot and figure nodes among them, assistant-authored figure.json options
+ * report chart nodes among them, assistant-authored figure.json options
  * once the chat renders them. Assistant figures can ask for any series or
  * component ECharts ships, so this loads the full build rather than a
  * curated core bundle. The lazy `import("echarts")` keeps that weight out of

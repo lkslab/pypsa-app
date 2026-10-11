@@ -197,11 +197,7 @@ def test_packaged_tree_study_is_a_skill_with_its_own_toolsets() -> None:
     assert "edit_report" in TREE.system
     assert "### <headline>" in TREE.system
     assert '::chart{id="..."}' in TREE.system
-    assert "::figure" not in TREE.system
-    assert "::plot" not in TREE.system
     assert "::chart" in study.body
-    assert "::figure" not in study.body
-    assert "::plot" not in study.body
 
 
 def test_packaged_tree_system_teaches_the_rename_convention() -> None:

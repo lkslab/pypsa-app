@@ -17,11 +17,9 @@ import pypsa_app.backend.settings as settings_module
 import runner.percall.executor as executor_module
 from pypsa_app.backend.services.execution import (
     ExecutionHostError,
-    run_figure_script,
     stream_cell_run,
 )
 from runner.percall.cell_run import CellRunRequest, CellSpec
-from runner.percall.figure_run import FigureRunRequest, FigureRunResult
 from runner.percall.models import ExecConfig, ExecProject
 from runner.percall.runtime import ProcessRuntime
 
@@ -49,15 +47,6 @@ def _project(tmp_path: Path) -> ExecProject:
     return ExecProject(project_id="p1", workdir=str(tmp_path))
 
 
-def _figure_request(tmp_path: Path, script: str = "pass") -> FigureRunRequest:
-    return FigureRunRequest(
-        user_id="u1",
-        script=script,
-        exec=_exec_config(),
-        project=_project(tmp_path),
-    )
-
-
 def _hash(code: str) -> str:
     return hashlib.sha256(code.rstrip("\n").encode()).hexdigest()
 
@@ -72,155 +61,42 @@ def _cells_request(tmp_path: Path, codes: list[str]) -> CellRunRequest:
 
 
 # ---------------------------------------------------------------------------
-# Figure scripts
+# Error mapping
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.usefixtures("agent_asgi")
-async def test_run_figure_script_reaches_the_agent_figures_route(
-    tmp_path: Path,
-) -> None:
-    script = (
-        "import json\nimport sys\n"
-        "with open(sys.argv[1], 'w') as f:\n"
-        "    json.dump({'version': 1, 'option': {}, 'datasets': {}}, f)\n"
-    )
-
-    result = await run_figure_script(_figure_request(tmp_path, script))
-
-    assert result.ok is True
-    assert result.figure_json is not None
-    assert json.loads(result.figure_json) == {
-        "version": 1,
-        "option": {},
-        "datasets": {},
-    }
-
-
-@respx.mock
-async def test_run_figure_script_posts_the_request_and_parses_the_result(
-    tmp_path: Path,
-) -> None:
-    body = {
-        "ok": True,
-        "figure_json": "{}",
-        "stdout": "",
-        "stderr": "",
-        "exit_code": 0,
-        "timed_out": False,
-        "error": None,
-    }
-    route = respx.post(f"{HOST}/figures/run").mock(
-        return_value=httpx.Response(200, json=body)
-    )
-    request = _figure_request(tmp_path)
-
-    result = await run_figure_script(request)
-
-    assert result == FigureRunResult.model_validate(body)
-    assert json.loads(route.calls[0].request.content) == request.model_dump(mode="json")
-
-
-@respx.mock
-async def test_run_figure_script_unreachable_maps_to_503(tmp_path: Path) -> None:
-    respx.post(f"{HOST}/figures/run").mock(side_effect=httpx.ConnectError("boom"))
-    with pytest.raises(ExecutionHostError) as err:
-        await run_figure_script(_figure_request(tmp_path))
-    assert err.value.status_code == 503
-
-
-@pytest.mark.usefixtures("agent_asgi")
-async def test_run_figure_script_executor_error_maps_to_503(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A busy or failed-to-start VM on `/figures/run` keeps its own detail."""
-
-    async def _boom(*args: object, **kwargs: object) -> FigureRunResult:
-        msg = "VM busy"
-        raise executor_module.ExecutorError(msg)
-
-    import agent.main as agent_main
-
-    monkeypatch.setattr(agent_main, "run_figure_script", _boom)
-    with pytest.raises(ExecutionHostError) as err:
-        await run_figure_script(_figure_request(tmp_path))
-    assert err.value.status_code == 503
-    assert err.value.detail == "VM busy"
-
-
-@pytest.mark.usefixtures("agent_asgi")
-async def test_run_figure_script_exec_disabled_maps_to_503(
+async def test_stream_cell_run_exec_disabled_maps_to_503(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(ProcessRuntime, "exec_allowed", False)
     with pytest.raises(ExecutionHostError) as err:
-        await run_figure_script(_figure_request(tmp_path))
+        _ = [e async for e in stream_cell_run(_cells_request(tmp_path, []))]
     assert err.value.status_code == 503
     assert err.value.detail == "Code execution is disabled on this instance"
 
 
 @respx.mock
-async def test_run_figure_script_non_json_503_falls_back_to_the_body_text(
+async def test_stream_cell_run_non_json_503_falls_back_to_the_body_text(
     tmp_path: Path,
 ) -> None:
-    respx.post(f"{HOST}/figures/run").mock(
+    respx.post(f"{HOST}/cells/run").mock(
         return_value=httpx.Response(503, text="upstream gone")
     )
     with pytest.raises(ExecutionHostError) as err:
-        await run_figure_script(_figure_request(tmp_path))
+        _ = [e async for e in stream_cell_run(_cells_request(tmp_path, []))]
     assert err.value.status_code == 503
     assert err.value.detail == "upstream gone"
 
 
-async def test_run_figure_script_without_an_endpoint_maps_to_503(
+async def test_stream_cell_run_without_an_endpoint_maps_to_503(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(settings_module.settings, "agent_service_url", None)
     with pytest.raises(ExecutionHostError) as err:
-        await run_figure_script(_figure_request(tmp_path))
+        _ = [e async for e in stream_cell_run(_cells_request(tmp_path, []))]
     assert err.value.status_code == 503
     assert err.value.detail == "Execution host is unreachable"
-
-
-@respx.mock
-async def test_run_figure_script_upstream_error_maps_to_502(tmp_path: Path) -> None:
-    respx.post(f"{HOST}/figures/run").mock(
-        return_value=httpx.Response(500, text="boom")
-    )
-    with pytest.raises(ExecutionHostError) as err:
-        await run_figure_script(_figure_request(tmp_path))
-    assert err.value.status_code == 502
-    assert err.value.detail == "Execution host error: boom"
-
-
-@respx.mock
-async def test_run_figure_script_timeout_maps_to_504(tmp_path: Path) -> None:
-    respx.post(f"{HOST}/figures/run").mock(side_effect=httpx.ReadTimeout("boom"))
-    with pytest.raises(ExecutionHostError) as err:
-        await run_figure_script(_figure_request(tmp_path))
-    assert err.value.status_code == 504
-
-
-@respx.mock
-async def test_run_figure_script_dropped_connection_maps_to_502(
-    tmp_path: Path,
-) -> None:
-    respx.post(f"{HOST}/figures/run").mock(
-        side_effect=httpx.RemoteProtocolError("dropped")
-    )
-    with pytest.raises(ExecutionHostError) as err:
-        await run_figure_script(_figure_request(tmp_path))
-    assert err.value.status_code == 502
-
-
-@respx.mock
-async def test_run_figure_script_malformed_result_maps_to_502(tmp_path: Path) -> None:
-    respx.post(f"{HOST}/figures/run").mock(
-        return_value=httpx.Response(200, json={"unexpected": 1})
-    )
-    with pytest.raises(ExecutionHostError) as err:
-        await run_figure_script(_figure_request(tmp_path))
-    assert err.value.status_code == 502
 
 
 # ---------------------------------------------------------------------------

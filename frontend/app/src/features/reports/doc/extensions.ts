@@ -47,10 +47,8 @@ import { CalloutNode } from "./callout"
 import { ReportCodeBlock } from "./code-block"
 import { ENTITY_REF_NAME, EntityRefNode } from "./entity-ref-node"
 import { ChartDirective } from "./chart-node"
-import { FigureDirective } from "./figure-node"
 import { CodeHighlight } from "./highlight"
 import { HtmlComment } from "./html-comment"
-import { PlotDirective } from "./plot-node"
 import { RowContainer } from "./row-node"
 import { UnknownDirective } from "./unknown-directive"
 
@@ -67,8 +65,6 @@ export function reportExtensions(
     TableKit,
     Image,
     CalloutNode,
-    PlotDirective,
-    FigureDirective,
     ChartDirective,
     RowContainer,
     UnknownDirective,

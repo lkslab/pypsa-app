@@ -1,7 +1,6 @@
 export { EChart, type EChartsOption } from "./EChart"
 export {
   bindFigure,
-  colorSeriesByName,
   probeTooltip,
   type BoundFigure,
   type ChartTheme,

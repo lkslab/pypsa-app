@@ -3,7 +3,7 @@
  * referencing another entity in the project, the inline sibling of the
  * `::name{...}` leaf directive grammar in `unknown-directive.ts`. Runs at
  * marked's inline level, so it never matches inside a code span or a
- * `::plot{...}` block line, both claimed first. The grammar is exactly the
+ * `::chart{...}` block line, both claimed first. The grammar is exactly the
  * backend's `_ENTITY_REF_RE` (single `id="…"` attribute, nothing else): an
  * unknown kind, a missing `id`, an unquoted value or any extra attribute is
  * left for marked's default text handling instead of round-tripping through

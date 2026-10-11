@@ -311,74 +311,6 @@ describe("useAgentTurn", () => {
     ])
   })
 
-  it("folds a plot event into a plot part, always appending", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("plot", {
-        kind: "capacity",
-        network_id: "n1",
-        params: {},
-        directive: "::plot{kind=capacity network=n1}",
-      })
-      source.emit("plot", {
-        kind: "capacity",
-        network_id: "n1",
-        params: {},
-        directive: "::plot{kind=capacity network=n1}",
-      })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([
-      { type: "plot", kind: "capacity", network_id: "n1", params: {}, directive: "::plot{kind=capacity network=n1}" },
-      { type: "plot", kind: "capacity", network_id: "n1", params: {}, directive: "::plot{kind=capacity network=n1}" },
-    ])
-  })
-
-  it("replaces a custom-figure part with the same figure_id and invalidates its report cache on every event", () => {
-    vi.useFakeTimers()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("custom-figure", {
-        figure_id: "fig1",
-        project_id: "p1",
-        title: "Draft",
-        directive: "::figure{id=fig1 project=p1}",
-      })
-      vi.advanceTimersByTime(200)
-    })
-    // A first custom-figure event for a figure_id has nothing in this turn to
-    // replace, but it's exactly what a later-turn regenerate looks like, and
-    // an open report node's cached query for that same bundle still needs
-    // invalidating.
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectFigure("p1", "fig1") })
-    invalidateSpy.mockClear()
-
-    act(() => {
-      source.emit("custom-figure", {
-        figure_id: "fig1",
-        project_id: "p1",
-        title: "Final",
-        directive: "::figure{id=fig1 project=p1}",
-      })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([
-      { type: "custom-figure", figure_id: "fig1", project_id: "p1", title: "Final", directive: "::figure{id=fig1 project=p1}" },
-    ])
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectFigure("p1", "fig1") })
-    invalidateSpy.mockRestore()
-  })
-
   describe("tool-effects table", () => {
     const ctx: ToolEffectContext = { sessionId: "s1", projectId: "p1", boundReportId: "r1" }
 
@@ -443,12 +375,6 @@ describe("useAgentTurn", () => {
         keys.reports(),
         keys.projectContents("p1"),
       ])
-    })
-
-    it("invalidates the project's figure list for create_figure, regenerate_figure and attach_figure", () => {
-      expect(fireTool("create_figure")).toEqual([keys.projectFigures("p1")])
-      expect(fireTool("regenerate_figure")).toEqual([keys.projectFigures("p1")])
-      expect(fireTool("attach_figure")).toEqual([keys.projectFigures("p1")])
     })
 
     it("invalidates both network lists and the project's contents for promote_network", () => {

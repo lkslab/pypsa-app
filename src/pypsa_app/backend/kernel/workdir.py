@@ -15,11 +15,9 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import shutil
 import stat
 import tempfile
-import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
@@ -43,6 +41,7 @@ from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Iterable, Mapping
 
     from sqlalchemy.orm import Session
@@ -229,7 +228,7 @@ _EXCLUDE_LINES = (f"{APP_DIR}/", ".script-*")
 
 
 def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
-    """Keep `.pypsa-app/` and the figure runner's temp files out of the
+    """Keep `.pypsa-app/` and the script runner's temp files out of the
     checkout's git status at `path`. Idempotent.
 
     `.git/info/exclude` rather than `.gitignore`, because the ignore file is the
@@ -446,98 +445,6 @@ def write_report_outputs(
 def delete_report_outputs(project: Project, report_id: uuid.UUID) -> None:
     """Remove a report's run sidecar, tolerating one that never existed."""
     report_outputs_path(project, report_id).unlink(missing_ok=True)
-
-
-PROJECT_FIGURES_DIR = "figures"
-
-# 32 lowercase hex chars, no suffix, distinct from the session-figure
-# grammar in `services/agent/figures.py`, which carries a media-type suffix.
-# Anchors are redundant under fullmatch below, so the pattern skips them.
-PROJECT_FIGURE_ID_RE = re.compile(r"[0-9a-f]{32}")
-
-
-def project_figures_root(project: Project) -> Path:
-    """The `.pypsa-app/figures` dir holding every bundle. Pure path math, not
-    checked for existence."""
-    return app_dir(project) / PROJECT_FIGURES_DIR
-
-
-def project_figure_dir(project: Project, figure_id: str) -> Path:
-    """The bundle dir a `figure_id` names, validated but not checked for
-    existence. The id's grammar is the only check made here; a bundle's
-    contents are validated on write instead (`services/figures/bundles.py`).
-    """
-    if not PROJECT_FIGURE_ID_RE.fullmatch(figure_id):
-        msg = "Figure not found"
-        raise InvalidPathError(404, msg)
-    return app_dir(project) / PROJECT_FIGURES_DIR / figure_id
-
-
-def project_figure_json_path(project: Project, figure_id: str) -> Path:
-    """The bundle figure.json path a `figure_id` names, validated but not
-    checked for existence.
-    """
-    return project_figure_file_path(project, figure_id, "figure.json")
-
-
-def write_project_figure_bundle(
-    project: Project, figure_id: str, files: Mapping[str, bytes]
-) -> None:
-    """Write a bundle's files atomically.
-
-    Written into a sibling `<id>.<hex>.tmp` dir first, then `os.replace`d onto
-    the bundle dir, so a bundle is never half-written and replacing an
-    existing one is atomic (a reader never observes a half-swapped directory).
-    """
-    dest = project_figure_dir(project, figure_id)
-    ensure_app_dir(project)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.parent / f"{figure_id}.{uuid.uuid4().hex}.tmp"
-    tmp.mkdir()
-    try:
-        for name, data in files.items():
-            (tmp / name).write_bytes(data)
-        if dest.exists():
-            # A plain rename cannot swap onto a non-empty directory, so a
-            # bundle that already has files in it is moved aside first, then
-            # removed once the new one is in place. If the second rename
-            # fails, the old dir is moved back rather than left stranded, so
-            # a bundle is never lost to a mid-swap crash.
-            old = dest.parent / f"{figure_id}.{uuid.uuid4().hex}.old.tmp"
-            dest.replace(old)
-            try:
-                tmp.replace(dest)
-            except Exception:
-                old.replace(dest)
-                raise
-            shutil.rmtree(old, ignore_errors=True)
-        else:
-            tmp.replace(dest)
-    except Exception:
-        shutil.rmtree(tmp, ignore_errors=True)
-        raise
-
-
-def project_figure_file_path(project: Project, figure_id: str, name: str) -> Path:
-    """One file's path inside a bundle, validated but not checked for existence."""
-    return project_figure_dir(project, figure_id) / name
-
-
-def read_project_figure_file(project: Project, figure_id: str, name: str) -> bytes:
-    """Read one file out of a bundle. 404s the same as a malformed id when
-    the bundle or the named file inside it does not exist.
-    """
-    path = project_figure_file_path(project, figure_id, name)
-    try:
-        return path.read_bytes()
-    except FileNotFoundError:
-        msg = "Figure not found"
-        raise InvalidPathError(404, msg) from None
-
-
-def delete_project_figure(project: Project, figure_id: str) -> None:
-    """Remove a bundle dir, tolerating one that never existed."""
-    shutil.rmtree(project_figure_dir(project, figure_id), ignore_errors=True)
 
 
 def delete_project_dir(project: Project) -> None:

@@ -20,8 +20,8 @@ const { toast } = await import("sonner")
 const PROJECT = "p1"
 const REPORT_ID = "r1"
 const GROUP_ID = "g1"
-const DIRECTIVE = '::plot{kind="capacity" network="base"}'
-const DIRECTIVE2 = '::plot{kind="energy" network="base"}'
+const DIRECTIVE = '::chart{id="aaa"}'
+const DIRECTIVE2 = '::chart{id="bbb"}'
 
 function focusReportTab(reportId: string, groupId = GROUP_ID) {
   const entry = { key: `report:${reportId}`, desc: { kind: "report" as const, reportId }, state: {} }

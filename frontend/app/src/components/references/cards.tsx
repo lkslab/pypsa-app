@@ -102,7 +102,7 @@ function excerptLine(lines: string[]): string | undefined {
 export function ReportCard({ entity: report }: { entity: ReportResponse }) {
   const lines = report.markdown.split("\n").map((line) => line.trim())
   const sections = lines.filter((line) => line.startsWith("## ")).length
-  const figures = lines.filter((line) => line.startsWith("::plot") || line.startsWith("::figure")).length
+  const charts = lines.filter((line) => line.startsWith("::chart")).length
   const excerpt = excerptLine(lines)
 
   return (
@@ -110,7 +110,7 @@ export function ReportCard({ entity: report }: { entity: ReportResponse }) {
       <CardTitle icon={<FileText className="size-3.5" />} label={report.name} />
       <div className="text-xs text-muted-foreground">{`Report · updated ${formatRelative(report.updated_at)}`}</div>
       {excerpt && <p className="line-clamp-3 text-xs">{excerpt}</p>}
-      <div className="text-xs text-muted-foreground">{`${sections} sections · ${figures} figures`}</div>
+      <div className="text-xs text-muted-foreground">{`${sections} sections · ${charts} charts`}</div>
     </>
   )
 }

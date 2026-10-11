@@ -120,7 +120,6 @@ PyPSA App
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `network_ingest.py`: Network import routes (upload, from-url).
 - `networks.py`: Network routes.
-- `plots.py`: The plot registry's two synchronous routes: discovery and render.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
 - `reports.py`: Report CRUD.
@@ -160,7 +159,6 @@ Endpoints the agent service calls with a scoped credential.
 - `bundle.py`: Agent bundle submission.
 - `charts.py`: Chart creation over a scoped credential: the agent stores a recipe call and gets back the directive to paste, never the spec.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
-- `figure_bundles.py`: Custom figure bundles, uploaded over the back channel and served by the project route (`api/routes/projects.py`) and here alike.
 - `figures.py`: Agent figure storage: session-scoped `.png`/`.svg` uploads.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
 - `networks.py`: Agent network listing and ad hoc SQL query.
@@ -172,7 +170,6 @@ Endpoints the agent service calls with a scoped credential.
 
 ### src/pypsa_app/backend/api/utils
 
-- `plots.py`: Shared HTTP-shape helper for the plot registry's render routes.
 - `streaming.py`: Shared HTTP streaming helpers.
 - `task.py`: Task access control for the API layer.
 
@@ -240,9 +237,7 @@ Pydantic schemas for API request/response models.
 - `charts.py`: Chart schemas: the stored recipe call and its rendered spec.
 - `common.py`: Common response schemas shared across routes
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
-- `figures.py`: Custom figure bundle schemas: what the project route and the agent's project-figure back channel serve for a `.pypsa-app/figures/<id>/` bundle.
 - `network.py`: Network response schemas
-- `plots.py`: Plot registry schemas: discovery, render request/response.
 - `project.py`: Project request and response schemas
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
@@ -343,13 +338,6 @@ Recipes: one module per chart recipe, each exposing a `RECIPE` instance.
 - `statistics.py`: The generic recipe: any statistics query as a bar, stacked bar, line or area.
 - `views.py`: Two views of the generic statistics: the duration curve and the heatmap.
 
-### src/pypsa_app/backend/services/figures
-
-Figure artifacts: the figure.json spec validator and the project figure bundles.
-
-- `bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
-- `spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
-
 ### src/pypsa_app/backend/services/map
 
 The map lens: what is lens-specific and nothing shared.
@@ -369,20 +357,6 @@ Network import, loading, promotion and the read-only query door.
 - `queries.py`: Listing, filtering, and deleting network rows.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `uploads.py`: Temp paths for an incoming network file before it is imported.
-
-### src/pypsa_app/backend/services/plots
-
-The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
-
-- `attribute.py`: The `attribute` plot kind: any component's source, over its members or over time.
-- `base.py`: The plot registry's abstract contract: what every registered kind implements.
-- `cache.py`: The plot render cache: an in-process LRU in front of the Redis layer.
-- `capacity.py`: The four capacity kinds: installed, optimal, expanded, capex.
-- `energy.py`: The `energy_balance` plot kind: per-step time series, or a per-total bar.
-- `options.py`: ECharts option builders shared across plot kinds.
-- `price.py`: The `marginal_price` plot kind: mean marginal price of the X buses, per step.
-- `service.py`: The plot registry's service entry points: `render_plot`, `render_batch`, `kind_infos`.
-- `transmission.py`: The `transmission` plot kind: capacity (a bar over branch carriers) or flow (a time series of the `generators`-weighted mean `p0`, summed by carrier).
 
 ### src/pypsa_app/backend/services/projects
 
@@ -437,7 +411,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 ### src/pypsa_app/backend/services/statistics
 
-Record-backed statistics shared by the plot registry and the map lens.
+Record-backed statistics shared by the chart recipes and the map lens.
 
 - `aggregate.py`: Time and group aggregation, all in DuckDB.
 - `assets.py`: The asset-port layer: one row per (component, scenario, name, port).
@@ -468,7 +442,7 @@ Background flows, their serving layer, and dispatch helpers.
 ### src/pypsa_app/backend/utils
 
 - `errors.py`: Error sanitization for user-facing task responses.
-- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus the parser that finds them in a document.
+- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::chart{...}` directive, plus the parser that finds them in a document.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
@@ -496,13 +470,12 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
-- `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
+- `figure_tools.py`: The plain static-image attach: `attach_figure` posts a project-dir `.png`/`.svg` straight through as a session-scoped chat figure. Needs both an exec config and a project, the same gating as the other exec tools.
 - `jobs.py`: Detached turn jobs: a turn runs on the agent, not on the request that began it.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
 - `main.py`: Agent service FastAPI app: assistant + execution host.
-- `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_tools.py`: Policy registry tools over `agent.projections`.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
@@ -556,9 +529,8 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 
 - `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
-- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
+- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
 - `executor.py`: Command execution seam for per-call execution.
-- `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`runner.percall.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.
 - `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
 - `runtime.py`: The tool-call execution runtime seam.

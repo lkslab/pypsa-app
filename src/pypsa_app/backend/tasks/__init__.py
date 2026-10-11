@@ -8,7 +8,6 @@ from pypsa_app.backend.tasks.flows import (
     clone_workflow_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
-    regenerate_figure_flow,
 )
 
 __all__ = [
@@ -17,5 +16,4 @@ __all__ = [
     "import_network_from_file_flow",
     "import_network_from_url_flow",
     "queue_task",
-    "regenerate_figure_flow",
 ]

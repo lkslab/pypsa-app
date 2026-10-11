@@ -14,8 +14,7 @@
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "preview": "vite preview",
-    "gen:echarts-keys": "node scripts/echarts-function-keys.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",

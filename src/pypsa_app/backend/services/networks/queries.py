@@ -230,20 +230,6 @@ def get_project_networks(
     return [get_project_network(db, project_id, network_id) for network_id in uuids]
 
 
-def resolve_figure_networks(
-    db: Session, project_id: uuid.UUID, network_ids: list[uuid.UUID]
-) -> list[uuid.UUID] | str:
-    """The networks a figure bundle cites, checked against the project.
-
-    An empty list is the "custom" sentinel for a figure with no source
-    network; otherwise 404 unless every id names a network in the project.
-    """
-    if not network_ids:
-        return "custom"
-    require_project_networks(db, project_id, network_ids)
-    return network_ids
-
-
 def require_project_networks(
     db: Session, project_id: uuid.UUID, network_ids: list[uuid.UUID]
 ) -> None:
