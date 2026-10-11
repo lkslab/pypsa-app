@@ -36,8 +36,11 @@ export class ScriptedEventSource {
     this.closed = true
   }
 
+  /** A no-op once closed, like a real source. */
   emit(type: string, data?: unknown) {
+    if (this.closed) return
     const payload = data === undefined ? undefined : JSON.stringify(data)
-    for (const fn of this.listeners.get(type) ?? []) fn({ data: payload } as MessageEvent)
+    for (const fn of this.listeners.get(type) ?? [])
+      fn({ data: payload } as MessageEvent)
   }
 }

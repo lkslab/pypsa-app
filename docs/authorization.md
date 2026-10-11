@@ -77,6 +77,9 @@ project, one turn. It resolves to that user's role on that project and is honore
 only by public routes marked `SCOPED_CREDENTIAL_ROUTE`; every other public route that
 resolves a user refuses it with 403, and an invalid bearer never falls back to a cookie. The full model,
 including the private backchannel routes, is in [threat-model.md](threat-model.md).
+The turn's push route is one more marked route, further bound to the credential's own
+turn: `require_turn_credential` refuses any other turn's credential, and any caller
+without one.
 
 ## Deleting a user
 

@@ -262,10 +262,6 @@
       "type": "string"
      },
      "model": {
-      "enum": [
-       "pypsa-eur",
-       "pypsa-earth"
-      ],
       "title": "Model",
       "type": "string"
      },
@@ -1886,7 +1882,7 @@
     "type": "object"
    },
    "AgentWorkflowClone": {
-    "description": "Clone ``workflow`` at ``ref`` into the session project's workdir.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the app's default\nworkflow.",
+    "description": "Clone ``workflow`` at ``ref`` into the session project's workdir.\n\n``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the app's default\nworkflow.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -4230,7 +4226,7 @@
     "type": "object"
    },
    "MessageStatus": {
-    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nSTREAMING is the only open status. Every move off it goes through\n``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by\na process restart, settled at boot.",
+    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nSTREAMING is the only open status. Every move off it goes through\n``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by\na stopped instance, settled by the reaper.",
     "enum": [
      "complete",
      "streaming",
@@ -5637,6 +5633,84 @@
      }
     },
     "title": "ProjectUpdate",
+    "type": "object"
+   },
+   "PushAck": {
+    "description": "The api's answer to a push: how far it holds, and whether to stop.",
+    "properties": {
+     "acked_seq": {
+      "title": "Acked Seq",
+      "type": "integer"
+     },
+     "cancel": {
+      "title": "Cancel",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "acked_seq",
+     "cancel"
+    ],
+    "title": "PushAck",
+    "type": "object"
+   },
+   "PushBatch": {
+    "description": "A contiguous run of events, optionally closing the turn.\n\nNo events and no `final` is a keepalive.",
+    "properties": {
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/PushEvent"
+      },
+      "title": "Events",
+      "type": "array"
+     },
+     "final": {
+      "anyOf": [
+       {
+        "enum": [
+         "complete",
+         "error",
+         "cancelled"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Final"
+     }
+    },
+    "required": [
+     "events"
+    ],
+    "title": "PushBatch",
+    "type": "object"
+   },
+   "PushEvent": {
+    "description": "One numbered turn event the agent pushes to the api.",
+    "properties": {
+     "data": {
+      "additionalProperties": true,
+      "title": "Data",
+      "type": "object"
+     },
+     "event": {
+      "title": "Event",
+      "type": "string"
+     },
+     "seq": {
+      "minimum": 1.0,
+      "title": "Seq",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "seq",
+     "event",
+     "data"
+    ],
+    "title": "PushEvent",
     "type": "object"
    },
    "RatingRequest": {
@@ -8673,7 +8747,7 @@
     "type": "object"
    },
    "WorkflowCloneRequest": {
-    "description": "Clone ``workflow`` at ``ref`` into a project's workdir.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) falls back to\nthe app's default workflow.",
+    "description": "Clone ``workflow`` at ``ref`` into a project's workdir.\n\n``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) falls back to\nthe app's default workflow.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -9490,7 +9564,7 @@
   },
   "/api/v1/admin/sessions/{session_id}": {
    "delete": {
-    "description": "Delete any assistant session (admin only).\n\nAsync so task.cancel() runs on the event loop that owns the task, same\nreason as the agent-facing cancel/delete routes.",
+    "description": "Delete any assistant session (admin only).",
     "operationId": "delete_session_admin_api_v1_admin_sessions__session_id__delete",
     "parameters": [
      {
@@ -10867,7 +10941,6 @@
   },
   "/api/v1/agent/sessions/{session_id}": {
    "delete": {
-    "description": "Async so task.cancel() runs on the event loop that owns the task,\nsame reason as the cancel route above.",
     "operationId": "delete_session_api_v1_agent_sessions__session_id__delete",
     "parameters": [
      {
@@ -11093,7 +11166,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/cancel": {
    "post": {
-    "description": "Async so task.cancel() runs on the event loop that owns the task.",
+    "description": "Flag the session's streaming turn, the agent stops on its next ack.",
     "operationId": "cancel_api_v1_agent_sessions__session_id__cancel_post",
     "parameters": [
      {
@@ -11141,7 +11214,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/events": {
    "get": {
-    "description": "SSE for one turn. Replays the buffer, or a bare done without one.\n\nA live row always has a buffer, reserved before the row commits, so no\nbuffer means a finished turn or a restart orphan the boot heal settles.",
+    "description": "SSE for one turn, served from the turn log by any replica.\n\nA fresh join opens with a snapshot of the parts folded so far, then the\ntail. A reconnect sends ``Last-Event-ID`` and gets only later events.",
     "operationId": "stream_events_api_v1_agent_sessions__session_id__events_get",
     "parameters": [
      {
@@ -11162,6 +11235,22 @@
        "format": "uuid",
        "title": "Message",
        "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "Last-Event-ID",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Last-Event-Id"
       }
      }
     ],
@@ -11600,6 +11689,61 @@
     "tags": [
      "agent"
     ]
+   }
+  },
+  "/api/v1/agent/turns/{message_id}/push": {
+   "post": {
+    "description": "Take a batch of a turn's events from its agent.\n\nOnly the credential minted for this turn may call it.",
+    "operationId": "push_turn_events_api_v1_agent_turns__message_id__push_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "message_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Message Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PushBatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PushAck"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Push Turn Events",
+    "tags": [
+     "agent"
+    ],
+    "x-scoped-credential": true
    }
   },
   "/api/v1/agent/workdir/live-run": {

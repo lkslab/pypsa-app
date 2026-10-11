@@ -4,7 +4,7 @@ Nothing here is exercised without a real LLM behind it: `EVAL_MODEL_URL`,
 `EVAL_MODEL_KEY` and `EVAL_MODEL` name an OpenAI-compatible endpoint, a key
 and a model id, wired into the in-process app's runtime settings store (the
 same one a local-mode user edits from Settings) so a session's turn resolves
-straight to that provider through `services/agent/turns.py::_model_block`.
+straight to that provider through `services/agent/turn_spec.py::_model_block`.
 
 Everything collected under this directory is marked ``eval`` by the hook at
 the bottom, the same pattern `tests/integration/conftest.py` uses for its

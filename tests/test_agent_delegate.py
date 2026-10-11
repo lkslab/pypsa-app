@@ -260,6 +260,10 @@ async def test_one_start_and_one_end_with_matching_ids() -> None:
     assert start["agent"] == "helper"
     assert start["parent_id"] == call["id"]
     assert start["input"] == {"task": "dig"}
+    assert end["agent"] == "helper"
+    assert end["parent_id"] == call["id"]
+    assert end["input"] == {"task": "dig"}
+    assert end["started_at"]
     order = [n for n, _ in events]
     assert order.index("delegation-start") < order.index("delegation-end")
 

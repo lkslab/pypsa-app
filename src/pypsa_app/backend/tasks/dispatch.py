@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 # The shared deployment names, defined here (a leaf module) rather than in
 # `serving.py`, which imports `tasks.flows` and would otherwise cycle back
-# through `turns.py` via `monitors.py`.
+# through `turn_spec.py` via `monitors.py`.
 DEPLOYMENT_NAME = "pypsa-app"
 RUN_DEPLOYMENT_NAME = "pypsa-app-runs"
 

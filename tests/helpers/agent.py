@@ -13,14 +13,23 @@ from pydantic_ai.usage import RunUsage
 from agent import tools
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.workdir import create_session_dir
-from pypsa_app.backend.models import AgentMessage, AgentSession
+from pypsa_app.backend.models import (
+    DEFAULT_SESSION_NAME,
+    AgentMessage,
+    AgentSession,
+    Project,
+    ProjectMember,
+    ProjectRole,
+)
 from pypsa_app.backend.services.agent.turn_spec import TurnSpec
+from tests.helpers.users import add_user
 
 if TYPE_CHECKING:
+    import pytest
     from sqlalchemy.orm import Session
 
     from agent.deps import TurnDeps
-    from pypsa_app.backend.models import Project, User
+    from pypsa_app.backend.models import User
 
 
 async def tool_names(deps: TurnDeps) -> set[str]:
@@ -70,6 +79,60 @@ def make_turn_spec(**overrides: Any) -> TurnSpec:
     }
     defaults.update(overrides)
     return TurnSpec(**defaults)
+
+
+def seed_first_exchange_session(
+    db: Session,
+    user_text: str = "What is the peak load?",
+    *,
+    project_name_is_default: bool = False,
+) -> tuple[User, AgentSession, AgentMessage]:
+    """A session shaped exactly like a fresh first exchange: one user message
+    then a streaming assistant message, still under its app-set default name."""
+    user = add_user(db)
+    project = Project(name="p", name_is_default=project_name_is_default)
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
+    db.add(project)
+    db.flush()
+    session = AgentSession(
+        user_id=user.id, name=DEFAULT_SESSION_NAME, project_id=project.id
+    )
+    db.add(session)
+    db.flush()
+    db.add(
+        AgentMessage(
+            session_id=session.id,
+            role="user",
+            parts={"version": 1, "parts": [{"type": "text", "text": user_text}]},
+        )
+    )
+    reply = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(reply)
+    db.commit()
+    return user, session, reply
+
+
+def capture_turn_specs(monkeypatch: pytest.MonkeyPatch) -> list[TurnSpec]:
+    """Record every spec `start_turn` hands over, in order, and run no turn.
+
+    Replaces the request build and the hand-off to the agent, so the opened
+    rows are real and the agent is never reached.
+    """
+    from pypsa_app.backend.services.agent import turn_open
+
+    captured: list[TurnSpec] = []
+
+    def _build(db: object, spec: TurnSpec) -> Any:
+        captured.append(spec)
+
+    async def _start(request: object) -> None:
+        return None
+
+    monkeypatch.setattr(turn_open, "build_turn_request", _build)
+    monkeypatch.setattr(turn_open, "start_agent_turn", _start)
+    return captured
 
 
 STUDY_HEADINGS = ("## Scoping", "## Pre-bundle", "## Post-oracle")

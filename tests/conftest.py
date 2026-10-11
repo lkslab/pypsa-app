@@ -34,13 +34,14 @@ from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
-from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from runner.settings import VmSettings
 from runner.vmhost import kvm_available
+from tests.helpers import reaper
 
 # Shared workdir-store fixtures (workdir tests).
 pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
@@ -73,6 +74,15 @@ def _kvm_skip_reason() -> str | None:
     if _is_path_like(image) and not Path(image).exists():
         return f"guest test image not found: {image}"
     return None
+
+
+def pytest_configure() -> None:
+    """Unwind on SIGTERM/SIGHUP, in the controller and every xdist worker alike.
+
+    The default handlers skip fixture teardown and atexit, which leaks the
+    Prefect harness server of a killed run.
+    """
+    reaper.unwind_on_termination()
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -430,6 +440,7 @@ def _prefect_harness() -> Iterator[None]:
     subprocesses (`prefect_serve`) exports what it needs itself.
     """
     import prefect.settings
+    from prefect.server.api.server import SubprocessASGIServer
     from prefect.testing.utilities import prefect_test_harness
 
     storage = Path(os.environ["PREFECT_HOME"]) / "storage"
@@ -439,7 +450,16 @@ def _prefect_harness() -> Iterator[None]:
             updates={prefect.settings.PREFECT_LOCAL_STORAGE_PATH: str(storage)}
         ),
     ):
-        yield
+        # The harness registers its server as the default instance. Read the pid
+        # only now, since start() may respawn the process.
+        server = SubprocessASGIServer._instances[None].server_process
+        watchdog = reaper.watch(server.pid) if server else None
+        try:
+            yield
+        finally:
+            if watchdog:
+                watchdog.kill()
+                watchdog.wait()
 
 
 @pytest.fixture(autouse=True)
@@ -592,7 +612,7 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         # Empty by default: a test that needs a backend registers it on this
         # same instance (app.state.backend_registry), mirroring create_app.
         app.state.backend_registry = BackendRegistry()
-        app.state.turns = TurnRegistry()
+        app.state.turn_log = MemoryTurnLog()
         app.state.report_runs = ReportRunRegistry()
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)

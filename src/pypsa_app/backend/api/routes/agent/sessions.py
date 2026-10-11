@@ -3,21 +3,19 @@ admins gets 404 on the ordinary routes. A project's other members and
 editors reach a session's project-scoped side effects through the back
 channel instead, gated by role rather than ownership."""
 
-import json
 import logging
 import uuid
-from collections.abc import AsyncIterator
 from functools import partial
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,
-    get_turn_registry,
+    get_turn_log,
     resolve_access,
     resolve_body_project,
 )
@@ -45,26 +43,27 @@ from pypsa_app.backend.services.agent.feedback import ratings_for_session
 from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
-    cancel_session_turns,
+    create_session as create_session_row,
+)
+from pypsa_app.backend.services.agent.session import (
     delete_agent_session,
     get_own_session,
     get_session_message,
     list_own_sessions,
     live_message_ids,
-)
-from pypsa_app.backend.services.agent.session import (
-    create_session as create_session_row,
+    request_cancel,
 )
 from pypsa_app.backend.services.agent.session import (
     update_session as update_session_row,
 )
 from pypsa_app.backend.services.agent.session_report import bound_report_id
+from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.agent.turn_open import (
     open_interactive_turn,
     open_regenerate_turn,
     start_turn,
 )
-from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.agent.turn_stream import turn_sse
 from pypsa_app.backend.services.agent.versions import (
     active_messages,
     set_active_version,
@@ -161,15 +160,12 @@ def update_session(
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-async def delete_session(
+def delete_session(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> None:
-    """Async so task.cancel() runs on the event loop that owns the task,
-    same reason as the cancel route above."""
-    delete_agent_session(get_own_session(db, user, session_id), db, turns)
+    delete_agent_session(get_own_session(db, user, session_id), db)
 
 
 @router.get("/sessions/{session_id}/messages")
@@ -261,7 +257,7 @@ async def post_message(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
+    log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> TurnStartedResponse:
     """Async on purpose. start_turn needs the running event loop, and a sync
     route would execute in a threadpool thread without one. Every DB touch
@@ -283,7 +279,7 @@ async def post_message(
     # fetch the provider's model list. start_turn runs it in a worker thread,
     # off the event loop this async route runs on.
     message_id = await start_turn(
-        turns, partial(open_interactive_turn, db, session, body.content)
+        log, partial(open_interactive_turn, db, session, body.content)
     )
     return TurnStartedResponse(message_id=message_id)
 
@@ -295,7 +291,7 @@ async def regenerate_message(
     request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
+    log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> TurnStartedResponse:
     """Answer the session's last prompt again as a new version of its last
     reply. Async for the same reason as `post_message`."""
@@ -308,7 +304,7 @@ async def regenerate_message(
         request=request,
     )
     new_id = await start_turn(
-        turns, partial(open_regenerate_turn, db, session, message_id)
+        log, partial(open_regenerate_turn, db, session, message_id)
     )
     return TurnStartedResponse(message_id=new_id)
 
@@ -337,41 +333,39 @@ def put_active_version(
     return Response(status_code=204)
 
 
+def _last_event_id(raw: str | None) -> int | None:
+    try:
+        return int(raw) if raw is not None else None
+    except ValueError:
+        return None
+
+
 @router.get("/sessions/{session_id}/events")
 def stream_events(
     session_id: uuid.UUID,
     message: Annotated[uuid.UUID, Query()],
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
+    log: Annotated[TurnLog, Depends(get_turn_log)],
+    last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
 ) -> StreamingResponse:
-    """SSE for one turn. Replays the buffer, or a bare done without one.
+    """SSE for one turn, served from the turn log by any replica.
 
-    A live row always has a buffer, reserved before the row commits, so no
-    buffer means a finished turn or a restart orphan the boot heal settles.
+    A fresh join opens with a snapshot of the parts folded so far, then the
+    tail. A reconnect sends ``Last-Event-ID`` and gets only later events.
     """
     get_session_message(db, get_own_session(db, user, session_id), message)
-
-    buffer = turns.get_buffer(message)
-
-    async def generate() -> AsyncIterator[str]:
-        if buffer is None:
-            yield "event: done\ndata: {}\n\n"
-            return
-        async for event in buffer.subscribe():
-            yield f"event: {event.event}\ndata: {json.dumps(event.data)}\n\n"
-
-    return StreamingResponse(generate(), media_type="text/event-stream")
+    return StreamingResponse(
+        turn_sse(log, message, _last_event_id(last_event_id)),
+        media_type="text/event-stream",
+    )
 
 
 @router.post("/sessions/{session_id}/cancel")
-async def cancel(
+def cancel(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> dict[str, bool]:
-    """Async so task.cancel() runs on the event loop that owns the task."""
-    session = get_own_session(db, user, session_id)
-    cancelled = cancel_session_turns(session, turns)
-    return {"cancelled": cancelled}
+    """Flag the session's streaming turn, the agent stops on its next ack."""
+    return {"cancelled": request_cancel(db, get_own_session(db, user, session_id))}

@@ -130,7 +130,7 @@ class WorkdirListingResponse(BaseModel):
 class WorkflowCloneRequest(BaseModel):
     """Clone ``workflow`` at ``ref`` into a project's workdir.
 
-    ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+    ``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous
     since a URL has a scheme). A falsy value (absent or empty) falls back to
     the app's default workflow.
     """

@@ -5,11 +5,9 @@ bundle and to end the study over its results.
 come from the session's own `bundle.yaml` and `specs.yaml`. Visible only
 to an agent whose context-tree config names the `bundle` toolset (today
 just study), and only from the pre-bundle stage on (`bundle_ready`),
-through `tools.TOOLSETS`'s `_visible` filter. When the turn also carries a
-knowledge config, the call fetches the knowledge checkout first, because
-the gate resolves the bundle's cited cards off the same shared volume.
-`close_study` is gated by `results_ready`: under the study it shows only at
-post-oracle.
+through `tools.TOOLSETS`'s `_visible` filter. The call is a back-channel
+POST, so the gate and the run happen server-side. `close_study` is gated by
+`results_ready`: under the study it shows only at post-oracle.
 """
 
 from typing import Any

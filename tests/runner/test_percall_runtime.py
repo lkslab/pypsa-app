@@ -2,6 +2,7 @@
 agent service's lifespan/health/turns wiring on top of it."""
 
 import sys
+import time
 import types
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -11,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai.models.test import TestModel
 
+import agent.jobs as jobs_module
 import agent.main as agent_main
 from agent.tools import agent as pydantic_agent
 from runner.percall.admission import VmAdmission
@@ -24,6 +26,7 @@ from runner.percall.runtime import (
     build_runtime,
 )
 from runner.settings import VmSettings
+from tests.helpers.agent_push import FakeSink
 
 _ADMISSION = VmAdmission(4, 2, 30.0)
 
@@ -172,17 +175,26 @@ def _turn_body(*, with_exec: bool = True) -> dict:
     return body
 
 
+def _post_turn(client: TestClient, sink: FakeSink) -> None:
+    """Start a turn (202, detached) and wait for its final push to the sink."""
+    response = client.post("/turns", json=_turn_body(with_exec=True))
+    assert response.status_code == 202
+    assert response.json() == {"accepted": True}
+    deadline = time.monotonic() + 10
+    while sink.final is None:
+        assert time.monotonic() < deadline, "turn never pushed its final batch"
+        time.sleep(0.01)
+
+
 def test_turns_hides_exec_tools_when_runtime_disabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
     model = TestModel(call_tools=[], custom_output_text="ok")
-    with (
-        pydantic_agent.override(model=model),
-        TestClient(agent_main.create_app()) as client,
-    ):
-        response = client.post("/turns", json=_turn_body(with_exec=True))
-        assert response.status_code == 200
+    sink = FakeSink()
+    app = agent_main.create_app(sink_factory=lambda request: sink)
+    with pydantic_agent.override(model=model), TestClient(app) as client:
+        _post_turn(client, sink)
 
     names = {t.name for t in model.last_model_request_parameters.function_tools}
     assert "run_python" not in names
@@ -197,17 +209,18 @@ def test_turns_wires_the_disabled_executor_when_runtime_disabled(
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
     seen: dict[str, Any] = {}
 
-    async def fake_turn_sse(
+    async def fake_turn_events(
         request: Any, *, executor: Any = None
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         seen["exec"] = request.exec
         seen["executor"] = executor
-        yield "data: {}\n\n"
+        yield ("done", {})
 
-    monkeypatch.setattr(agent_main, "turn_sse", fake_turn_sse)
-    with TestClient(agent_main.create_app()) as client:
-        response = client.post("/turns", json=_turn_body(with_exec=True))
-        assert response.status_code == 200
+    monkeypatch.setattr(jobs_module, "turn_events", fake_turn_events)
+    sink = FakeSink()
+    app = agent_main.create_app(sink_factory=lambda request: sink)
+    with TestClient(app) as client:
+        _post_turn(client, sink)
 
     assert seen["exec"] is None
     assert isinstance(seen["executor"], DisabledExecutor)
@@ -218,12 +231,10 @@ def test_turns_exposes_exec_tools_when_runtime_allows_exec(
 ) -> None:
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "unsafe-process")
     model = TestModel(call_tools=[], custom_output_text="ok")
-    with (
-        pydantic_agent.override(model=model),
-        TestClient(agent_main.create_app()) as client,
-    ):
-        response = client.post("/turns", json=_turn_body(with_exec=True))
-        assert response.status_code == 200
+    sink = FakeSink()
+    app = agent_main.create_app(sink_factory=lambda request: sink)
+    with pydantic_agent.override(model=model), TestClient(app) as client:
+        _post_turn(client, sink)
 
     names = {t.name for t in model.last_model_request_parameters.function_tools}
     assert "run_python" in names

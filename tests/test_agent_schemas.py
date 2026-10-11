@@ -171,9 +171,11 @@ def test_turn_request_parses_without_exec_and_project() -> None:
 
 def test_turn_request_parses_with_knowledge() -> None:
     raw = _base_turn_request()
-    raw["knowledge"] = {"root": "/data/knowledge"}
+    raw["knowledge"] = {"root": "/data/knowledge", "model": "pypsa-eur"}
     parsed = TurnRequest.model_validate(raw)
-    assert parsed.knowledge == KnowledgeConfig(root="/data/knowledge")
+    assert parsed.knowledge == KnowledgeConfig(
+        root="/data/knowledge", model="pypsa-eur"
+    )
 
 
 def test_turn_request_history_discriminates_text_and_recorded_entries() -> None:

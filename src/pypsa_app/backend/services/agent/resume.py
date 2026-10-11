@@ -21,8 +21,8 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
     from pypsa_app.backend.services.agent.monitors import Delivery
+    from pypsa_app.backend.services.agent.turn_log import TurnLog
     from pypsa_app.backend.services.agent.turn_spec import TurnSpec
-    from pypsa_app.backend.services.agent.turns import TurnRegistry
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -35,6 +35,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.monitors import (
     outcome_text,
     reset_delivered,
+    stamp_delivered,
     unclaim_delivery,
 )
 from pypsa_app.backend.services.agent.turn_open import (
@@ -153,13 +154,20 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | N
             db.commit()
             return None
 
-        for monitor in ordered:
-            monitor.delivered_message_id = event_row.id
+        if not stamp_delivered(db, [monitor.id for monitor in ordered], event_row.id):
+            # Not un-claimed: another instance may hold the monitors now.
+            logger.warning(
+                "Delivery claim was lost for session %s, dropping the turn",
+                delivery.session_id,
+                extra={"session_id": str(delivery.session_id)},
+            )
+            db.rollback()
+            return None
         db.commit()
         return spec
 
 
-async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
+async def start_resume_turn(delivery: Delivery, log: TurnLog) -> None:
     """Carry ``delivery`` into its session through ``start_turn``, contained
     so it cannot kill reconcile.
 
@@ -167,7 +175,7 @@ async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
     monitors is all the cleanup there is.
     """
     try:
-        await start_turn(turns, partial(_prepare_delivery, delivery))
+        await start_turn(log, partial(_prepare_delivery, delivery))
     except Exception:
         logger.warning(
             "Delivery preparation failed for session %s",

@@ -14,6 +14,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.referee.verdict import Stage, Verdict
+from pypsa_app.backend.workflows.profile import PROFILES, WorkflowProfile
 
 _SCHEMA_VERSION = "1"
 _WHY_MAX_WORDS = 20
@@ -28,8 +29,6 @@ _SCAFFOLD_NOTE = (
 # A list-typed frame key set to this keeps the model default, the bundle sets nothing.
 ALL = "all"
 
-# pypsa-eur needs a cluster per country per synchronous area, 40 for its full set.
-_EUR_ALL_COUNTRIES_MIN_CLUSTERS = 40
 _ISO2_RE = r"^[A-Z]{2}$"
 # A scenario case name, slugged because it names the run and the bundle entry.
 SCENARIO_SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,39}$"
@@ -91,6 +90,9 @@ class KeySpec(BaseModel):
     # For str: the whole value; for list-str: every element.
     pattern: str | None = None
     append_only: bool = False
+    # Legal and type-checked for any model, required only where a workflow
+    # profile's `specs.keys` lists it.
+    profiled: bool = False
     desc: str = ""
 
 
@@ -104,13 +106,13 @@ KEYS: tuple[KeySpec, ...] = (
     KeySpec(
         id="model",
         required_from="pre-bundle",
-        type="enum",
-        values=("pypsa-eur", "pypsa-earth"),
+        type="str",
         desc="the model, decided by geography (step 1 of the decision tree)",
     ),
     KeySpec(
         id="countries",
         required_from="pre-bundle",
+        profiled=True,
         type="all-or-list-str",
         pattern=_ISO2_RE,
         desc=(
@@ -121,12 +123,14 @@ KEYS: tuple[KeySpec, ...] = (
     KeySpec(
         id="topic_card",
         required_from="pre-bundle",
+        profiled=True,
         type="str",
         desc="the ONE topic card slug the study runs on",
     ),
     KeySpec(
         id="sectors",
         required_from="pre-bundle",
+        profiled=True,
         type="all-or-list-str",
         values=(ELECTRICITY_ONLY, *SECTORS),
         desc=(
@@ -137,6 +141,7 @@ KEYS: tuple[KeySpec, ...] = (
     KeySpec(
         id="carriers",
         required_from="pre-bundle",
+        profiled=True,
         type="list-str-or-null",
         desc=(
             "carrier card ids the study hinges on, agreed with the user; null = "
@@ -146,6 +151,7 @@ KEYS: tuple[KeySpec, ...] = (
     KeySpec(
         id="foresight",
         required_from="pre-bundle",
+        profiled=True,
         type="enum",
         values=("overnight", "myopic", "perfect"),
         desc="overnight single-year is the default; pathway = a cited method",
@@ -153,18 +159,21 @@ KEYS: tuple[KeySpec, ...] = (
     KeySpec(
         id="planning_horizons",
         required_from="pre-bundle",
+        profiled=True,
         type="list-int",
         desc="years; one entry unless a pathway method is cited",
     ),
     KeySpec(
         id="spatial_resolution",
         required_from="pre-bundle",
+        profiled=True,
         type="int",
         desc="node count (clustering.cluster_network.n_clusters), with its trade",
     ),
     KeySpec(
         id="temporal_resolution",
         required_from="pre-bundle",
+        profiled=True,
         type="str",
         pattern=r"^(hourly|[0-9]+[hd])$",
         desc="hourly or an averaging step like 3h, 24h (clustering.temporal.averaging)",
@@ -184,6 +193,7 @@ KEYS: tuple[KeySpec, ...] = (
     KeySpec(
         id="emissions_target",
         required_from="pre-bundle",
+        profiled=True,
         type="co2-fractions-or-null",
         desc=(
             "the CO2 cap per planning horizon as a fraction of 1990 (pypsa-eur "
@@ -249,6 +259,28 @@ KEYS: tuple[KeySpec, ...] = (
         desc="oracle run ids only -- the manifests stay the source of truth",
     ),
 )
+
+
+def check_profile_keys(profiles: dict[str, WorkflowProfile]) -> None:
+    """Raise `ValueError` when a profile's `specs.keys` names a non-profiled key."""
+    profiled = {key.id for key in KEYS if key.profiled}
+    for profile in profiles.values():
+        bad = [kid for kid in profile.specs.keys if kid not in profiled]
+        if bad:
+            msg = (
+                f"workflow profile {profile.id!r} lists specs keys that are "
+                f"unknown or core: {', '.join(bad)}"
+            )
+            raise ValueError(msg)
+
+
+check_profile_keys(PROFILES)
+
+
+def _required_from(key: KeySpec, profile: WorkflowProfile | None) -> Stage | None:
+    if key.profiled and (profile is None or key.id not in profile.specs.keys):
+        return None
+    return key.required_from
 
 
 def _due(stage: Stage, required_from: Stage | None) -> bool:
@@ -431,7 +463,7 @@ def _is_empty(value: Any, spec: KeySpec) -> bool:
 
 
 # ── scaffold ─────────────────────────────────────────────────────────────────
-def specs_scaffold() -> str:
+def specs_scaffold(profile: WorkflowProfile | None) -> str:
     """Render the empty skeleton a fresh session's specs.yaml starts from."""
     lines = ["# " + ln for ln in textwrap.wrap(_SCAFFOLD_NOTE, width=74)]
     lines += [
@@ -440,7 +472,8 @@ def specs_scaffold() -> str:
         f"# why capped at {_WHY_MAX_WORDS} words:",
     ]
     for key in KEYS:
-        flag = "REQUIRED before BUNDLE READY" if key.required_from else "optional"
+        required = _required_from(key, profile)
+        flag = "REQUIRED before BUNDLE READY" if required else "optional"
         lines.append(f"#   {key.id:<20} {_type_str(key):<28} {flag}")
         if key.desc:
             lines += [
@@ -536,10 +569,14 @@ def _check_entries(
 
 
 def _check_stage_requirements(
-    stage: Stage, raw_keys: dict[Any, Any], entries: dict[str, Any], verdict: Verdict
+    stage: Stage,
+    raw_keys: dict[Any, Any],
+    entries: dict[str, Any],
+    verdict: Verdict,
+    profile: WorkflowProfile | None,
 ) -> None:
     for key in KEYS:
-        if not _due(stage, key.required_from):
+        if not _due(stage, _required_from(key, profile)):
             continue
         if key.id in entries:
             verdict.ok(f"key-{key.id}", f"{entries[key.id]!r}")
@@ -552,34 +589,37 @@ def _check_stage_requirements(
         # present-but-illegal entries already failed in _check_entries
 
 
-def _check_cross_keys(entries: dict[str, Any], verdict: Verdict) -> None:
+def _check_cross_keys(
+    entries: dict[str, Any], verdict: Verdict, profile: WorkflowProfile | None
+) -> None:
     """Cross-key agreements: one horizon when overnight, a node per country."""
     horizons = entries.get("planning_horizons")
     if (
-        entries.get("foresight") == "overnight"
+        profile is not None
+        and profile.specs.single_horizon_overnight
+        and entries.get("foresight") == "overnight"
         and isinstance(horizons, list)
         and len(horizons) != 1
     ):
         verdict.fail(
             "horizons-foresight",
             f"foresight = overnight but planning_horizons = {horizons}: "
-            "pypsa-eur solves one year overnight -- keep one horizon, make the "
-            "years scenarios, or cite a pathway method",
+            f"{profile.display_name} solves one year overnight -- keep one "
+            "horizon, make the years scenarios, or cite a pathway method",
         )
     countries = entries.get("countries")
     nodes = entries.get("spatial_resolution")
     if countries is None or not isinstance(nodes, int):
         return
     if is_all(countries):
-        if (
-            entries.get("model") == "pypsa-eur"
-            and nodes < _EUR_ALL_COUNTRIES_MIN_CLUSTERS
-        ):
+        floor = profile.specs.min_nodes_all_countries if profile else None
+        if profile and floor is not None and nodes < floor:
             verdict.fail(
                 "nodes-below-countries",
-                f"spatial_resolution = {nodes} but countries = all: pypsa-eur "
+                f"spatial_resolution = {nodes} but countries = all: "
+                f"{profile.display_name} "
                 "needs at least one node per country per synchronous area, "
-                f"{_EUR_ALL_COUNTRIES_MIN_CLUSTERS} for its full country set "
+                f"{floor} for its full country set "
                 "-- raise the node count or narrow the countries",
             )
         return
@@ -637,7 +677,7 @@ def runs_rewrite(old_text: str, new_text: str) -> str | None:
     )
 
 
-def check_specs(sdir: Path, stage: Stage) -> Verdict:
+def check_specs(sdir: Path, stage: Stage, profile: WorkflowProfile | None) -> Verdict:
     """Validate sdir/specs.yaml against KEYS for the given stage. Pure."""
     verdict = Verdict(checker="specs")
     specs_path = sdir / "specs.yaml"
@@ -665,6 +705,6 @@ def check_specs(sdir: Path, stage: Stage) -> Verdict:
 
     vocab = {key.id: key for key in KEYS}
     entries = _check_entries(raw_keys, vocab, verdict)
-    _check_cross_keys(entries, verdict)
-    _check_stage_requirements(stage, raw_keys, entries, verdict)
+    _check_cross_keys(entries, verdict, profile)
+    _check_stage_requirements(stage, raw_keys, entries, verdict, profile)
     return verdict

@@ -316,7 +316,11 @@ def real_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
 
 def test_default_tier_covers_routes_mounted_by_create_app(real_app) -> None:
     """The router-level default tier reaches a real mounted API route."""
-    app = real_app(mode="server", ratelimit_default="3/minute")
+    app = real_app(
+        redis_url="redis://localhost:6379/0",
+        mode="server",
+        ratelimit_default="3/minute",
+    )
     app.state.rate_limiter = build_rate_limiter(
         settings_module.settings, storage=MemoryStorage()
     )
@@ -373,7 +377,7 @@ def test_startup_refuses_an_unreachable_storage(
         "get_cache_service",
         lambda: SimpleNamespace(ping=lambda: True),
     )
-    app = real_app(mode="server")
+    app = real_app(redis_url="redis://localhost:6379/0", mode="server")
     app.state.rate_limiter = build_rate_limiter(
         settings_module.settings, storage=_DeadStorage()
     )

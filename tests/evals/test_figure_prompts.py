@@ -74,12 +74,8 @@ async def _post_turn(
 ) -> list[TurnEvent]:
     """Post one prompt and collect every SSE event of the turn, in order.
 
-    Mirrors the parsing `services/agent/client.py::stream_turn` does for the
-    server-mode agent service, just against this app's own `/events` route
-    instead. A real streaming GET against the live server (see
-    `conftest.py::live_base_url`), not a buffered one: the turn runs as a
-    background task on the server's own event loop, so consuming the stream
-    here is what lets it make progress at all.
+    Parses this app's own `/events` route: a real streaming GET against the
+    live server (see `conftest.py::live_base_url`), not a buffered one.
     """
     started = await http.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": prompt}

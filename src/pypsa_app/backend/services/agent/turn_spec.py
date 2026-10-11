@@ -10,7 +10,7 @@ contract defines. This module is a leaf. It must not import ``monitors``,
 ``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``,
 since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
 from here directly, and a lazy-import workaround for that edge is exactly what
-the module split away from ``turns.py`` removes.
+the module split removes.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from pypsa_app.backend.services.agent.llm import (
     decision_model,
     resolve_connection,
 )
+from pypsa_app.backend.services.agent.retitle import title_plan
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.networks.store import (
     optional_network,
@@ -37,6 +38,7 @@ from pypsa_app.backend.services.networks.store import (
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workflows.profile import resolve_workflow
 
 if TYPE_CHECKING:
     import uuid
@@ -205,6 +207,9 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         msg = "Session not found"
         raise AgentServiceError(404, msg)
     project = db.get(Project, spec.project_id)
+    workflow = resolve_workflow(spec.workflow_url or default_workflow_url())
+    profile = workflow.profile
+    knowledge_model = profile.knowledge_model if profile is not None else None
     return TurnRequest(
         session_id=str(spec.session_id),
         message_id=str(spec.message_id),
@@ -225,14 +230,18 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         project={
             "project_id": str(spec.project_id),
             "workflow_url": spec.workflow_url,
+            "workflow_model": (workflow.model_id if spec.workflow_url else None),
+            "profiled": spec.workflow_url is not None and profile is not None,
             "workdir": str(spec.workdir),
             "networks": project_networks_payload(project) if project else [],
             "live_run_id": live_run_id(db, spec.project_id),
             "stage": session_stage(db, session),
         },
-        knowledge={"root": str(settings.knowledge_path)},
+        knowledge={"root": str(settings.knowledge_path), "model": knowledge_model},
         backends=backends_payload(db, spec.user_id),
         local_mode=settings.is_local,
+        timeout=float(settings.agent_turn_timeout),
+        title=title_plan(db, session),
     )
 
 

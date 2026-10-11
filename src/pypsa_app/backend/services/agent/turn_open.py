@@ -7,8 +7,8 @@ session alone (history, monitor context, project fields). It
 only flushes, never commits -- each caller owns its own commit, alongside
 whatever else that opener's transaction needs. ``open_interactive_turn``
 layers the ordinary chat route's own pre-checks and first-message titling on
-top of it and commits. ``start_turn`` runs either opener between reserving the
-turn's event buffer and spawning its task.
+top of it and commits. ``start_turn`` runs either opener, then hands the
+turn to the agent.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, overload
 
 from sqlalchemy.exc import IntegrityError
 
+from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import project_dir
@@ -31,22 +32,28 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
+from pypsa_app.backend.services.agent.client import start_agent_turn
 from pypsa_app.backend.services.agent.errors import (
+    AgentServiceError,
     NotLastReplyError,
     TurnInProgressError,
 )
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.session import derive_title
-from pypsa_app.backend.services.agent.status import settle_message
-from pypsa_app.backend.services.agent.turn_spec import TurnSpec
+from pypsa_app.backend.services.agent.turn_ingest import fail_turn
+from pypsa_app.backend.services.agent.turn_spec import (
+    TurnRequest,
+    TurnSpec,
+    build_turn_request,
+)
 from pypsa_app.backend.services.agent.versions import last_prompt, last_reply, text_of
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession
-    from pypsa_app.backend.services.agent.turns import TurnRegistry
+    from pypsa_app.backend.services.agent.turn_log import TurnLog
 
 
 logger = logging.getLogger(__name__)
@@ -98,6 +105,7 @@ def open_spec(
         role="assistant",
         parts={},
         status=MessageStatus.STREAMING,
+        heartbeat_at=db_now(),
     )
     db.add_all([prompt_row, assistant_row])
     return _flush_and_assemble(db, session, prompt_row.id, prompt, message_id)
@@ -143,7 +151,7 @@ def open_interactive_turn(
     db: Session, session: AgentSession, content: str, message_id: uuid.UUID
 ) -> TurnSpec:
     """The sync block of posting a chat message: validate, persist, and hand
-    back the spec ``TurnRegistry.start`` needs. ``start_turn``'s open step.
+    back the spec the agent request is built from. ``start_turn``'s open step.
 
     Refuses a disabled assistant or a session already mid-turn. Titles a
     still-default-named session from its first message, then defers to
@@ -189,6 +197,7 @@ def open_regenerate_turn(
             role="assistant",
             parts={},
             status=MessageStatus.STREAMING,
+            heartbeat_at=db_now(),
         )
     )
     spec = _flush_and_assemble(
@@ -201,61 +210,72 @@ def open_regenerate_turn(
 OpenFn = Callable[[uuid.UUID], TurnSpec | None]
 
 
-def _settle_cancelled(message_id: uuid.UUID) -> None:
+def _build_request(spec: TurnSpec) -> TurnRequest:
     with new_session() as db:
-        settle_message(db, message_id, MessageStatus.CANCELLED)
-        db.commit()
+        return build_turn_request(db, spec)
 
 
-async def _start(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | None:
-    message_id = uuid.uuid4()
-    registry.reserve(message_id)
+async def _hand_over(log: TurnLog, spec: TurnSpec) -> None:
+    """Build the wire request and hand it to the agent, settling the committed
+    row ERROR when either fails: nothing else would ever push for it."""
+    message_id = spec.message_id
     try:
-        spec = await asyncio.to_thread(open_fn, message_id)
+        request = await asyncio.to_thread(_build_request, spec)
+        await start_agent_turn(request)
+    except AgentServiceError as e:
+        await _fail_quietly(log, message_id, "service", e.detail)
+    except Exception as e:
+        logger.exception(
+            "Agent turn failed to start", extra={"message_id": str(message_id)}
+        )
+        await _fail_quietly(
+            log, message_id, "internal", f"{type(e).__name__}: {e}"[:500]
+        )
+
+
+async def _fail_quietly(
+    log: TurnLog, message_id: uuid.UUID, kind: str, message: str
+) -> None:
+    """``fail_turn`` that cannot lose the committed row's id to its own failure
+    (the reaper settles a row it could not)."""
+    try:
+        await fail_turn(log, message_id, kind, message)
     except Exception:
-        await registry.release(message_id)
-        raise
+        logger.warning(
+            "Failed to settle agent turn that never started",
+            extra={"message_id": str(message_id)},
+            exc_info=True,
+        )
+
+
+async def _start(log: TurnLog, open_fn: OpenFn) -> uuid.UUID | None:
+    message_id = uuid.uuid4()
+    spec = await asyncio.to_thread(open_fn, message_id)
     if spec is None:
-        await registry.release(message_id)
         return None
-    if registry.cancel_requested(message_id):
-        # A lost guard means the row went with its session, nothing to settle.
-        # Past the commit, so a failure must not reach the caller's pre-commit
-        # cleanup. The row stays streaming for the boot heal.
-        try:
-            await asyncio.to_thread(_settle_cancelled, message_id)
-        except Exception:
-            logger.warning(
-                "Cancelled turn could not be settled",
-                extra={"message_id": str(message_id)},
-                exc_info=True,
-            )
-        finally:
-            await registry.release(message_id)
-        return message_id
-    # No await between the cancel check and the spawn, so no cancel slips in.
-    registry.start(spec)
+    await _hand_over(log, spec)
     return message_id
 
 
 @overload
 async def start_turn(
-    registry: TurnRegistry, open_fn: Callable[[uuid.UUID], TurnSpec]
+    log: TurnLog, open_fn: Callable[[uuid.UUID], TurnSpec]
 ) -> uuid.UUID: ...
 @overload
-async def start_turn(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | None: ...
-async def start_turn(registry: TurnRegistry, open_fn: OpenFn) -> uuid.UUID | None:
-    """Open a turn and spawn it, the one way every turn starts.
+async def start_turn(log: TurnLog, open_fn: OpenFn) -> uuid.UUID | None: ...
+async def start_turn(log: TurnLog, open_fn: OpenFn) -> uuid.UUID | None:
+    """Open a turn and hand it to the agent, the one way every turn starts.
 
-    The buffer is reserved before ``open_fn`` commits the streaming row, so a
-    live row always has a buffer to tail. ``open_fn`` runs in a worker thread
-    and returns None when there is nothing to open. A cancel that arrived
-    during the open settles the row to cancelled and spawns nothing. Returns
-    the assistant message id, None when nothing opened.
+    ``open_fn`` runs in a worker thread and commits the streaming row, or
+    returns None when there is nothing to open. The agent then runs the turn
+    detached and pushes its events back. A failure after the commit settles the
+    row ERROR through ``fail_turn``. Returns the assistant message id, None
+    when nothing opened.
 
-    Shielded, so a cancelled caller cannot strand a committed row without its task.
+    Shielded, so a cancelled caller cannot strand a committed row that never
+    reached the agent.
     """
-    return await asyncio.shield(_start(registry, open_fn))
+    return await asyncio.shield(_start(log, open_fn))
 
 
 __all__ = [

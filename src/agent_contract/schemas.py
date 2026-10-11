@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent_contract.knowledge import Model
 from runner.percall.models import ExecConfig, ExecProject
 
 ModelKind = Literal["chat", "decision"]
@@ -55,6 +56,10 @@ Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 
 class ProjectDirInfo(ExecProject):
     workflow_url: str | None = None
+    # The repo basename the workflow url names, profiled or not.
+    workflow_model: str | None = None
+    # True when the app holds a curated profile for the workflow.
+    profiled: bool = False
     # The study stage at turn open (a snapshot); None where no session backs
     # the payload (figure and report jobs).
     stage: Stage | None = None
@@ -75,6 +80,7 @@ class KnowledgeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     root: str
+    model: Model | None = None
 
 
 class ArmedMonitor(BaseModel):
@@ -98,6 +104,18 @@ class MonitorContext(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class TitlePlan(BaseModel):
+    """What the agent titles after a turn: a first title or a drift check."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["first", "drift"]
+    user_text: str
+    name_project: bool = False
+    # The drift check's input: the current title and the recent exchanges.
+    state: str | None = None
+
+
 class TurnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -118,6 +136,9 @@ class TurnRequest(BaseModel):
     backends: list[BackendInfo] = Field(default_factory=list)
     # True in local mode, where the user may register backends from chat.
     local_mode: bool = False
+    # The api's `agent_turn_timeout`, which the agent's job enforces.
+    timeout: float = 300.0
+    title: TitlePlan | None = None
 
     @model_validator(mode="after")
     def _check_roles(self) -> Self:
@@ -133,3 +154,36 @@ class TurnRequest(BaseModel):
                 msg = f"role {name!r} cannot use a decision model"
                 raise ValueError(msg)
         return self
+
+
+class PushEvent(BaseModel):
+    """One numbered turn event the agent pushes to the api."""
+
+    seq: int = Field(ge=1)
+    event: str
+    data: dict[str, Any]
+
+
+class PushBatch(BaseModel):
+    """A contiguous run of events, optionally closing the turn.
+
+    No events and no `final` is a keepalive.
+    """
+
+    events: list[PushEvent]
+    final: Literal["complete", "error", "cancelled"] | None = None
+
+    @model_validator(mode="after")
+    def _contiguous(self) -> Self:
+        for prev, event in zip(self.events, self.events[1:], strict=False):
+            if event.seq != prev.seq + 1:
+                msg = "event seqs must be contiguous"
+                raise ValueError(msg)
+        return self
+
+
+class PushAck(BaseModel):
+    """The api's answer to a push: how far it holds, and whether to stop."""
+
+    acked_seq: int
+    cancel: bool

@@ -30,7 +30,8 @@ only what the next step needs:
 1. Model by geography: pypsa-eur for Europe (incl. GB, Norway, Switzerland,
    the Western Balkans), pypsa-earth elsewhere. Call `get_data_quality`
    first and tell the user now about a C or D grade, since those mean
-   silent proxy fallbacks.
+   silent proxy fallbacks. On a workflow without a profile, skip steps 1, 3
+   and 4: the model is the checkout's.
 2. Only for a policy-shaped question (targets, mandates, subsidies,
    phase-outs, never "how do I model X"), call `get_policy_coverage` first;
    query a table with `query_policy`, one table per call, only once its

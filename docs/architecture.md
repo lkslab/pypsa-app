@@ -93,8 +93,10 @@ PyPSA App
 - `__version__.py`: Package metadata from pyproject.toml
 - `audit.py`: The one logger every client-relevant security event goes through.
 - `cache.py`: Redis cache infrastructure
+- `claims.py`: Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
 - `database.py`: The engine and session factory, built on first use rather than on import.
 - `errors.py`: The one exception type every client-facing refusal is expressed through.
+- `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.
 - `main.py`: The ASGI application and everything that assembles it.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
 - `models.py`: SQLAlchemy database models
@@ -104,7 +106,6 @@ PyPSA App
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `runtime_settings.py`: Generic global key-value settings store.
 - `settings.py`: Application configuration using environment variables
-- `workflow_catalog.py`: The workflow catalog, which model ids map to a repo and a pinned ref.
 
 ### src/pypsa_app/backend/api
 
@@ -146,6 +147,7 @@ Admin routes (users, projects, runs, backends, cache).
 Agent routes (chat sessions and the service back-channel).
 
 - `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes. A project's other members and editors reach a session's project-scoped side effects through the back channel instead, gated by role rather than ownership.
+- `turns.py`: The agent's push route: numbered turn events in, an ack out.
 
 ### src/pypsa_app/backend/api/routes/agent/backchannel
 
@@ -275,20 +277,22 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
 - `local_process.py`: The local-mode agent: one supervised subprocess serving over a Unix socket.
-- `model_profile.py`: The app-owned execution profile a bundle run uses to invoke a model.
+- `model_profile.py`: Generic mechanics of a bundle run's targets, verify networks and config.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
-- `retitle.py`: Title staleness: a drift check every few answered turns after a generated title.
+- `retitle.py`: The api's half of titling: which plan, if any, a turn's request carries.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its specs and bundle runs.
 - `status.py`: The one writer moving an agent message off ``streaming``.
+- `turn_ingest.py`: Push ingestion: the api's half of a turn the agent runs on its own.
+- `turn_log.py`: Per-turn event log with memory and Redis stream implementations.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
-- `turns.py`: Run agent turns in the background and buffer their events for the browser.
+- `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
@@ -406,9 +410,10 @@ Background flows, their serving layer, and dispatch helpers.
 - `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
 - `dispatch.py`: Submitting background flows and answering status polls.
 - `flows.py`: Prefect flows for long-running PyPSA operations
+- `reaper.py`: The reaper: settle rows owned by api instances that stopped heartbeating.
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
 - `serving.py`: Publishing the background flows to a Prefect serve loop.
-- `tick.py`: The periodic tick: reconcile runs, evaluate monitors, resume settled turns.
+- `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
 
 ### src/pypsa_app/backend/utils
 
@@ -417,6 +422,12 @@ Background flows, their serving layer, and dispatch helpers.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
+
+### src/pypsa_app/backend/workflows
+
+Workflow profiles: per-model data (repo, pin, config layout, run templates).
+
+- `profile.py`: Workflow profiles: per-model data loaded from packaged YAML.
 
 ## src/agent
 
@@ -435,6 +446,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
+- `jobs.py`: Detached turn jobs: a turn runs on the agent, not on the request that began it.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
@@ -443,6 +455,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `policy_tools.py`: Policy registry tools over `agent.projections`.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
+- `push.py`: Push a turn's events to the api: numbered, batched and retried.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runs_tools.py`: The `runs` toolset: `diagnose_run` over the diagnostician, and `add_backend`.
 - `settings.py`: The agent service's own environment configuration.

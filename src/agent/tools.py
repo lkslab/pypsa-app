@@ -72,7 +72,6 @@ from agent.subagents import (
     verify_registry,
 )
 from agent_contract.errors import ErrorCode
-from agent_contract.knowledge import Model
 from agent_contract.schemas import ArmedMonitor, BackendInfo, MonitorContext
 from agent_contract.skills import LOAD_TOOL_NAME
 
@@ -315,7 +314,7 @@ async def statistics(  # noqa: PLR0913 - one parameter per query option
     prices.
 
     groupby names the grouping columns from bus, bus_carrier, carrier,
-    country, location, name, sector, unit; omit it for the metric's default
+    country, location, name, unit; omit it for the metric's default
     (usually carrier) and pass false to keep every asset. carrier,
     bus_carrier, at_port (a port number or "all") and components filter the
     assets. groupby_time is "sum", "mean" or "none" (one row per snapshot)
@@ -376,14 +375,17 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         return ""
     root = _project_dir_path(deps.project)
     workflow = deps.project.workflow_url
+    model = deps.project.workflow_model
     checkout = (
-        TREE.render("checkout", workflow=workflow)
+        TREE.render("checkout", workflow=workflow, model=model or workflow)
         if workflow
         else TREE.render("no-checkout")
     )
     project_context = TREE.render("project", root=str(root), checkout=checkout)
     empty_clause = TREE.render("empty-directory")
     text = f"{project_context} {empty_clause}"
+    if model is not None and not deps.project.profiled:
+        text = f"{text}\n\n{TREE.render('unprofiled', model=model)}"
     if _study_loaded(deps) and deps.project.stage is not None:
         text = f"{text}\n\n{TREE.render('study-stage', stage=deps.project.stage)}"
     if len(deps.backends) > 1:
@@ -445,7 +447,7 @@ def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
 
 async def clone_workflow_impl(
     deps: TurnDeps,
-    model: Model | None = None,
+    model: str | None = None,
     url: str | None = None,
     ref: str | None = None,
 ) -> dict[str, Any]:
@@ -578,7 +580,7 @@ async def edit_report(
 @core_toolset.tool(prepare=_project_present)
 async def clone_workflow(
     ctx: RunContext[TurnDeps],
-    model: Model | None = None,
+    model: str | None = None,
     url: str | None = None,
     ref: str | None = None,
 ) -> dict[str, Any]:

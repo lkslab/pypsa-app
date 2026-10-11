@@ -126,7 +126,7 @@ def _full_request(skills: list[str] | None = None) -> TurnRequest:
             workdir=f"/nonexistent/projects/{PROJECT_ID}",
             stage="post-oracle",
         ),
-        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT)),
+        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"),
     )
 
 
@@ -628,7 +628,9 @@ async def test_each_study_section_names_only_tools_callable_at_its_stage(
     """The callable set is whatever the gates show at that stage, never a list."""
     section = study_sections(TREE.skill("study").body)[heading]
     deps = _stage_deps(http, project, exec_config, stage=stage)
-    deps.knowledge = KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT))
+    deps.knowledge = KnowledgeConfig(
+        root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"
+    )
     skill_names = {skill.name for skill in TREE.skills}
 
     mentioned = _backticked_tool_mentions(section) - skill_names

@@ -365,3 +365,13 @@ def test_justified_by_recipe_is_refused_with_card_hint() -> None:
     msgs = _failures(text)
     assert any("unknown key 'recipe'" in m and "card" in m for m in msgs)
     assert any("card" in m and "Field required" in m for m in msgs)
+
+
+def test_any_workflow_model_name_parses() -> None:
+    bundle, verdict = check_bundle(
+        VALID_BUNDLE.replace("model: pypsa-eur", "model: workflow")
+    )
+
+    assert verdict.failed is False
+    assert bundle is not None
+    assert bundle.model == "workflow"

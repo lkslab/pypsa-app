@@ -31,7 +31,7 @@ async def deps():
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
-            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
+            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT), model="pypsa-eur"),
         )
 
 
@@ -54,7 +54,15 @@ async def test_policy_tools_hidden_without_a_knowledge_config(deps: TurnDeps) ->
     names = await _tool_names(deps)
 
     assert names & POLICY_TOOLS == set()
-    assert {"list_networks", "save_report"} <= names
+    assert {"read_report", "save_report"} <= names
+
+
+async def test_policy_tools_stay_exposed_without_a_knowledge_model(
+    deps: TurnDeps,
+) -> None:
+    deps.knowledge = KnowledgeConfig(root=str(FIXTURE_ROOT))
+
+    assert POLICY_TOOLS <= await _tool_names(deps)
 
 
 # --- coverage -----------------------------------------------------------
@@ -145,7 +153,7 @@ async def test_query_over_the_cap_returns_forty_rows_and_narrowing_note(
         for i in range(45)
     )
     (table_dir / "assets.csv").write_text(header + row_lines, encoding="utf-8")
-    deps.knowledge = KnowledgeConfig(root=str(root))
+    deps.knowledge = KnowledgeConfig(root=str(root), model="pypsa-eur")
 
     result = await policy_tools.query_policy_impl(
         deps, "DE", "assets", year=None, technology=None, scenario=None
@@ -164,7 +172,7 @@ async def test_query_missing_table_raises_model_retry_without_a_path(
 ) -> None:
     root = tmp_path / "knowledge"
     (root / "policy").mkdir(parents=True)
-    deps.knowledge = KnowledgeConfig(root=str(root))
+    deps.knowledge = KnowledgeConfig(root=str(root), model="pypsa-eur")
 
     with pytest.raises(ModelRetry) as exc_info:
         await policy_tools.query_policy_impl(
@@ -183,7 +191,7 @@ async def test_query_missing_taxonomy_raises_model_retry_without_a_path(
     root = tmp_path / "knowledge"
     shutil.copytree(FIXTURE_ROOT, root)
     (root / "policy" / "technology_taxonomy.csv").unlink()
-    deps.knowledge = KnowledgeConfig(root=str(root))
+    deps.knowledge = KnowledgeConfig(root=str(root), model="pypsa-eur")
 
     with pytest.raises(ModelRetry) as exc_info:
         await policy_tools.query_policy_impl(

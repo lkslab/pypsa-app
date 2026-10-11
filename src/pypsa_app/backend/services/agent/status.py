@@ -5,18 +5,20 @@
 second terminal path) can never rewrite a settled row. The streaming insert
 in ``turn_open.open_spec`` is the only other status write.
 
-``heal_orphaned_streaming`` is the boot-time bulk form, sound only for a
-single API process.
+``reap_stale_turns`` is the reaper's bulk form for turns whose agent stopped
+pushing.
 """
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import update
+from sqlalchemy import or_, update
 
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.models import AgentMessage, MessageStatus, utcnow
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
@@ -24,9 +26,17 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
+TURN_STALE_AFTER = timedelta(seconds=30)
+"""A streaming turn whose last push is older than this is interrupted."""
+TURN_BACKSTOP_SLACK = timedelta(seconds=120)
+"""Past the turn timeout by this much, a turn is interrupted whatever its heartbeat."""
+
 
 def settle_message(
-    db: Session, message_id: uuid.UUID, to: MessageStatus, **fields: object
+    db: Session,
+    message_id: uuid.UUID,
+    to: MessageStatus,
+    **fields: object,
 ) -> bool:
     """Move a streaming message to ``to``, writing ``fields`` alongside.
 
@@ -48,24 +58,31 @@ def settle_message(
     return cast("CursorResult[Any]", result).rowcount > 0
 
 
-def heal_orphaned_streaming() -> int:
-    """Settle every streaming message to interrupted, run once at startup.
+def reap_stale_turns(db: Session) -> int:
+    """Settle streaming messages whose agent stopped pushing to interrupted.
 
-    A hard process death skips a turn's persist step, stranding its row at
-    streaming with its in-memory buffer gone. ``claim_deliveries`` then skips
-    that session for good, since a streaming row reads as a turn still live
-    in it. At startup no turn is live yet, so every streaming row is provably
-    orphaned and safe to settle. Returns the count healed.
-
-    Sound only for a single API process, with more than one worker a sibling
-    may be genuinely streaming, so liveness must move off the in-memory
-    buffer first.
+    A turn is stale once its heartbeat is older than ``TURN_STALE_AFTER``, or
+    once it outlives ``agent_turn_timeout`` plus ``TURN_BACKSTOP_SLACK``
+    whatever its heartbeat says. A stranded streaming row would otherwise make
+    ``claim_deliveries`` skip that session for good. Persisted parts stay
+    untouched. Caller commits. Returns the count reaped.
     """
-    with new_session() as db:
-        result = db.execute(
-            update(AgentMessage)
-            .where(AgentMessage.status == MessageStatus.STREAMING)
-            .values(status=MessageStatus.INTERRUPTED, completed_at=utcnow())
+    result = db.execute(
+        update(AgentMessage)
+        .where(
+            AgentMessage.status == MessageStatus.STREAMING,
+            or_(
+                AgentMessage.heartbeat_at < db_now(-TURN_STALE_AFTER),
+                AgentMessage.created_at
+                < db_now(
+                    -(
+                        timedelta(seconds=settings.agent_turn_timeout)
+                        + TURN_BACKSTOP_SLACK
+                    )
+                ),
+            ),
         )
-        db.commit()
-        return cast("CursorResult[Any]", result).rowcount
+        .values(status=MessageStatus.INTERRUPTED, completed_at=db_now())
+        .execution_options(synchronize_session=False)
+    )
+    return cast("CursorResult[Any]", result).rowcount

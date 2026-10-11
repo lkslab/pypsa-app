@@ -1897,12 +1897,12 @@ describe("ChatPane live titles", () => {
     act(() => {
       const source = ScriptedEventSource.instances[0]
       source.emit("text-delta", { delta: "Hello" })
-      source.emit("done")
       source.emit("title", {
         session_title: "Nordic grid study",
         project_name: "Nordic Grid 2040",
         project_id: "p1",
       })
+      source.emit("done")
     })
 
     // The caches are written directly on the event, before any refetch could
@@ -1922,14 +1922,10 @@ describe("ChatPane live titles", () => {
     expect(ScriptedEventSource.instances[0].closed).toBe(true)
   })
 
-  it("keeps status done and surfaces no error when the stream ends after done with no title", async () => {
+  it("keeps status done and surfaces no error when done closes the stream with no title", async () => {
     ScriptedEventSource.script = [["text-delta", { delta: "Hi" }], ["done"]]
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
-
-    // The server closing the stream reaches the client as a payload-less
-    // error event. After `done` that is the normal end, not a reconnect.
-    act(() => ScriptedEventSource.instances[0].emit("error"))
 
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20))
@@ -1949,8 +1945,8 @@ describe("ChatPane live titles", () => {
 
     act(() => {
       const source = ScriptedEventSource.instances[0]
-      source.emit("done")
       source.emit("title", { session_title: "Nordic grid study", project_name: null, project_id: "p1" })
+      source.emit("done")
     })
 
     const current = client.getQueryData<AgentSession>(keys.agentSession("s1"))

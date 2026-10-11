@@ -5,11 +5,13 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
+from fastapi import Request  # noqa: TC002 FastAPI resolves the annotation at runtime
 from sqlalchemy import select
 
 import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
+from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -55,6 +57,20 @@ def authenticate_as(app: FastAPI, user: User) -> None:
 
     async def _override() -> User | None:
         with new_session() as session:
+            return session.get(User, user_id)
+
+    app.dependency_overrides[get_current_user_optional] = _override
+
+
+def cookie_or_bearer_as(app: FastAPI, user: User) -> None:
+    """Resolve a request carrying a Bearer credential for real and every other
+    request as ``user``, so one app serves a viewer and a pushing agent."""
+    user_id = user.id
+
+    async def _override(request: Request) -> User | None:
+        with new_session() as session:
+            if request.headers.get("authorization") is not None:
+                return resolve_current_user(request, session)
             return session.get(User, user_id)
 
     app.dependency_overrides[get_current_user_optional] = _override

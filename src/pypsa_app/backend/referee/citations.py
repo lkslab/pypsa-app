@@ -19,10 +19,11 @@ from agent_contract.knowledge import (
     KnowledgeError,
     Lever,
     MethodSection,
+    Model,
     NetworkAssert,
     VersionAnchor,
 )
-from pypsa_app.backend.referee.bundle import Justification, ModelName
+from pypsa_app.backend.referee.bundle import Justification
 from pypsa_app.backend.referee.specs import KEYS
 from pypsa_app.backend.referee.verdict import Verdict
 
@@ -103,7 +104,7 @@ def resolve_specs_citation(
 def resolve_carrier_section(
     addr: str,
     jb: Justification,
-    model: ModelName,
+    model: Model,
     knowledge_root: Path,
     verdict: Verdict,
     workflow_sha: str | None = None,
@@ -149,7 +150,7 @@ def resolve_carrier_section(
 def resolve_method_section(
     addr: str,
     jb: Justification,
-    model: ModelName,
+    model: Model,
     knowledge_root: Path,
     verdict: Verdict,
     workflow_sha: str | None = None,

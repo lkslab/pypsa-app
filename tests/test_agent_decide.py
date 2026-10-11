@@ -1,5 +1,4 @@
-"""decide(): Jev's request/response shape, the emulation fallback, and the
-POST /decisions route."""
+"""decide(): Jev's request/response shape and the emulation fallback."""
 
 import json
 import logging
@@ -7,14 +6,12 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 import agent.decide as decide_module
-import agent.main as agent_main
 from agent.decide import (
     ChoiceAnswer,
     ChoiceQuestion,
@@ -266,40 +263,3 @@ async def test_emulation_failure_raises_decision_error() -> None:
             await decide(_request("chat"))
 
     assert str(exc.value)
-
-
-def _body() -> dict[str, Any]:
-    return _request("chat").model_dump(mode="json")
-
-
-def test_post_decisions_happy_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
-    with (
-        decision_agent.override(model=TestModel()),
-        TestClient(agent_main.create_app()) as c,
-    ):
-        response = c.post("/decisions", json=_body())
-
-    assert response.status_code == 200
-    payload = response.json()
-    assert set(payload["answers"]) == {"stale", "topic", "size"}
-    assert payload["cost"] is None
-
-
-def test_post_decisions_maps_decision_error_to_502(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
-
-    def boom(messages: list[ModelMessage], info: AgentInfo) -> Any:
-        msg = "model down"
-        raise RuntimeError(msg)
-
-    with (
-        decision_agent.override(model=FunctionModel(boom)),
-        TestClient(agent_main.create_app()) as c,
-    ):
-        response = c.post("/decisions", json=_body())
-
-    assert response.status_code == 502
-    assert "detail" in response.json()

@@ -369,7 +369,7 @@ export function stubFetch(): FetchStub {
       const next = queued.shift() ?? routes.get(path) ?? { body: unroutedBody(path), status: 200 }
       const resolved =
         typeof next.body === "function"
-          ? (next.body as (request: RecordedRequest) => unknown)(recorded)
+          ? await (next.body as (request: RecordedRequest) => unknown)(recorded)
           : next.body
       return new Response(next.status === 204 ? null : JSON.stringify(resolved), {
         status: next.status,
