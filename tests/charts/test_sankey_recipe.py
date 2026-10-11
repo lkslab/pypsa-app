@@ -34,8 +34,14 @@ def render(store: FixtureStore, fixture: str, **params: Any) -> dict[str, Any]:
     return render_recipe("sankey", params, f.records, f.networks).model_dump()
 
 
-def engine_supply(store: FixtureStore, fixture: str) -> dict[tuple[str, str], float]:
-    """The engine's positive `(carrier, bus_carrier)` rows, summed over time."""
+def engine_supply(
+    store: FixtureStore, fixture: str, *, skip: frozenset[str] = frozenset()
+) -> dict[tuple[str, str], float]:
+    """The engine's positive `(carrier, bus_carrier)` rows, summed over time.
+
+    Rows whose bus carrier is in `skip` are left out, and so are those under
+    the recipe's float-noise floor (1e-9 of the remaining total flow).
+    """
     f = store.get(fixture)
     query = StatisticsQuery(
         metric="energy_balance",
@@ -44,7 +50,8 @@ def engine_supply(store: FixtureStore, fixture: str) -> dict[tuple[str, str], fl
         groupby_time="sum",
     )
     frame = compute_statistics(query, f.records).frame
-    rows = frame[frame["value"] > 0]
+    frame = frame[~frame["bus_carrier"].isin(skip)]
+    rows = frame[frame["value"] > 1e-9 * frame["value"].abs().sum()]
     return {
         (str(c), str(b)): float(v)
         for c, b, v in zip(
@@ -56,13 +63,14 @@ def engine_supply(store: FixtureStore, fixture: str) -> dict[tuple[str, str], fl
 def drawn_supply(spec: dict[str, Any]) -> dict[tuple[str, str], float]:
     """Links from the carrier's own node into a bus node (or its `back to` leaf)."""
     series = spec["option"]["series"][0]
-    dimension = {n["name"]: n["colorKey"]["dimension"] for n in series["data"]}
+    node = {n["name"]: n["colorKey"] for n in series["data"]}
     drawn: dict[tuple[str, str], float] = {}
     for link in series["links"]:
         target = link["target"].removeprefix("back to ")
+        # a renamed source (`gas supply`, `X net discharge`) maps back to its carrier
         if (
-            link["source"] == link["colorKey"]["value"]
-            and dimension[link["target"]] == "bus_carrier"
+            node[link["source"]]["value"] == link["colorKey"]["value"]
+            and node[link["target"]]["dimension"] == "bus_carrier"
         ):
             key = (link["colorKey"]["value"], target)
             drawn[key] = drawn.get(key, 0.0) + link["value"]
@@ -97,13 +105,13 @@ def test_every_item_carries_color_key_and_raw_name(
     series = spec["option"]["series"][0]
     assert series["type"] == "sankey"
     for node in series["data"]:
-        # a node named apart from its carrier (`battery charging`) keeps the raw id
+        # a node named apart from its carrier (`battery net charge`) keeps the raw id
         assert node["name"].startswith(node["colorKey"]["value"])
         assert node["colorKey"]["dimension"] in {"carrier", "bus_carrier"}
     for link in series["links"]:
         assert link["colorKey"]["dimension"] == "carrier"
         assert link["source"] in {n["name"] for n in series["data"]}
-    assert {n["name"] for n in series["data"]} >= {"wind", "AC", "battery charging"}
+    assert {n["name"] for n in series["data"]} >= {"wind", "AC", "battery net charge"}
     assert "color" not in str(spec["option"]).lower().replace("colorkey", "")
 
 
@@ -173,19 +181,24 @@ def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
         ("storage", "hydrogen", "AC", -1.0),
         ("link", "oil", "oil", 4.0),  # the bus's own port
         ("link", "boiler", "gas", -5.0),
+        ("link", "lossless", "AC", 1e-12),
+        ("passive", "AC", "AC", -4.0),  # a line's loss, not an AC load
+        ("passive", "DC", "DC", -1.0),
     ]
     edges, raw, own_ports = sankey_recipe._edges(rows)
     drawn = {(e.source, e.target): e.value for e in edges}
     assert drawn == {
         ("gas supply", "gas"): 5.0,
         ("rural heat", "rural heat load"): 3.0,
-        ("battery discharging", "battery"): 2.0,
-        ("AC", "hydrogen charging"): 1.0,
+        ("battery net discharge", "battery"): 2.0,
+        ("AC", "hydrogen net charge"): 1.0,
         ("gas", "boiler"): 5.0,
+        ("AC", "AC losses"): 4.0,
+        ("DC", "DC losses"): 1.0,
     }
     assert own_ports == 1
     assert raw["gas supply"] == "gas"
-    assert raw["hydrogen charging"] == "hydrogen"
+    assert raw["hydrogen net charge"] == "hydrogen"
     assert all(
         e.carrier == raw.get(n, n)
         for e in edges
@@ -194,20 +207,41 @@ def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
     )
 
 
-def test_mass_bus_carriers_are_left_out_with_a_note(
-    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+def test_same_name_generator_and_load_do_not_cancel() -> None:
+    rows = [("rest", "heat", "heat", 5.0), ("rest", "heat", "heat", -3.0)]
+    edges, _raw, _ports = sankey_recipe._edges(rows)
+    assert {(e.source, e.target): e.value for e in edges} == {
+        ("heat supply", "heat"): 5.0,
+        ("heat", "heat load"): 3.0,
+    }
+
+
+def test_large_network_excludes_mass_and_keeps_self_named_flows(
+    stats_fixtures: FixtureStore,
 ) -> None:
-    monkeypatch.setattr(
-        sankey_recipe,
-        "_mass_bus_carriers",
-        lambda _record: {"hydrogen-Carrier": "t_h2"},
-    )
-    spec = render(stats_fixtures, "model_energy", threshold=0)
+    fixture = "carbon_management"
+    f = stats_fixtures.get(fixture)
+    mass = sankey_recipe._mass_bus_carriers(f.records[0])
+    assert mass
+    spec = render(stats_fixtures, fixture, threshold=0)
     series = spec["option"]["series"][0]
-    assert all("hydrogen" not in n["name"] for n in series["data"])
+    names = {n["name"] for n in series["data"]}
+    assert not names & set(mass)
+    assert any(c in n and "not energy" in n for c in mass for n in spec["notes"])
     assert any(
-        "hydrogen-Carrier (t_h2)" in n and "not energy" in n for n in spec["notes"]
+        n.endswith((" supply", " load", " losses", " net charge", " net discharge"))
+        for n in names
     )
+    drawn = drawn_supply(spec)
+    expected = engine_supply(stats_fixtures, fixture, skip=frozenset(mass))
+    # a self-named key mixes components (and a link's own port is not drawn),
+    # so exact parity is for the keys whose carrier differs from the bus carrier
+    plain = {k: v for k, v in expected.items() if k[0] != k[1]}
+    assert {k for k in drawn if k[0] != k[1]} == plain.keys()
+    for key, value in plain.items():
+        assert drawn[key] == pytest.approx(value, rel=1e-9, abs=1e-9)
+    assert ("gas", "gas") in drawn
+    assert "gas supply" in names
 
 
 def test_energy_networks_have_no_mass_bus_carriers(

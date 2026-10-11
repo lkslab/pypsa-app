@@ -8,11 +8,14 @@ that is both a carrier and a bus carrier is one node.
 
 A member named like its bus carrier would be a flow from a node to itself, so
 it gets a node of its own: a generator or load is `<X> supply` or `<X> load`
-(the fossil `gas` generator, the `rural heat` load), a store or storage unit is
-`<X> discharging` or `<X> charging`. A link named like its bus carrier is that
-bus's own port: the bus node stands for it and its flow there is not drawn
-(noted). Bus carriers in tonnes (co2) are mass, not energy, and are left out
-(noted). An empty or missing carrier or bus carrier is `unassigned`.
+(the fossil `gas` generator, the `rural heat` load), each component read on its
+own so a generator and a load sharing a name never cancel. A store or storage
+unit is `<X> net discharge` or `<X> net charge`: the time-summed balance is the
+net change, not the gross flow. Lines and transformers are passive, so what
+they report is loss, drawn as `<X> losses`. A link or process named like its
+bus carrier is that bus's own port: the bus node stands for it and its flow
+there is not drawn (noted). Bus carriers in tonnes (co2) are mass, not energy,
+and are left out (noted). An empty or missing carrier or bus carrier is `unassigned`.
 """
 
 from __future__ import annotations
@@ -39,8 +42,12 @@ if TYPE_CHECKING:
 # A bus unit in tonnes (`t`, `t_co2`, `Mt`): mass, not energy.
 _TONNE_UNIT = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
 _STORAGE = ("Store", "StorageUnit")
-_LINK = ("Link",)
-_REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK})
+_LINK = ("Link", "Process")
+_PASSIVE = ("Line", "Transformer")
+# One query each, so a generator and a load sharing a name keep their signs.
+_REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK, *_PASSIVE})
+# Relative floor under which a value is float noise, not a flow.
+_NOISE = 1e-9
 
 Row = tuple[str, str, float]
 
@@ -85,17 +92,20 @@ def _edges(
 
     Returns the edges, the raw carrier behind each edge-end node named apart
     from it, and how many link rows were a bus's own port. `kind` is
-    `storage`, `link` or `rest`.
+    `storage`, `link`, `passive` or `rest`.
     """
     edges: list[Edge] = []
     raw: dict[str, str] = {}
     own_ports = 0
+    floor = _NOISE * sum(abs(v) for *_, v in rows)
     for kind, carrier, bus_carrier, value in rows:
-        if value == 0:
+        if abs(value) <= floor:
             continue
         node = carrier
         if kind == "storage":
-            node = f"{carrier} {'discharging' if value > 0 else 'charging'}"
+            node = f"{carrier} net {'discharge' if value > 0 else 'charge'}"
+        elif kind == "passive" and value < 0:
+            node = f"{carrier} losses"
         elif carrier == bus_carrier:
             if kind == "link":
                 own_ports += 1
@@ -135,7 +145,8 @@ class SankeyRecipe:
         for kind, components in (
             ("storage", _STORAGE),
             ("link", _LINK),
-            ("rest", _REST),
+            ("passive", _PASSIVE),
+            *(("rest", (c,)) for c in _REST),
         ):
             frame, part_unit = pair_frame(
                 "energy_balance",

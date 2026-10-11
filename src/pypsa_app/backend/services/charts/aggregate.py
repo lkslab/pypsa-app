@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING
+
+import pandas as pd
 
 from agent_contract.statistics import StatisticsFilters
 from pypsa_app.backend.services.charts.spec import ChartRenderError
@@ -18,8 +19,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    import pandas as pd
-
     from agent_contract.statistics import Metric, SnapshotWindow
 
 _STRUCTURAL = ("period", "scenario")
@@ -33,7 +32,7 @@ grouping column, so both come out of `pair_frame` as this one label.
 
 
 def _named(value: object) -> str:
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+    if pd.isna(value):
         return UNASSIGNED
     return str(value) or UNASSIGNED
 
