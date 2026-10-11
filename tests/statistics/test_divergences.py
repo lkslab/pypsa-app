@@ -9,7 +9,7 @@ import pytest
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from tests.statistics.cases import CASES
-from tests.statistics.divergences import DIVERGENCES, Divergence, registered
+from tests.statistics.divergences import _ISSUES, DIVERGENCES, Divergence, registered
 from tests.statistics.oracle import parity_failure, pypsa_statistics
 
 if TYPE_CHECKING:
@@ -19,6 +19,14 @@ if TYPE_CHECKING:
 def test_slugs_are_unique() -> None:
     slugs = [d.slug for d in DIVERGENCES]
     assert len(slugs) == len(set(slugs))
+
+
+def test_every_entry_names_its_fork_issue() -> None:
+    for entry in DIVERGENCES:
+        assert isinstance(entry.issue, int), entry.slug
+        assert entry.issue > 0, entry.slug
+    assert len(set(_ISSUES.values())) == len(_ISSUES)
+    assert {entry.issue for entry in DIVERGENCES} == set(_ISSUES.values())
 
 
 @pytest.mark.parametrize("entry", DIVERGENCES, ids=lambda d: d.slug)

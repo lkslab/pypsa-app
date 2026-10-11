@@ -2,9 +2,9 @@
 
 Each grouper is one SQL expression over two aliases: `p`, the asset-port rows
 (`stat_ports` or a relation carrying its columns) and `b`, the buses' static
-view joined on the port's bus. The registry is closed: pypsa's built-in
-groupers plus the app's own, with no fallthrough to an arbitrary static
-column and no callables.
+view joined on the port's bus. The registry is closed: every grouper is one
+of pypsa's own built-ins, with no fallthrough to an arbitrary static column
+and no callables.
 
 A NULL key drops the row, as pandas' `groupby` does with `dropna`.
 """
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-__all__ = ["GROUPERS", "SECTOR_TABLE", "Grouper", "known_groupers"]
+__all__ = ["GROUPERS", "Grouper", "known_groupers"]
 
 
 @dataclass(frozen=True)
@@ -29,28 +29,6 @@ class Grouper:
     bus_column: str | None = None
 
 
-# The app's sector grouper reads the port's bus carrier through this ordered
-# table, first match wins. The patterns are matched anywhere in the carrier.
-SECTOR_TABLE: tuple[tuple[str, str], ...] = (
-    ("^(AC|DC|low voltage)$", "electricity"),
-    ("heat", "heat"),
-    ("^H2", "hydrogen"),
-    ("gas|biogas", "gas"),
-    ("co2", "carbon"),
-    ("oil|methanol|kerosene|naphtha|NH3", "fuels"),
-    ("battery", "electricity"),
-)
-_SECTOR_OTHER = "other"
-
-
-def _sector_sql() -> str:
-    whens = " ".join(
-        f"WHEN regexp_matches(p.bus_carrier, '{pattern}') THEN '{sector}'"
-        for pattern, sector in SECTOR_TABLE
-    )
-    return f"CASE {whens} ELSE '{_SECTOR_OTHER}' END"
-
-
 GROUPERS: dict[str, Grouper] = {
     g.name: g
     for g in (
@@ -61,7 +39,6 @@ GROUPERS: dict[str, Grouper] = {
         Grouper("location", "b.location", bus_column="location"),
         Grouper("name", "p.name"),
         Grouper("unit", "b.unit", bus_column="unit"),
-        Grouper("sector", _sector_sql()),
     )
 }
 
