@@ -14,7 +14,8 @@
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "gallery": "GALLERY_IN=${GALLERY_IN:-../../data/chart-gallery/specs} GALLERY_OUT=${GALLERY_OUT:-../../data/chart-gallery} vitest run --config vitest.gallery.config.ts"
   },
   "dependencies": {
     "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
