@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from agent_contract.statistics import MAX_NETWORKS, StatisticsParams
 from pypsa_app.backend.services.charts.carriers import carrier_styles
@@ -41,10 +41,8 @@ class _TimeView:
         network_ids: Sequence[str],
     ) -> ChartSpec:
         """Compute the statistic and draw it, refusing a frame with no time."""
-        if not isinstance(params, StatisticsParams):
-            raise TypeError(type(params).__name__)
-        result, frame, enc = compute_encoded(
-            params, records, network_ids, exclude=set()
+        result, frame, enc, notes = compute_encoded(
+            cast("StatisticsParams", params), records, network_ids, exclude=set()
         )
         if not enc.time:
             raise ChartRenderError(NO_TIME_AXIS)
@@ -60,6 +58,7 @@ class _TimeView:
             height=drawn.height,
             unit=result.unit,
             carriers=carrier_styles(records, used),
+            notes=notes,
             encoding=enc,
         )
 

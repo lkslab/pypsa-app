@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from agent_contract.statistics import MAX_NETWORKS, StatisticsParams
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.encoding import assign_encoding
-from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec, Encoding
+from pypsa_app.backend.services.charts.spec import ChartSpec, Encoding
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.query import (
     StatisticsFrame,
     StatisticsQuery,
 )
-from pypsa_app.backend.services.statistics.service import MAX_ROWS
+from pypsa_app.backend.services.statistics.service import (
+    MAX_ROWS,
+    StatisticsResultTooLargeError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -39,7 +42,7 @@ def compute_encoded(
     network_ids: Sequence[str],
     *,
     exclude: set[str],
-) -> tuple[StatisticsFrame, pd.DataFrame, Encoding]:
+) -> tuple[StatisticsFrame, pd.DataFrame, Encoding, list[str]]:
     """Run the statistics query `params` names and encode its frame."""
     query = StatisticsQuery(
         networks=list(network_ids),
@@ -47,13 +50,9 @@ def compute_encoded(
     )
     result = compute_statistics(query, records)
     if len(result.frame) > MAX_ROWS:
-        msg = (
-            f"the result has {len(result.frame)} rows, above the {MAX_ROWS} "
-            "limit; group or filter it further"
-        )
-        raise ChartRenderError(msg)
-    frame, enc = assign_encoding(result, query)
-    return result, frame, enc
+        raise StatisticsResultTooLargeError(len(result.frame), MAX_ROWS)
+    frame, enc, notes = assign_encoding(result, query)
+    return result, frame, enc, notes
 
 
 class StatisticsRecipe:
@@ -76,9 +75,8 @@ class StatisticsRecipe:
         network_ids: Sequence[str],
     ) -> ChartSpec:
         """Compute the statistic, encode its frame and compile it."""
-        if not isinstance(params, StatisticsChartParams):
-            raise TypeError(type(params).__name__)
-        result, frame, enc = compute_encoded(
+        params = cast("StatisticsChartParams", params)  # render_recipe validated it
+        result, frame, enc, notes = compute_encoded(
             params, records, network_ids, exclude={"kind"}
         )
         if params.kind in ("bar", "stacked_bar"):
@@ -97,6 +95,7 @@ class StatisticsRecipe:
             height=drawn.height,
             unit=result.unit,
             carriers=carrier_styles(records, used),
+            notes=notes,
             encoding=enc,
         )
 

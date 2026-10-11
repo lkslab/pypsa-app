@@ -21,13 +21,12 @@ from pypsa_app.backend.services.charts.compilers.frames import (
     series_groups,
     x_labels,
 )
+from pypsa_app.backend.services.charts.spec import DEFAULT_HEIGHT
 
 if TYPE_CHECKING:
     import pandas as pd
 
     from pypsa_app.backend.services.charts.spec import Encoding
-
-HEIGHT = 360
 
 
 def lines(frame: pd.DataFrame, enc: Encoding, unit: str | None, *, area: bool) -> Drawn:
@@ -64,4 +63,4 @@ def lines(frame: pd.DataFrame, enc: Encoding, unit: str | None, *, area: bool) -
     }
     if enc.series is not None:
         option["legend"] = legend([name for name, _ in groups])
-    return Drawn(option, HEIGHT)
+    return Drawn(option, DEFAULT_HEIGHT)

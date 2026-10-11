@@ -27,13 +27,17 @@ VALUE = "value"
 
 def assign_encoding(
     frame: StatisticsFrame, query: StatisticsQuery
-) -> tuple[pd.DataFrame, Encoding]:
-    """The frame to draw and its encoding.
+) -> tuple[pd.DataFrame, Encoding, list[str]]:
+    """The frame to draw, its encoding and the notes for dropped columns.
 
-    x is the time column when there is one, else the first candidate; the
-    series are the next candidate. Candidates are the categorical columns in
-    frame order, then the structural ones. `component` is summed out unless
-    `groupby` lists it or is False.
+    Each dropped column yields a `"<column>: <value>"` note.
+
+    Categorical and structural columns holding one value are dropped first and
+    noted, since they cannot split anything; if that leaves no time column and
+    no candidate, the last one dropped stays as x. x is then the time column
+    when there is one, else the first candidate; the series are the next
+    candidate. Candidates are the categorical columns in frame order, then the
+    structural ones. `component` is summed out unless `groupby` is False.
     """
     data = frame.frame
     if data.empty:
@@ -50,6 +54,14 @@ def assign_encoding(
     categorical = [c for c in columns if c not in _TIME and c not in _STRUCTURAL]
     candidates = categorical + structural
 
+    dropped = [c for c in candidates if (data[c] == data[c].iloc[0]).all()]
+    notes = [f"{c}: {data[c].iloc[0]}" for c in dropped]
+    candidates = [c for c in candidates if c not in dropped]
+    if dropped and not time and not candidates:
+        candidates = [dropped.pop()]
+        notes.pop()
+    data = data.drop(columns=dropped)
+
     x = time[0] if time else None
     if x is None and candidates:
         x = candidates.pop(0)
@@ -57,7 +69,8 @@ def assign_encoding(
     if candidates:
         msg = (
             f"the statistic has dimensions {', '.join(candidates)} beyond the two "
-            "a chart draws; drop them from groupby or filter each down to one value"
+            "a chart draws; drop them from groupby or filter each down to one value "
+            "(a dimension left with one value no longer counts)"
         )
         raise ChartRenderError(msg)
     if series is not None:
@@ -68,14 +81,14 @@ def assign_encoding(
                 f"draws; filter {series} to fewer values"
             )
             raise ChartRenderError(msg)
-    return data, Encoding(x=x, series=series, time=x in _TIME)
+    return data, Encoding(x=x, series=series, time=x in _TIME), notes
 
 
 def _collapse_component(data: pd.DataFrame, query: StatisticsQuery) -> pd.DataFrame:
     if "component" not in data.columns:
         return data
     stated = query.groupby
-    if stated is False or (isinstance(stated, list) and "component" in stated):
+    if stated is False:
         return data
     keys = [c for c in data.columns if c not in ("component", VALUE)]
     if query.metric in _INTENSIVE:
@@ -90,7 +103,7 @@ def _collapse_component(data: pd.DataFrame, query: StatisticsQuery) -> pd.DataFr
         if many:
             msg = (
                 f"{query.metric} cannot be summed across components; "
-                "add component to groupby or filter components"
+                "filter components down to one, or set groupby=false"
             )
             raise ChartRenderError(msg)
     if not keys:

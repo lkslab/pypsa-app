@@ -119,7 +119,7 @@ def test_snapshot_time_on_x(stats_fixtures: FixtureStore) -> None:
     assert spec["option"]["xAxis"]["type"] == "time"
 
 
-def test_three_dimensions_refused_naming_the_leftover(
+def test_three_multi_valued_dimensions_refused_naming_the_leftover(
     stats_fixtures: FixtureStore,
 ) -> None:
     with pytest.raises(ChartRenderError, match="network") as raised:
@@ -153,7 +153,7 @@ def test_component_collapses_on_additive_metrics() -> None:
             "value": [1.0, 2.0],
         }
     )
-    data, enc = assign_encoding(*synthetic(frame, groupby=["carrier"]))
+    data, enc, _ = assign_encoding(*synthetic(frame, groupby=["carrier"]))
     assert list(data["value"]) == [3.0]
     assert enc.x == "carrier"
     assert enc.series is None
@@ -163,11 +163,11 @@ def test_component_kept_when_grouped() -> None:
     frame = pd.DataFrame(
         {
             "component": ["Generator", "Link"],
-            "carrier": ["gas", "gas"],
+            "carrier": ["gas", "wind"],
             "value": [1.0, 2.0],
         }
     )
-    data, enc = assign_encoding(*synthetic(frame, groupby=False))
+    data, enc, _ = assign_encoding(*synthetic(frame, groupby=False))
     assert len(data) == 2
     assert (enc.x, enc.series) == ("component", "carrier")
 
@@ -180,12 +180,12 @@ def test_capacity_factor_refuses_component_sum() -> None:
             "value": [0.5, 0.2],
         }
     )
-    with pytest.raises(
-        ChartRenderError, match="add component to groupby or filter components"
-    ):
+    with pytest.raises(ChartRenderError, match="set groupby=false") as raised:
         assign_encoding(
             *synthetic(frame, metric="capacity_factor", groupby=["carrier"])
         )
+    assert "filter components down to one" in raised.value.detail
+    assert "add component" not in raised.value.detail
 
 
 def test_capacity_factor_single_component_is_fine() -> None:
@@ -196,10 +196,36 @@ def test_capacity_factor_single_component_is_fine() -> None:
             "value": [0.5, 0.2],
         }
     )
-    data, _ = assign_encoding(
+    data, _, _ = assign_encoding(
         *synthetic(frame, metric="capacity_factor", groupby=["carrier"])
     )
     assert len(data) == 2
+
+
+def test_single_valued_dimensions_do_not_count_and_become_notes() -> None:
+    frame = pd.DataFrame(
+        {
+            "network": ["a", "a", "b", "b"],
+            "snapshot": pd.to_datetime(["2025-01-01", "2025-01-02"] * 2),
+            "bus_carrier": ["AC"] * 4,
+            "value": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    data, enc, notes = assign_encoding(*synthetic(frame, groupby=["bus_carrier"]))
+    assert (enc.x, enc.series, enc.time) == ("snapshot", "network", True)
+    assert "bus_carrier" not in data.columns
+    assert notes == ["bus_carrier: AC"]
+
+
+def test_all_single_valued_frame_keeps_an_x() -> None:
+    frame = pd.DataFrame(
+        {"carrier": ["gas"], "bus": ["b0"], "value": [1.0]},
+    )
+    data, enc, notes = assign_encoding(*synthetic(frame, groupby=["carrier", "bus"]))
+    assert enc.x == "bus"
+    assert enc.series is None
+    assert "bus" in data.columns
+    assert notes == ["carrier: gas"]
 
 
 def test_empty_frame_refused() -> None:
@@ -221,7 +247,7 @@ def test_too_many_series_refused_naming_dimension() -> None:
         assign_encoding(*synthetic(frame, groupby=["carrier", "bus"]))
 
 
-def test_salt_unchanged_by_param_order(stats_fixtures: FixtureStore) -> None:
+def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> None:
     one = {"metric": "installed_capacity", "groupby": ["carrier"], "kind": "bar"}
     two = dict(reversed(list(one.items())))
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
@@ -304,4 +330,5 @@ def test_old_marginal_price_kind(stats_fixtures: FixtureStore) -> None:
             "kind": "line",
         },
     )
-    assert spec["encoding"] == {"x": "step", "series": "bus_carrier", "time": True}
+    assert spec["encoding"] == {"x": "step", "series": None, "time": True}
+    assert spec["notes"] == ["bus_carrier: AC"]

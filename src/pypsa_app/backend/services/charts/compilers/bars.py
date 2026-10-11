@@ -23,13 +23,12 @@ from pypsa_app.backend.services.charts.compilers.frames import (
     x_dimension,
     x_labels,
 )
+from pypsa_app.backend.services.charts.spec import DEFAULT_HEIGHT
 
 if TYPE_CHECKING:
     import pandas as pd
 
     from pypsa_app.backend.services.charts.spec import Encoding
-
-DEFAULT_HEIGHT = 360
 
 
 def bars(

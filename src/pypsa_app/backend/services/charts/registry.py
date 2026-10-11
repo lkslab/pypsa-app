@@ -90,9 +90,6 @@ def render_recipe(
             f"network(s), got {len(network_ids)}"
         )
         raise ChartRenderError(msg)
-    if len(records) != len(network_ids):
-        msg = "records must be aligned with network_ids"
-        raise ChartRenderError(msg)
     return chosen.render(validated, records, network_ids)
 
 

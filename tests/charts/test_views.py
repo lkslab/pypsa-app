@@ -5,17 +5,10 @@ from __future__ import annotations
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
-import pandas as pd
 import pytest
 
-from pypsa_app.backend.services.charts.compilers.duration import duration
-from pypsa_app.backend.services.charts.encoding import assign_encoding
 from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
 from pypsa_app.backend.services.charts.spec import ChartRenderError
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsFrame,
-    StatisticsQuery,
-)
 
 if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore
@@ -58,30 +51,25 @@ def test_duration_monotone_non_increasing_on_percent_grid(
     assert len({tuple(x for x, _ in s["data"]) for s in series}) == 1
 
 
-def test_duration_multi_network_gives_per_network_series() -> None:
-    # Any real statistic keeps one categorical column beside network and time,
-    # which the encoding refuses, so the frame is synthetic.
-    snapshots = pd.date_range("2025-01-01", periods=6, freq="h")
-    frame = pd.DataFrame(
-        {
-            "network": ["a"] * 6 + ["b"] * 4,
-            "snapshot": list(snapshots) + list(snapshots[:4]),
-            "value": [3.0, 1, 2, 5, 4, 0, 7, 9, 8, 6],
-        }
+def test_duration_multi_network_gives_per_network_series(
+    stats_fixtures: FixtureStore,
+) -> None:
+    # network + snapshot + a retained single-valued bus_carrier: refused
+    # before single-valued dimensions stopped counting against the slots.
+    spec = render(
+        stats_fixtures,
+        "comparison",
+        "duration_curve",
+        {**BALANCE, "groupby": ["bus_carrier"]},
     )
-    result = StatisticsFrame(frame=frame, unit="MW", dimensions=("network", "snapshot"))
-    query = StatisticsQuery(
-        metric="energy_balance", networks=["a", "b"], groupby_time="none"
-    )
-    data, enc = assign_encoding(result, query)
-    assert (enc.x, enc.series) == ("snapshot", "network")
-    series = duration(data, enc, "MW").option["series"]
-    assert [s["name"] for s in series] == ["a", "b"]
+    series = spec["option"]["series"]
+    assert len(series) == 2
     assert [s["colorKey"]["dimension"] for s in series] == ["network", "network"]
-    # Different lengths land on the same grid, still descending.
-    assert series[0]["data"][0] == [0, 5.0]
-    assert series[1]["data"][0] == [0, 9.0]
-    assert [x for x, _ in series[0]["data"]] == [x for x, _ in series[1]["data"]]
+    assert spec["encoding"] == {"x": "snapshot", "series": "network", "time": True}
+    assert "bus_carrier: AC" in spec["notes"]
+    for s in series:
+        ys = [y for _, y in s["data"]]
+        assert all(a >= b for a, b in pairwise(ys))
 
 
 def test_heatmap_cell_count_is_steps_times_members(
