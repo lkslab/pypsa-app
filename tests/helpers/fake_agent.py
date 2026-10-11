@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 from agent_contract.schemas import (
     CellRunJob,
@@ -245,10 +246,6 @@ class FakeCellAgent:
 
     async def _accept(self, job: CellRunJob) -> Any:
         if self.start_status != httpx.codes.ACCEPTED:
-            from fastapi.responses import (
-                JSONResponse,
-            )
-
             return JSONResponse(
                 status_code=self.start_status, content={"detail": self.start_detail}
             )

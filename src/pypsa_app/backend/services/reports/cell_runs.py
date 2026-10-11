@@ -7,7 +7,7 @@ import hashlib
 import logging
 import re
 import uuid
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import delete, select, update
@@ -241,7 +241,10 @@ def load_outputs(db: Session, report: Report) -> ReportOutputs:
     row = db.scalars(
         select(ReportCellRun)
         .where(ReportCellRun.report_id == report.id)
-        .order_by(ReportCellRun.created_at.desc())
+        .order_by(
+            (ReportCellRun.status == ReportRunStatus.RUNNING).desc(),
+            ReportCellRun.created_at.desc(),
+        )
         .limit(1)
     ).first()
     data = read_report_outputs(report.project, report.id)
@@ -260,6 +263,25 @@ def _guarded_stop(db: Session, report_id: uuid.UUID) -> None:
     )
 
 
+def fence_report(db: Session, report_id: uuid.UUID) -> bool:
+    """Take the report row's write lock, False when the report is gone.
+
+    Every writer of a report's run rows takes this first, so their lock order
+    (report, then run rows) is one and the same. `updated_at` is pinned: it is
+    the editor's save token, not run state.
+    """
+    return bool(
+        cast(
+            "CursorResult[Any]",
+            db.execute(
+                update(Report)
+                .where(Report.id == report_id)
+                .values(updated_at=Report.updated_at)
+            ),
+        ).rowcount
+    )
+
+
 # ── entry points ─────────────────────────────────────────────────────────────
 def _begin_run(
     report_id: uuid.UUID,
@@ -273,16 +295,7 @@ def _begin_run(
     The guarded write on the report row is the fence, so starts on one report serialise.
     """
     with new_session() as db:
-        locked = cast(
-            "CursorResult[Any]",
-            db.execute(
-                update(Report)
-                .where(Report.id == report_id)
-                # Pinned: `updated_at` is the editor's save token, not run state.
-                .values(updated_at=Report.updated_at)
-            ),
-        ).rowcount
-        report = db.get(Report, report_id) if locked else None
+        report = db.get(Report, report_id) if fence_report(db, report_id) else None
         if report is None:
             db.rollback()
             raise ReportGoneError
@@ -315,6 +328,8 @@ def _begin_run(
             status=ReportRunStatus.RUNNING,
             total=total,
             heartbeat_at=db_now(),
+            # The db clock, like the reaper's comparisons and the hand-over order.
+            created_at=db_now(),
         )
         db.add(row)
         try:
@@ -399,6 +414,7 @@ async def start_run(
         push_url=push_url,
         token=token,
         timeout=settings.report_run_job_timeout,
+        ordered_at=run.started.replace(tzinfo=UTC).timestamp(),
         run=request,
     )
     try:
@@ -420,6 +436,7 @@ def clear_outputs(db: Session, report: Report) -> None:
     """Stop any running run, delete every run row, then delete the sidecar."""
     project = report.project
     report_id = report.id
+    fence_report(db, report_id)
     _guarded_stop(db, report_id)
     db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
     db.commit()
@@ -473,6 +490,7 @@ __all__ = [
     "ReportRunRangeError",
     "clear_outputs",
     "extract_cells",
+    "fence_report",
     "load_outputs",
     "reap_stale_report_runs",
     "start_run",

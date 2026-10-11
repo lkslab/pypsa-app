@@ -219,6 +219,22 @@ def test_a_long_end_detail_is_truncated_to_the_reason_column(
     assert row.reason == "x" * 500
 
 
+def test_a_non_string_outcome_settles_error(app: FastAPI, run: _Run) -> None:
+    _push(app, run, _ev(1, "end", outcome=["done"], detail="boom"))
+
+    row = run.row()
+    assert row.status == ReportRunStatus.ERROR
+    assert row.reason == "boom"
+
+
+def test_a_non_string_detail_leaves_no_reason(app: FastAPI, run: _Run) -> None:
+    _push(app, run, _ev(1, "end", outcome="done", detail={"x": 1}))
+
+    row = run.row()
+    assert row.status == ReportRunStatus.DONE
+    assert row.reason is None
+
+
 def test_events_after_an_end_in_one_batch_are_not_folded(
     app: FastAPI, run: _Run
 ) -> None:

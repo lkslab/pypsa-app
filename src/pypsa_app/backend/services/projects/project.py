@@ -54,6 +54,7 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
 from pypsa_app.backend.services.networks.queries import delete_network_and_record
+from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.services.reports.report import report_network_ids
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.settings import settings
@@ -164,16 +165,20 @@ def _delete_project_contents_sync(
     for network in contents.networks:
         delete_network_and_record(network, db)
     for report in contents.reports:
+        fence_report(db, report.id)
+        # Explicitly: SQLite does not enforce the FK cascade.
+        db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report.id))
+        db.delete(report)
+    # Rows first: a push in flight then finds no row and cannot re-create the
+    # sidecar after the unlink below.
+    db.commit()
+    for report in contents.reports:
         # Even for a registered directory, whose own tree `delete_project_dir`
         # never touches: a report's file (and its run sidecar) live in the
         # app-owned `.pypsa-app/` regardless, and would otherwise outlive its
         # row.
         delete_report_file(project, report.id)
         delete_report_outputs(project, report.id)
-        # Explicitly: SQLite does not enforce the FK cascade.
-        db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report.id))
-        db.delete(report)
-    db.commit()
     for session in contents.sessions:
         delete_agent_session(session, db)
     for run in contents.runs:

@@ -178,7 +178,10 @@ async def post_turn(
 async def post_cell_run(
     job: CellRunJob, request: Request
 ) -> dict[str, bool] | JSONResponse:
-    """Accept one report cell run, replacing any live run of the same report."""
+    """Accept one report cell run, replacing any live run of the same report.
+
+    A live run started later wins: this one is dropped (`accepted` False).
+    """
     jobs: Jobs = request.app.state.jobs
     if jobs.draining:
         return JSONResponse(
@@ -192,8 +195,12 @@ async def post_cell_run(
         )
     executor = runtime.executor_for(job.run.user_id)
     sink = request.app.state.sink_factory(job.push_url, job.token)
-    jobs.replace(f"report:{job.report_id}", run_cell_job(job, executor, sink))
-    return {"accepted": True}
+    accepted = jobs.replace(
+        f"report:{job.report_id}",
+        run_cell_job(job, executor, sink),
+        order=job.ordered_at,
+    )
+    return {"accepted": accepted}
 
 
 @router.post("/figures/run", response_model=None)

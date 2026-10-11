@@ -5,6 +5,7 @@ The app mints one per agent job and the agent sends it as a Bearer token. The
 the one kind it admits.
 """
 
+from datetime import UTC, datetime
 from typing import Literal, NamedTuple, get_args
 from uuid import UUID
 
@@ -43,7 +44,7 @@ def mint_scoped_credential(
     project_id: UUID,
     job_id: UUID,
     *,
-    kind: CredentialKind = "turn",
+    kind: CredentialKind,
 ) -> str:
     return _serializer().dumps(
         {
@@ -66,11 +67,12 @@ def verify_scoped_credential(token: str) -> ScopedCredential | None:
     if not settings.agent_service_secret:
         return None
     try:
-        data = _serializer().loads(token)
+        data, issued_at = _serializer().loads(token, return_timestamp=True)
         kind = data["kind"]
         if kind not in get_args(CredentialKind):
             return None
-        _serializer().loads(token, max_age=_max_age(kind))
+        if (datetime.now(UTC) - issued_at).total_seconds() > _max_age(kind):
+            return None
         return ScopedCredential(
             UUID(data["user_id"]),
             UUID(data["project_id"]),

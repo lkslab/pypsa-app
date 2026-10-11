@@ -17,6 +17,8 @@ from pypsa_app.backend.services.agent.errors import AgentServiceError
 from runner.percall.figure_run import FigureRunRequest, FigureRunResult
 
 _TIMEOUT = httpx.Timeout(10.0, read=None)
+# The 202 hand-over returns at once, so every phase stays bounded.
+_HANDOVER_TIMEOUT = httpx.Timeout(10.0)
 
 
 class ExecutionHostError(DomainError):
@@ -26,9 +28,9 @@ class ExecutionHostError(DomainError):
         super().__init__(detail, status_code=status_code)
 
 
-def _client() -> httpx.AsyncClient:
+def _client(timeout: httpx.Timeout = _TIMEOUT) -> httpx.AsyncClient:
     try:
-        return endpoint.agent_client(_TIMEOUT)
+        return endpoint.agent_client(timeout)
     except AgentServiceError as e:
         raise ExecutionHostError(e.status_code, "Execution host is unreachable") from e
 
@@ -68,7 +70,7 @@ async def run_figure_script(request: FigureRunRequest) -> FigureRunResult:
 async def start_cell_run(job: CellRunJob) -> None:
     """Hand one report cell run to the execution host."""
     try:
-        async with _client() as http_client:
+        async with _client(_HANDOVER_TIMEOUT) as http_client:
             response = await http_client.post(
                 "/cell-runs", json=job.model_dump(mode="json")
             )

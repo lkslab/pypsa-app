@@ -28,6 +28,7 @@ def _body(
     report_id: str = "rep1",
     run_id: str = "r1",
     timeout: float = 30.0,
+    ordered_at: float = 1.0,
 ) -> dict[str, Any]:
     exec_config = ExecConfig(
         python=sys.executable,
@@ -43,6 +44,7 @@ def _body(
         "push_url": f"http://api/api/v1/reports/{report_id}/runs/{run_id}/push",
         "token": "tok",
         "timeout": timeout,
+        "ordered_at": ordered_at,
         "run": {
             "user_id": "u1",
             "cells": [
@@ -156,9 +158,70 @@ async def test_a_second_post_for_the_same_report_replaces_the_first(
         await client.post("/cell-runs", json=_body(tmp_path, ["second"], run_id="r2"))
         await _wait_for(lambda: second.final is not None)
 
-    assert closed == ["first", "second"]
+    assert sorted(closed) == ["first", "second"]
     assert second.final == "complete"
     assert first.final is None
+
+
+async def test_a_replace_with_an_older_order_is_refused_and_the_live_job_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def fake_run_cells(
+        executor: object, *, cells: list[Any], **kwargs: Any
+    ) -> AsyncIterator[dict[str, Any]]:
+        yield {"event": "started", "index": 0, "hash": "h"}
+        await asyncio.sleep(0.5)
+        yield {"event": "end", "outcome": "done", "detail": None}
+
+    monkeypatch.setattr(cell_jobs_module, "run_cells", fake_run_cells)
+    live, stale = FakeSink(), FakeSink()
+    app, client = _served({"r2": live, "r1": stale})
+    async with app.router.lifespan_context(app):
+        await client.post(
+            "/cell-runs", json=_body(tmp_path, ["b"], run_id="r2", ordered_at=2.0)
+        )
+        await _wait_for(lambda: bool(live.events))
+        late = await client.post(
+            "/cell-runs", json=_body(tmp_path, ["a"], run_id="r1", ordered_at=1.0)
+        )
+        assert late.json() == {"accepted": False}
+        await _wait_for(lambda: live.final is not None)
+
+    assert live.final == "complete"
+    assert stale.events == []
+    assert stale.final is None
+
+
+async def test_a_replaced_job_pushes_nothing_while_its_child_tears_down(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def fake_run_cells(
+        executor: object, *, cells: list[Any], **kwargs: Any
+    ) -> AsyncIterator[dict[str, Any]]:
+        yield {"event": "started", "index": 0, "hash": "h"}
+        try:
+            await asyncio.sleep(60)
+        finally:
+            raise ExecutorError(500, "teardown failed")
+        yield {}  # pragma: no cover
+
+    monkeypatch.setattr(cell_jobs_module, "run_cells", fake_run_cells)
+    first, second = FakeSink(), FakeSink()
+    app, client = _served({"r1": first, "r2": second})
+    async with app.router.lifespan_context(app):
+        await client.post(
+            "/cell-runs", json=_body(tmp_path, ["x"], run_id="r1", ordered_at=1.0)
+        )
+        await _wait_for(lambda: bool(first.events))
+        seen = len(first.events)
+        await client.post(
+            "/cell-runs", json=_body(tmp_path, ["x"], run_id="r2", ordered_at=2.0)
+        )
+        await _wait_for(lambda: bool(second.events))
+        await asyncio.sleep(0.1)
+
+    assert first.final is None
+    assert [e for e in first.events[seen:] if e[1] == "end"] == []
 
 
 async def test_runs_of_different_reports_run_side_by_side(

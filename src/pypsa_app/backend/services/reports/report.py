@@ -32,6 +32,7 @@ from pypsa_app.backend.services.figures.bundles import (
     parse_figure_directives,
     read_bundle_metas,
 )
+from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.refs import parse_entity_ref_offsets
 
@@ -312,6 +313,7 @@ def delete_report(db: Session, report: Report) -> None:
     """
     project = report.project
     report_id = report.id
+    fence_report(db, report_id)
     # Explicitly: SQLite does not enforce the FK cascade.
     db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
     db.delete(report)

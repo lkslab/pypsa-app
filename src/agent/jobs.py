@@ -86,9 +86,16 @@ async def wait_for_child(child: asyncio.Task[None], pusher: Pusher) -> Wait:
             return "gone"
         if pusher.cancelled.is_set() and not child.done():
             child.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await child
+            # gather, not a bare await: it still raises when this task itself
+            # is cancelled meanwhile, where suppressing would swallow that.
+            await asyncio.gather(child, return_exceptions=True)
             return "cancelled"
+    except asyncio.CancelledError:
+        # The job itself was cancelled (replaced or drained): stop pushing
+        # before the child's teardown, which must not speak for the old run.
+        await pusher.aclose()
+        raise
+    else:
         return "finished"
     finally:
         for task in (child, *stoppers):
@@ -147,6 +154,9 @@ class Jobs:
 
     def __init__(self) -> None:
         self._jobs: dict[str, asyncio.Task[None]] = {}
+        self._orders: dict[str, float] = {}
+        # Cancelled jobs still tearing down, so drain can wait for them.
+        self._retiring: set[asyncio.Task[None]] = set()
         self.draining = False
 
     def __contains__(self, key: object) -> bool:
@@ -160,27 +170,46 @@ class Jobs:
         self._launch(key, job)
         return True
 
-    def replace(self, key: str, job: Coroutine[Any, Any, None]) -> None:
-        """Cancel the job under `key` without awaiting it, then launch `job`."""
+    def replace(
+        self, key: str, job: Coroutine[Any, Any, None], *, order: float
+    ) -> bool:
+        """Cancel the job under `key` without awaiting it, then launch `job`.
+
+        A live job with a newer `order` stays, and `job` is discarded (False):
+        the incoming one was superseded while its hand-over was in flight.
+        """
         old = self._jobs.get(key)
         if old is not None:
+            if self._orders.get(key, order) > order:
+                job.close()
+                return False
             old.cancel()
-        self._launch(key, job)
+            self._retiring.add(old)
+            old.add_done_callback(self._retiring.discard)
+        self._launch(key, job, order)
+        return True
 
-    def _launch(self, key: str, job: Coroutine[Any, Any, None]) -> None:
+    def _launch(
+        self, key: str, job: Coroutine[Any, Any, None], order: float | None = None
+    ) -> None:
         task = asyncio.create_task(job)
         self._jobs[key] = task
+        if order is None:
+            self._orders.pop(key, None)
+        else:
+            self._orders[key] = order
 
         def _forget(done: asyncio.Task[None]) -> None:
             if self._jobs.get(key) is done:
                 del self._jobs[key]
+                self._orders.pop(key, None)
 
         task.add_done_callback(_forget)
 
     async def drain(self, grace: float) -> None:
         """Stop accepting jobs, wait up to `grace` seconds, then cancel the rest."""
         self.draining = True
-        tasks = list(self._jobs.values())
+        tasks = [*self._jobs.values(), *self._retiring]
         if not tasks:
             return
         _done, pending = await asyncio.wait(tasks, timeout=grace)

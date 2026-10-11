@@ -111,9 +111,9 @@ def ingest_report_push(
 
         cells: dict[int, dict[str, Any]] = {}
         for event in (e for e in batch.events if e.seq > acked):
-            data = event.data
             if row.status != ReportRunStatus.RUNNING:
                 break
+            data = event.data
             raw_index = data.get("index")
             index = (
                 raw_index

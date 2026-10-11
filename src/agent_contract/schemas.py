@@ -168,6 +168,9 @@ class CellRunJob(BaseModel):
     token: str
     # The api's `report_run_job_timeout`, which the agent's job enforces.
     timeout: float
+    # The run row's created_at (db clock) as a timestamp: the agent keeps the
+    # newest of two hand-overs for one report, whatever order they arrive in.
+    ordered_at: float
     run: CellRunRequest
 
 

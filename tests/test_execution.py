@@ -241,6 +241,7 @@ def _cell_job(tmp_path: Path, codes: list[str] | None = None) -> CellRunJob:
         push_url="http://api/api/v1/reports/rep1/runs/r1/push",
         token="tok",
         timeout=30,
+        ordered_at=1.0,
         run=_cells_request(tmp_path, codes or ["1"]),
     )
 

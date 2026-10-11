@@ -92,7 +92,7 @@ def _poll_outputs(
 def test_a_stopped_run_frees_the_agent_for_a_fresh_run(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
-    """A stop made on the api reaches the agent through its next push ack."""
+    """A stop settles the row, and a fresh run can start on the report right after."""
     created = api.post(
         "/api/v1/reports/",
         json={

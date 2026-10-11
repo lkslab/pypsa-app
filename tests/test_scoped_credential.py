@@ -43,7 +43,9 @@ def _secret(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_roundtrip() -> None:
     user_id, project_id, job_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    data = verify_scoped_credential(mint_scoped_credential(user_id, project_id, job_id))
+    data = verify_scoped_credential(
+        mint_scoped_credential(user_id, project_id, job_id, kind="turn")
+    )
     assert data is not None
     assert (data.user_id, data.project_id, data.job_id, data.kind) == (
         user_id,
@@ -77,7 +79,7 @@ def test_report_run_token_expires_at_its_own_lifetime(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ids = (uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
-    turn = mint_scoped_credential(*ids)
+    turn = mint_scoped_credential(*ids, kind="turn")
     run = mint_scoped_credential(*ids, kind="report_run")
     s = settings_module.settings
     monkeypatch.setattr(s, "agent_turn_timeout", -61)
@@ -90,18 +92,24 @@ def test_report_run_token_expires_at_its_own_lifetime(
 
 
 def test_tampered_credential_rejected() -> None:
-    token = mint_scoped_credential(uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
+    token = mint_scoped_credential(
+        uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), kind="turn"
+    )
     assert verify_scoped_credential(token[:-2] + "xx") is None
 
 
 def test_expired_credential_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    token = mint_scoped_credential(uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
+    token = mint_scoped_credential(
+        uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), kind="turn"
+    )
     monkeypatch.setattr(settings_module.settings, "agent_turn_timeout", -61)
     assert verify_scoped_credential(token) is None
 
 
 def test_wrong_secret_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    token = mint_scoped_credential(uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
+    token = mint_scoped_credential(
+        uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), kind="turn"
+    )
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", "other")
     assert verify_scoped_credential(token) is None
 

@@ -511,7 +511,7 @@ def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -
     turn = session.messages[0]
 
     stranger = add_user(db)
-    forged_token = mint_scoped_credential(stranger.id, project.id, turn.id)
+    forged_token = mint_scoped_credential(stranger.id, project.id, turn.id, kind="turn")
 
     r = _get(agent_client, forged_token, "specs.yaml")
 
