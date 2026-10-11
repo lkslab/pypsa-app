@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ValidationError
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.charts.recipes import statistics
+from pypsa_app.backend.services.charts.recipes import statistics, views
 from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
 
 if TYPE_CHECKING:
@@ -19,7 +19,11 @@ if TYPE_CHECKING:
 # The registry order. Each recipe task appends its module's `RECIPE` here, in
 # the order duration_curve, heatmap, attribute, sankey, cost_treemap,
 # capacity_map, conversion_graph.
-_BUILTIN: tuple[Recipe, ...] = (statistics.RECIPE,)
+_BUILTIN: tuple[Recipe, ...] = (
+    statistics.RECIPE,
+    views.DURATION_CURVE,
+    views.HEATMAP,
+)
 
 RECIPES: dict[str, Recipe] = {recipe.name: recipe for recipe in _BUILTIN}
 
