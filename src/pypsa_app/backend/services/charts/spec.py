@@ -10,7 +10,7 @@ from pypsa_app.backend.errors import DomainError
 
 # The render cache key carries this. Bump it whenever any compiler or recipe
 # changes its output, so cached renders from the old engine are never served.
-ENGINE_SALT = "1"
+ENGINE_SALT = "2"
 
 # A chart is drawn between these heights, in pixels.
 MIN_HEIGHT = 240

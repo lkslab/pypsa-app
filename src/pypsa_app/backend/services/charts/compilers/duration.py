@@ -65,7 +65,7 @@ def duration(frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
             }
         )
     option: dict[str, Any] = {
-        "grid": grid(horizontal=False),
+        "grid": grid(horizontal=False, x_title=True),
         "xAxis": {
             "type": "value",
             "min": 0,

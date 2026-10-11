@@ -11,7 +11,7 @@ from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 NODE_GAP = 10
 NODE_WIDTH = 14
-MARGIN = 12
+MARGIN = 28
 _BASE_HEIGHT = 300
 _PER_NODE = 12
 _FREE_NODES = 10
@@ -140,7 +140,7 @@ def sankey(
             {
                 "type": "sankey",
                 "left": MARGIN,
-                "right": 120,
+                "right": 140,
                 "top": MARGIN,
                 "bottom": MARGIN,
                 "nodeAlign": "justify",

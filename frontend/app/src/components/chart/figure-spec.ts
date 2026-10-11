@@ -4,6 +4,7 @@
  * so the headless gallery renderer imports it.
  */
 import type { ECharts, EChartsOption } from "echarts"
+import { inkOn } from "@/lib/registry/colour"
 import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout"
 
 export interface FigureSpec {
@@ -28,6 +29,9 @@ export interface ChartTheme {
   muted: string
   grid: string
   axis: string
+  /** A map's land fill and its hairline border; the sea is the page ground. */
+  land: string
+  landBorder: string
 }
 
 export interface FigureStyle {
@@ -73,6 +77,8 @@ interface StyledItem {
   itemStyle?: { color?: unknown; [key: string]: unknown }
   /** A treemap sector's carriers. */
   children?: unknown
+  label?: { color?: unknown; [key: string]: unknown }
+  upperLabel?: { color?: unknown; [key: string]: unknown }
   [key: string]: unknown
 }
 
@@ -129,14 +135,32 @@ function hasOwnColor(series: SeriesEntry): boolean {
  * treemap leaves) that has none of its own. A treemap sector's `children`
  * are visited even when the sector header carries a colour of its own.
  */
-function colourItems(items: unknown, colorFor: FigureStyle["colorFor"]) {
+const LABEL_DARK = "#0b0b0b"
+const LABEL_LIGHT = "#ffffff"
+
+function colourItems(items: unknown, colorFor: FigureStyle["colorFor"], inkOnFill = false) {
   for (const item of asList<StyledItem>(items)) {
     if (!item || typeof item !== "object") continue
-    if (item.children !== undefined) colourItems(item.children, colorFor)
+    if (item.children !== undefined) colourItems(item.children, colorFor, inkOnFill)
     if (!item.name || item.itemStyle?.color !== undefined) continue
     const color = item.colorKey ? colorFor(item.colorKey.value, item.colorKey.dimension) : colorFor(item.name)
-    if (color) item.itemStyle = { ...item.itemStyle, color }
+    if (!color) continue
+    item.itemStyle = { ...item.itemStyle, color }
+    // Labels drawn on the fill (treemap cells and their group headers) take the ink that reads on it.
+    const ink = inkOnFill ? inkOn(color, LABEL_DARK, LABEL_LIGHT) : null
+    if (ink) {
+      const key = item.children !== undefined ? "upperLabel" : "label"
+      if (item[key]?.color === undefined) item[key] = { ...item[key], color: ink }
+    }
   }
+}
+
+/** A readable tick for any magnitude: exponent form where decimals would print noise or run long. */
+export function formatTick(value: number): string {
+  if (value === 0) return "0"
+  const abs = Math.abs(value)
+  if (abs < 1e-4 || abs >= 1e6) return value.toExponential(1).replace(/\.0e/, "e").replace("e+", "e")
+  return value.toLocaleString("en-US", { maximumFractionDigits: 4 })
 }
 
 /** Whether any data item (or a treemap child of one) names its own colorKey. */
@@ -390,10 +414,28 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
     axis.splitLine = split
   }
   for (const legend of asList<Styled>(option.legend)) tint(legend, "textStyle", theme.ink)
+  // Land is a step off the ground, not ECharts' mid-grey, and the border a hairline.
+  for (const geo of asList<Styled>(option.geo)) {
+    const item = (geo.itemStyle ?? {}) as Styled
+    if (item.areaColor === undefined) item.areaColor = theme.land
+    if (item.borderColor === undefined) item.borderColor = theme.landBorder
+    if (item.borderWidth === undefined) item.borderWidth = 0.5
+    geo.itemStyle = item
+  }
+  // A sankey names its nodes beside the bars, on the page ground.
+  for (const entry of asList<Styled>(option.series)) {
+    if (entry.type === "sankey") tint(entry, "label", theme.ink)
+  }
   for (const map of asList<Styled & { colorKey?: ColorKey }>(option.visualMap)) {
     const ramp = map.colorKey?.value === "diverging" ? theme.diverging : theme.sequential
     const inRange = (map.inRange ?? {}) as Styled
     if (inRange.color === undefined) map.inRange = { ...inRange, color: ramp }
+    // The colourbar reads the controller's range, which falls back to inRange: pin it to the same ramp as the cells.
+    const controller = (map.controller ?? {}) as Styled
+    const controllerRange = (controller.inRange ?? {}) as Styled
+    if (controllerRange.color === undefined) {
+      map.controller = { ...controller, inRange: { ...controllerRange, color: (map.inRange as Styled).color } }
+    }
     tint(map, "textStyle", theme.muted)
   }
 }
@@ -439,7 +481,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       entry.colorBy === "data" ||
       itemsCarryColorKey(entry.data)
     if (perItem) {
-      colourItems(entry.data, colorFor)
+      colourItems(entry.data, colorFor, entry.type === "treemap")
     } else if (entry.name && !hasOwnColor(entry)) {
       const color = entry.colorKey ? colorFor(entry.colorKey.value, entry.colorKey.dimension) : colorFor(entry.name)
       if (color) {
@@ -485,6 +527,9 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     return ids?.length ? ids.map(nameFor).join(", ") : ""
   }
   for (const axis of axes) {
+    if ((axis.type === "value" || axis.type === "log") && axis.axisLabel?.formatter === undefined) {
+      axis.axisLabel = { ...axis.axisLabel, formatter: (value: number) => formatTick(value) }
+    }
     if (axis.type === "category" && axis.axisLabel?.formatter === undefined) {
       const label = axis.axisLabel as { width?: unknown; fontSize?: unknown } | undefined
       const width = typeof label?.width === "number" ? label.width : undefined

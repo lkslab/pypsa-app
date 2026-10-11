@@ -11,9 +11,12 @@ from pypsa_app.backend.services.charts.spec import MAX_HEIGHT, MIN_HEIGHT
 HORIZONTAL_ABOVE = 6
 LONG_LABEL = 18
 BAR_MAX_WIDTH = 40
-# `containLabel` reserves room for tick labels, not for a value axis' name
-# running along it, so a chart with a vertical value axis gets this margin.
+# `containLabel` reserves room for tick labels, not for an axis title below
+# them, so a chart that titles its bottom axis gets this margin.
 AXIS_NAME_MARGIN = 44
+# A vertical value axis names its unit horizontally above the axis, clear of
+# the tick labels, so the grid keeps this much room over the plot for it.
+UNIT_BAND = 36
 TOTAL = "total"
 
 _AXIS_LABEL: dict[str, Any] = {"hideOverlap": True}
@@ -60,22 +63,40 @@ def goes_horizontal(categories: list[str]) -> bool:
     )
 
 
-def grid(*, horizontal: bool) -> dict[str, Any]:
-    """The grid, with room for the value axis' name on the side it runs along."""
-    if horizontal:
-        return {**_GRID, "bottom": AXIS_NAME_MARGIN}
-    return {**_GRID, "left": AXIS_NAME_MARGIN}
+def grid(*, horizontal: bool, x_title: bool = False) -> dict[str, Any]:
+    """The grid, with room for the value axis' unit.
+
+    A horizontal value axis titles itself below the plot; a vertical one puts
+    its unit above. `x_title` also reserves the bottom title band for a
+    chart whose x axis carries a title of its own.
+    """
+    if horizontal or x_title:
+        out = {**_GRID, "bottom": AXIS_NAME_MARGIN}
+    else:
+        out = dict(_GRID)
+    if not horizontal:
+        out["top"] = UNIT_BAND
+    return out
 
 
 def value_axis(unit: str | None, *, horizontal: bool = False) -> dict[str, Any]:
-    """A value axis with the unit along its middle."""
-    return {
+    """A value axis; the unit sits below a horizontal one, above a vertical one.
+
+    Above, left-aligned at the axis line, it can never paint over the widest
+    tick label the way a rotated title along the axis did.
+    """
+    axis: dict[str, Any] = {
         "type": "value",
         "name": unit or "",
-        "nameLocation": "middle",
-        "nameGap": 26 if horizontal else 40,
         "splitLine": {"lineStyle": {"opacity": 0.4}},
     }
+    if horizontal:
+        axis.update({"nameLocation": "middle", "nameGap": 26})
+    else:
+        axis.update(
+            {"nameLocation": "end", "nameGap": 12, "nameTextStyle": {"align": "left"}}
+        )
+    return axis
 
 
 def category_axis(categories: list[str], *, horizontal: bool) -> dict[str, Any]:

@@ -253,7 +253,7 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "1"
+    assert ENGINE_SALT == "2"
 
 
 def test_registry_lists_statistics_and_refuses_unknown() -> None:

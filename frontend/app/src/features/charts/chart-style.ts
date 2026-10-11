@@ -3,6 +3,7 @@ import type { FigureStyle } from "@/components/chart"
 import type { ChartResponse } from "@/lib/api/client"
 import { hashColor } from "@/lib/registry/carriers"
 import { CARRIER_TOKENS, chartTheme } from "@/lib/registry/chart-tokens"
+import { liftForDark } from "@/lib/registry/colour"
 
 /** The dimensions whose values are carrier ids. */
 const CARRIER_DIMENSIONS = new Set(["carrier", "bus_carrier"])
@@ -15,9 +16,36 @@ function validColor(color: string | null | undefined): color is string {
 
 const hex = (id: string) => id.replaceAll("-", "").toLowerCase()
 
+const CARRIER_SUFFIX = "-Carrier"
+
 /** An id and, when it ends in `-Carrier`, the id without it. */
 function candidates(id: string): string[] {
-  return id.endsWith("-Carrier") ? [id, id.slice(0, -"-Carrier".length)] : [id]
+  return id.endsWith(CARRIER_SUFFIX) ? [id, id.slice(0, -CARRIER_SUFFIX.length)] : [id]
+}
+
+/** Display names that records and datasets use, keyed lowercase, to the PyPSA-Eur ids the tokens carry. */
+const ALIASES: Record<string, string> = {
+  "wind onshore": "onwind",
+  "wind offshore": "offwind-ac",
+  "hard coal": "coal",
+  "brown coal": "lignite",
+  "pumped hydro": "PHS",
+  "run of river": "ror",
+  "run-of-river": "ror",
+  "storage hydro": "hydro",
+  "natural gas": "gas",
+  "solar pv": "solar",
+}
+
+const TOKENS_LOWER = new Map(Object.entries(CARRIER_TOKENS).map(([id, token]) => [id.toLowerCase(), token]))
+
+/** The token for an id: exact, then case-insensitive, then through the alias map. */
+function tokenFor(id: string) {
+  const exact = CARRIER_TOKENS[id]
+  if (exact) return exact
+  const lower = id.toLowerCase()
+  const alias = ALIASES[lower]
+  return TOKENS_LOWER.get(lower) ?? (alias ? CARRIER_TOKENS[alias] : undefined)
 }
 
 export function chartStyle(chart: Pick<ChartResponse, "networks" | "spec">, isDark: boolean): FigureStyle {
@@ -41,23 +69,26 @@ export function chartStyle(chart: Pick<ChartResponse, "networks" | "spec">, isDa
     return index < 0 ? undefined : palette[index % palette.length]
   }
 
-  const carrierColor = (id: string) => {
+  // One lookup for every carrier-shaped colorKey, so a carrier is one colour in every chart.
+  const resolveColor = (id: string) => {
     for (const candidate of candidates(id)) {
-      const token = CARRIER_TOKENS[candidate]?.color
+      const token = tokenFor(candidate)?.color
       if (token) return token
       const record = records[candidate]?.color
       if (validColor(record)) return record
     }
-    return hashColor(id)
+    return hashColor(candidates(id).at(-1)!)
   }
+  // A very dark carrier colour (navy demand) vanishes on the dark ground.
+  const carrierColor = (id: string) => (isDark ? liftForDark(resolveColor(id)) : resolveColor(id))
   const carrierName = (id: string) => {
     for (const candidate of candidates(id)) {
-      const token = CARRIER_TOKENS[candidate]?.niceName
+      const token = tokenFor(candidate)?.niceName
       if (token) return token
       const record = records[candidate]?.nice_name
       if (record) return record
     }
-    return id
+    return candidates(id).at(-1)!
   }
 
   return {

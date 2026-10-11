@@ -39,6 +39,25 @@ def _uncoloured(series: dict[str, Any], path: str) -> list[str]:
     return missing
 
 
+def _all_zero(series: list[dict[str, Any]]) -> bool:
+    """Whether every numeric value a line or bar series plots is zero.
+
+    Only cartesian series are inspected; a frame the engine refuses as empty
+    never gets here, but an all-zero one would draw a flat, empty chart.
+    """
+    values: list[float] = []
+    for s in series:
+        if s.get("type") not in {"line", "bar"}:
+            return False
+        for point in s.get("data", []):
+            cell = point[-1] if isinstance(point, list) else point
+            if isinstance(cell, dict):
+                cell = cell.get("value")
+            if isinstance(cell, (int, float)):
+                values.append(float(cell))
+    return bool(values) and all(v == 0.0 for v in values)
+
+
 @pytest.mark.parametrize("case", GALLERY_CASES, ids=lambda c: c.name)
 def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get(case.fixture)
@@ -58,15 +77,19 @@ def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
             if "colorKey" not in s
         ]
         assert not missing, f"no colorKey at {missing}"
+        assert not _all_zero(series), "every plotted value is zero"
 
     out = os.environ.get("CHART_GALLERY_DIR")
     if out:
         Path(out).mkdir(parents=True, exist_ok=True)
-        # the gallery binds with the chart's own network names, as the app does
+        # named as the app resolves them from ChartResponse.networks, never by id
         doc = {
             "case": case.name,
             "recipe": case.recipe,
-            "networks": [{"id": n, "name": n} for n in f.networks],
+            "networks": [
+                {"id": n, "name": f"Network {chr(ord('A') + i)}"}
+                for i, n in enumerate(f.networks)
+            ],
             "spec": json.loads(payload),
         }
         (Path(out) / f"{case.name}.json").write_text(json.dumps(doc))

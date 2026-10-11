@@ -20,6 +20,20 @@ ROW_PX = 28
 CHROME_PX = 120
 
 
+def _tick_labels(raw_steps: pd.Series) -> list[str] | None:
+    """Short labels for time steps: the date alone for whole days, else date and hour.
+
+    None for anything but timestamps, or when the short form would repeat.
+    """
+    if not pd.api.types.is_datetime64_any_dtype(raw_steps):
+        return None
+    stamps = pd.DatetimeIndex(raw_steps)
+    whole_days = bool((stamps == stamps.normalize()).all())
+    fmt = "%Y-%m-%d" if whole_days else "%Y-%m-%d %H:%M"
+    out = [t.strftime(fmt) for t in stamps]
+    return out if len(set(out)) == len(out) else None
+
+
 def heatmap(frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
     """One cell per (time step, series value) with a value.
 
@@ -34,6 +48,7 @@ def heatmap(frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
     ):
         raw_steps = raw_steps.sort_values()
     steps = [label(v) for v in raw_steps]
+    shown = _tick_labels(raw_steps) or steps
     step_index = {s: i for i, s in enumerate(steps)}
     if enc.series is None:
         members = [TOTAL]
@@ -71,7 +86,7 @@ def heatmap(frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
         "tooltip": {"trigger": "item"},
         "xAxis": {
             "type": "category",
-            "data": steps,
+            "data": shown,
             "splitArea": {"show": True},
             "axisLabel": {"hideOverlap": True},
         },

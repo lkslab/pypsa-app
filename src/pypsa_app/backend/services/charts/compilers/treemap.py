@@ -19,6 +19,8 @@ _BASE_HEIGHT = 340
 _PER_LEAF = 3
 _TITLE_PX = 28
 _GAP_PX = 16
+# Kept clear below the last panel so its bottom cells are not cut by the canvas.
+_EDGE_PX = 12
 REVENUES = "revenues"
 COSTS = "costs"
 
@@ -92,12 +94,18 @@ def treemap(frame: pd.DataFrame, outer: str, inner: str, unit: str | None) -> Dr
         height = clamp_height(wanted)
         option: dict[str, Any] = {
             "tooltip": {"trigger": "item", "formatter": "{b}: {c}" + suffix},
-            "series": [_panel(part, outer, inner, name=title, top=0, height=height)],
+            "series": [
+                _panel(part, outer, inner, name=title, top=0, height=height - _EDGE_PX)
+            ],
         }
         return Drawn(option, height)
-    wanted_total = sum(w for _, _, w in panels) + len(panels) * _TITLE_PX + _GAP_PX
+    wanted_total = (
+        sum(w for _, _, w in panels) + len(panels) * _TITLE_PX + _GAP_PX + _EDGE_PX
+    )
     height = clamp_height(wanted_total)
-    scale = height / wanted_total
+    scale = (height - _EDGE_PX - _GAP_PX - len(panels) * _TITLE_PX) / sum(
+        w for _, _, w in panels
+    )
     titles: list[dict[str, Any]] = []
     series: list[dict[str, Any]] = []
     top = 0

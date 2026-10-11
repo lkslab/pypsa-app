@@ -1657,7 +1657,9 @@
   "ink": "#0b0b0b",
   "muted": "#898781",
   "grid": "#e1e0d9",
-  "axis": "#c3c2b7"
+  "axis": "#c3c2b7",
+  "land": "#dedcd3",
+  "landBorder": "#c3c2b7"
  },
  "dark": {
   "categorical": [
@@ -1695,6 +1697,8 @@
   "ink": "#f0efec",
   "muted": "#898781",
   "grid": "#2c2c2a",
-  "axis": "#383835"
+  "axis": "#383835",
+  "land": "#232326",
+  "landBorder": "#323236"
  }
 }

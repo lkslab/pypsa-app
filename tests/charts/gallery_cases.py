@@ -68,7 +68,13 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         "duration-curve-multi-network",
         "duration_curve",
         "comparison",
-        {**_NO_TIME, "groupby": ["bus_carrier"]},
+        # a whole balance sums to zero per network, so follow one carrier instead
+        {
+            "metric": "energy_balance",
+            "groupby": ["bus_carrier"],
+            "filters": {"carrier": "wind"},
+            "groupby_time": "none",
+        },
     ),
     GalleryCase("heatmap", "heatmap", "ac_dc_meshed", {**_BALANCE, "step": "D"}),
     # the handcrafted recipes
