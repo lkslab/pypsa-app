@@ -178,8 +178,7 @@ async def post_turn(
 async def post_cell_run(
     job: CellRunJob, request: Request
 ) -> dict[str, bool] | JSONResponse:
-    """Accept one report cell run and run it detached, pushing its events to
-    the api. It replaces any live run of the same report."""
+    """Accept one report cell run, replacing any live run of the same report."""
     jobs: Jobs = request.app.state.jobs
     if jobs.draining:
         return JSONResponse(

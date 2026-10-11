@@ -218,11 +218,7 @@ def end(outcome: str = "done", detail: str | None = None) -> Emit:
 class FakeCellAgent:
     """The agent side of a report cell run, scripted.
 
-    `POST /cell-runs` answers 202 and runs the script detached, pushing to the
-    job's `push_url` with its token. A cancel ack ends the job with a
-    `cancelled` final batch, a 410 ends it silently. `api` can be re-pointed
-    mid-job (a restarted or other replica), and `halt` stops all pushing, as a
-    killed agent would.
+    `api` can be re-pointed mid-job, and `halt` stops all pushing like a killed agent.
     """
 
     def __init__(self, api: FastAPI, script: list[Step] | None = None) -> None:

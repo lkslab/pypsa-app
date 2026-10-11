@@ -1,16 +1,4 @@
-"""Report cell runs: the fence extractor, the run rows, and the sidecar.
-
-A run's lifecycle lives on its `report_runs` row (`models.ReportCellRun`): status,
-reason, progress and the heartbeat the agent's pushes keep fresh. The cell
-outputs live in the report's sidecar (`workdir.report_outputs_path`), whose only
-key is `cells`. `start_run` inserts the row and hands the agent a detached job
-(`execution.start_cell_run`); the agent pushes cell events to
-`services.reports.run_push`, which folds them into row and sidecar. Stop, clear,
-delete and supersede settle the row in the request itself, which the agent reads
-as a cancel off its next push ack. `reap_stale_report_runs` errors a run whose
-heartbeat went stale or that outlived its backstop. No lifecycle step writes a
-file, and the api keeps no per-process state about a run.
-"""
+"""Report cell runs: the fence extractor, the run rows, and the sidecar."""
 
 from __future__ import annotations
 
@@ -57,11 +45,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# A running row whose heartbeat is older than this lost its agent job. The agent
-# keeps the heartbeat fresh with a push every 5 s.
+# A running row with a heartbeat older than this lost its agent job.
 REPORT_RUN_STALE_AFTER = timedelta(seconds=30)
-# Added to `report_run_job_timeout`: past it a run is timed out whatever its
-# heartbeat says, so a job that keeps pushing but never ends cannot run forever.
+# Added to `report_run_job_timeout`: past it a run times out despite its heartbeat.
 REPORT_RUN_BACKSTOP_SLACK = timedelta(seconds=120)
 
 _TIMEOUT_REASON = "The run exceeded its time limit"
@@ -96,10 +82,7 @@ class ReportRunRangeError(DomainError):
 
 
 class ReportGoneError(DomainError):
-    """`start_run` locked the report's row and found it gone -- a concurrent
-    delete (a single report, or a project/user cascade) finished first.
-    Refusing here is what keeps a start from resurrecting a deleted report's
-    sidecar and `.pypsa-app/` dir."""
+    """`start_run` found the report gone, so it cannot resurrect its sidecar."""
 
     status_code = 404
 
@@ -254,8 +237,7 @@ def _run_of(row: ReportCellRun) -> ReportRun:
 
 
 def load_outputs(db: Session, report: Report) -> ReportOutputs:
-    """The newest run's row plus the sidecar's cells. `run` is None when no run
-    row exists (never run, or cleared)."""
+    """The newest run's row plus the sidecar's cells, `run` None when no row exists."""
     row = db.scalars(
         select(ReportCellRun)
         .where(ReportCellRun.report_id == report.id)
@@ -288,9 +270,7 @@ def _begin_run(
 ) -> tuple[CellRunRequest, ReportRun]:
     """The start transaction: fence the report, supersede, insert, seed the sidecar.
 
-    The guarded write on the report row is the fence: it takes the row lock
-    (Postgres) or the write lock (SQLite) before any read, so starts on one
-    report serialise and the last one wins.
+    The guarded write on the report row is the fence, so starts on one report serialise.
     """
     with new_session() as db:
         locked = cast(
@@ -399,12 +379,9 @@ async def start_run(
     *,
     user_id: uuid.UUID,
 ) -> ReportRun:
-    """Start a fresh run over `report_id`'s document, up to and including cell
-    `upto` (every cell when `upto` is None), superseding any running one.
+    """Start a fresh run up to cell `upto` (all when None), superseding any running one.
 
-    The row is the run: it commits before the agent hears of it, and the agent's
-    pushes carry the run on from there. An agent that cannot take the job leaves
-    the row `error` with its detail, and this still returns the run (202).
+    An agent that cannot take the job leaves the row `error`, still returned.
     """
     payload_exec = exec_payload()
     if payload_exec is None:
@@ -433,8 +410,7 @@ async def start_run(
 
 
 def stop_run(db: Session, report: Report) -> ReportOutputs:
-    """Stop `report`'s running run, if any. A no-op (200, current outputs) when
-    nothing is running. The agent learns off its next push ack."""
+    """Stop `report`'s running run, a no-op when nothing is running."""
     _guarded_stop(db, report.id)
     db.commit()
     return load_outputs(db, report)
@@ -451,11 +427,9 @@ def clear_outputs(db: Session, report: Report) -> None:
 
 
 def reap_stale_report_runs(db: Session) -> int:
-    """Settle running rows whose job is gone. Caller commits; returns the count.
+    """Settle running rows whose job is gone and return the count, the caller commits.
 
-    Past the backstop a row is `timeout`; otherwise a stale heartbeat makes it
-    `error`. Both are guarded on `running` and measured on the database clock.
-    No file is touched: the sidecar holds no lifecycle state.
+    Past the backstop a row is `timeout`, otherwise a stale heartbeat makes it `error`.
     """
     backstop = timedelta(seconds=settings.report_run_job_timeout)
     backstop += REPORT_RUN_BACKSTOP_SLACK

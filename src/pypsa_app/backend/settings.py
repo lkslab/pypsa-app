@@ -598,9 +598,7 @@ class Settings(BaseSettings):
 
     @property
     def report_run_job_timeout(self) -> int:
-        """The outer bound on one report run: the agent's run timeout, the token
-        lifetime base and the reaper backstop base. It leaves the driver process
-        room to report its own `report_run_timeout` first."""
+        """The outer bound on one report run, past the driver's own timeout."""
         return self.report_run_timeout + 30
 
     @property

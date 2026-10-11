@@ -2176,8 +2176,6 @@ export interface paths {
         /**
          * Push Report Run Events
          * @description Take a batch of a report run's cell events from its agent job.
-         *
-         *     Only the credential minted for this run may call it.
          */
         post: operations["push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post"];
         delete?: never;
@@ -4772,9 +4770,7 @@ export interface components {
         };
         /**
          * PushBatch
-         * @description A contiguous run of events, optionally closing the job.
-         *
-         *     No events and no `final` is a keepalive.
+         * @description A contiguous run of events, optionally closing the job. Empty is a keepalive.
          */
         PushBatch: {
             /** Events */

@@ -103,10 +103,7 @@ def require_report_run_credential(
     run_id: UUID,
     _user: Annotated[User | None, Depends(get_current_user_optional)],
 ) -> ScopedCredential:
-    """403 unless the caller holds a report-run credential minted for this run.
-
-    A cookie or auth-disabled caller carries none and is refused too.
-    """
+    """403 unless the caller holds a report-run credential minted for this run."""
     credential: ScopedCredential | None = getattr(request.state, "credential", None)
     if (
         credential is None

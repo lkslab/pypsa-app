@@ -5724,7 +5724,7 @@
     "type": "object"
    },
    "PushBatch": {
-    "description": "A contiguous run of events, optionally closing the job.\n\nNo events and no `final` is a keepalive.",
+    "description": "A contiguous run of events, optionally closing the job. Empty is a keepalive.",
     "properties": {
      "events": {
       "items": {
@@ -15028,7 +15028,7 @@
   },
   "/api/v1/reports/{report_id}/runs/{run_id}/push": {
    "post": {
-    "description": "Take a batch of a report run's cell events from its agent job.\n\nOnly the credential minted for this run may call it.",
+    "description": "Take a batch of a report run's cell events from its agent job.",
     "operationId": "push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post",
     "parameters": [
      {

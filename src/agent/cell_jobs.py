@@ -1,11 +1,4 @@
-"""Detached cell-run jobs: a report's cells run on the agent and push their
-events to the api's run push route.
-
-`run_cell_job` drives `run_cells` under the job's timeout, pushes every event
-through a `Pusher`, and settles the run with a final batch. The `end` event
-carries the run's outcome; a stream that stops without one finishes `error` and
-the api settles the row.
-"""
+"""Detached cell-run jobs: a report's cells run on the agent and push to the api."""
 
 import asyncio
 import contextlib
@@ -24,7 +17,6 @@ class _Run:
     """What the child task learned while forwarding the run's events."""
 
     def __init__(self) -> None:
-        # Only an `end` event with outcome `done` makes this `complete`.
         self.outcome: Outcome = "error"
 
 

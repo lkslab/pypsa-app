@@ -306,16 +306,9 @@ def edit_report(db: Session, report: Report, old: str, new: str) -> Report:
 
 
 def delete_report(db: Session, report: Report) -> None:
-    """Delete a report's row and its run rows, commit,
-    then its file and sidecar.
+    """Delete a report's row and run rows, commit, then its file and sidecar.
 
-    Project and id are captured before the delete: the ORM instance's
-    attributes are unusable once it's gone from the session. A running run's
-    next push finds its row gone and gets 410, so the agent stops and nothing
-    recreates the sidecar. The file removal is best-effort: the row is already
-    gone and committed by the time it runs, so a filesystem failure here
-    (permissions, a vanished mount) must not turn an otherwise-successful
-    delete into a 500, it's logged instead.
+    File removal is best-effort, a failure is logged and not raised.
     """
     project = report.project
     report_id = report.id

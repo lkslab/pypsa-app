@@ -92,9 +92,7 @@ def _poll_outputs(
 def test_a_stopped_run_frees_the_agent_for_a_fresh_run(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
-    """The agent's pushes cross containers: a cell sleeping on the agent reports
-    `started` to the api, a stop made on the api reaches the agent through its
-    next push ack, and a fresh run on the same report then completes."""
+    """A stop made on the api reaches the agent through its next push ack."""
     created = api.post(
         "/api/v1/reports/",
         json={

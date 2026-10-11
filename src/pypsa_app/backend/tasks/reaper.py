@@ -1,10 +1,4 @@
-"""The reaper: settle rows whose owner stopped heartbeating.
-
-Turns and monitors are owned by api instances; a report cell run is a detached
-agent job whose own pushes keep its row's heartbeat fresh, so a stale heartbeat
-(or a run past its backstop) settles it. One pass per tick, under an advisory
-lock so one instance sweeps at a time.
-"""
+"""The reaper: settle rows whose owner stopped heartbeating."""
 
 from __future__ import annotations
 

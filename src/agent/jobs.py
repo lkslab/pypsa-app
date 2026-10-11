@@ -1,12 +1,4 @@
-"""Detached jobs: a turn or a cell run executes on the agent, not on the
-request that began it.
-
-`Jobs.start` launches one job per key and returns at once. A turn job runs
-`turn_events`, pushes every event through a `Pusher`, and settles the turn with
-a final batch. Nothing about the starting connection stops a job: only the
-api's cancel ack, the job's timeout, a refusal from the api, a replacing job
-under the same key, or a drain does.
-"""
+"""Detached jobs: a turn or cell run executes on the agent, not on its request."""
 
 import asyncio
 import contextlib
@@ -83,14 +75,7 @@ Wait = Literal["gone", "cancelled", "finished"]
 
 
 async def wait_for_child(child: asyncio.Task[None], pusher: Pusher) -> Wait:
-    """Wait for `child` to end or the pusher to stop it.
-
-    "gone": the api refused the job for good, the child is cancelled and the
-    job should end at once. "cancelled": a cancel ack arrived while the child
-    ran, the child is cancelled and awaited. "finished": the child ended on
-    its own, the caller awaits it for its result. Cancelling the caller
-    cancels the child too.
-    """
+    """Wait for `child` to end, or for the pusher to report it gone or cancelled."""
     stoppers = [
         asyncio.create_task(pusher.cancelled.wait()),
         asyncio.create_task(pusher.gone.wait()),
@@ -176,10 +161,7 @@ class Jobs:
         return True
 
     def replace(self, key: str, job: Coroutine[Any, Any, None]) -> None:
-        """Cancel the job under `key` without awaiting it, then launch `job`.
-
-        Whatever lock the old job holds queues the new one behind its teardown.
-        """
+        """Cancel the job under `key` without awaiting it, then launch `job`."""
         old = self._jobs.get(key)
         if old is not None:
             old.cancel()
@@ -196,9 +178,7 @@ class Jobs:
         task.add_done_callback(_forget)
 
     async def drain(self, grace: float) -> None:
-        """Stop accepting jobs, wait up to `grace` seconds for the running
-        ones, then cancel the rest with no terminal push. The api's reaper
-        marks those interrupted."""
+        """Stop accepting jobs, wait up to `grace` seconds, then cancel the rest."""
         self.draining = True
         tasks = list(self._jobs.values())
         if not tasks:

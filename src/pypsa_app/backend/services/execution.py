@@ -66,8 +66,7 @@ async def run_figure_script(request: FigureRunRequest) -> FigureRunResult:
 
 
 async def start_cell_run(job: CellRunJob) -> None:
-    """Hand one report cell run to the execution host, which runs it detached
-    and pushes its events to the api."""
+    """Hand one report cell run to the execution host."""
     try:
         async with _client() as http_client:
             response = await http_client.post(

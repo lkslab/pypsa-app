@@ -442,7 +442,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `artifact_tools.py`: Tools over the artifact back-channel: specs.yaml, bundle.yaml.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
-- `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push their events to the api's run push route.
+- `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `decide.py`: Structured decisions over a state: named questions in, typed answers out.
@@ -451,7 +451,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
-- `jobs.py`: Detached jobs: a turn or a cell run executes on the agent, not on the request that began it.
+- `jobs.py`: Detached jobs: a turn or cell run executes on the agent, not on its request.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.

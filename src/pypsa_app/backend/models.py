@@ -369,10 +369,7 @@ class Report(Base):
 
 
 class ReportRunStatus(enum.StrEnum):
-    """A report cell run's lifecycle, stored as a native enum.
-
-    Values match the sidecar-era ``ReportRun.state`` literals.
-    """
+    """A report cell run's lifecycle, stored as a native enum."""
 
     RUNNING = "running"
     DONE = "done"
@@ -383,12 +380,7 @@ class ReportRunStatus(enum.StrEnum):
 
 
 class ReportCellRun(Base):
-    """One run of a report's python cells, executed by a detached agent job.
-
-    The row carries the run's lifecycle and the push ack; the cell outputs
-    live in the report's sidecar. A settled row is the cancel signal the
-    agent reads off its next push ack.
-    """
+    """One run of a report's python cells, executed by a detached agent job."""
 
     __tablename__ = "report_runs"
     __table_args__ = (
@@ -410,7 +402,6 @@ class ReportCellRun(Base):
         str_enum(ReportRunStatus, "report_run_status"), nullable=False
     )
     reason: Mapped[str | None] = mapped_column(String(500))
-    # A document-prefix run's cell count, and how many have reported so far.
     total: Mapped[int] = mapped_column(nullable=False)
     cell_index: Mapped[int] = mapped_column(default=0, nullable=False)
     # The cell the driver last reported starting, None during boot and setup.

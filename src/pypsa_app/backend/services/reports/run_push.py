@@ -1,11 +1,4 @@
-"""Push ingestion for report cell runs: the api's half of a detached agent job.
-
-The agent pushes numbered cell events. ``ingest_report_push`` heartbeats the
-run row, folds the events above ``acked_seq`` into the row (``current``,
-``cell_index``, the settle) and the report's sidecar (the cell outputs), and
-answers with the ack. A settled row is the cancel signal: its pushes are
-dropped and acked with ``cancel``. The sidecar is ``{"cells": [...]}``.
-"""
+"""Push ingestion for report cell runs: the api's half of a detached agent job."""
 
 from __future__ import annotations
 
@@ -50,8 +43,7 @@ class ReportRunGoneError(DomainError):
 def _write_cells(
     db: Session, row: ReportCellRun, updates: dict[int, dict[str, Any]]
 ) -> None:
-    """Merge ``updates`` into the sidecar's cells, under the row lock. A
-    missing sidecar is not recreated: the report or its project went away."""
+    """Merge ``updates`` into the sidecar's cells, never recreating the sidecar."""
     report = db.get(Report, row.report_id)
     sidecar = (
         read_report_outputs(report.project, report.id) if report is not None else None
@@ -83,10 +75,7 @@ def ingest_report_push(
 ) -> PushAck:
     """Take one pushed batch of a report run: heartbeat, fold, settle, ack.
 
-    Raises ``ReportRunGoneError`` when the row is gone or belongs to another
-    report. A settled row drops the events and acks with ``cancel``. A batch
-    starting past ``acked_seq + 1`` is a gap: acked at the old seq, nothing
-    folded.
+    A settled row acks with ``cancel``, and a gap in seqs is acked at the old seq.
     """
     last_seq = batch.events[-1].seq if batch.events else 0
     with new_session() as db:

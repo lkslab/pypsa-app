@@ -164,9 +164,7 @@ class CellRunJob(BaseModel):
 
     run_id: str
     report_id: str
-    # Full URL of the run's push route, built by the api.
     push_url: str
-    # The report-run scoped credential the pushes carry.
     token: str
     # The api's `report_run_job_timeout`, which the agent's job enforces.
     timeout: float
@@ -182,10 +180,7 @@ class PushEvent(BaseModel):
 
 
 class PushBatch(BaseModel):
-    """A contiguous run of events, optionally closing the job.
-
-    No events and no `final` is a keepalive.
-    """
+    """A contiguous run of events, optionally closing the job. Empty is a keepalive."""
 
     events: list[PushEvent]
     final: Literal["complete", "error", "cancelled"] | None = None

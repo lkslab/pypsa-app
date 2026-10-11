@@ -168,8 +168,5 @@ def delete_report_outputs(
 def push_report_run_events(
     report_id: uuid.UUID, run_id: uuid.UUID, batch: PushBatch
 ) -> PushAck:
-    """Take a batch of a report run's cell events from its agent job.
-
-    Only the credential minted for this run may call it.
-    """
+    """Take a batch of a report run's cell events from its agent job."""
     return ingest_report_push(report_id, run_id, batch)
