@@ -9,6 +9,8 @@ from pydantic import BaseModel, ValidationError
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.charts.recipes import (
     attribute,
+    capacity_map,
+    conversion_graph,
     cost_treemap,
     sankey,
     statistics,
@@ -32,6 +34,8 @@ _BUILTIN: tuple[Recipe, ...] = (
     attribute.RECIPE,
     sankey.RECIPE,
     cost_treemap.RECIPE,
+    capacity_map.RECIPE,
+    conversion_graph.RECIPE,
 )
 
 RECIPES: dict[str, Recipe] = {recipe.name: recipe for recipe in _BUILTIN}

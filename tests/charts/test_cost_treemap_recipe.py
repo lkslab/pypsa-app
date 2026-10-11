@@ -31,8 +31,8 @@ def leaves(spec: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def test_registered_last_with_one_network() -> None:
-    assert list(RECIPES)[-1] == "cost_treemap"
+def test_registered_before_the_map_recipes_with_one_network() -> None:
+    assert list(RECIPES)[-3] == "cost_treemap"
     assert RECIPES["cost_treemap"].max_networks == 1
     assert RECIPES["cost_treemap"].lint is False
 

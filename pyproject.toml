@@ -138,6 +138,7 @@ where = ["src"]
 "pypsa_app" = ["knowledge/**/*", "backend/workflows/profiles/*.yaml"]
 "pypsa_app.backend" = ["static/**/*"]
 "pypsa_app.backend.services.figures" = ["echarts_function_keys.json"]
+"pypsa_app.backend.services.charts" = ["basemaps/*.json"]
 "agent" = ["context/**/*"]
 
 [tool.setuptools_scm]

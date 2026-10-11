@@ -324,6 +324,8 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 - `bars.py`: Bar charts: one bar per x category, one series per series value.
 - `duration.py`: Duration curves: each series sorted descending over the share of snapshots.
 - `frames.py`: Frame to series plumbing shared by the compilers.
+- `geo.py`: Pies on a map: one pie of capacity by carrier at every located bus.
+- `graph.py`: The conversion graph: bus carriers as hubs, components drawn between them.
 - `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
 - `lines.py`: Line and area charts over a time or category x.
 - `sankey.py`: Sankeys: weighted edges between named nodes, loops ended in a `back to` leaf.
@@ -334,6 +336,8 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 Recipes: one module per chart recipe, each exposing a `RECIPE` instance.
 
 - `attribute.py`: The `attribute` recipe: any component's source, over its members or over time.
+- `capacity_map.py`: The `capacity_map` recipe: capacity by carrier as a pie at every bus.
+- `conversion_graph.py`: The `conversion_graph` recipe: what converts into what, by carrier.
 - `cost_treemap.py`: The `cost_treemap` recipe: system cost by bus carrier, then carrier.
 - `sankey.py`: The `sankey` recipe: a network's energy balance as flows between carriers.
 - `statistics.py`: The generic recipe: any statistics query as a bar, stacked bar, line or area.
