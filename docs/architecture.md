@@ -312,7 +312,9 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 
 - `axes.py`: Axes, grid, legend and tooltip shared by the cartesian compilers.
 - `bars.py`: Bar charts: one bar per x category, one series per series value.
+- `duration.py`: Duration curves: each series sorted descending over the share of snapshots.
 - `frames.py`: Frame to series plumbing shared by the compilers.
+- `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
 - `lines.py`: Line and area charts over a time or category x.
 
 ### src/pypsa_app/backend/services/charts/recipes
@@ -320,6 +322,7 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 Recipes: one module per chart recipe, each exposing a `RECIPE` instance.
 
 - `statistics.py`: The generic recipe: any statistics query as a bar, stacked bar, line or area.
+- `views.py`: Two views of the generic statistics: the duration curve and the heatmap.
 
 ### src/pypsa_app/backend/services/figures
 
