@@ -3,7 +3,9 @@
 The numbers are the engine's `optimal_capacity` or `installed_capacity`
 grouped by `[bus, carrier]`; a bus sits where the record's static `Bus` `x`
 and `y` put it. A bus without coordinates (empty, or the `0, 0` pypsa leaves
-on a bus nobody placed) is not drawn, and a note names how many.
+on a bus nobody placed) is not drawn, and a note names how many. Only
+generation and storage components are queried: a line or link rating is
+transmission capacity, not something to slice a bus pie with.
 """
 
 from __future__ import annotations
@@ -23,6 +25,10 @@ from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+
+_SITED = ("Generator", "StorageUnit", "Store")
+"""The components whose capacity is generation or storage at a bus."""
 
 
 class CapacityMapParams(BaseModel):
@@ -65,7 +71,8 @@ class CapacityMapRecipe:
     description = (
         "Capacity of one network as a pie per bus on a map of Europe, sliced "
         "by carrier. metric picks optimal or installed capacity, carrier "
-        "keeps some carriers. Buses without coordinates are not drawn."
+        "keeps some carriers. Buses without coordinates, or at exactly (0, 0), "
+        "are not drawn."
     )
     params_model = CapacityMapParams
     max_networks = 1
@@ -80,13 +87,27 @@ class CapacityMapRecipe:
         """Compute the capacity by (bus, carrier), place the buses, compile."""
         params = cast("CapacityMapParams", params)  # render_recipe validated it
         frame, unit = pair_frame(
-            params.metric, ("bus", "carrier"), records, network_ids
+            params.metric,
+            ("bus", "carrier"),
+            records,
+            network_ids,
+            components=_SITED,
+            allow_empty=True,
         )
+        frame = frame[frame["value"] > 0]
+        if frame.empty and params.metric == "optimal_capacity":
+            msg = (
+                "no optimal capacity to draw: the network looks unsolved, so "
+                "use metric installed_capacity instead"
+            )
+            raise ChartRenderError(msg)
         if params.carrier is not None:
             frame = frame[frame["carrier"].isin(params.carrier)]
-        frame = frame[frame["value"] > 0]
         if frame.empty:
-            msg = "no capacity to draw for this metric and carrier selection"
+            msg = (
+                "no capacity to draw for this metric and carrier selection; "
+                "check the carrier names, or use metric installed_capacity"
+            )
             raise ChartRenderError(msg)
         located = _coordinates(records[0])
         per_bus: dict[str, dict[str, float]] = {}
@@ -101,11 +122,19 @@ class CapacityMapRecipe:
             if bus in located
         ]
         if not pies:
-            msg = "no bus carrying capacity has coordinates, so there is no map to draw"
+            msg = (
+                "no bus carrying capacity has coordinates (buses at exactly "
+                "(0, 0) count as unplaced), so there is no map to draw"
+            )
             raise ChartRenderError(msg)
         drawn, basemap = geo_pies(pies, unit)
         notes = (
-            [f"{len(dropped)} bus(es) without coordinates are not on the map"]
+            [
+                (
+                    f"{len(dropped)} bus(es) without coordinates (or at exactly "
+                    "(0, 0)) are not on the map"
+                )
+            ]
             if dropped
             else []
         )

@@ -10,16 +10,12 @@ negative efficiency is an input. An empty or `-` carrier is skipped.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict
 
-from pypsa_app.backend.kernel.record_views import (
-    connection_table,
-    record_sql,
-    static_table,
-)
+from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.graph import (
     Link,
@@ -34,6 +30,7 @@ if TYPE_CHECKING:
 
 _EFFICIENCIES = ("efficiency", "efficiency2", "efficiency3", "efficiency4")
 _MIN_BUS_CARRIERS = 2
+_ATTACHED = ("Generator", "Store", "StorageUnit")
 
 
 class ConversionGraphParams(BaseModel):
@@ -46,12 +43,52 @@ def _is_name(value: object) -> bool:
     return isinstance(value, str) and value not in {"", "-"}
 
 
+class _Record(NamedTuple):
+    """The one read of a record's topology: statics and connections, once."""
+
+    buses: pd.DataFrame | None
+    statics: dict[str, pd.DataFrame]
+    connections: dict[str, pd.DataFrame]
+    negative: set[tuple[str, str]]
+
+
+def _read(record: Path) -> _Record:
+    """Everything `topology` needs, in one session."""
+    statics: dict[str, pd.DataFrame] = {}
+    connections: dict[str, pd.DataFrame] = {}
+    negative: set[tuple[str, str]] = set()
+    with record_sql(record) as sql:
+        for component in ("Bus", *_ATTACHED, "Link"):
+            if component not in sql.components:
+                continue
+            statics[component] = sql.query(
+                f'SELECT * FROM "{sql.static(component)}"'  # noqa: S608 our own view name
+            )
+            if component in sql.connections:
+                view = sql.connections_of(component)
+                connections[component] = sql.query(
+                    f'SELECT name, bus, role, order_key FROM "{view}"'  # noqa: S608 our own view name
+                )
+        if "Link" in sql.components:
+            for attribute in _EFFICIENCIES:
+                view = sql.attribute(attribute)
+                frame = sql.query(
+                    f"SELECT name, bus, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608 our own view name
+                )
+                low = frame[frame["value"] < 0]
+                negative |= {
+                    (str(n), str(b))
+                    for n, b in zip(low["name"], low["bus"], strict=True)
+                }
+    return _Record(statics.pop("Bus", None), statics, connections, negative)
+
+
 def _attached(
-    record: Path, component: str, carrier_of_bus: dict[str, str]
+    rec: _Record, component: str, carrier_of_bus: dict[str, str]
 ) -> dict[str, str]:
     """Each carrier of a one-port component and the bus carrier most of it sits on."""
-    conns = connection_table(record, component)
-    statics = static_table(record, component)
+    conns = rec.connections.get(component)
+    statics = rec.statics.get(component)
     if conns is None or statics is None or "carrier" not in statics.columns:
         return {}
     merged = conns[conns["role"] == "attached"].merge(
@@ -67,63 +104,53 @@ def _attached(
     }
 
 
-def _negative_ports(record: Path) -> set[tuple[str, str]]:
-    """`(link, bus)` ports whose static efficiency is negative: inputs."""
-    with record_sql(record) as sql:
-        if "Link" not in sql.components:
-            return set()
-        found: set[tuple[str, str]] = set()
-        for attribute in _EFFICIENCIES:
-            view = sql.attribute(attribute)
-            frame = sql.query(
-                f"SELECT name, bus, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608 our own view name
-            )
-            negative = frame[frame["value"] < 0]
-            found |= {
-                (str(n), str(b))
-                for n, b in zip(negative["name"], negative["bus"], strict=True)
-            }
-        return found
-
-
 def _links(
-    record: Path, carrier_of_bus: dict[str, str]
+    rec: _Record, carrier_of_bus: dict[str, str]
 ) -> tuple[list[Link], list[str]]:
-    conns = connection_table(record, "Link")
-    statics = static_table(record, "Link")
+    conns = rec.connections.get("Link")
+    statics = rec.statics.get("Link")
     if conns is None or statics is None or "carrier" not in statics.columns:
         return [], []
-    negative = _negative_ports(record)
     merged = conns.merge(statics[["name", "carrier"]], on="name", how="left")
     merged["bus_carrier"] = merged["bus"].map(carrier_of_bus)
-    merged = merged[
-        merged["carrier"].map(_is_name) & merged["bus_carrier"].map(_is_name)
-    ]
+    named = merged["carrier"].map(_is_name)
+    merged = merged.assign(labelled=merged["bus_carrier"].map(_is_name))
+    # a link carrier with a port on an unlabelled bus is a conversion we can't place
+    unlabelled = {str(c) for c in merged.loc[named & ~merged["labelled"], "carrier"]}
+    merged = merged[named & merged["labelled"]]
     inputs: dict[str, set[str]] = {}
     outputs: dict[str, set[str]] = {}
     for row in merged.itertuples(index=False):
-        is_input = row.role == "input" or (str(row.name), str(row.bus)) in negative
+        is_input = row.role == "input" or (str(row.name), str(row.bus)) in rec.negative
         side = inputs if is_input else outputs
         side.setdefault(str(row.carrier), set()).add(str(row.bus_carrier))
     links: list[Link] = []
-    skipped: list[str] = []
+    transmission: list[str] = []
+    half: list[str] = []
     for carrier in sorted(set(inputs) | set(outputs)):
         ins, outs = inputs.get(carrier, set()), outputs.get(carrier, set())
         if len(ins | outs) < _MIN_BUS_CARRIERS or not ins or not outs:
-            skipped.append(carrier)
+            (half if carrier in unlabelled else transmission).append(carrier)
             continue
         links.append(Link(carrier, sorted(ins), sorted(outs)))
-    notes = (
-        ["transmission links between one bus carrier left out: " + ", ".join(skipped)]
-        if skipped
-        else []
-    )
+    half += sorted(unlabelled - set(inputs) - set(outputs))
+    notes: list[str] = []
+    if transmission:
+        notes.append(
+            "transmission links between one bus carrier left out: "
+            + ", ".join(transmission)
+        )
+    if half:
+        notes.append(
+            "links with a port on a bus without a carrier left out: " + ", ".join(half)
+        )
     return links, notes
 
 
 def topology(record: Path) -> tuple[Topology, list[str]]:
     """The carrier-level topology of `record`, and its notes."""
-    buses = static_table(record, "Bus")
+    rec = _read(record)
+    buses = rec.buses
     if buses is None or buses.empty or "carrier" not in buses.columns:
         msg = "the network has no buses to chart"
         raise ChartRenderError(msg)
@@ -137,15 +164,15 @@ def topology(record: Path) -> tuple[Topology, list[str]]:
     if not hubs:
         msg = "the network's buses carry no carrier"
         raise ChartRenderError(msg)
-    generators = _attached(record, "Generator", carrier_of_bus)
-    storage = _attached(record, "Store", carrier_of_bus)
+    generators = _attached(rec, "Generator", carrier_of_bus)
+    storage = _attached(rec, "Store", carrier_of_bus)
     notes: list[str] = []
-    for carrier, bus in _attached(record, "StorageUnit", carrier_of_bus).items():
+    for carrier, bus in _attached(rec, "StorageUnit", carrier_of_bus).items():
         if carrier in storage:
             notes.append(f"{carrier} is both a store and a storage unit; drawn once")
             continue
         storage[carrier] = bus
-    links, link_notes = _links(record, carrier_of_bus)
+    links, link_notes = _links(rec, carrier_of_bus)
     return (
         Topology(
             buses=hubs,

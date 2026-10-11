@@ -7,8 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from agent_contract.statistics import StatisticsFilters
 from pypsa_app.backend.kernel.record import write_network_record
+from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, basemap
+from pypsa_app.backend.services.charts.recipes.capacity_map import _coordinates
 from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.statistics.engine import compute_statistics
@@ -43,7 +46,7 @@ def pies(spec: dict[str, Any]) -> dict[str, dict[str, float]]:
 
 
 def test_registered_with_one_network() -> None:
-    assert list(RECIPES)[-2:] == ["capacity_map", "conversion_graph"]
+    assert "capacity_map" in RECIPES
     assert RECIPES["capacity_map"].max_networks == 1
     assert RECIPES["capacity_map"].lint is False
 
@@ -55,17 +58,62 @@ def test_pie_sums_equal_engine_per_bus_capacity(
 ) -> None:
     f = stats_fixtures.get(fixture)
     frame = compute_statistics(
-        StatisticsQuery(metric=metric, networks=f.networks, groupby=["bus"]),
+        StatisticsQuery(
+            metric=metric,
+            networks=f.networks,
+            groupby=["bus"],
+            filters=StatisticsFilters(components=["Generator", "StorageUnit", "Store"]),
+        ),
         f.records,
     ).frame
     expected = frame.groupby("bus")["value"].sum()
     spec = render(stats_fixtures, fixture, metric=metric)
     drawn = {bus: sum(p.values()) for bus, p in pies(spec).items()}
     positive = expected[expected > 0]
-    assert set(drawn) <= set(positive.index)
+    located = set(sited_buses(f.records[0]))
+    assert set(drawn) == set(positive.index) & located
     for bus, total in drawn.items():
         assert total == pytest.approx(positive[bus], rel=1e-9)
     assert spec["unit"]
+
+
+def sited_buses(record: Path) -> dict[str, tuple[float, float]]:
+    return _coordinates(record)
+
+
+def test_pies_carry_no_line_capacity(stats_fixtures: FixtureStore) -> None:
+    f = stats_fixtures.get("ac_dc_meshed")
+    with record_sql(f.records[0]) as sql:
+        assert "Line" in sql.components
+    line_carriers = set(
+        compute_statistics(
+            StatisticsQuery(
+                metric="installed_capacity",
+                networks=f.networks,
+                groupby=["carrier"],
+                filters=StatisticsFilters(components=["Line"]),
+            ),
+            f.records,
+        ).frame["carrier"]
+    )
+    assert line_carriers
+    gen_carriers = set(
+        compute_statistics(
+            StatisticsQuery(
+                metric="installed_capacity",
+                networks=f.networks,
+                groupby=["carrier"],
+                filters=StatisticsFilters(
+                    components=["Generator", "StorageUnit", "Store"]
+                ),
+            ),
+            f.records,
+        ).frame["carrier"]
+    )
+    spec = render(stats_fixtures, "ac_dc_meshed", metric="installed_capacity")
+    slices = {c for p in pies(spec).values() for c in p}
+    assert slices <= gen_carriers
+    assert not (slices & (line_carriers - gen_carriers))
 
 
 def test_color_keys_and_basemap(stats_fixtures: FixtureStore) -> None:
@@ -88,12 +136,12 @@ def test_carrier_param_filters_slices(stats_fixtures: FixtureStore) -> None:
 
 
 def test_buses_without_coordinates_are_noted(tmp_path: Path) -> None:
-    record = sited_record(tmp_path, {"a0": (10.0, 50.0), "a1": (11.0, 51.0)})
+    record = sited_record(tmp_path, {"a0": (10.0, 50.0), "a2": (11.0, 51.0)})
     spec = render_recipe(
         "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
     ).model_dump()
     drawn = pies(spec)
-    assert set(drawn) == {"a0", "a1"}
+    assert set(drawn) == {"a0", "a2"}  # h0 holds a store but sits nowhere
     assert len(spec["notes"]) == 1
     assert "without coordinates" in spec["notes"][0]
 

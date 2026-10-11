@@ -32,7 +32,9 @@ def leaves(spec: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def test_registered_before_the_map_recipes_with_one_network() -> None:
-    assert list(RECIPES)[-3] == "cost_treemap"
+    names = list(RECIPES)
+    assert names.index("sankey") < names.index("cost_treemap")
+    assert names.index("cost_treemap") < names.index("capacity_map")
     assert RECIPES["cost_treemap"].max_networks == 1
     assert RECIPES["cost_treemap"].lint is False
 

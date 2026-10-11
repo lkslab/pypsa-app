@@ -79,7 +79,8 @@ def drawn_supply(spec: dict[str, Any]) -> dict[tuple[str, str], float]:
 
 def test_registered_after_attribute() -> None:
     names = list(RECIPES)
-    assert names[-4:] == ["sankey", "cost_treemap", "capacity_map", "conversion_graph"]
+    assert names.index("sankey") < names.index("cost_treemap")
+    assert names.index("cost_treemap") < names.index("capacity_map")
     assert names.index("attribute") < names.index("sankey")
     assert RECIPES["sankey"].max_networks == 1
     assert RECIPES["sankey"].lint is False

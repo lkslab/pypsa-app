@@ -109,7 +109,7 @@ def geo_pies(buses: list[BusPie], unit: str | None) -> tuple[Drawn, dict[str, An
     suffix = f" {unit}" if unit else ""
     option: dict[str, Any] = {
         "legend": {**LEGEND, "data": carriers},
-        "tooltip": {"trigger": "item", "formatter": "{a}\n{b}: {c}" + suffix},
+        "tooltip": {"trigger": "item", "formatter": "{a} · {b}: {c}" + suffix},
         "geo": {
             "map": BASEMAP,
             "roam": False,

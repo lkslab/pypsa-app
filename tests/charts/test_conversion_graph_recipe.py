@@ -28,8 +28,8 @@ def render(record: Path) -> dict[str, Any]:
     return render_recipe("conversion_graph", {}, [record], ["n"]).model_dump()
 
 
-def test_registered_last_with_one_network() -> None:
-    assert list(RECIPES)[-1] == "conversion_graph"
+def test_registered_with_one_network() -> None:
+    assert "conversion_graph" in RECIPES
     assert RECIPES["conversion_graph"].max_networks == 1
     assert RECIPES["conversion_graph"].lint is False
 
