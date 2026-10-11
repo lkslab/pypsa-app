@@ -405,12 +405,12 @@ def test_chart_guide_states_the_encoding_rule_and_its_remedies() -> None:
     assert "add component to groupby" not in CHART_GUIDE
 
 
-async def test_chart_guide_absent_without_exec_config(deps: TurnDeps) -> None:
+async def test_chart_guide_present_without_exec_config(deps: TurnDeps) -> None:
     deps.exec_config = None
 
     instructions = tools.project_instructions(run_context(deps))
 
-    assert CHART_GUIDE not in instructions
+    assert CHART_GUIDE in instructions
 
 
 async def test_chart_guide_absent_without_project(deps: TurnDeps) -> None:

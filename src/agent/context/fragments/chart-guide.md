@@ -16,7 +16,8 @@ unless groupby is false.
 
 A frame with more dimensions than that is refused, and the refusal names what
 to drop or filter: shorten groupby, or filter a dimension down to one value
-(carriers, bus_carrier, components, buses). More than 24 series is refused
+(carrier, bus_carrier, at_port, components). Bus-level dimensions
+can only be reduced through groupby, since there is no bus filter. More than 24 series is refused
 the same way: filter to fewer. For an intensive metric (capacity_factor,
 market_value, prices) that is refused because it spans several components,
 filter components down to one or set groupby to false. The word
@@ -35,5 +36,6 @@ not cover (one network). Everything else goes through the statistics recipe with
 kind that reads best: stacked_bar for a mix, bar for a comparison, line or
 area over time.
 
-Paste the result's directive as the finding's chart line. Charts over the
-same networks and params are cached, so a second call is cheap.
+Paste the result's directive as the finding's chart line. Each create_chart
+call stores a new chart, so reuse a directive you already have instead of
+calling it again.

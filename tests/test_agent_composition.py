@@ -241,7 +241,7 @@ async def test_golden_skill_catalog_has_one_blank_line() -> None:
     assert f"{last_sentence}\n\n\n" not in instructions
 
 
-async def test_study_golden_exec_figure_join_has_one_blank_line(
+async def test_study_golden_exec_chart_join_has_one_blank_line(
     project: ProjectDirInfo, exec_config: ExecConfig
 ) -> None:
     """Golden text over a real turn. The exec-workflow fragment and the

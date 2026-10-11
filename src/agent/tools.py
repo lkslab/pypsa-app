@@ -276,10 +276,11 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
 
     The working-directory and clone guidance applies whenever a project
     exists, exec on or off, since clone_workflow only queues an app-owned
-    clone. The code-execution workflow lines (dispatch, promote,
-    attach_figure, the figure guide) only apply when the turn also carries
-    an exec config. The study skill's body (`skills/study/SKILL.md`) carries
-    the .pypsa-app/ artifact-tools clause instead. The backends list shows
+    clone, and the chart guide too, since the chart tools need no exec. The
+    code-execution workflow lines (dispatch, promote, attach_figure) only
+    apply when the turn also carries an exec config. The study skill's body
+    (`skills/study/SKILL.md`) carries the .pypsa-app/ artifact-tools clause
+    instead. The backends list shows
     only when there is a choice, exec on or off, since `run_config` needs
     no exec.
     """
@@ -303,9 +304,10 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         text = f"{text}\n\n{TREE.render('study-stage', stage=deps.project.stage)}"
     if len(deps.backends) > 1:
         text = f"{text}\n\n{_backends_notice(deps.backends)}"
-    if deps.exec_config is None:
-        return f"{text}\n\n{TREE.render('exec-disabled')}"
-    return f"{text}\n\n{TREE.render('exec-workflow')}\n\n{TREE.render('chart-guide')}"
+    workflow_notice = TREE.render(
+        "exec-disabled" if deps.exec_config is None else "exec-workflow"
+    )
+    return f"{text}\n\n{workflow_notice}\n\n{TREE.render('chart-guide')}"
 
 
 @agent.instructions
