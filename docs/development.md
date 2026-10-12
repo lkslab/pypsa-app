@@ -118,9 +118,9 @@ Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-ra
 **Authorization.** `backend/policy.py` is the only place a project role is computed; route
 dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-deriving
 the role. 404 when the caller holds no role on the project at all, 403 once a role exists but
-ranks below what the action demands. Admin capabilities are the four `Permission` members (`users:manage`,
-`backends:manage`, `system:manage`, `projects:manage_all`), an instance-wide concern separate from
-project roles. Membership writes go through `services/projects/members.py`, security-relevant
+ranks below what the action demands. Admin capabilities are the four `Permission` members
+(`users:manage`, `backends:manage`, `system:manage`, `projects:manage_all`), an instance-wide
+concern separate from project roles. Membership writes go through `services/projects/members.py`, security-relevant
 events are audited through `backend/audit.py`, and which compute backends a user may run against
 is decided by `runs.access.get_user_backends`. See [authorization.md](authorization.md).
 

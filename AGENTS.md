@@ -19,7 +19,8 @@ Issues/PRs live on `lkslab/pypsa-app`; pass `--repo lkslab/pypsa-app` to `gh`.
   `downgrade()` raises. After a regeneration recreate the database.
 - Versioning is CalVer `YYYY.MINOR.MICRO` (MINOR the month, MICRO the same-month patch), e.g.
   `2026.9.0`. Pre-stable releases carry a PEP 440 prerelease suffix (`2026.9.0a1`, tagged
-  `v2026.9.0-alpha`); tags are prefixed `v`. The first suffix-free tag marks stable and ends the greenfield policy.
+  `v2026.9.0-alpha`); tags are prefixed `v`. The first suffix-free tag marks stable and ends
+  the greenfield policy.
 
 Packaging and migration detail: [docs/development.md](docs/development.md).
 
