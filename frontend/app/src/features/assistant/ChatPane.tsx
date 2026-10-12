@@ -20,7 +20,6 @@ import {
   useUpdateAgentSession,
 } from "@/lib/api/queries"
 import type { ToolEffectContext } from "@/lib/api/tool-effects"
-import { PlotDataProvider } from "@/features/reports"
 import { useAuth } from "@/stores/auth"
 import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "@/stores/chat-drafts"
 
@@ -136,7 +135,7 @@ export function ChatPane({
   // Hand a finished turn over to its persisted message. The id guards on entry and
   // on clear stop a second refetch and keep a send that lands mid-refetch armed.
   // Only the messages list and this session's own detail refresh here - a tool
-  // call's own effects (report writes, figure bundles, workdir changes, …) are
+  // call's own effects (report writes, charts, workdir changes, …) are
   // caught live through the tool-effects table inside useAgentTurn instead.
   useEffect(() => {
     if (!liveMessageId) return
@@ -288,42 +287,40 @@ export function ChatPane({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <PlotDataProvider>
-        <Conversation>
-          <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-            {/* One keyed list, so the live turn keeps its state (the logo's landing)
-                when it hands over to its persisted row. */}
-            {[
-              ...persisted.map((m, i) => (
-                <ChatMessage
-                  key={m.id}
-                  view={views[i]}
-                  onRegenerate={getRegenerate(m, i)}
-                  onSetVersion={getSetVersion(m, i)}
-                  versionPending={i === persisted.length - 1 && busy}
-                  isLast={!liveMessageId && i === persisted.length - 1}
-                />
-              )),
-              liveMessageId && (
-                <ChatMessage
-                  key={liveMessageId}
-                  view={{
-                    id: liveMessageId,
-                    sessionId,
-                    role: "assistant",
-                    parts: turn.parts,
-                    status: liveStatus(turn.status),
-                    usage: turn.usage,
-                    error: turn.error,
-                    configError: turn.configError,
-                  }}
-                  isLast
-                />
-              ),
-            ]}
-          </ConversationContent>
-        </Conversation>
-      </PlotDataProvider>
+      <Conversation>
+        <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
+          {/* One keyed list, so the live turn keeps its state (the logo's landing)
+              when it hands over to its persisted row. */}
+          {[
+            ...persisted.map((m, i) => (
+              <ChatMessage
+                key={m.id}
+                view={views[i]}
+                onRegenerate={getRegenerate(m, i)}
+                onSetVersion={getSetVersion(m, i)}
+                versionPending={i === persisted.length - 1 && busy}
+                isLast={!liveMessageId && i === persisted.length - 1}
+              />
+            )),
+            liveMessageId && (
+              <ChatMessage
+                key={liveMessageId}
+                view={{
+                  id: liveMessageId,
+                  sessionId,
+                  role: "assistant",
+                  parts: turn.parts,
+                  status: liveStatus(turn.status),
+                  usage: turn.usage,
+                  error: turn.error,
+                  configError: turn.configError,
+                }}
+                isLast
+              />
+            ),
+          ]}
+        </ConversationContent>
+      </Conversation>
       <div className="px-6 pb-4">
         <MonitorCard monitors={monitors} sessionId={sessionId} />
         {composer}

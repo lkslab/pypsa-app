@@ -74,7 +74,8 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Containers: `pypsa_app.backend.services`
 - Layers, highest first:
   1. `projects | map`
-  2. `runs | networks | statistics`
+  2. `charts`
+  3. `runs | networks | statistics`
 - Ignored imports:
   - `pypsa_app.backend.tasks.run_flow -> pypsa_app.backend.services.networks.store`
 
@@ -117,8 +118,8 @@ PyPSA App
 
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
+- `charts.py`: Charts: stored recipe calls over a project's networks, rendered on read.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
-- `plots.py`: The plot registry's two synchronous routes: discovery and render.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
 - `project_networks.py`: A project's networks: the listing, and every read keyed by record path.
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
@@ -156,8 +157,8 @@ Endpoints the agent service calls with a scoped credential.
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission.
+- `charts.py`: Chart creation over a scoped credential: the agent stores a recipe call and gets back the directive to paste, never the spec.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
-- `figure_bundles.py`: Custom figure bundles, uploaded over the back channel and served by the project route (`api/routes/projects.py`) and here alike.
 - `figures.py`: Agent figure storage: session-scoped `.png`/`.svg` uploads.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
 - `networks.py`: Agent ad hoc SQL query over a network record.
@@ -169,7 +170,6 @@ Endpoints the agent service calls with a scoped credential.
 
 ### src/pypsa_app/backend/api/utils
 
-- `plots.py`: Shared HTTP-shape helper for the plot registry's render routes.
 - `streaming.py`: Shared HTTP streaming helpers.
 - `task.py`: Task access control for the API layer.
 
@@ -234,11 +234,10 @@ Pydantic schemas for API request/response models.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
+- `charts.py`: Chart schemas: the stored recipe call and its rendered spec.
 - `common.py`: Common response schemas shared across routes
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
-- `figures.py`: Custom figure bundle schemas: what the project route and the agent's project-figure back channel serve for a `.pypsa-app/figures/<id>/` bundle.
 - `network.py`: Network response schemas
-- `plots.py`: Plot registry schemas: discovery, render request/response.
 - `project.py`: Project request and response schemas
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
@@ -296,12 +295,48 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
-### src/pypsa_app/backend/services/figures
+### src/pypsa_app/backend/services/charts
 
-Figure artifacts: the figure.json spec validator and the project figure bundles.
+Charts as recipe calls, rendered to theme-neutral ECharts options.
 
-- `bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
-- `spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
+- `aggregate.py`: One statistics query over one network, collapsed onto two grouping columns.
+- `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
+- `carriers.py`: Carrier colours and nice names as the records declare them.
+- `directive.py`: The `::chart{id="..."}` report directive: write and parse.
+- `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
+- `recipe.py`: The recipe protocol every chart recipe satisfies.
+- `registry.py`: The recipe registry: lookup, listing and the one validated render entry point.
+- `render.py`: Rendering a stored chart: records from its networks, through the cache.
+- `spec.py`: The rendered chart: a theme-neutral option plus what styles it.
+- `store.py`: Chart rows: create, read, list. A chart is a validated, stored recipe call.
+- `titles.py`: A chart's default title, derived from its recipe call.
+
+### src/pypsa_app/backend/services/charts/compilers
+
+Compilers: tidy frames to theme-neutral ECharts options, no colours.
+
+- `axes.py`: Axes, grid, legend and tooltip shared by the cartesian compilers.
+- `bars.py`: Bar charts: one bar per x category, one series per series value.
+- `duration.py`: Duration curves: each series sorted descending over the share of snapshots.
+- `frames.py`: Frame to series plumbing shared by the compilers.
+- `geo.py`: Pies on a map: one pie of capacity by carrier at every located bus.
+- `graph.py`: The conversion graph: bus carriers as hubs, components drawn between them.
+- `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
+- `lines.py`: Line and area charts over a time or category x.
+- `sankey.py`: Sankeys: weighted edges between named nodes, loops ended in a `back to` leaf.
+- `treemap.py`: Treemaps: an outer group, its members inside, sized by value.
+
+### src/pypsa_app/backend/services/charts/recipes
+
+Recipes: one module per chart recipe, each exposing a `RECIPE` instance.
+
+- `attribute.py`: The `attribute` recipe: any component source, over its members or over time.
+- `capacity_map.py`: The `capacity_map` recipe: capacity by carrier as a pie at every bus.
+- `conversion_graph.py`: The `conversion_graph` recipe: what converts into what, by carrier.
+- `cost_treemap.py`: The `cost_treemap` recipe: system cost by bus carrier, then carrier.
+- `sankey.py`: The `sankey` recipe: a network's energy balance as flows between carriers.
+- `statistics.py`: The generic recipe: any statistics query as a bar, stacked bar, line or area.
+- `views.py`: Two views of the generic statistics: the duration curve and the heatmap.
 
 ### src/pypsa_app/backend/services/map
 
@@ -318,20 +353,6 @@ Network import, loading, promotion and the read-only query door.
 - `export.py`: Exporting a network record back to a netCDF file on demand.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `store.py`: A project's networks, as the records its workdir holds.
-
-### src/pypsa_app/backend/services/plots
-
-The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
-
-- `attribute.py`: The `attribute` plot kind: any component's source, over its members or over time.
-- `base.py`: The plot registry's abstract contract: what every registered kind implements.
-- `cache.py`: The plot render cache: an in-process LRU in front of the Redis layer.
-- `capacity.py`: The four capacity kinds: installed, optimal, expanded, capex.
-- `energy.py`: The `energy_balance` plot kind: per-step time series, or a per-total bar.
-- `options.py`: ECharts option builders shared across plot kinds.
-- `price.py`: The `marginal_price` plot kind: mean marginal price of the X buses, per step.
-- `service.py`: The plot registry's service entry points: `render_plot`, `render_batch`, `kind_infos`.
-- `transmission.py`: The `transmission` plot kind: capacity (a bar over branch carriers) or flow (a time series of the `generators`-weighted mean `p0`, summed by carrier).
 
 ### src/pypsa_app/backend/services/projects
 
@@ -387,7 +408,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 ### src/pypsa_app/backend/services/statistics
 
-Record-backed statistics shared by the plot registry and the map lens.
+Record-backed statistics shared by the chart recipes and the map lens.
 
 - `aggregate.py`: Time and group aggregation, all in DuckDB.
 - `assets.py`: The asset-port layer: one row per (component, scenario, name, port).
@@ -419,7 +440,7 @@ Background flows, their serving layer, and dispatch helpers.
 ### src/pypsa_app/backend/utils
 
 - `errors.py`: Error sanitization for user-facing task responses.
-- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus the parser that finds them in a document.
+- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::chart{...}` directive, plus the parser that finds them in a document.
 - `serializers.py`: Serialization utilities for converting data structures to JSON
 - `uploads.py`: Streaming an incoming file to disk under a size limit.
 - `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
@@ -440,6 +461,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
 - `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
+- `chart_tools.py`: Chart tools: recipe discovery and chart creation over the app's back channel. A chart is a stored recipe call the app renders live, so neither tool needs an exec config, only a project.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `decide.py`: Structured decisions over a state: named questions in, typed answers out.
@@ -447,13 +469,12 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
-- `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
+- `figure_tools.py`: The plain static-image attach: `attach_figure` posts a project-dir `.png`/`.svg` straight through as a session-scoped chat figure. Needs both an exec config and a project, the same gating as the other exec tools.
 - `jobs.py`: Detached jobs: a turn or cell run executes on the agent, not on its request.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
 - `main.py`: Agent service FastAPI app: assistant + execution host.
-- `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_tools.py`: Policy registry tools over `agent.projections`.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
@@ -477,6 +498,7 @@ The wire contract shared by the backend and the agent service.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `skills.py`: The skill names both sides agree on.
+- `statistics.py`: The statistics parameters the agent tool and chart recipes share.
 
 ## src/runner
 
@@ -506,13 +528,12 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 
 - `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
-- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam, the report cell's analogue of `run_figure_script`. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
+- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
 - `executor.py`: Command execution seam for per-call execution.
-- `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`runner.percall.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.
 - `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
 - `runtime.py`: The tool-call execution runtime seam.
-- `script_run.py`: The generic script-running seam: one script, one reserved output path passed as `sys.argv[1]`, shared by every caller that hands the model a script to execute against a project's records.
+- `script_run.py`: The generic script-running seam: `stream_script` streams one script's stdout line by line, handing it `input_text` as `sys.argv[1]` to read - the shape the IPython cell driver needs. The runner never inspects the script's content, so the same seam works for any model-authored script.
 - `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 - `vmstream.py`: The per-call microVM exec event pump: draining a handle's event stream into buffers, or into a line queue under a deadline and a backlog cap.
 
@@ -535,6 +556,7 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 - `assistant`: `NewChatComposer` is not re-exported, its one cross-feature caller lazy-imports it directly for its own code-split chunk, the sanctioned barrel exception. `useFirstChatHandoff` lives under `stores/first-chat-handoff` instead of here for the same reason, so this barrel's static import doesn't drag that chunk into the gate's entry bundle.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
 - `changes`: The changes domain's public surface is the pieces other domains embed.
+- `charts`: Stored charts: a recipe call over the statistics engine, drawn live. `ChartView` binds a chart's spec for the theme and width and mounts it; `useChart` and `useProjectCharts` are the reads behind it and behind the report's chart picker.
 - `feedback`: The feedback domain's public surface: the turn thumbs, embedded in ChatMessage's action row, and the admin Feedback tab, embedded in AdminPage like every other resource tab. The Send-feedback dialog is reached only through the shell's own dynamic import() instead, so that lazy chunk keeps splitting.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
 - `networks`: The networks domain's public surface is the tab-kind descriptor `TabPage` renders the network tab through. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.

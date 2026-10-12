@@ -22,6 +22,10 @@ services:
       # The suites log in far more often than a human does, and the dev limit
       # of 5/minute would fail unrelated tests.
       RATELIMIT_LOGIN: 100/minute
+      # Both suites act as the one bootstrap admin, back to back on one stack,
+      # so its default bucket sees a browser session plus a whole suite inside a
+      # minute once the pixi cache is warm, past the 120/minute a human needs.
+      RATELIMIT_DEFAULT: 2000/minute
       # Off by default, so without this `POST /auth/register` is a flat 403 and
       # the pending-account path cannot be exercised.
       AUTH_REGISTRATION_ENABLED: "true"

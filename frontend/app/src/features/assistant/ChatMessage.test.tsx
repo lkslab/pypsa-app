@@ -2,14 +2,13 @@
  * How a single turn renders each part kind. The chip's own status logic lives
  * in RunChip.test; here we only assert the parts reach the right renderer.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart, ReportResponse } from "@/lib/api/client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
-import { LIST_META, RUN, stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
-import { PlotDataProvider } from "@/features/reports"
+import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
 
@@ -33,7 +32,7 @@ const AUTH: AuthState = {
   sharing: { instanceVisible: false, memberLookup: false },
 }
 
-// A plot or custom-figure part renders through ChatChart, which mounts an
+// A chart part renders through ChatChart, which mounts an
 // EChart. Stand in for the real module the same way EChart.test.tsx does,
 // since jsdom cannot render one.
 vi.mock("echarts", () => ({
@@ -49,9 +48,7 @@ function assistantTurn(parts: MessagePart[]): TurnView {
 
 function renderTurn(view: TurnView) {
   return render(
-    <PlotDataProvider>
-      <ChatMessage view={view} />
-    </PlotDataProvider>,
+    <ChatMessage view={view} />,
     { wrapper: wrapper(testQueryClient()) },
   )
 }
@@ -182,94 +179,6 @@ describe("ChatMessage parts", () => {
     expect(document.querySelector("iframe")).toBeNull()
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
     expect(screen.queryByRole("link", { name: "Open" })).not.toBeInTheDocument()
-  })
-
-  const NETWORK_PATH = "results/networks/base.record"
-
-  it("renders a plot part as a chart from the batch response and copies its directive", async () => {
-    const fetch = stubFetch()
-    fetch.route("/api/v1/plots/batch", {
-      results: {
-        "0": {
-          ok: {
-            kind: "capacity",
-            network: NETWORK_PATH,
-            chart: "bar",
-            params: {},
-            option: { series: [{ type: "bar", name: "Gas", data: [1] }] },
-            frame: { columns: ["a"], rows: [[1]] },
-            frame_defaults: { title: "capacity default title", subtitle: null, unit: "MW" },
-          },
-        },
-      },
-    })
-    fetch.route("/api/v1/projects/p1/networks", {
-      data: [{ path: NETWORK_PATH, name: "Base case", state: "ready", origin: "workflow" }],
-    })
-    fetch.route("/api/v1/projects/p1/networks/components/Carrier", {
-      columns: [],
-      component: "Carrier",
-      data: [],
-      dtypes: {},
-      index: [],
-      limit: 500,
-      offset: 0,
-      total: 0,
-    })
-    const user = userEvent.setup()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "plot",
-          kind: "capacity",
-          network: NETWORK_PATH,
-          params: {},
-          directive: "::plot{kind=capacity network=base}",
-        },
-      ]),
-    )
-
-    expect(await screen.findByText("capacity default title")).toBeInTheDocument()
-    // Stubbed only now: `userEvent.setup()` installs its own clipboard stub on
-    // first use, which would otherwise clobber this one.
-    const { writeText, restore } = stubClipboard()
-    restoreClipboard = restore
-    await user.click(screen.getByRole("button", { name: "Copy directive" }))
-    expect(writeText).toHaveBeenCalledWith("::plot{kind=capacity network=base}")
-  })
-
-  it("renders a custom-figure part as the project figure bundle", async () => {
-    const fetch = stubFetch()
-    fetch.route("/api/v1/projects/p1/figures/fig1/figure.json", {
-      version: 1,
-      option: { series: [{ type: "bar", name: "Gas", data: [1, 2] }] },
-      datasets: {},
-    })
-    fetch.route("/api/v1/projects/p1/figures/fig1/meta.json", {
-      title: "Custom bundle",
-      networks: "custom",
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    })
-    fetch.route("/api/v1/projects/p1/networks", { data: [] })
-    renderTurn(
-      assistantTurn([
-        {
-          type: "custom-figure",
-          figure_id: "fig1",
-          project_id: "p1",
-          title: "Custom bundle",
-          directive: "::figure{id=fig1 project=p1}",
-        },
-      ]),
-    )
-
-    expect(await screen.findByText("Custom bundle")).toBeInTheDocument()
-    await waitFor(() =>
-      expect(fetch.requests.some((r) => r.path === "/api/v1/projects/p1/figures/fig1/figure.json")).toBe(
-        true,
-      ),
-    )
   })
 
   it("renders a change-card part as plain text without an active project", () => {
@@ -669,11 +578,9 @@ describe("turn thumbs", () => {
   it("shows no thumbs on a user turn", () => {
     stubFetch()
     render(
-      <PlotDataProvider>
-        <ChatMessage
-          view={{ id: "m1", sessionId: "s1", role: "user", status: "complete", parts: [{ type: "text", text: "Hi" }] }}
-        />
-      </PlotDataProvider>,
+      <ChatMessage
+        view={{ id: "m1", sessionId: "s1", role: "user", status: "complete", parts: [{ type: "text", text: "Hi" }] }}
+      />,
       { wrapper: wrapper(testQueryClient()) },
     )
 
@@ -693,9 +600,7 @@ describe("turn thumbs", () => {
     stubFetch()
     render(
       <AuthContext.Provider value={{ ...AUTH, deploymentMode: "local" }}>
-        <PlotDataProvider>
-          <ChatMessage view={assistantTurn([])} />
-        </PlotDataProvider>
+        <ChatMessage view={assistantTurn([])} />
       </AuthContext.Provider>,
       { wrapper: wrapper(testQueryClient()) },
     )

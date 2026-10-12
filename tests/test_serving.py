@@ -23,7 +23,6 @@ EXPECTED_FLOW_NAMES = {
     "convert-network-flow",
     "upload-network-flow",
     "upload-network-from-url-flow",
-    "regenerate-figure-flow",
 }
 
 

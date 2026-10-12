@@ -309,6 +309,42 @@
     "title": "AgentBundleSubmitResponse",
     "type": "object"
    },
+   "AgentChartResponse": {
+    "description": "What the agent's chart tool gets back: the directive to paste, never the spec.",
+    "properties": {
+     "chart_id": {
+      "format": "uuid",
+      "title": "Chart Id",
+      "type": "string"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "lint": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartLint"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "chart_id",
+     "directive",
+     "title",
+     "lint"
+    ],
+    "title": "AgentChartResponse",
+    "type": "object"
+   },
    "AgentConnectionTestRequest": {
     "properties": {
      "api_key": {
@@ -402,57 +438,6 @@
      "message"
     ],
     "title": "AgentConnectionTestResult",
-    "type": "object"
-   },
-   "AgentFigureBundleDetail": {
-    "properties": {
-     "figure_id": {
-      "title": "Figure Id",
-      "type": "string"
-     },
-     "meta": {
-      "$ref": "#/components/schemas/FigureMetaResponse"
-     },
-     "script": {
-      "title": "Script",
-      "type": "string"
-     }
-    },
-    "required": [
-     "figure_id",
-     "script",
-     "meta"
-    ],
-    "title": "AgentFigureBundleDetail",
-    "type": "object"
-   },
-   "AgentFigureBundleResponse": {
-    "properties": {
-     "directive": {
-      "title": "Directive",
-      "type": "string"
-     },
-     "figure_id": {
-      "title": "Figure Id",
-      "type": "string"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     }
-    },
-    "required": [
-     "figure_id",
-     "project_id",
-     "title",
-     "directive"
-    ],
-    "title": "AgentFigureBundleResponse",
     "type": "object"
    },
    "AgentFigureCreatedResponse": {
@@ -677,9 +662,8 @@
        "discriminator": {
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
-         "custom-figure": "#/components/schemas/CustomFigurePart",
+         "chart": "#/components/schemas/ChartPart",
          "figure": "#/components/schemas/FigurePart",
-         "plot": "#/components/schemas/PlotPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "task-ref": "#/components/schemas/TaskRefPart",
@@ -708,10 +692,7 @@
          "$ref": "#/components/schemas/FigurePart"
         },
         {
-         "$ref": "#/components/schemas/PlotPart"
-        },
-        {
-         "$ref": "#/components/schemas/CustomFigurePart"
+         "$ref": "#/components/schemas/ChartPart"
         },
         {
          "$ref": "#/components/schemas/ReportRefPart"
@@ -2195,45 +2176,6 @@
     "title": "Body_create_agent_figure_api_v1_agent_figures_post",
     "type": "object"
    },
-   "Body_create_project_figure_bundle_api_v1_agent_project_figures_post": {
-    "properties": {
-     "file": {
-      "contentMediaType": "application/octet-stream",
-      "title": "File",
-      "type": "string"
-     },
-     "meta": {
-      "title": "Meta",
-      "type": "string"
-     },
-     "script": {
-      "maxLength": 100000,
-      "title": "Script",
-      "type": "string"
-     }
-    },
-    "required": [
-     "file",
-     "script",
-     "meta"
-    ],
-    "title": "Body_create_project_figure_bundle_api_v1_agent_project_figures_post",
-    "type": "object"
-   },
-   "Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put": {
-    "properties": {
-     "file": {
-      "contentMediaType": "application/octet-stream",
-      "title": "File",
-      "type": "string"
-     }
-    },
-    "required": [
-     "file"
-    ],
-    "title": "Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put",
-    "type": "object"
-   },
    "Body_upload_network_api_v1_projects__project_id__networks_upload_post": {
     "properties": {
      "file": {
@@ -2266,6 +2208,35 @@
      "path"
     ],
     "title": "Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
+    "type": "object"
+   },
+   "CarrierStyle": {
+    "description": "A record carrier's own `color` and `nice_name`, theme-free.",
+    "properties": {
+     "color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Color"
+     },
+     "nice_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nice Name"
+     }
+    },
+    "title": "CarrierStyle",
     "type": "object"
    },
    "ChangeCardPart": {
@@ -2342,6 +2313,326 @@
      "deletions"
     ],
     "title": "ChangedFileEntry",
+    "type": "object"
+   },
+   "ChartCreate": {
+    "properties": {
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     },
+     "recipe": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Recipe",
+      "type": "string"
+     }
+    },
+    "required": [
+     "recipe",
+     "networks"
+    ],
+    "title": "ChartCreate",
+    "type": "object"
+   },
+   "ChartLint": {
+    "description": "What a generic chart would draw, so the agent can check before citing it.",
+    "properties": {
+     "notes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+     },
+     "points": {
+      "title": "Points",
+      "type": "integer"
+     },
+     "series": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Series"
+     },
+     "series_count": {
+      "title": "Series Count",
+      "type": "integer"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     },
+     "x": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "X"
+     }
+    },
+    "required": [
+     "x",
+     "series",
+     "series_count",
+     "points",
+     "unit",
+     "notes"
+    ],
+    "title": "ChartLint",
+    "type": "object"
+   },
+   "ChartListItem": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "meta": {
+      "additionalProperties": true,
+      "title": "Meta",
+      "type": "object"
+     },
+     "network_ids": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Network Ids",
+      "type": "array"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "recipe": {
+      "title": "Recipe",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "recipe",
+     "params",
+     "network_ids",
+     "meta",
+     "created_at"
+    ],
+    "title": "ChartListItem",
+    "type": "object"
+   },
+   "ChartNetwork": {
+    "description": "One network a chart draws: its record path and display name.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "ChartNetwork",
+    "type": "object"
+   },
+   "ChartPart": {
+    "description": "A stored chart a turn created, drawn live from its recipe in chat.",
+    "properties": {
+     "chart_id": {
+      "title": "Chart Id",
+      "type": "string"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "type": {
+      "const": "chart",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "chart_id",
+     "project_id",
+     "title",
+     "directive"
+    ],
+    "title": "ChartPart",
+    "type": "object"
+   },
+   "ChartResponse": {
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "meta": {
+      "additionalProperties": true,
+      "title": "Meta",
+      "type": "object"
+     },
+     "network_ids": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Network Ids",
+      "type": "array"
+     },
+     "networks": {
+      "items": {
+       "$ref": "#/components/schemas/ChartNetwork"
+      },
+      "title": "Networks",
+      "type": "array"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "recipe": {
+      "title": "Recipe",
+      "type": "string"
+     },
+     "spec": {
+      "$ref": "#/components/schemas/ChartSpec"
+     }
+    },
+    "required": [
+     "id",
+     "project_id",
+     "recipe",
+     "params",
+     "network_ids",
+     "meta",
+     "networks",
+     "spec"
+    ],
+    "title": "ChartResponse",
+    "type": "object"
+   },
+   "ChartSpec": {
+    "description": "One rendered chart whose `option` is theme-neutral: series and data items\ncarry `colorKey` and a raw `name` for the client to resolve.",
+    "properties": {
+     "carriers": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/CarrierStyle"
+      },
+      "title": "Carriers",
+      "type": "object"
+     },
+     "encoding": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Encoding"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "height": {
+      "default": 360,
+      "title": "Height",
+      "type": "integer"
+     },
+     "maps": {
+      "additionalProperties": true,
+      "title": "Maps",
+      "type": "object"
+     },
+     "notes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+     },
+     "option": {
+      "additionalProperties": true,
+      "title": "Option",
+      "type": "object"
+     },
+     "recipe": {
+      "title": "Recipe",
+      "type": "string"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "recipe",
+     "option"
+    ],
+    "title": "ChartSpec",
     "type": "object"
    },
    "ClearCacheResponse": {
@@ -2502,42 +2793,6 @@
     "title": "ConfigDeviationsResponse",
     "type": "object"
    },
-   "CustomFigurePart": {
-    "description": "A custom figure bundle a turn created or regenerated, rendered inline\nin chat and reused from a report alike.",
-    "properties": {
-     "directive": {
-      "title": "Directive",
-      "type": "string"
-     },
-     "figure_id": {
-      "title": "Figure Id",
-      "type": "string"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     },
-     "type": {
-      "const": "custom-figure",
-      "title": "Type",
-      "type": "string"
-     }
-    },
-    "required": [
-     "type",
-     "figure_id",
-     "project_id",
-     "title",
-     "directive"
-    ],
-    "title": "CustomFigurePart",
-    "type": "object"
-   },
    "DimensionInfo": {
     "properties": {
      "count": {
@@ -2670,6 +2925,40 @@
      "entries"
     ],
     "title": "DirectoryListingResponse",
+    "type": "object"
+   },
+   "Encoding": {
+    "description": "Which frame column sits on x, which splits series, and whether x is time.",
+    "properties": {
+     "series": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Series"
+     },
+     "time": {
+      "default": false,
+      "title": "Time",
+      "type": "boolean"
+     },
+     "x": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "X"
+     }
+    },
+    "title": "Encoding",
     "type": "object"
    },
    "FeedbackAdminResponse": {
@@ -2966,204 +3255,6 @@
      "created_at"
     ],
     "title": "FeedbackResponse",
-    "type": "object"
-   },
-   "FigureListItemResponse": {
-    "description": "One bundle in a project's figure list: its meta plus the id it's\naddressed by.",
-    "properties": {
-     "caption": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Caption"
-     },
-     "created_at": {
-      "format": "date-time",
-      "title": "Created At",
-      "type": "string"
-     },
-     "figure_id": {
-      "title": "Figure Id",
-      "type": "string"
-     },
-     "networks": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/components/schemas/FigureNetworkRef"
-        },
-        "type": "array"
-       },
-       {
-        "const": "custom",
-        "type": "string"
-       }
-      ],
-      "title": "Networks"
-     },
-     "session_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Session Id"
-     },
-     "source": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Source"
-     },
-     "subtitle": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Subtitle"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     },
-     "updated_at": {
-      "format": "date-time",
-      "title": "Updated At",
-      "type": "string"
-     }
-    },
-    "required": [
-     "title",
-     "networks",
-     "created_at",
-     "updated_at",
-     "figure_id"
-    ],
-    "title": "FigureListItemResponse",
-    "type": "object"
-   },
-   "FigureMetaResponse": {
-    "description": "A bundle's `meta.json`, as served back to a client.",
-    "properties": {
-     "caption": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Caption"
-     },
-     "created_at": {
-      "format": "date-time",
-      "title": "Created At",
-      "type": "string"
-     },
-     "networks": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/components/schemas/FigureNetworkRef"
-        },
-        "type": "array"
-       },
-       {
-        "const": "custom",
-        "type": "string"
-       }
-      ],
-      "title": "Networks"
-     },
-     "session_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Session Id"
-     },
-     "source": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Source"
-     },
-     "subtitle": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Subtitle"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     },
-     "updated_at": {
-      "format": "date-time",
-      "title": "Updated At",
-      "type": "string"
-     }
-    },
-    "required": [
-     "title",
-     "networks",
-     "created_at",
-     "updated_at"
-    ],
-    "title": "FigureMetaResponse",
-    "type": "object"
-   },
-   "FigureNetworkRef": {
-    "description": "A network a figure cites by record path, `missing` once its record is gone.",
-    "properties": {
-     "missing": {
-      "title": "Missing",
-      "type": "boolean"
-     },
-     "path": {
-      "title": "Path",
-      "type": "string"
-     }
-    },
-    "required": [
-     "path",
-     "missing"
-    ],
-    "title": "FigureNetworkRef",
     "type": "object"
    },
    "FigurePart": {
@@ -4648,513 +4739,6 @@
     "title": "PermissionsResponse",
     "type": "object"
    },
-   "PlotBatchError": {
-    "properties": {
-     "detail": {
-      "title": "Detail",
-      "type": "string"
-     },
-     "status": {
-      "title": "Status",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "status",
-     "detail"
-    ],
-    "title": "PlotBatchError",
-    "type": "object"
-   },
-   "PlotBatchItem": {
-    "properties": {
-     "error": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/PlotBatchError"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "ok": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/PlotRender"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     }
-    },
-    "title": "PlotBatchItem",
-    "type": "object"
-   },
-   "PlotBatchRequest": {
-    "additionalProperties": false,
-    "properties": {
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     },
-     "specs": {
-      "items": {
-       "$ref": "#/components/schemas/PlotBatchSpec"
-      },
-      "maxItems": 30,
-      "minItems": 1,
-      "title": "Specs",
-      "type": "array"
-     }
-    },
-    "required": [
-     "project_id",
-     "specs"
-    ],
-    "title": "PlotBatchRequest",
-    "type": "object"
-   },
-   "PlotBatchResponse": {
-    "properties": {
-     "results": {
-      "additionalProperties": {
-       "$ref": "#/components/schemas/PlotBatchItem"
-      },
-      "title": "Results",
-      "type": "object"
-     }
-    },
-    "required": [
-     "results"
-    ],
-    "title": "PlotBatchResponse",
-    "type": "object"
-   },
-   "PlotBatchSpec": {
-    "additionalProperties": false,
-    "properties": {
-     "key": {
-      "title": "Key",
-      "type": "string"
-     },
-     "kind": {
-      "title": "Kind",
-      "type": "string"
-     },
-     "network": {
-      "title": "Network",
-      "type": "string"
-     },
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     }
-    },
-    "required": [
-     "key",
-     "kind",
-     "network"
-    ],
-    "title": "PlotBatchSpec",
-    "type": "object"
-   },
-   "PlotFrameDefaults": {
-    "description": "A kind's own wording for the frame it renders, before any client override.",
-    "properties": {
-     "subtitle": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Subtitle"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     },
-     "unit": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Unit"
-     }
-    },
-    "required": [
-     "title"
-    ],
-    "title": "PlotFrameDefaults",
-    "type": "object"
-   },
-   "PlotFramePayload": {
-    "properties": {
-     "columns": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Columns",
-      "type": "array"
-     },
-     "rows": {
-      "items": {
-       "items": {
-        "anyOf": [
-         {
-          "type": "number"
-         },
-         {
-          "type": "string"
-         },
-         {
-          "type": "null"
-         }
-        ]
-       },
-       "type": "array"
-      },
-      "title": "Rows",
-      "type": "array"
-     }
-    },
-    "required": [
-     "columns",
-     "rows"
-    ],
-    "title": "PlotFramePayload",
-    "type": "object"
-   },
-   "PlotKindInfo": {
-    "description": "One registered kind, as `GET /plots/kinds` lists it.",
-    "properties": {
-     "chart_types": {
-      "items": {
-       "enum": [
-        "bar",
-        "horizontal_bar",
-        "stacked_bar",
-        "line",
-        "area",
-        "heatmap"
-       ],
-       "type": "string"
-      },
-      "title": "Chart Types",
-      "type": "array"
-     },
-     "default_chart": {
-      "enum": [
-       "bar",
-       "horizontal_bar",
-       "stacked_bar",
-       "line",
-       "area",
-       "heatmap"
-      ],
-      "title": "Default Chart",
-      "type": "string"
-     },
-     "frame_defaults": {
-      "$ref": "#/components/schemas/PlotFrameDefaults"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "needs_results": {
-      "title": "Needs Results",
-      "type": "boolean"
-     },
-     "params": {
-      "items": {
-       "$ref": "#/components/schemas/PlotParamFieldInfo"
-      },
-      "title": "Params",
-      "type": "array"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "title",
-     "needs_results",
-     "chart_types",
-     "default_chart",
-     "params",
-     "frame_defaults"
-    ],
-    "title": "PlotKindInfo",
-    "type": "object"
-   },
-   "PlotKindsResponse": {
-    "properties": {
-     "kinds": {
-      "items": {
-       "$ref": "#/components/schemas/PlotKindInfo"
-      },
-      "title": "Kinds",
-      "type": "array"
-     }
-    },
-    "required": [
-     "kinds"
-    ],
-    "title": "PlotKindsResponse",
-    "type": "object"
-   },
-   "PlotParamFieldInfo": {
-    "description": "One `params_model` field, as the client needs to build a control for it.",
-    "properties": {
-     "choices": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Choices"
-     },
-     "default": {
-      "title": "Default"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "required": {
-      "title": "Required",
-      "type": "boolean"
-     },
-     "role": {
-      "anyOf": [
-       {
-        "enum": [
-         "bus_carrier",
-         "component",
-         "source",
-         "step",
-         "chart"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Role"
-     },
-     "type": {
-      "enum": [
-       "string",
-       "number",
-       "boolean",
-       "enum"
-      ],
-      "title": "Type",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "type",
-     "required"
-    ],
-    "title": "PlotParamFieldInfo",
-    "type": "object"
-   },
-   "PlotPart": {
-    "description": "A deterministic chart a turn rendered, drawn by the report page's own\nplot component from the same registry the render came from.",
-    "properties": {
-     "directive": {
-      "title": "Directive",
-      "type": "string"
-     },
-     "kind": {
-      "title": "Kind",
-      "type": "string"
-     },
-     "network": {
-      "title": "Network",
-      "type": "string"
-     },
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     },
-     "type": {
-      "const": "plot",
-      "title": "Type",
-      "type": "string"
-     }
-    },
-    "required": [
-     "type",
-     "kind",
-     "network",
-     "directive"
-    ],
-    "title": "PlotPart",
-    "type": "object"
-   },
-   "PlotRender": {
-    "description": "One rendered chart: the shape a batch item carries.",
-    "properties": {
-     "chart": {
-      "enum": [
-       "bar",
-       "horizontal_bar",
-       "stacked_bar",
-       "line",
-       "area",
-       "heatmap"
-      ],
-      "title": "Chart",
-      "type": "string"
-     },
-     "frame": {
-      "$ref": "#/components/schemas/PlotFramePayload"
-     },
-     "frame_defaults": {
-      "$ref": "#/components/schemas/PlotFrameDefaults"
-     },
-     "kind": {
-      "title": "Kind",
-      "type": "string"
-     },
-     "network": {
-      "title": "Network",
-      "type": "string"
-     },
-     "option": {
-      "additionalProperties": true,
-      "title": "Option",
-      "type": "object"
-     },
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     }
-    },
-    "required": [
-     "kind",
-     "network",
-     "chart",
-     "params",
-     "option",
-     "frame",
-     "frame_defaults"
-    ],
-    "title": "PlotRender",
-    "type": "object"
-   },
-   "PlotRenderRequest": {
-    "additionalProperties": false,
-    "properties": {
-     "kind": {
-      "title": "Kind",
-      "type": "string"
-     },
-     "network": {
-      "title": "Network",
-      "type": "string"
-     },
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "kind",
-     "project_id",
-     "network"
-    ],
-    "title": "PlotRenderRequest",
-    "type": "object"
-   },
-   "PlotRenderResponse": {
-    "description": "`PlotRender` plus the `::plot{...}` directive text a caller can quote\nback into a chat message or a report.",
-    "properties": {
-     "chart": {
-      "enum": [
-       "bar",
-       "horizontal_bar",
-       "stacked_bar",
-       "line",
-       "area",
-       "heatmap"
-      ],
-      "title": "Chart",
-      "type": "string"
-     },
-     "directive": {
-      "title": "Directive",
-      "type": "string"
-     },
-     "frame": {
-      "$ref": "#/components/schemas/PlotFramePayload"
-     },
-     "frame_defaults": {
-      "$ref": "#/components/schemas/PlotFrameDefaults"
-     },
-     "kind": {
-      "title": "Kind",
-      "type": "string"
-     },
-     "network": {
-      "title": "Network",
-      "type": "string"
-     },
-     "option": {
-      "additionalProperties": true,
-      "title": "Option",
-      "type": "object"
-     },
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     }
-    },
-    "required": [
-     "kind",
-     "network",
-     "chart",
-     "params",
-     "option",
-     "frame",
-     "frame_defaults",
-     "directive"
-    ],
-    "title": "PlotRenderResponse",
-    "type": "object"
-   },
    "ProjectContentsResponse": {
     "description": "Everything a project holds, the blast radius a delete would take.",
     "properties": {
@@ -5757,6 +5341,36 @@
      "rating"
     ],
     "title": "RatingRequest",
+    "type": "object"
+   },
+   "RecipeInfo": {
+    "description": "A recipe as the listing endpoint and the model's tool describe it.",
+    "properties": {
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "max_networks": {
+      "title": "Max Networks",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "params_schema": {
+      "additionalProperties": true,
+      "title": "Params Schema",
+      "type": "object"
+     }
+    },
+    "required": [
+     "name",
+     "description",
+     "max_networks",
+     "params_schema"
+    ],
+    "title": "RecipeInfo",
     "type": "object"
    },
    "RedisStatsResponse": {
@@ -7630,6 +7244,7 @@
         "type": "null"
        }
       ],
+      "description": "opex and system_cost only: cost types to count.",
       "title": "Cost Types"
      },
      "direction": {
@@ -7648,15 +7263,18 @@
         "type": "null"
        }
       ],
+      "description": "energy_balance: supply, withdrawal or both; revenue: input, output or both.",
       "title": "Direction"
      },
      "drop_zero": {
       "default": true,
+      "description": "Drop all-zero rows.",
       "title": "Drop Zero",
       "type": "boolean"
      },
      "filters": {
-      "$ref": "#/components/schemas/StatisticsFilters"
+      "$ref": "#/components/schemas/StatisticsFilters",
+      "description": "Which assets to count: carrier, bus_carrier, at_port, components."
      },
      "groupby": {
       "anyOf": [
@@ -7674,6 +7292,7 @@
         "type": "null"
        }
       ],
+      "description": "Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Omit for the metric's default (usually carrier); false keeps every asset.",
       "title": "Groupby"
      },
      "groupby_time": {
@@ -7690,9 +7309,11 @@
         "type": "null"
        }
       ],
+      "description": "Time aggregation; \"none\" keeps one row per snapshot.",
       "title": "Groupby Time"
      },
      "metric": {
+      "description": "The statistic to compute.",
       "enum": [
        "system_cost",
        "capex",
@@ -7741,15 +7362,18 @@
         "type": "null"
        }
       ],
+      "description": "Time resolution of the result.",
       "title": "Step"
      },
      "storage": {
       "default": false,
+      "description": "Capacity metrics only: count storage units.",
       "title": "Storage",
       "type": "boolean"
      },
      "weighting": {
       "default": "load",
+      "description": "prices only: weight by load or by time. Leave unset unless metric is \"prices\"; any other metric refuses an explicit value.",
       "enum": [
        "load",
        "time"
@@ -7765,7 +7389,8 @@
        {
         "type": "null"
        }
-      ]
+      ],
+      "description": "Restrict a time metric to a snapshot range."
      }
     },
     "required": [
@@ -7800,6 +7425,7 @@
         "type": "null"
        }
       ],
+      "description": "opex and system_cost only: cost types to count.",
       "title": "Cost Types"
      },
      "direction": {
@@ -7818,15 +7444,18 @@
         "type": "null"
        }
       ],
+      "description": "energy_balance: supply, withdrawal or both; revenue: input, output or both.",
       "title": "Direction"
      },
      "drop_zero": {
       "default": true,
+      "description": "Drop all-zero rows.",
       "title": "Drop Zero",
       "type": "boolean"
      },
      "filters": {
-      "$ref": "#/components/schemas/StatisticsFilters"
+      "$ref": "#/components/schemas/StatisticsFilters",
+      "description": "Which assets to count: carrier, bus_carrier, at_port, components."
      },
      "groupby": {
       "anyOf": [
@@ -7844,6 +7473,7 @@
         "type": "null"
        }
       ],
+      "description": "Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Omit for the metric's default (usually carrier); false keeps every asset.",
       "title": "Groupby"
      },
      "groupby_time": {
@@ -7860,9 +7490,11 @@
         "type": "null"
        }
       ],
+      "description": "Time aggregation; \"none\" keeps one row per snapshot.",
       "title": "Groupby Time"
      },
      "metric": {
+      "description": "The statistic to compute.",
       "enum": [
        "system_cost",
        "capex",
@@ -7916,15 +7548,18 @@
         "type": "null"
        }
       ],
+      "description": "Time resolution of the result.",
       "title": "Step"
      },
      "storage": {
       "default": false,
+      "description": "Capacity metrics only: count storage units.",
       "title": "Storage",
       "type": "boolean"
      },
      "weighting": {
       "default": "load",
+      "description": "prices only: weight by load or by time. Leave unset unless metric is \"prices\"; any other metric refuses an explicit value.",
       "enum": [
        "load",
        "time"
@@ -7940,7 +7575,8 @@
        {
         "type": "null"
        }
-      ]
+      ],
+      "description": "Restrict a time metric to a snapshot range."
      }
     },
     "required": [
@@ -10336,6 +9972,74 @@
     ]
    }
   },
+  "/api/v1/agent/charts": {
+   "post": {
+    "description": "Store a chart on the turn's project; 404 for a network outside it.",
+    "operationId": "agent_create_chart_api_v1_agent_charts_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChartCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentChartResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Agent Create Chart",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/charts/recipes": {
+   "get": {
+    "description": "Every registered recipe with its params schema.",
+    "operationId": "agent_chart_recipes_api_v1_agent_charts_recipes_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/RecipeInfo"
+         },
+         "title": "Response Agent Chart Recipes Api V1 Agent Charts Recipes Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Agent Chart Recipes",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/figures": {
    "post": {
     "description": "Store a figure a turn produced, under the session's app-owned dir.",
@@ -10457,142 +10161,6 @@
      }
     },
     "summary": "Query Agent Network",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/project-figures": {
-   "post": {
-    "description": "Store a new bundle under the session's project.\n\n`meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain\nmultipart field can't carry a nested object). `file` is the figure.json\nbytes, capped independently of the network-upload limit -- see\n`FIGURE_JSON_MAX_BYTES`.",
-    "operationId": "create_project_figure_bundle_api_v1_agent_project_figures_post",
-    "requestBody": {
-     "content": {
-      "multipart/form-data": {
-       "schema": {
-        "$ref": "#/components/schemas/Body_create_project_figure_bundle_api_v1_agent_project_figures_post"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentFigureBundleResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Project Figure Bundle",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/project-figures/{figure_id}": {
-   "get": {
-    "description": "A bundle's script and meta, viewer access.",
-    "operationId": "get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "figure_id",
-      "required": true,
-      "schema": {
-       "title": "Figure Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentFigureBundleDetail"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Project Figure Bundle",
-    "tags": [
-     "agent"
-    ]
-   },
-   "put": {
-    "description": "Replace a bundle's figure.json in place, keeping its script and id.",
-    "operationId": "replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "figure_id",
-      "required": true,
-      "schema": {
-       "title": "Figure Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "multipart/form-data": {
-       "schema": {
-        "$ref": "#/components/schemas/Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentFigureBundleResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Replace Project Figure Bundle",
     "tags": [
      "agent"
     ]
@@ -12030,6 +11598,78 @@
     ]
    }
   },
+  "/api/v1/charts/recipes": {
+   "get": {
+    "description": "Every registered recipe with its params schema.",
+    "operationId": "get_chart_recipes_api_v1_charts_recipes_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/RecipeInfo"
+         },
+         "title": "Response Get Chart Recipes Api V1 Charts Recipes Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Chart Recipes",
+    "tags": [
+     "charts"
+    ]
+   }
+  },
+  "/api/v1/charts/{chart_id}": {
+   "get": {
+    "description": "A chart with its spec, rendered from the networks' current records.\n\n404 for an unknown chart, one whose project the caller holds no role on, or\none of whose networks is gone.",
+    "operationId": "get_chart_route_api_v1_charts__chart_id__get",
+    "parameters": [
+     {
+      "description": "Chart UUID",
+      "in": "path",
+      "name": "chart_id",
+      "required": true,
+      "schema": {
+       "description": "Chart UUID",
+       "format": "uuid",
+       "title": "Chart Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChartResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Chart Route",
+    "tags": [
+     "charts"
+    ]
+   }
+  },
   "/api/v1/feedback": {
    "post": {
     "operationId": "submit_api_v1_feedback_post",
@@ -12069,113 +11709,6 @@
     "tags": [
      "feedback"
     ]
-   }
-  },
-  "/api/v1/plots/batch": {
-   "post": {
-    "description": "Render every spec in one request, each spec's failure kept to itself.",
-    "operationId": "post_plot_batch_api_v1_plots_batch_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/PlotBatchRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PlotBatchResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Post Plot Batch",
-    "tags": [
-     "plots"
-    ]
-   }
-  },
-  "/api/v1/plots/kinds": {
-   "get": {
-    "description": "Every registered plot kind, with its own param fields.",
-    "operationId": "get_plot_kinds_api_v1_plots_kinds_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PlotKindsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Plot Kinds",
-    "tags": [
-     "plots"
-    ]
-   }
-  },
-  "/api/v1/plots/render": {
-   "post": {
-    "description": "Render one chart for one network, computed fresh from its record.\n\nReads only the record's manifest for its version before the cache lookup,\nso a cache hit never opens the record's SQL door; a missing record fails\nthere - see `RecordMissingError`.",
-    "operationId": "post_plot_render_api_v1_plots_render_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/PlotRenderRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PlotRenderResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Post Plot Render",
-    "tags": [
-     "plots"
-    ],
-    "x-scoped-credential": "turn"
    }
   },
   "/api/v1/projects/": {
@@ -12609,6 +12142,110 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/charts": {
+   "get": {
+    "description": "The project's charts, newest first.",
+    "operationId": "list_project_charts_api_v1_projects__project_id__charts_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ChartListItem"
+         },
+         "title": "Response List Project Charts Api V1 Projects  Project Id  Charts Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Project Charts",
+    "tags": [
+     "charts"
+    ]
+   },
+   "post": {
+    "description": "Store a recipe call over the project's networks (editor).",
+    "operationId": "create_project_chart_api_v1_projects__project_id__charts_post",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChartCreate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChartListItem"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Project Chart",
+    "tags": [
+     "charts"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/close-study": {
    "post": {
     "description": "End a completed bundle run's study once its specs settle `solved_network`.",
@@ -12700,217 +12337,6 @@
      }
     },
     "summary": "Get Project Contents",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
-  "/api/v1/projects/{project_id}/figures": {
-   "get": {
-    "description": "List a project's figure bundles, newest-updated first.",
-    "operationId": "list_project_figures_api_v1_projects__project_id__figures_get",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/FigureListItemResponse"
-         },
-         "title": "Response List Project Figures Api V1 Projects  Project Id  Figures Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "List Project Figures",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
-  "/api/v1/projects/{project_id}/figures/{figure_id}/figure.json": {
-   "get": {
-    "description": "Serve a phase-3 bundle's figure.json, read-only ahead of its write path.\n\nThe bundle layout lives under the app-owned tree, so this is the same\ninline-with-nosniff shape the agent's session figures get, minus the\nsandbox CSP since a figure.json is JSON data, never markup.",
-    "operationId": "get_project_figure_api_v1_projects__project_id__figures__figure_id__figure_json_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "figure_id",
-      "required": true,
-      "schema": {
-       "title": "Figure Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Project Figure",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
-  "/api/v1/projects/{project_id}/figures/{figure_id}/meta.json": {
-   "get": {
-    "description": "Serve a bundle's meta.json, the same inline-with-nosniff shape as the\nfigure.json route above.",
-    "operationId": "get_project_figure_meta_api_v1_projects__project_id__figures__figure_id__meta_json_get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "figure_id",
-      "required": true,
-      "schema": {
-       "title": "Figure Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {}
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Project Figure Meta",
-    "tags": [
-     "projects"
-    ]
-   }
-  },
-  "/api/v1/projects/{project_id}/figures/{figure_id}/regenerate": {
-   "post": {
-    "description": "Queue a rerun of a bundle's stored script, the human pill's Regenerate.\n\nRefuses up front, before queuing, when code execution is disabled\ninstance-wide, rather than queue a flow that is doomed to fail. 404s an\nunknown bundle before ever queuing too, the same check the tools use to\nread one back.",
-    "operationId": "regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "figure_id",
-      "required": true,
-      "schema": {
-       "title": "Figure Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "202": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Regenerate Project Figure",
     "tags": [
      "projects"
     ]

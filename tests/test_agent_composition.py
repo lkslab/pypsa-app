@@ -47,15 +47,15 @@ STUDY_TOOLS = {
 }
 
 # One always-visible tool per always-on toolset (core, knowledge, policy,
-# plot, figure), each needing whatever capability its own gate
+# chart, figure), each needing whatever capability its own gate
 # demands (a project, an exec config, a knowledge config), never the study
 # agent.
 ALWAYS_ON_TOOLS = {
     "list_networks",
     "list_topics",
     "get_policy_coverage",
-    "list_plots",
-    "create_figure",
+    "list_recipes",
+    "create_chart",
 }
 
 # A bare identifier, or a call on one, is a plausible tool mention. Anything
@@ -242,11 +242,11 @@ async def test_golden_skill_catalog_has_one_blank_line() -> None:
     assert f"{last_sentence}\n\n\n" not in instructions
 
 
-async def test_study_golden_exec_figure_join_has_one_blank_line(
+async def test_study_golden_exec_chart_join_has_one_blank_line(
     project: ProjectDirInfo, exec_config: ExecConfig
 ) -> None:
     """Golden text over a real turn. The exec-workflow fragment and the
-    figure-guide fragment must read as two paragraphs, not one paragraph
+    chart-guide fragment must read as two paragraphs, not one paragraph
     running the two together.
     """
     received: list[list] = []
@@ -278,8 +278,8 @@ async def test_study_golden_exec_figure_join_has_one_blank_line(
     instructions = received[0][-1].instructions
     assert instructions is not None
     exec_workflow_last_line = TREE.render("exec-workflow").splitlines()[-1]
-    figure_guide_first_line = TREE.render("figure-guide").splitlines()[0]
-    boundary = f"{exec_workflow_last_line}\n\n{figure_guide_first_line}"
+    chart_guide_first_line = TREE.render("chart-guide").splitlines()[0]
+    boundary = f"{exec_workflow_last_line}\n\n{chart_guide_first_line}"
     assert boundary in instructions
     assert f"{exec_workflow_last_line}\n\n\n" not in instructions
 
@@ -370,7 +370,22 @@ def test_exec_off_appends_the_exec_disabled_fragment(
     assert TREE.render("exec-disabled") in text
 
 
-def test_exec_on_appends_the_workflow_guidance_and_figure_guide(
+def test_exec_disabled_chart_guide_join_has_one_blank_line(
+    project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
+    )
+
+    text = project_instructions(run_context(deps))
+
+    disabled_last_line = TREE.render("exec-disabled").splitlines()[-1]
+    chart_guide_first_line = TREE.render("chart-guide").splitlines()[0]
+    assert f"{disabled_last_line}\n\n{chart_guide_first_line}" in text
+    assert f"{disabled_last_line}\n\n\n" not in text
+
+
+def test_exec_on_appends_the_workflow_guidance_and_chart_guide(
     project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
 ) -> None:
     deps = TurnDeps(
@@ -384,7 +399,7 @@ def test_exec_on_appends_the_workflow_guidance_and_figure_guide(
     text = project_instructions(run_context(deps))
 
     assert TREE.render("exec-workflow") in text
-    assert TREE.render("figure-guide") in text
+    assert TREE.render("chart-guide") in text
     assert TREE.render("exec-disabled") not in text
     assert "cancel_run" in text
     assert "run_in_progress" in text
@@ -563,7 +578,7 @@ async def test_results_tools_wait_for_post_oracle_under_the_study(
     shown = stage == "post-oracle"
     assert ("close_study" in names) is shown
     assert ("attach_figure" in names) is shown
-    assert {"create_figure", "regenerate_figure"} <= names
+    assert {"list_recipes", "create_chart"} <= names
 
 
 @pytest.mark.parametrize("stage", STAGES)

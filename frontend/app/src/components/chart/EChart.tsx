@@ -1,13 +1,8 @@
 /**
- * The one ECharts instance every chart in the app mounts through, reports'
- * plot and figure nodes among them, assistant-authored figure.json options
- * once the chat renders them. Assistant figures can ask for any series or
- * component ECharts ships, so this loads the full build rather than a
- * curated core bundle. The lazy `import("echarts")` keeps that weight out of
- * the initial page and off any route that never draws a chart. Every option
- * runs through `layoutOption` here, right before `setOption`, so the
- * collision-free grid/legend/dataZoom layout applies identically wherever a
- * chart mounts, chat or report, instead of each caller reserving its own space.
+ * The one ECharts instance every chart in the app mounts through.
+ *
+ * Loads the full build lazily, so no route that never draws a chart pays for it,
+ * and runs every option through `layoutOption` right before `setOption`.
  */
 import { useEffect, useRef, useState } from "react"
 import type { ECharts, EChartsOption as FullEChartsOption } from "echarts"
@@ -22,8 +17,14 @@ export function EChart({
   className,
   onInit,
   onOptionSet,
+  layout = true,
 }: {
   option: EChartsOption
+  /**
+   * Run the option through `layoutOption`'s band layout. A bound stored chart
+   * (`bindFigure`) lays out its own bottom legend and passes `false`.
+   */
+  layout?: boolean
   className?: string
   /** The live instance, for callers that need to reach past the option (PNG export). */
   onInit?: (chart: ECharts | null) => void
@@ -81,11 +82,11 @@ export function EChart({
     if (!chart) return
     // The screen-reader default sits before the spread so a spec's own `aria` wins.
     chart.setOption(
-      { backgroundColor: "transparent", aria: { enabled: true }, ...layoutOption(option) },
+      { backgroundColor: "transparent", aria: { enabled: true }, ...(layout ? layoutOption(option) : option) },
       true,
     )
     onOptionSetRef.current?.(chart)
-  }, [option, isDark, echarts])
+  }, [option, isDark, echarts, layout])
 
   // Nothing to draw into until the module has loaded and the init effect above has run.
   if (!echarts) return null

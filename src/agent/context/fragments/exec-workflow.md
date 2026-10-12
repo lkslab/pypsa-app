@@ -17,4 +17,4 @@ network file a run produces (.nc, .h5 or .xlsx) into a record next to it, so
 a solved network needs no import step: `list_networks` shows it by its
 project-relative path once its state is ready. `attach_figure` shows a `.png` or `.svg` file from the
 project directory in the chat as a static image; a chart instead follows
-the figure guide below, through `create_figure`.
+the chart guide below, through `create_chart`.

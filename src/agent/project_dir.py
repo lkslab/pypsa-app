@@ -1,9 +1,9 @@
 """Project-directory readiness: the exec/project prepare-gates and the path
 guards every project-scoped tool shares.
 
-Split out of `agent.tools` so `agent.plot_tools` and `agent.figure_tools` can
+Split out of `agent.tools` so `agent.figure_tools` can
 import these without importing `agent.tools` itself, which would cycle back
-(`tools.py` imports `plot_toolset`/`figure_toolset` to assemble the
+(`tools.py` imports `figure_toolset` to assemble the
 consultant `Agent`). Nothing here imports `agent.tools`.
 """
 
@@ -65,14 +65,14 @@ async def results_ready(
 async def project_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide clone_workflow, list_workflow_configs, run_config, query_network,
-    list_plots, render_plot and list_networks unless the turn has a project.
+    """Hide clone_workflow, list_workflow_configs, run_config, query_network
+    and list_networks unless the turn has a project.
 
     Unlike the other exec tools, none of these needs an exec config to be
     safe to expose. clone_workflow, list_workflow_configs and run_config
     only reach the app's own back channel (a queued Prefect git clone, a
-    config listing, or a run dispatch over it), and query_network/list_plots/
-    render_plot only read a network's record through the app's own back
+    config listing, or a run dispatch over it), and query_network and
+    list_networks only read a network's record through the app's own back
     channel too. run_config is available in light mode as well as study.
     """
     return tool_def if ctx.deps.project is not None else None

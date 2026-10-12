@@ -26,7 +26,6 @@ from pypsa_app.backend.tasks.dispatch import DEPLOYMENT_NAME, RUN_DEPLOYMENT_NAM
 from pypsa_app.backend.tasks.flows import (
     clone_workflow_flow,
     convert_network_flow,
-    regenerate_figure_flow,
     upload_network_flow,
     upload_network_from_url_flow,
 )
@@ -39,7 +38,6 @@ SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     convert_network_flow,
     upload_network_flow,
     upload_network_from_url_flow,
-    regenerate_figure_flow,
 )
 
 RUN_SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (run_workflow_flow, adopt_run_flow)

@@ -2,7 +2,7 @@
  * The code cell node view, mounted through a real editor so the factory's
  * cell/plain split is exercised, wrapped in `CellRunProvider` so it binds
  * outputs the way `ReportEditor` mounts it for real. `stubFetch` routes the
- * outputs endpoint the same way `FigureNodeView.test.tsx` routes `figure.json`.
+ * outputs endpoint through the shared query harness.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"

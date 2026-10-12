@@ -349,11 +349,11 @@ a network file (and, for an upload, the record in the project's `networks/` fold
 newer-local-wins and never deleting anything local. Delete only unregisters. Identity lives in
 `.pypsa-app/project.json`, so a moved directory reattaches to the same project row on
 re-registration. App-owned
-state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, the run
-control files runner writes, and project-owned figure bundles under `figures/<id>/`, each
-holding `figure.json`, `generate.py` and `meta.json`). A session's own figures — opaque uploads a
-tool call drops into chat, `.png`/`.svg` only — live under its own session dir instead, distinct
-from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created
+state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, the run control files
+runner writes). Charts are not files: a chart is a stored recipe row in the DB, drawn live from
+the networks' records, so no `figures/<id>/` bundle exists. A session's own figures — opaque
+uploads a tool call drops into chat, `.png`/`.svg` only — live under its own session dir. For a
+provisioned project the `.pypsa-app/` container is created
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
 (the session's Findings report, which is a report row rather than a session-dir file;
 specs.yaml) work before any workflow clone; the workflow checkout is cloned lazily

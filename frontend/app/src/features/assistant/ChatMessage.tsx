@@ -351,8 +351,7 @@ function PartView({
           <ReferenceChip kind="report" id={part.report_id} />
         </div>
       )
-    case "plot":
-    case "custom-figure":
+    case "chart":
       return <ChatChart part={part} />
     default:
       return null

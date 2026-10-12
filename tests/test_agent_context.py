@@ -106,11 +106,11 @@ def test_render_unknown_fragment_raises() -> None:
         tree.render("nope")
 
 
-def test_render_figure_guide_braces_survive() -> None:
+def test_render_chart_guide_braces_survive() -> None:
     """A fragment with no placeholders passes through unchanged, JSON braces
     included: string.Template only touches $identifiers."""
     tree = load_tree(FIXTURES / "valid")
-    rendered = tree.render("figure-guide")
+    rendered = tree.render("chart-guide")
     assert '{"version": 1, "option": {}}' in rendered
 
 
@@ -180,7 +180,7 @@ def test_packaged_tree_has_one_primary_assistant() -> None:
         "core",
         "knowledge",
         "policy",
-        "plot",
+        "chart",
         "figure",
         "runs",
     )
@@ -196,6 +196,8 @@ def test_packaged_tree_study_is_a_skill_with_its_own_toolsets() -> None:
     assert "due figure" not in study.body
     assert "edit_report" in TREE.system
     assert "### <headline>" in TREE.system
+    assert '::chart{id="..."}' in TREE.system
+    assert "::chart" in study.body
 
 
 def test_packaged_tree_system_teaches_the_rename_convention() -> None:

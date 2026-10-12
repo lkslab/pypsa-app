@@ -1,4 +1,4 @@
-"""JSON-safety helpers shared by the plot registry.
+"""JSON-safety helpers shared by the statistics and chart services.
 
 Neither NaN nor inf survives a JSON round trip, so both collapse to ``None``
 before a payload leaves the process.

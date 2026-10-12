@@ -1,1 +1,1 @@
-"""Record-backed statistics shared by the plot registry and the map lens."""
+"""Record-backed statistics shared by the chart recipes and the map lens."""

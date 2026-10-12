@@ -525,6 +525,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/charts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agent Create Chart
+         * @description Store a chart on the turn's project; 404 for a network outside it.
+         */
+        post: operations["agent_create_chart_api_v1_agent_charts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/charts/recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Chart Recipes
+         * @description Every registered recipe with its params schema.
+         */
+        get: operations["agent_chart_recipes_api_v1_agent_charts_recipes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/figures": {
         parameters: {
             query?: never;
@@ -584,55 +624,6 @@ export interface paths {
          *     session's project.
          */
         post: operations["query_agent_network_api_v1_agent_networks_query_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/project-figures": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Project Figure Bundle
-         * @description Store a new bundle under the session's project.
-         *
-         *     `meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain
-         *     multipart field can't carry a nested object). `file` is the figure.json
-         *     bytes, capped independently of the network-upload limit -- see
-         *     `FIGURE_JSON_MAX_BYTES`.
-         */
-        post: operations["create_project_figure_bundle_api_v1_agent_project_figures_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/project-figures/{figure_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Project Figure Bundle
-         * @description A bundle's script and meta, viewer access.
-         */
-        get: operations["get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get"];
-        /**
-         * Replace Project Figure Bundle
-         * @description Replace a bundle's figure.json in place, keeping its script and id.
-         */
-        put: operations["replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"];
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1248,6 +1239,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/charts/recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Chart Recipes
+         * @description Every registered recipe with its params schema.
+         */
+        get: operations["get_chart_recipes_api_v1_charts_recipes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/charts/{chart_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Chart Route
+         * @description A chart with its spec, rendered from the networks' current records.
+         *
+         *     404 for an unknown chart, one whose project the caller holds no role on, or
+         *     one of whose networks is gone.
+         */
+        get: operations["get_chart_route_api_v1_charts__chart_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/feedback": {
         parameters: {
             query?: never;
@@ -1259,70 +1293,6 @@ export interface paths {
         put?: never;
         /** Submit */
         post: operations["submit_api_v1_feedback_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/plots/batch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post Plot Batch
-         * @description Render every spec in one request, each spec's failure kept to itself.
-         */
-        post: operations["post_plot_batch_api_v1_plots_batch_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/plots/kinds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Plot Kinds
-         * @description Every registered plot kind, with its own param fields.
-         */
-        get: operations["get_plot_kinds_api_v1_plots_kinds_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/plots/render": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Post Plot Render
-         * @description Render one chart for one network, computed fresh from its record.
-         *
-         *     Reads only the record's manifest for its version before the cache lookup,
-         *     so a cache hit never opens the record's SQL door; a missing record fails
-         *     there - see `RecordMissingError`.
-         */
-        post: operations["post_plot_render_api_v1_plots_render_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1450,6 +1420,30 @@ export interface paths {
         patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/charts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Charts
+         * @description The project's charts, newest first.
+         */
+        get: operations["list_project_charts_api_v1_projects__project_id__charts_get"];
+        put?: never;
+        /**
+         * Create Project Chart
+         * @description Store a recipe call over the project's networks (editor).
+         */
+        post: operations["create_project_chart_api_v1_projects__project_id__charts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/close-study": {
         parameters: {
             query?: never;
@@ -1484,96 +1478,6 @@ export interface paths {
         get: operations["get_project_contents_api_v1_projects__project_id__contents_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/figures": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Project Figures
-         * @description List a project's figure bundles, newest-updated first.
-         */
-        get: operations["list_project_figures_api_v1_projects__project_id__figures_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/figures/{figure_id}/figure.json": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Project Figure
-         * @description Serve a phase-3 bundle's figure.json, read-only ahead of its write path.
-         *
-         *     The bundle layout lives under the app-owned tree, so this is the same
-         *     inline-with-nosniff shape the agent's session figures get, minus the
-         *     sandbox CSP since a figure.json is JSON data, never markup.
-         */
-        get: operations["get_project_figure_api_v1_projects__project_id__figures__figure_id__figure_json_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/figures/{figure_id}/meta.json": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Project Figure Meta
-         * @description Serve a bundle's meta.json, the same inline-with-nosniff shape as the
-         *     figure.json route above.
-         */
-        get: operations["get_project_figure_meta_api_v1_projects__project_id__figures__figure_id__meta_json_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/figures/{figure_id}/regenerate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Regenerate Project Figure
-         * @description Queue a rerun of a bundle's stored script, the human pill's Regenerate.
-         *
-         *     Refuses up front, before queuing, when code execution is disabled
-         *     instance-wide, rather than queue a flow that is doomed to fail. 404s an
-         *     unknown bundle before ever queuing too, the same check the tools use to
-         *     read one back.
-         */
-        post: operations["regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2682,6 +2586,22 @@ export interface components {
             /** Targets */
             targets: string[];
         };
+        /**
+         * AgentChartResponse
+         * @description What the agent's chart tool gets back: the directive to paste, never the spec.
+         */
+        AgentChartResponse: {
+            /**
+             * Chart Id
+             * Format: uuid
+             */
+            chart_id: string;
+            /** Directive */
+            directive: string;
+            lint: components["schemas"]["ChartLint"] | null;
+            /** Title */
+            title: string;
+        };
         /** AgentConnectionTestRequest */
         AgentConnectionTestRequest: {
             /** Api Key */
@@ -2704,28 +2624,6 @@ export interface components {
             probed_model: string | null;
             /** Status Code */
             status_code: number | null;
-        };
-        /** AgentFigureBundleDetail */
-        AgentFigureBundleDetail: {
-            /** Figure Id */
-            figure_id: string;
-            meta: components["schemas"]["FigureMetaResponse"];
-            /** Script */
-            script: string;
-        };
-        /** AgentFigureBundleResponse */
-        AgentFigureBundleResponse: {
-            /** Directive */
-            directive: string;
-            /** Figure Id */
-            figure_id: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /** Title */
-            title: string;
         };
         /** AgentFigureCreatedResponse */
         AgentFigureCreatedResponse: {
@@ -2795,7 +2693,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["ReportRefPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"])[];
             /**
              * Version
              * @default 1
@@ -3348,20 +3246,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** Body_create_project_figure_bundle_api_v1_agent_project_figures_post */
-        Body_create_project_figure_bundle_api_v1_agent_project_figures_post: {
-            /** File */
-            file: string;
-            /** Meta */
-            meta: string;
-            /** Script */
-            script: string;
-        };
-        /** Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put */
-        Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put: {
-            /** File */
-            file: string;
-        };
         /** Body_upload_network_api_v1_projects__project_id__networks_upload_post */
         Body_upload_network_api_v1_projects__project_id__networks_upload_post: {
             /** File */
@@ -3376,6 +3260,16 @@ export interface components {
              * @description Workdir-relative destination
              */
             path: string;
+        };
+        /**
+         * CarrierStyle
+         * @description A record carrier's own `color` and `nice_name`, theme-free.
+         */
+        CarrierStyle: {
+            /** Color */
+            color?: string | null;
+            /** Nice Name */
+            nice_name?: string | null;
         };
         /**
          * ChangeCardPart
@@ -3407,6 +3301,156 @@ export interface components {
             path: string;
             /** Status */
             status: string;
+        };
+        /** ChartCreate */
+        ChartCreate: {
+            /** Networks */
+            networks: string[];
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+            /** Recipe */
+            recipe: string;
+        };
+        /**
+         * ChartLint
+         * @description What a generic chart would draw, so the agent can check before citing it.
+         */
+        ChartLint: {
+            /** Notes */
+            notes: string[];
+            /** Points */
+            points: number;
+            /** Series */
+            series: string | null;
+            /** Series Count */
+            series_count: number;
+            /** Unit */
+            unit: string | null;
+            /** X */
+            x: string | null;
+        };
+        /** ChartListItem */
+        ChartListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Meta */
+            meta: {
+                [key: string]: unknown;
+            };
+            /** Network Ids */
+            network_ids: string[];
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Recipe */
+            recipe: string;
+        };
+        /**
+         * ChartNetwork
+         * @description One network a chart draws: its record path and display name.
+         */
+        ChartNetwork: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * ChartPart
+         * @description A stored chart a turn created, drawn live from its recipe in chat.
+         */
+        ChartPart: {
+            /** Chart Id */
+            chart_id: string;
+            /** Directive */
+            directive: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Title */
+            title: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "chart";
+        };
+        /** ChartResponse */
+        ChartResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Meta */
+            meta: {
+                [key: string]: unknown;
+            };
+            /** Network Ids */
+            network_ids: string[];
+            /** Networks */
+            networks: components["schemas"]["ChartNetwork"][];
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Recipe */
+            recipe: string;
+            spec: components["schemas"]["ChartSpec"];
+        };
+        /**
+         * ChartSpec
+         * @description One rendered chart whose `option` is theme-neutral: series and data items
+         *     carry `colorKey` and a raw `name` for the client to resolve.
+         */
+        ChartSpec: {
+            /** Carriers */
+            carriers?: {
+                [key: string]: components["schemas"]["CarrierStyle"];
+            };
+            encoding?: components["schemas"]["Encoding"] | null;
+            /**
+             * Height
+             * @default 360
+             */
+            height: number;
+            /** Maps */
+            maps?: {
+                [key: string]: unknown;
+            };
+            /** Notes */
+            notes?: string[];
+            /** Option */
+            option: {
+                [key: string]: unknown;
+            };
+            /** Recipe */
+            recipe: string;
+            /** Unit */
+            unit?: string | null;
         };
         /** ClearCacheResponse */
         ClearCacheResponse: {
@@ -3473,29 +3517,6 @@ export interface components {
             /** Deviations */
             deviations: components["schemas"]["ConfigDeviation"][];
         };
-        /**
-         * CustomFigurePart
-         * @description A custom figure bundle a turn created or regenerated, rendered inline
-         *     in chat and reused from a report alike.
-         */
-        CustomFigurePart: {
-            /** Directive */
-            directive: string;
-            /** Figure Id */
-            figure_id: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /** Title */
-            title: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "custom-figure";
-        };
         /** DimensionInfo */
         DimensionInfo: {
             /** Count */
@@ -3544,6 +3565,21 @@ export interface components {
             parent?: string | null;
             /** Path */
             path: string;
+        };
+        /**
+         * Encoding
+         * @description Which frame column sits on x, which splits series, and whether x is time.
+         */
+        Encoding: {
+            /** Series */
+            series?: string | null;
+            /**
+             * Time
+             * @default false
+             */
+            time: boolean;
+            /** X */
+            x?: string | null;
         };
         /**
          * FeedbackAdminResponse
@@ -3666,75 +3702,6 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
-        };
-        /**
-         * FigureListItemResponse
-         * @description One bundle in a project's figure list: its meta plus the id it's
-         *     addressed by.
-         */
-        FigureListItemResponse: {
-            /** Caption */
-            caption?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Figure Id */
-            figure_id: string;
-            /** Networks */
-            networks: components["schemas"]["FigureNetworkRef"][] | "custom";
-            /** Session Id */
-            session_id?: string | null;
-            /** Source */
-            source?: string | null;
-            /** Subtitle */
-            subtitle?: string | null;
-            /** Title */
-            title: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
-        /**
-         * FigureMetaResponse
-         * @description A bundle's `meta.json`, as served back to a client.
-         */
-        FigureMetaResponse: {
-            /** Caption */
-            caption?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Networks */
-            networks: components["schemas"]["FigureNetworkRef"][] | "custom";
-            /** Session Id */
-            session_id?: string | null;
-            /** Source */
-            source?: string | null;
-            /** Subtitle */
-            subtitle?: string | null;
-            /** Title */
-            title: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
-        /**
-         * FigureNetworkRef
-         * @description A network a figure cites by record path, `missing` once its record is gone.
-         */
-        FigureNetworkRef: {
-            /** Missing */
-            missing: boolean;
-            /** Path */
-            path: string;
         };
         /**
          * FigurePart
@@ -4215,206 +4182,6 @@ export interface components {
                 [key: string]: string[];
             };
         };
-        /** PlotBatchError */
-        PlotBatchError: {
-            /** Detail */
-            detail: string;
-            /** Status */
-            status: number;
-        };
-        /** PlotBatchItem */
-        PlotBatchItem: {
-            error?: components["schemas"]["PlotBatchError"] | null;
-            ok?: components["schemas"]["PlotRender"] | null;
-        };
-        /** PlotBatchRequest */
-        PlotBatchRequest: {
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /** Specs */
-            specs: components["schemas"]["PlotBatchSpec"][];
-        };
-        /** PlotBatchResponse */
-        PlotBatchResponse: {
-            /** Results */
-            results: {
-                [key: string]: components["schemas"]["PlotBatchItem"];
-            };
-        };
-        /** PlotBatchSpec */
-        PlotBatchSpec: {
-            /** Key */
-            key: string;
-            /** Kind */
-            kind: string;
-            /** Network */
-            network: string;
-            /** Params */
-            params?: {
-                [key: string]: unknown;
-            };
-        };
-        /**
-         * PlotFrameDefaults
-         * @description A kind's own wording for the frame it renders, before any client override.
-         */
-        PlotFrameDefaults: {
-            /** Subtitle */
-            subtitle?: string | null;
-            /** Title */
-            title: string;
-            /** Unit */
-            unit?: string | null;
-        };
-        /** PlotFramePayload */
-        PlotFramePayload: {
-            /** Columns */
-            columns: string[];
-            /** Rows */
-            rows: (number | string | null)[][];
-        };
-        /**
-         * PlotKindInfo
-         * @description One registered kind, as `GET /plots/kinds` lists it.
-         */
-        PlotKindInfo: {
-            /** Chart Types */
-            chart_types: ("bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap")[];
-            /**
-             * Default Chart
-             * @enum {string}
-             */
-            default_chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
-            frame_defaults: components["schemas"]["PlotFrameDefaults"];
-            /** Name */
-            name: string;
-            /** Needs Results */
-            needs_results: boolean;
-            /** Params */
-            params: components["schemas"]["PlotParamFieldInfo"][];
-            /** Title */
-            title: string;
-        };
-        /** PlotKindsResponse */
-        PlotKindsResponse: {
-            /** Kinds */
-            kinds: components["schemas"]["PlotKindInfo"][];
-        };
-        /**
-         * PlotParamFieldInfo
-         * @description One `params_model` field, as the client needs to build a control for it.
-         */
-        PlotParamFieldInfo: {
-            /** Choices */
-            choices?: string[] | null;
-            /** Default */
-            default?: unknown;
-            /** Name */
-            name: string;
-            /** Required */
-            required: boolean;
-            /** Role */
-            role?: ("bus_carrier" | "component" | "source" | "step" | "chart") | null;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "string" | "number" | "boolean" | "enum";
-        };
-        /**
-         * PlotPart
-         * @description A deterministic chart a turn rendered, drawn by the report page's own
-         *     plot component from the same registry the render came from.
-         */
-        PlotPart: {
-            /** Directive */
-            directive: string;
-            /** Kind */
-            kind: string;
-            /** Network */
-            network: string;
-            /** Params */
-            params?: {
-                [key: string]: unknown;
-            };
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "plot";
-        };
-        /**
-         * PlotRender
-         * @description One rendered chart: the shape a batch item carries.
-         */
-        PlotRender: {
-            /**
-             * Chart
-             * @enum {string}
-             */
-            chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
-            frame: components["schemas"]["PlotFramePayload"];
-            frame_defaults: components["schemas"]["PlotFrameDefaults"];
-            /** Kind */
-            kind: string;
-            /** Network */
-            network: string;
-            /** Option */
-            option: {
-                [key: string]: unknown;
-            };
-            /** Params */
-            params: {
-                [key: string]: unknown;
-            };
-        };
-        /** PlotRenderRequest */
-        PlotRenderRequest: {
-            /** Kind */
-            kind: string;
-            /** Network */
-            network: string;
-            /** Params */
-            params?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-        };
-        /**
-         * PlotRenderResponse
-         * @description `PlotRender` plus the `::plot{...}` directive text a caller can quote
-         *     back into a chat message or a report.
-         */
-        PlotRenderResponse: {
-            /**
-             * Chart
-             * @enum {string}
-             */
-            chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
-            /** Directive */
-            directive: string;
-            frame: components["schemas"]["PlotFramePayload"];
-            frame_defaults: components["schemas"]["PlotFrameDefaults"];
-            /** Kind */
-            kind: string;
-            /** Network */
-            network: string;
-            /** Option */
-            option: {
-                [key: string]: unknown;
-            };
-            /** Params */
-            params: {
-                [key: string]: unknown;
-            };
-        };
         /**
          * ProjectContentsResponse
          * @description Everything a project holds, the blast radius a delete would take.
@@ -4700,6 +4467,22 @@ export interface components {
              * @default []
              */
             tags: ("not_factual" | "ignored_instructions" | "wrong_data" | "too_long" | "other")[];
+        };
+        /**
+         * RecipeInfo
+         * @description A recipe as the listing endpoint and the model's tool describe it.
+         */
+        RecipeInfo: {
+            /** Description */
+            description: string;
+            /** Max Networks */
+            max_networks: number;
+            /** Name */
+            name: string;
+            /** Params Schema */
+            params_schema: {
+                [key: string]: unknown;
+            };
         };
         /** RedisStatsResponse */
         RedisStatsResponse: {
@@ -5369,40 +5152,61 @@ export interface components {
          * @description One statistics request: a metric over one or several networks.
          */
         StatisticsQuery: {
-            /** Cost Types */
+            /**
+             * Cost Types
+             * @description opex and system_cost only: cost types to count.
+             */
             cost_types?: ("marginal_cost" | "marginal_cost_quadratic" | "marginal_cost_storage" | "spill_cost" | "start_up_cost" | "shut_down_cost" | "stand_by_cost")[] | null;
-            /** Direction */
+            /**
+             * Direction
+             * @description energy_balance: supply, withdrawal or both; revenue: input, output or both.
+             */
             direction?: ("supply" | "withdrawal" | "both" | "input" | "output") | null;
             /**
              * Drop Zero
+             * @description Drop all-zero rows.
              * @default true
              */
             drop_zero: boolean;
+            /** @description Which assets to count: carrier, bus_carrier, at_port, components. */
             filters?: components["schemas"]["StatisticsFilters"];
-            /** Groupby */
+            /**
+             * Groupby
+             * @description Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Omit for the metric's default (usually carrier); false keeps every asset.
+             */
             groupby?: string[] | false | null;
-            /** Groupby Time */
+            /**
+             * Groupby Time
+             * @description Time aggregation; "none" keeps one row per snapshot.
+             */
             groupby_time?: ("sum" | "mean" | "none") | null;
             /**
              * Metric
+             * @description The statistic to compute.
              * @enum {string}
              */
             metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
             /** Networks */
             networks: string[];
-            /** Step */
+            /**
+             * Step
+             * @description Time resolution of the result.
+             */
             step?: ("M" | "W" | "D" | "snapshot") | null;
             /**
              * Storage
+             * @description Capacity metrics only: count storage units.
              * @default false
              */
             storage: boolean;
             /**
              * Weighting
+             * @description prices only: weight by load or by time. Leave unset unless metric is "prices"; any other metric refuses an explicit value.
              * @default load
              * @enum {string}
              */
             weighting: "load" | "time";
+            /** @description Restrict a time metric to a snapshot range. */
             window?: components["schemas"]["SnapshotWindow"] | null;
         };
         /**
@@ -5411,22 +5215,37 @@ export interface components {
          *     paths inside the workdir of `project_id`.
          */
         StatisticsRequest: {
-            /** Cost Types */
+            /**
+             * Cost Types
+             * @description opex and system_cost only: cost types to count.
+             */
             cost_types?: ("marginal_cost" | "marginal_cost_quadratic" | "marginal_cost_storage" | "spill_cost" | "start_up_cost" | "shut_down_cost" | "stand_by_cost")[] | null;
-            /** Direction */
+            /**
+             * Direction
+             * @description energy_balance: supply, withdrawal or both; revenue: input, output or both.
+             */
             direction?: ("supply" | "withdrawal" | "both" | "input" | "output") | null;
             /**
              * Drop Zero
+             * @description Drop all-zero rows.
              * @default true
              */
             drop_zero: boolean;
+            /** @description Which assets to count: carrier, bus_carrier, at_port, components. */
             filters?: components["schemas"]["StatisticsFilters"];
-            /** Groupby */
+            /**
+             * Groupby
+             * @description Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Omit for the metric's default (usually carrier); false keeps every asset.
+             */
             groupby?: string[] | false | null;
-            /** Groupby Time */
+            /**
+             * Groupby Time
+             * @description Time aggregation; "none" keeps one row per snapshot.
+             */
             groupby_time?: ("sum" | "mean" | "none") | null;
             /**
              * Metric
+             * @description The statistic to compute.
              * @enum {string}
              */
             metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
@@ -5437,19 +5256,25 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            /** Step */
+            /**
+             * Step
+             * @description Time resolution of the result.
+             */
             step?: ("M" | "W" | "D" | "snapshot") | null;
             /**
              * Storage
+             * @description Capacity metrics only: count storage units.
              * @default false
              */
             storage: boolean;
             /**
              * Weighting
+             * @description prices only: weight by load or by time. Leave unset unless metric is "prices"; any other metric refuses an explicit value.
              * @default load
              * @enum {string}
              */
             weighting: "load" | "time";
+            /** @description Restrict a time metric to a snapshot range. */
             window?: components["schemas"]["SnapshotWindow"] | null;
         };
         /**
@@ -6695,6 +6520,59 @@ export interface operations {
             };
         };
     };
+    agent_create_chart_api_v1_agent_charts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChartCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentChartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_chart_recipes_api_v1_agent_charts_recipes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeInfo"][];
+                };
+            };
+        };
+    };
     create_agent_figure_api_v1_agent_figures_post: {
         parameters: {
             query?: never;
@@ -6781,105 +6659,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentNetworkQueryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_project_figure_bundle_api_v1_agent_project_figures_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_create_project_figure_bundle_api_v1_agent_project_figures_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFigureBundleResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                figure_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFigureBundleDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                figure_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFigureBundleResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7906,6 +7685,58 @@ export interface operations {
             };
         };
     };
+    get_chart_recipes_api_v1_charts_recipes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecipeInfo"][];
+                };
+            };
+        };
+    };
+    get_chart_route_api_v1_charts__chart_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chart UUID */
+                chart_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     submit_api_v1_feedback_post: {
         parameters: {
             query?: never;
@@ -7926,92 +7757,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeedbackResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    post_plot_batch_api_v1_plots_batch_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PlotBatchRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlotBatchResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_plot_kinds_api_v1_plots_kinds_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlotKindsResponse"];
-                };
-            };
-        };
-    };
-    post_plot_render_api_v1_plots_render_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PlotRenderRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlotRenderResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8292,6 +8037,74 @@ export interface operations {
             };
         };
     };
+    list_project_charts_api_v1_projects__project_id__charts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartListItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_project_chart_api_v1_projects__project_id__charts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChartCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartListItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     close_project_study_api_v1_projects__project_id__close_study_post: {
         parameters: {
             query?: never;
@@ -8345,137 +8158,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectContentsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_project_figures_api_v1_projects__project_id__figures_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FigureListItemResponse"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_project_figure_api_v1_projects__project_id__figures__figure_id__figure_json_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                figure_id: string;
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_project_figure_meta_api_v1_projects__project_id__figures__figure_id__meta_json_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                figure_id: string;
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                figure_id: string;
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
                 };
             };
             /** @description Validation Error */

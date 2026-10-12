@@ -1,14 +1,16 @@
 /**
- * Journey 4: a report holds a paragraph and a plot directive, an edit saves,
- * and the pill's parameters popover redraws the chart.
+ * Journey 4: a report holds a paragraph and a chart directive, an edit saves,
+ * and the selected chart's pill offers its actions.
  *
  * The project and its network are seeded through the API exactly like
  * journey 3 (the import is a background task the browser would only be
  * waiting on), and so is the report's own markdown. Typing a directive
  * through the slash menu is not what this journey is about. What it drives
  * through the browser is the rendered document itself: the paragraph as a
- * block, an edit landing in a save, the plot directive drawing a chart, and
- * the parameters popover changing what got drawn.
+ * block, an edit landing in a save, the chart directive drawing a stored
+ * chart live, and the pill's actions appearing once the chart is selected.
+ * The chart itself is stored through `POST /projects/{id}/charts`, the same
+ * route the assistant's `create_chart` tool mirrors.
  *
  * Authenticated by the `setup` project's storageState, which the `chromium`
  * project applies to both the browser and the `request` fixture, so the
@@ -113,16 +115,12 @@ async function importFixtureNetwork(
   return entry as NetworkEntry
 }
 
-/** The subset of `PlotKindInfo` (schemas/plots.py) this journey reads. */
-interface PlotKindInfo {
-  name: string
-  needs_results: boolean
-  chart_types: string[]
-  default_chart: string
-  params: { name: string; required: boolean }[]
+/** The subset of `ChartListItem` (schemas/charts.py) this journey reads. */
+interface ChartItem {
+  id: string
 }
 
-test("a report's paragraph and plot render, an edit saves, and the parameters popover redraws it", async ({
+test("a report's paragraph and chart render, an edit saves, and the chart pill appears on selection", async ({
   page,
   request,
 }) => {
@@ -140,23 +138,19 @@ test("a report's paragraph and plot render, an edit saves, and the parameters po
 
   const network = await importFixtureNetwork(request, projectId, `e2e-network-${suffix}`)
 
-  // A kind that draws without optimization results and whose params are all
-  // optional, so the directive below can carry nothing but `kind`/`network`
-  // and still render, and one with more than one chart type, so the
-  // parameters popover has something to switch to. `installed_capacity` is
-  // exactly this today, but the kind is picked at runtime rather than
-  // hardcoded, per the registry `GET /plots/kinds` actually publishes.
-  const kindsResponse = await request.get("/api/v1/plots/kinds")
-  expect(kindsResponse.status(), await kindsResponse.text()).toBe(200)
-  const { kinds } = (await kindsResponse.json()) as { kinds: PlotKindInfo[] }
-  const kind = kinds.find(
-    (k) => !k.needs_results && k.chart_types.length > 1 && k.params.every((p) => !p.required),
-  )
-  if (!kind) throw new Error(`no plot kind found without results or required params: ${JSON.stringify(kinds)}`)
-  const otherChart = kind.chart_types.find((c) => c !== kind.default_chart)
-  if (!otherChart) throw new Error(`kind ${kind.name} has no chart type other than its default`)
+  // A generic statistics chart over the imported network. `installed_capacity`
+  // needs no optimization results, so the fixture's unsolved network draws.
+  const chartResponse = await request.post(`/api/v1/projects/${projectId}/charts`, {
+    data: {
+      recipe: "statistics",
+      networks: [network.path],
+      params: { metric: "installed_capacity", kind: "bar" },
+    },
+  })
+  expect(chartResponse.status(), await chartResponse.text()).toBe(201)
+  const { id: chartId } = (await chartResponse.json()) as ChartItem
 
-  const markdown = `${paragraphText}\n\n::plot{kind="${kind.name}" network="${network.path}"}`
+  const markdown = `${paragraphText}\n\n::chart{id="${chartId.replaceAll("-", "")}"}`
   const report = await request.post("/api/v1/reports/", {
     data: { name: reportName, project_id: projectId, markdown },
   })
@@ -185,27 +179,15 @@ test("a report's paragraph and plot render, an edit saves, and the parameters po
   await expect(page.getByText("Saved")).toBeVisible()
   await expect(page.locator(".report-doc .ProseMirror p", { hasText: "Edited." })).toBeVisible()
 
-  // The plot directive draws a chart.
-  const plotNode = page.locator('[data-type="plotDirective"]')
-  await expect(plotNode.locator("canvas")).toBeVisible()
+  // The chart directive draws a stored chart live from its recipe.
+  const chartNode = page.locator('[data-type="chartDirective"]')
+  await expect(chartNode.locator("canvas")).toBeVisible()
 
-  // Selecting the node reveals the pill. Its Parameters popover changes the
-  // chart type, and a new render lands. The node's first fetch went through
-  // the batch endpoint every plot node view joins on mount, but a spec that
-  // changes afterwards (this param edit) is no longer part of that window.
-  // `usePlotRender` (plot-render.ts) resolves it through the single-render
-  // endpoint instead, so accept either.
-  await plotNode.click()
-  await page.getByRole("button", { name: "Parameters" }).click()
-
-  const redrawn = page.waitForResponse(
-    (res) =>
-      res.request().method() === "POST" &&
-      (res.url().includes("/api/v1/plots/render") || res.url().includes("/api/v1/plots/batch")) &&
-      res.ok(),
-  )
-  await page.getByRole("combobox", { name: "chart" }).click()
-  await page.getByRole("option", { name: otherChart }).click()
-  await redrawn
-  await expect(plotNode.locator("canvas")).toBeVisible()
+  // Selecting the node reveals the pill. A stored chart has no edit action (it
+  // changes by asking the assistant for another), so the pill carries export,
+  // fullscreen and delete.
+  await chartNode.click()
+  await expect(page.getByRole("button", { name: "Download PNG" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Fullscreen" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Delete" })).toBeVisible()
 })

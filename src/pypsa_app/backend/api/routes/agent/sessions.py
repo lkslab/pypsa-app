@@ -40,7 +40,11 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
 )
 from pypsa_app.backend.services.agent.feedback import ratings_for_session
-from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
+from pypsa_app.backend.services.agent.figures import (
+    FIGURE_MEDIA,
+    FigureError,
+    figure_path,
+)
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
     create_session as create_session_row,
@@ -69,7 +73,6 @@ from pypsa_app.backend.services.agent.versions import (
     set_active_version,
     version_fields,
 )
-from pypsa_app.backend.services.figures.bundles import FigureNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -208,7 +211,8 @@ def get_agent_figure(
     session = get_own_session(db, user, session_id)
     path = figure_path(session.project, session.id, figure_id)
     if not path.is_file():
-        raise FigureNotFoundError
+        msg = "Figure not found"
+        raise FigureError(msg, status_code=404)
     media_type = FIGURE_MEDIA[path.suffix]
     headers = {
         "Content-Disposition": "inline",

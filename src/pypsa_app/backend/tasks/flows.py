@@ -1,6 +1,5 @@
 """Prefect flows for long-running PyPSA operations"""
 
-import asyncio
 import logging
 import uuid as _uuid
 from collections.abc import Callable
@@ -17,15 +16,6 @@ from pypsa_app.backend.models import Project
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
-from pypsa_app.backend.services.agent.turn_spec import (
-    exec_payload,
-    live_run_id,
-    project_networks_payload,
-)
-from pypsa_app.backend.services.figures.bundles import (
-    FigureBundleError,
-    regenerate_bundle,
-)
 from pypsa_app.backend.services.networks.store import (
     convert_project_source,
     convert_upload,
@@ -173,49 +163,3 @@ def convert_network_flow(*, project_id: str, source_path: str) -> TaskResult:
         # Fail the run so the queueing side sees a conversion with no outcome.
         raise RuntimeError(result.get("error") or "Network conversion failed")
     return result
-
-
-def _regenerate_figure(
-    *, project_id: str, figure_id: str, user_id: str
-) -> dict[str, Any]:
-    """Rerun a figure bundle's script and re-validate its output.
-
-    Synchronous, driving the async service with ``asyncio.run``: a flow's own
-    task runs in a plain thread, not an event loop.
-    """
-    exec_config = exec_payload()
-    if exec_config is None:
-        msg = "Code execution is disabled on this instance"
-        raise FigureBundleError(msg)
-    with new_session() as db:
-        project = db.get(Project, _uuid.UUID(project_id))
-        if project is None:
-            msg = "Project not found"
-            raise DomainError(msg, status_code=404)
-        networks = project_networks_payload(project)
-        live_id = live_run_id(db, project.id)
-    meta = asyncio.run(
-        regenerate_bundle(
-            project,
-            figure_id,
-            user_id=user_id,
-            exec_config=exec_config,
-            networks=networks,
-            live_run_id=live_id,
-        )
-    )
-    return meta.model_dump(mode="json")
-
-
-@flow(persist_result=True)
-def regenerate_figure_flow(
-    *, project_id: str, figure_id: str, user_id: str
-) -> TaskResult:
-    """Rerun a figure bundle's script in the background, the human pill's path."""
-    return _execute(
-        "Figure regeneration",
-        _regenerate_figure,
-        project_id=project_id,
-        figure_id=figure_id,
-        user_id=user_id,
-    )

@@ -332,8 +332,7 @@
     overflow: visible !important;
   }
   .report-doc [data-type="rowContainer"],
-  .report-doc [data-type="plotDirective"],
-  .report-doc [data-type="figureDirective"],
+  .report-doc [data-type="chartDirective"],
   .report-doc [data-type="codeCell"],
   .report-doc [data-type="calloutNode"],
   .report-doc [data-type="unknownDirective"] {
@@ -799,7 +798,7 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 }
 
 /* A row's children split the row evenly unless a node view carries its own
-   `data-width` (`PlotNodeView` sets it from the node's resolved width class,
+   `data-width` (`ChartNodeView` sets it from the node's resolved width class,
    only inside a row. `ChartPill`'s width control picks the class, this attr
    just reflects it). Below 640px every row stacks in source order instead.
    There is no room to split a 1/2 or 1/3 chart sensibly, and with the row

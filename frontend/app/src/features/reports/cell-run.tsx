@@ -2,8 +2,7 @@
  * `CellRunProvider`, the one binding context every `CodeCellNodeView` under a
  * report mounts inside (see `ReportEditor.tsx`). The matching rule, the
  * hashing helper and the `useCellRun` hook that reads from it live in
- * `cell-bindings.ts` (import them from there directly), split out the same
- * way `plot-render.ts` splits out of `plot-data.tsx`, since fast-refresh only
+ * `cell-bindings.ts` (import them from there directly), split out since fast-refresh only
  * works when a component file exports nothing else, not even a re-export.
  *
  * `start` awaits the caller's own `flush` (the report's pending debounced

@@ -25,6 +25,7 @@ from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
+    ConversionStamp,
     RecordError,
     convert_to_record,
     is_network_source,
@@ -77,12 +78,16 @@ class NetworkListing:
     to_queue: list[ScannedSource] = field(default_factory=list)
 
 
+def _display_name(stamp: ConversionStamp | None, path: str) -> str:
+    return (stamp.name if stamp else "") or PurePosixPath(path).stem
+
+
 def _ready_entry(record: ScannedRecord) -> NetworkEntry:
     stamp = record.stamp
     return NetworkEntry(
         path=record.path,
         state="ready",
-        name=(stamp.name if stamp else "") or PurePosixPath(record.path).stem,
+        name=_display_name(stamp, record.path),
         run_id=UUID(stamp.run_id) if stamp and stamp.run_id else None,
         source_path=stamp.source_path if stamp else None,
         version=record.version,
@@ -279,6 +284,11 @@ def optional_network(project: Project, path: str) -> Path | None:
         return require_network(project, path)
     except NotFoundError:
         return None
+
+
+def network_name(record_dir: Path, path: str) -> str:
+    """The display name of the record at `path`, the one the listing shows."""
+    return _display_name(read_stamp(record_dir), path)
 
 
 def run_networks(project: Project, run_id: UUID) -> list[NetworkEntry]:

@@ -1,10 +1,10 @@
 /**
- * The directive grammar's fallback, any `::name{...}` leaf that isn't `plot`
- * or `figure` round-trips byte-identical through this node, carried as one
- * opaque `raw` string. Also owns the leaf-directive marked tokenizer itself -
- * it decides, per match, whether the token becomes `plotDirective`,
- * `figureDirective`, or this fallback, so there is exactly one tokenizer for
- * the whole `::name{...}` grammar instead of three competing ones. The
+ * The directive grammar's fallback, any `::name{...}` leaf that isn't `chart`
+ * (an old `::plot` or `::figure` line among them) round-trips byte-identical
+ * through this node, carried as one opaque `raw` string. Also owns the
+ * leaf-directive marked tokenizer itself - it decides, per match, whether the
+ * token becomes `chartDirective` or this fallback, so there is exactly one
+ * tokenizer for the whole `::name{...}` grammar. The
  * container form (`:::name ... :::`) has its own dispatcher in `row-node.ts`,
  * for the same reason. The single-colon `:name{...}` grammar is a separate,
  * inline-level sibling with its own tokenizer, `entity-ref-node.ts`.
@@ -12,22 +12,20 @@
 import { Node, PasteRule } from "@tiptap/core"
 import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
 import { parseAttrs } from "@/lib/directive-attrs"
-import { FIGURE_NAME } from "./figure-node"
-import { PLOT_NAME } from "./plot-node"
+import { CHART_NAME } from "./chart-node"
 
 export const UNKNOWN_NAME = "unknownDirective"
 
 const LEAF_DIRECTIVE = /^::([A-Za-z][\w-]*)(?:\{([^\n]*)\})?[ \t]*(?:\n|$)/
 
-// A whole pasted line, exactly `::plot{...}` or `::figure{...}` with nothing else in the
+// A whole pasted line, exactly `::chart{...}` with nothing else in the
 // paragraph, e.g. what a browser puts on the clipboard when a directive line is copied as
 // plain text. Anything else (a raw `::widget{...}` fallback, a directive alongside other
 // text) is left to the default paste path instead of being force-parsed here.
-const PASTE_DIRECTIVE = /^::(plot|figure)\{[^}]*\}$/
+const PASTE_DIRECTIVE = /^::chart\{[^}]*\}$/
 
 function leafTypeFor(name: string): string {
-  if (name === "plot") return PLOT_NAME
-  if (name === "figure") return FIGURE_NAME
+  if (name === "chart") return CHART_NAME
   return UNKNOWN_NAME
 }
 
@@ -82,7 +80,7 @@ export const UnknownDirective = Node.create({
   // paragraph), so this is the one paste-time seam for the whole `::name{...}` grammar,
   // living here for the same reason the tokenizer does. Reparsing the matched text through
   // the editor's own markdown manager reuses the real tokenizer and each node's
-  // `parseMarkdown`, rather than re-deriving the plot/figure attribute split here.
+  // `parseMarkdown`, rather than re-deriving the attribute split here.
   addPasteRules() {
     return [
       new PasteRule({

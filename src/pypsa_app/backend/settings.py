@@ -621,11 +621,10 @@ class Settings(BaseSettings):
         description="Redis connection URL for caching (optional)",
         json_schema_extra={"server_only": True, "category": "Redis"},
     )
-    plot_cache_ttl: int = Field(
+    chart_cache_ttl: int = Field(
         default=86400,
         description=(
-            "Time-to-live in seconds for the plot registry's Redis cache "
-            "entries, keyed by record, plot kind and params."
+            "Time-to-live in seconds for the chart render Redis cache entries."
         ),
         json_schema_extra={
             "server_only": True,
@@ -654,7 +653,7 @@ class Settings(BaseSettings):
         default="60/minute;600/hour",
         description=(
             "Rate limit for the app's expensive synchronous routes "
-            "(network export, plot render and batch)."
+            "(network export, statistics and chart renders)."
         ),
         json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )

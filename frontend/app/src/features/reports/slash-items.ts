@@ -1,9 +1,9 @@
 /**
- * The ten blocks the slash menu can insert (and the one action it can run).
+ * The blocks the slash menu can insert (and the one action it can run).
  * Each item transforms the current block in place (empty, by the menu's own
- * `shouldShow` gate), except `row` and `chart`, which have no native command
- * and are built from an explicit replace, `figure`, which defers its replace
- * to the `insertFigure` dialog's `insert` callback, and `assistant`, which
+ * `shouldShow` gate), except `row`, which has no native command
+ * and is built from an explicit replace, `chart`, which defers its replace
+ * to the `insertChart` dialog's `insert` callback, and `assistant`, which
  * touches no editor content at all.
  */
 import type { Editor } from "@tiptap/core"
@@ -12,7 +12,6 @@ import {
   Columns2,
   Heading2,
   Heading3,
-  ImageIcon,
   List,
   MessageSquare,
   Minus,
@@ -20,16 +19,12 @@ import {
   StickyNote,
   type LucideIcon,
 } from "lucide-react"
-import type { PlotKindsResponse, ProjectNetworkListResponse } from "@/lib/api/client"
 import { requestNewChat } from "@/features/assistant"
-import { queryClient } from "@/lib/api/query-client"
-import { keys } from "@/lib/api/queries/keys"
 import { showDialog } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
 import { CALLOUT_NAME } from "./doc/callout"
+import { CHART_NAME } from "./doc/chart-node"
 import { CELL_LANGUAGE } from "./doc/code-block"
-import { FIGURE_NAME } from "./doc/figure-node"
-import { PLOT_NAME } from "./doc/plot-node"
 import { ROW_NAME } from "./doc/row-node"
 
 export interface SlashItem {
@@ -110,18 +105,24 @@ export const SLASH_ITEMS: SlashItem[] = [
     label: "Chart",
     icon: BarChart3,
     run: (editor) => {
-      const kindsData = queryClient.getQueryData<PlotKindsResponse>(keys.plotKinds())
-      const kind = kindsData?.kinds[0]?.name ?? "installed_capacity"
-
       const projectId = useTabStore.getState().activeProjectId
-      const listing = queryClient.getQueryData<ProjectNetworkListResponse>(keys.projectNetworks(projectId ?? undefined))
-      const network = listing?.data.find((n) => n.state === "ready")?.path ?? null
+      if (!projectId) return
 
-      const from = replaceCurrentBlock(editor, { type: PLOT_NAME, attrs: { kind, network, fresh: true } })
-      // A `NodeSelection` (rather than leaving the cursor wherever the replace left it) is what
-      // makes `PlotNodeView` render its pill immediately, the same selection state clicking the
-      // freshly inserted chart would produce.
-      editor.commands.setNodeSelection(from)
+      showDialog({
+        kind: "insertChart",
+        projectId,
+        insert: (chartId) => {
+          // Re-resolved at apply time, not captured in `run`: the dialog awaits a fetch and a
+          // pick, and the doc can change under it (`use-report-doc.ts`'s save-conflict path calls `setContent` on this same live editor).
+          if (editor.isDestroyed) return
+          const { $from } = editor.state.selection
+          editor
+            .chain()
+            .focus()
+            .insertContentAt({ from: $from.before(), to: $from.after() }, { type: CHART_NAME, attrs: { id: chartId } })
+            .run()
+        },
+      })
     },
   },
   {
@@ -130,39 +131,6 @@ export const SLASH_ITEMS: SlashItem[] = [
     icon: SquareCode,
     run: (editor) => {
       editor.chain().focus().setCodeBlock({ language: CELL_LANGUAGE }).run()
-    },
-  },
-  {
-    id: "figure",
-    label: "Figure",
-    icon: ImageIcon,
-    run: (editor) => {
-      const projectId = useTabStore.getState().activeProjectId
-      if (!projectId) return
-
-      showDialog({
-        kind: "insertFigure",
-        projectId,
-        insert: (figureId) => {
-          // Re-resolved fresh here, at apply time, rather than captured back
-          // in `run` - the dialog awaits a fetch and a user pick, and the doc
-          // can change under it in the meantime (`use-report-doc.ts`'s
-          // save-conflict path calls `setContent` on this same live editor).
-          // A numeric range captured earlier could then point past the new
-          // doc's end or land inside unrelated content; re-reading
-          // `editor.state` now instead is the same "current state, not a
-          // stale snapshot" shape `swapPlotNetwork` (swap-network.ts) uses.
-          if (editor.isDestroyed) return
-          const { $from } = editor.state.selection
-          const from = $from.before()
-          const to = $from.after()
-          editor
-            .chain()
-            .focus()
-            .insertContentAt({ from, to }, { type: FIGURE_NAME, attrs: { id: figureId } })
-            .run()
-        },
-      })
     },
   },
   {

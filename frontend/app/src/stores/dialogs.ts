@@ -17,27 +17,8 @@ export type DialogRequest =
   | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
   | { kind: "cancelRun"; id: string; label: string }
   | { kind: "deleteReport"; id: string; label: string }
-  /**
-   * Report-level: rewrite `network=` on every `::plot` directive at once.
-   * `plotNetworks` and `swap` are handed over by the report's own open tab
-   * (`ReportEditor`, off its one `useReportDoc` instance) rather than
-   * refetched here, so the dialog acts on the exact live editor driving
-   * what's on screen, where undo and the existing autosave debounce just work,
-   * instead of a second, detached editor of its own.
-   */
-  | {
-      kind: "swapNetwork"
-      projectId: string
-      plotNetworks: string[]
-      swap: (from: string, to: string) => number
-    }
-  /**
-   * The Figure slash item's picker (`slash-items.ts`): `insert` replaces the
-   * block the item was invoked on with the chosen bundle's figure node,
-   * captured at that call site the same way `swapNetwork`'s `swap` is bound
-   * to its own caller's editor.
-   */
-  | { kind: "insertFigure"; projectId: string; insert: (figureId: string) => void }
+  /** The Chart slash item's picker; `insert` replaces the block the item was invoked on, bound to the caller's editor. */
+  | { kind: "insertChart"; projectId: string; insert: (chartId: string) => void }
   /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
   | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }
   | { kind: "deleteUser"; id: string; label: string }

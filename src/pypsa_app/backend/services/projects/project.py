@@ -110,7 +110,7 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
 def project_contents_response(db: Session, project: Project) -> ProjectContentsResponse:
     """`project_contents` as the API reports it, with report network links."""
     contents = project_contents(db, project)
-    linked = report_network_paths(project, contents.reports)
+    linked = report_network_paths(db, project, contents.reports)
     return ProjectContentsResponse(
         runs=[ProjectRunRef.model_validate(r) for r in contents.runs],
         reports=[

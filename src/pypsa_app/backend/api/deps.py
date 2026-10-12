@@ -18,6 +18,7 @@ from pypsa_app.backend.auth.credentials import (
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
+    Chart,
     ComputeBackendRow,
     Permission,
     Project,
@@ -329,6 +330,45 @@ def require_report(
             user, report.project, minimum, not_found="Report not found", request=request
         )
         return Authorized(model=report, user=user, access=access)
+
+    return _dep
+
+
+def load_chart(db: Session, chart_id: UUID) -> Chart | None:
+    """A chart with its project's membership rows."""
+    return (
+        db.scalars(
+            select(Chart)
+            .options(joinedload(Chart.project).selectinload(Project.members))
+            .where(Chart.id == chart_id)
+        )
+        .unique()
+        .first()
+    )
+
+
+def require_chart(
+    minimum: ProjectRole = ProjectRole.VIEWER,
+) -> Callable[..., Authorized[Chart]]:
+    """Authenticate, fetch chart, resolve access on its project.
+
+    404 on both a missing chart and one whose project the caller holds no role
+    on, so a probe cannot tell them apart.
+    """
+
+    def _dep(
+        request: Request,
+        chart_id: UUID = Path(..., description="Chart UUID"),
+        db: Session = Depends(get_db),
+        user: User = Depends(get_active_user),
+    ) -> Authorized[Chart]:
+        chart = load_chart(db, chart_id)
+        if chart is None:
+            raise HTTPException(404, "Chart not found")
+        access = resolve_access(
+            user, chart.project, minimum, not_found="Chart not found", request=request
+        )
+        return Authorized(model=chart, user=user, access=access)
 
     return _dep
 

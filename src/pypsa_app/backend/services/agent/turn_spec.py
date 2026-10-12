@@ -7,10 +7,7 @@ adds what the spec still lacks -- the resolved model and API key, a freshly
 minted turn token, the app's own base URL, the exec and knowledge blocks --
 and returns the typed ``agent_contract.schemas.TurnRequest`` the agent service's wire
 contract defines. This module is a leaf. It must not import ``monitors``,
-``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``,
-since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
-from here directly, and a lazy-import workaround for that edge is exactly what
-the module split removes.
+``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``.
 """
 
 from __future__ import annotations
@@ -133,11 +130,7 @@ def _roles_block(model: str | None, db: Session) -> dict[str, dict[str, Any]]:
 
 
 def exec_payload() -> dict[str, Any] | None:
-    """The turn payload's `exec` block, absent when exec is disabled instance-wide.
-
-    Shared with the figure-regeneration flow, which needs the same block to
-    hand the agent service's `/figures/run` route.
-    """
+    """The turn payload's `exec` block, absent when exec is disabled instance-wide."""
     if not settings.agent_exec_active:
         return None
     return {
@@ -153,9 +146,9 @@ def exec_payload() -> dict[str, Any] | None:
 def project_networks_payload(project: Project) -> list[dict[str, str]]:
     """A project's ready networks keyed by record path, as the agent-facing list.
 
-    Shared with the figure-regeneration flow and the report cell runs, which
-    need the same list for a script's read-only record mounts. A converting or
-    failed source has no record yet and is left out.
+    Shared with the report cell runs, which need the same list for a script's
+    read-only record mounts. A converting or failed source has no record yet
+    and is left out.
     """
     payload: list[dict[str, str]] = []
     for entry in scan_project_networks(project, live=True).entries:

@@ -99,7 +99,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `REDIS_URL` | Redis connection URL for caching (optional) | - | server |
-| `PLOT_CACHE_TTL` | Time-to-live in seconds for the plot registry's Redis cache entries, keyed by record, plot kind and params. | `86400` | server |
+| `CHART_CACHE_TTL` | Time-to-live in seconds for the chart render Redis cache entries. | `86400` | server |
 
 ## Rate limiting
 
@@ -108,7 +108,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RATELIMIT_ENABLED` | Enable per route rate limiting. | `true` | server |
 | `RATELIMIT_DEFAULT` | Default per key rate limit applied to all routes | `120/minute` | server |
 | `RATELIMIT_LOGIN` | Rate limit for the auth routes (setup, register, login). | `5/minute;20/hour` | server |
-| `RATELIMIT_EXPENSIVE` | Rate limit for the app's expensive synchronous routes (network export, plot render and batch). | `60/minute;600/hour` | server |
+| `RATELIMIT_EXPENSIVE` | Rate limit for the app's expensive synchronous routes (network export, statistics and chart renders). | `60/minute;600/hour` | server |
 | `TRUST_CLOUDFLARE_IP` | Trust the CF-Connecting-IP header as the client IP for rate limiting. Only enable when the app sits behind a Cloudflare tunnel. | `false` | server |
 
 ## Email

@@ -14,7 +14,7 @@ import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.main as main_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
-from pypsa_app.backend.api.routes.plots import router as plots_router
+from pypsa_app.backend.api.routes.statistics import router as statistics_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
@@ -332,7 +332,7 @@ def test_default_tier_covers_routes_mounted_by_create_app(real_app) -> None:
 def test_expensive_route_enforces_the_configured_tier(
     app_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The plots route answers 429 once settings.ratelimit_expensive is spent.
+    """The statistics route answers 429 once settings.ratelimit_expensive is spent.
 
     Requests under the limit are 404s because the project id is invented, which
     proves the limiter ran before the handler body did.
@@ -341,19 +341,18 @@ def test_expensive_route_enforces_the_configured_tier(
     monkeypatch.setattr(
         settings_module.settings, "ratelimit_expensive", f"{limit}/minute"
     )
-    app = app_factory((plots_router, "/plots"))
+    app = app_factory((statistics_router, "/statistics"))
     app.state.rate_limiter = build_rate_limiter(
         settings_module.settings, storage=MemoryStorage()
     )
 
     body = {
-        "kind": "installed_capacity",
+        "metric": "optimal_capacity",
         "project_id": str(uuid.uuid4()),
-        "network": "networks/x.record",
-        "params": {},
+        "networks": ["networks/x.record"],
     }
     client = TestClient(app)
-    responses = [client.post("/plots/render", json=body) for _ in range(limit + 1)]
+    responses = [client.post("/statistics", json=body) for _ in range(limit + 1)]
 
     codes = [r.status_code for r in responses]
     assert codes == [404] * limit + [429], codes

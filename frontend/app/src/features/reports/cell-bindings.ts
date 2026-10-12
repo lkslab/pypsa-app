@@ -5,8 +5,7 @@
  * the right output under the right cell. `bindCells` is the pure matching
  * rule (unit-tested on its own in `cell-run.test.ts`); `useCellRun` and the
  * context it reads sit here too, split out of `cell-run.tsx` (which stays
- * JSX-only, `CellRunProvider`) the same way `plot-render.ts` splits out of
- * `plot-data.tsx`, since fast-refresh only works when a component file
+ * JSX-only, `CellRunProvider`) since fast-refresh only works when a component file
  * exports nothing else.
  *
  * Cell code hash, both sides: SHA-256 hex of the cell's UTF-8 code text with
@@ -157,7 +156,7 @@ export const CellRunContext = createContext<CellRunState | null>(null)
 
 // A node view can portal outside `CellRunProvider` (a stray mount in a test,
 // or a future seam that doesn't wire one up), the same defensive shape
-// `useReportProjectId` gives `FigureNodeView`. Every cell just reads as
+// as any context read. Every cell just reads as
 // unbound (`none`) rather than the whole subtree throwing.
 const UNBOUND_STATE: CellRunState = {
   bindings: [],
