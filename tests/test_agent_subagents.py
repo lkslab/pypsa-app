@@ -20,10 +20,6 @@ from agent.subagents import (
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
 
-class _In(BaseModel):
-    text: str = ""
-
-
 class _Out(BaseModel):
     answer: str = ""
 
@@ -33,17 +29,15 @@ def tree() -> ContextTree:
     return load_tree(FIXTURES / "valid")
 
 
-def _helper(
-    tree: ContextTree, *tools: str, name: str = "helper"
-) -> SubagentSpec[_In, _Out]:
-    toolset: FunctionToolset[SubagentDeps[_In]] = FunctionToolset()
+def _helper(tree: ContextTree, *tools: str, name: str = "helper") -> SubagentSpec[_Out]:
+    toolset: FunctionToolset[SubagentDeps] = FunctionToolset()
     for tool in tools:
 
         def fn() -> str:
             return ""
 
         toolset.add_function(fn, name=tool)
-    spec = define(tree, "helper", input_type=_In, output_type=_Out, toolsets=[toolset])
+    spec = define(tree, "helper", output_type=_Out, toolsets=[toolset])
     if name == "helper":
         return spec
     return replace(spec, name=name)
@@ -58,12 +52,12 @@ def test_define_reads_the_tree_config(tree: ContextTree) -> None:
 
 def test_define_unknown_name_raises(tree: ContextTree) -> None:
     with pytest.raises(ContextError):
-        define(tree, "nope", input_type=_In, output_type=_Out, toolsets=[])
+        define(tree, "nope", output_type=_Out, toolsets=[])
 
 
 def test_define_primary_name_raises(tree: ContextTree) -> None:
     with pytest.raises(ContextError):
-        define(tree, "main", input_type=_In, output_type=_Out, toolsets=[])
+        define(tree, "main", output_type=_Out, toolsets=[])
 
 
 def test_verify_passes_with_matching_registry(tree: ContextTree) -> None:

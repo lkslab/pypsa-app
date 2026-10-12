@@ -11,10 +11,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.models import AbstractModel, Model
+from pydantic_ai.output import OutputSpec
 from pydantic_ai.toolsets import (
     AbstractToolset,
     CombinedToolset,
@@ -45,11 +46,13 @@ SALVAGE_REQUEST_LIMIT = 2
 
 
 @dataclass
-class SubagentDeps[InputT: BaseModel]:
-    """What a subagent's tools see: the parent turn's deps plus its own input."""
+class SubagentDeps:
+    """What a subagent's tools see: the parent turn's deps.
+
+    A wrapper, so subagent tools cannot slip into the primary's toolset by type.
+    """
 
     turn: TurnDeps
-    input: InputT
 
 
 class DelegationFailure(BaseModel):
@@ -60,7 +63,7 @@ class DelegationFailure(BaseModel):
 
 
 @dataclass(frozen=True)
-class Delegated[OutputT: BaseModel]:
+class Delegated[OutputT]:
     """A delegation's typed output; `partial` when the budget cut the run short."""
 
     output: OutputT
@@ -68,34 +71,32 @@ class Delegated[OutputT: BaseModel]:
 
 
 @dataclass(frozen=True)
-class SubagentSpec[InputT: BaseModel, OutputT: BaseModel]:
+class SubagentSpec[OutputT]:
     """One registered subagent: its tree config plus its built agent."""
 
     name: str
     description: str
     instructions: str
     request_limit: int
-    input_type: type[InputT]
-    output_type: type[OutputT]
-    agent: Agent[SubagentDeps[InputT], OutputT]
+    output_type: OutputSpec[OutputT]
+    agent: Agent[SubagentDeps, OutputT]
     # The same agent without tools, for the wind-down after a request limit.
-    salvage_agent: Agent[SubagentDeps[InputT], OutputT]
+    salvage_agent: Agent[SubagentDeps, OutputT]
 
 
-REGISTRY: dict[str, SubagentSpec[Any, Any]] = {}
+REGISTRY: dict[str, SubagentSpec[Any]] = {}
 
 # Names of tools that start a delegation; no subagent toolset may hold one.
-DELEGATING_TOOL_NAMES: set[str] = set()
+DELEGATING_TOOL_NAMES = frozenset({"delegate"})
 
 
-def define[InputT: BaseModel, OutputT: BaseModel](
+def define[OutputT](
     tree: ContextTree,
     name: str,
     *,
-    input_type: type[InputT],
-    output_type: type[OutputT],
-    toolsets: Sequence[AbstractToolset[SubagentDeps[InputT]]],
-) -> SubagentSpec[InputT, OutputT]:
+    output_type: OutputSpec[OutputT],
+    toolsets: Sequence[AbstractToolset[SubagentDeps]],
+) -> SubagentSpec[OutputT]:
     """Build the spec for the tree's subagent `name`.
 
     Raises `ContextError` when the tree has no such subagent.
@@ -103,8 +104,8 @@ def define[InputT: BaseModel, OutputT: BaseModel](
     config = tree.subagent(name)
 
     def build(
-        held: Sequence[AbstractToolset[SubagentDeps[InputT]]],
-    ) -> Agent[SubagentDeps[InputT], OutputT]:
+        held: Sequence[AbstractToolset[SubagentDeps]],
+    ) -> Agent[SubagentDeps, OutputT]:
         return Agent(
             name=name,
             deps_type=SubagentDeps,
@@ -118,14 +119,13 @@ def define[InputT: BaseModel, OutputT: BaseModel](
         description=config.description,
         instructions=config.body,
         request_limit=config.request_limit,
-        input_type=input_type,
         output_type=output_type,
         agent=build(toolsets),
         salvage_agent=build([]),
     )
 
 
-def register(spec: SubagentSpec[Any, Any]) -> None:
+def register(spec: SubagentSpec[Any]) -> None:
     """Add `spec` to `REGISTRY`. Raises `ValueError` on a duplicate name."""
     if spec.name in REGISTRY:
         msg = f"subagent {spec.name!r} is already registered"
@@ -133,12 +133,12 @@ def register(spec: SubagentSpec[Any, Any]) -> None:
     REGISTRY[spec.name] = spec
 
 
-def render_prompt(input: BaseModel) -> str:  # noqa: A002 the brief names the parameter
-    """The subagent's prompt: one `field: value` line per field the caller set."""
-    return "\n".join(
-        f"{field}: {value}"
-        for field, value in input.model_dump(exclude_unset=True).items()
-    )
+_ANY: TypeAdapter[Any] = TypeAdapter(Any)
+
+
+def dump_output(output: object) -> Any:
+    """A subagent's typed output as JSON-ready data, whichever union member it is."""
+    return _ANY.dump_python(output, mode="json")
 
 
 def _usage_data(usage: RunUsage) -> dict[str, int]:
@@ -161,12 +161,12 @@ def _child_model(role: ModelConfig | None, parent: AbstractModel) -> Model:
     raise TypeError(msg)
 
 
-async def delegate[InputT: BaseModel, OutputT: BaseModel](
-    spec: SubagentSpec[InputT, OutputT],
-    input: InputT,  # noqa: A002 the brief names the parameter
+async def run_subagent[OutputT](
+    spec: SubagentSpec[OutputT],
+    brief: str,
     ctx: RunContext[TurnDeps],
 ) -> Delegated[OutputT] | DelegationFailure:
-    """Run `spec`'s agent in-process on `input` and return its typed output.
+    """Run `spec`'s agent in-process on the prose `brief` and return its typed output.
 
     Child tool events ride the turn's queue tagged, between `delegation-start` and
     `delegation-end`. When the child hits its own request limit, one tool-less
@@ -174,7 +174,7 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
     child failure, and a failed salvage, comes back as a `DelegationFailure`.
     """
     if ctx.tool_call_id is None:
-        msg = "delegate must run inside a tool call"
+        msg = "run_subagent must run inside a tool call"
         raise RuntimeError(msg)
     deps = ctx.deps
     delegation_id = uuid4().hex
@@ -183,10 +183,10 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
     await deps.events.put(
         (
             "delegation-start",
-            {"id": delegation_id, **tag, "input": input.model_dump(mode="json")},
+            {"id": delegation_id, **tag, "input": {"brief": brief}},
         )
     )
-    child_deps = SubagentDeps(turn=deps, input=input)
+    child_deps = SubagentDeps(turn=deps)
     usage = RunUsage()
     role = deps.roles.get(f"subagent:{spec.name}")
     result: Delegated[OutputT] | None = None
@@ -198,7 +198,7 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
                 history: list[ModelMessage] | None = None
                 try:
                     async with spec.agent.iter(
-                        render_prompt(input),
+                        brief,
                         deps=child_deps,
                         model=model,
                         usage=usage,
@@ -252,13 +252,11 @@ async def delegate[InputT: BaseModel, OutputT: BaseModel](
             {
                 "id": delegation_id,
                 **tag,
-                "input": input.model_dump(mode="json"),
+                "input": {"brief": brief},
                 "started_at": started_at,
                 "status": "failed" if failure is not None else "succeeded",
                 "partial": result is not None and result.partial,
-                "output": result.output.model_dump(mode="json")
-                if result is not None
-                else None,
+                "output": dump_output(result.output) if result is not None else None,
                 "error": failure.reason if failure is not None else None,
                 "usage": _usage_data(usage),
             },
@@ -288,7 +286,7 @@ def toolset_tool_names(toolset: AbstractToolset[Any]) -> set[str]:
 
 def verify_registry(
     tree: ContextTree,
-    registry: Mapping[str, SubagentSpec[Any, Any]],
+    registry: Mapping[str, SubagentSpec[Any]],
     delegating: Collection[str],
 ) -> None:
     """Check the tree's subagents and `registry` agree, and depth stays one.

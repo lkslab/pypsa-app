@@ -746,7 +746,10 @@ def _run_fired_text(db: Session, run: Run) -> str:
             lines += ["", "Recent logs:", _log_tail(run)]
         lines += [
             "",
-            f"Call diagnose_run({run.id}) to find the cause and prepare a fix.",
+            (
+                f'Call delegate(agent="diagnostician", brief="diagnose run {run.id}") '
+                "to find the cause and prepare a fix."
+            ),
             f"Call get_run_status({run.id}) for each failed job's details.",
         ]
     return "\n".join(lines)
