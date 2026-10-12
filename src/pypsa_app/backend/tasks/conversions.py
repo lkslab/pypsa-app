@@ -52,10 +52,19 @@ STAGED_GRACE = 3600.0
 
 
 async def _queue(project: Project, sources: list[ScannedSource]) -> None:
+    verdicts = await run_in_threadpool(workdir.read_network_state, project)
     for source in sources:
+        verdict = verdicts.get(source.path)
+        attempts = (
+            verdict.attempts
+            if verdict
+            and (verdict.size, verdict.mtime_ns) == (source.size, source.mtime_ns)
+            else 0
+        )
+        # The attempt count keeps a retry from deduplicating against the failed flow.
         key = (
             f"network-convert:{project.id}:{source.path}"
-            f":{source.size}:{source.mtime_ns}"
+            f":{source.size}:{source.mtime_ns}:{attempts}"
         )
         while True:
             flow_run = await queue_flow(

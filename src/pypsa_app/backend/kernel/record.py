@@ -94,6 +94,13 @@ class RecordWriteError(RecordError):
     """A network could not be converted into a record."""
 
 
+class TransientRecordError(RecordError):
+    """A record could not be written for a reason that may pass, so it is retried."""
+
+
+_TRANSIENT_DETAIL = "the record could not be written; it will be retried"
+
+
 class RecordBuildError(RecordError):
     """A record could not be materialised back into a network."""
 
@@ -163,6 +170,8 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
             write_record(None, n.to_datarecord(), connect(), uri=str(dest))
     except DatarecordExportError as exc:
         raise RecordWriteError(str(exc)) from exc
+    except OSError as exc:
+        raise TransientRecordError(_TRANSIENT_DETAIL) from exc
     except Exception as exc:
         msg = "the network could not be converted into a record"
         raise RecordWriteError(msg) from exc
@@ -286,6 +295,8 @@ def convert_to_record(  # noqa: PLR0913
     conversion that loses a publish race to another process leaves the winner's
     record in place and returns normally with `replace`, and is a
     `FileExistsError` without it.
+    An `OSError` from staging, writing or publishing is a `TransientRecordError`;
+    a source that cannot be loaded stays a permanent `SourceLoadError`.
     `source` is only read. Its stat is taken before the read, so a file that
     changes mid-conversion leaves a record that reads as stale.
     """
@@ -304,15 +315,15 @@ def convert_to_record(  # noqa: PLR0913
     token = uuid.uuid4().hex
     staged = staging_root / token
     aside = staging_root / f"{token}.old"
-    staging_root.mkdir(parents=True, exist_ok=True)
     try:
+        staging_root.mkdir(parents=True, exist_ok=True)
         write_network_record(n, staged)
         _stamp_manifest(staged, stamp)
         dest.parent.mkdir(parents=True, exist_ok=True)
         with _publish_lock:
             if dest.exists():
                 if not replace:
-                    raise FileExistsError(dest)
+                    raise FileExistsError(dest)  # noqa: TRY301  # passed through below
                 # Another process may have moved dest first: nothing to set aside.
                 with contextlib.suppress(FileNotFoundError):
                     dest.rename(aside)
@@ -329,6 +340,10 @@ def convert_to_record(  # noqa: PLR0913
                 if aside.exists():
                     aside.rename(dest)
                 raise
+    except FileExistsError:
+        raise
+    except OSError as exc:
+        raise TransientRecordError(_TRANSIENT_DETAIL) from exc
     finally:
         # datarecord's own sibling staging dir survives a failed write.
         for leftover in (staged, aside, staging_root / f"{token}.staging"):

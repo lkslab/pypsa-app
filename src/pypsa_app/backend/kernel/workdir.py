@@ -1085,13 +1085,19 @@ class SourceVerdict(BaseModel):
     """Why a source file is not listed as converting, valid for one stat of it.
 
     `not_network` is a header check that refused the file; `failed` is a
-    conversion that raised, with the client-facing `detail`.
+    conversion that raised, with the client-facing `detail`, `transient` when
+    it may pass on a retry.
     """
 
     size: int
     mtime_ns: int
     kind: Literal["failed", "not_network"]
     detail: str | None = None
+    # A transient failure lists as converting and is queued again from
+    # `retry_at` (epoch seconds), `attempts` conversions in.
+    transient: bool = False
+    attempts: int = 1
+    retry_at: float | None = None
 
 
 def _network_state_path(project: Project) -> Path:

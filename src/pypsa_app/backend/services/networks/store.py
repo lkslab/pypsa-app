@@ -11,6 +11,7 @@ one path finalize, registration, the scan and upload share.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -28,6 +29,7 @@ from pypsa_app.backend.kernel.record import (
     SUPPORTED_SOURCE_SUFFIXES,
     ConversionStamp,
     RecordError,
+    TransientRecordError,
     convert_to_record,
     is_network_source,
     read_stamp,
@@ -56,6 +58,10 @@ logger = logging.getLogger(__name__)
 
 INTERRUPTED_DETAIL = "conversion did not complete"
 _UNREADABLE_DETAIL = "the network file could not be read"
+# Wait before the next attempt, indexed by the attempts made so far; a source
+# that fails transiently `MAX_CONVERSION_ATTEMPTS` times fails for good.
+CONVERSION_RETRY_DELAYS = (60.0, 300.0)
+MAX_CONVERSION_ATTEMPTS = 3
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -169,6 +175,7 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
     pending: list[NetworkEntry] = []
 
     claimed: set[str] = set()
+    now = time.time()
     for source in scan.sources:
         record = records.get(source.record)
         conflict = source.record in claimed
@@ -195,6 +202,7 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
                 continue
         elif verdict.kind == "not_network":
             continue
+        retry = verdict is not None and verdict.transient
         if conflict:
             error = f"another network file already converts to {source.record}"
             pending.append(
@@ -205,13 +213,14 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
         if record is not None:
             superseded.add(record.path)
         path = source.record if record is not None else source.path
-        if verdict is not None:
+        if verdict is not None and not retry:
             pending.append(
                 _pending_entry(source, "failed", path=path, error=verdict.detail)
             )
         else:
             pending.append(_pending_entry(source, "converting", path=path))
-            if not live:
+            due = verdict is None or verdict.retry_at is None or verdict.retry_at <= now
+            if not live and due:
                 listing.to_queue.append(source)
 
     ready = [_ready_entry(r) for r in scan.records if r.path not in superseded]
@@ -235,6 +244,43 @@ def _started_ns(run: Run | None) -> int | None:
         return None
     started = run.started_at.replace(tzinfo=UTC)
     return (started - _EPOCH) // timedelta(microseconds=1) * 1000
+
+
+def _record_failure(
+    project: Project,
+    rel: str,
+    *,
+    size: int,
+    mtime_ns: int,
+    detail: str,
+    transient: bool,
+) -> None:
+    """Write the verdict for a failed conversion of the source at this stat.
+
+    A transient failure schedules a retry, counting the attempts already made
+    on this stat; the last allowed attempt, or a permanent failure, is final.
+    """
+    previous = workdir.read_network_state(project).get(rel)
+    attempts = 1
+    if previous and (previous.size, previous.mtime_ns) == (size, mtime_ns):
+        attempts = previous.attempts + 1 if previous.transient else 1
+    transient = transient and attempts < MAX_CONVERSION_ATTEMPTS
+    retry_at = (
+        time.time() + CONVERSION_RETRY_DELAYS[attempts - 1] if transient else None
+    )
+    set_source_verdict(
+        project,
+        rel,
+        SourceVerdict(
+            size=size,
+            mtime_ns=mtime_ns,
+            kind="failed",
+            detail=detail,
+            transient=transient,
+            attempts=attempts,
+            retry_at=retry_at,
+        ),
+    )
 
 
 def convert_project_source(
@@ -277,15 +323,14 @@ def convert_project_source(
         )
         detail = exc.detail if isinstance(exc, DomainError) else _UNREADABLE_DETAIL
         workdir.discard_record(project, source_rel)
-        set_source_verdict(
+        transient = isinstance(exc, TransientRecordError | OSError)
+        _record_failure(
             project,
             source_rel,
-            SourceVerdict(
-                size=stat.st_size,
-                mtime_ns=stat.st_mtime_ns,
-                kind="failed",
-                detail=detail,
-            ),
+            size=stat.st_size,
+            mtime_ns=stat.st_mtime_ns,
+            detail=detail,
+            transient=transient,
         )
         return
     set_source_verdict(project, source_rel, None)
@@ -298,22 +343,20 @@ def convert_due(project: Project, *, run: Run | None = None) -> None:
 
 
 def mark_interrupted(project: Project, source: ScannedSource) -> None:
-    """Fail a source whose conversion ended without producing its record.
+    """Fail, for a retry, a source whose conversion ended without its record.
 
     A record that has meanwhile caught up with the source means the conversion
     finished after all, and nothing is marked.
     """
     if workdir.record_matches(project, source):
         return
-    set_source_verdict(
+    _record_failure(
         project,
         source.path,
-        SourceVerdict(
-            size=source.size,
-            mtime_ns=source.mtime_ns,
-            kind="failed",
-            detail=INTERRUPTED_DETAIL,
-        ),
+        size=source.size,
+        mtime_ns=source.mtime_ns,
+        detail=INTERRUPTED_DETAIL,
+        transient=True,
     )
 
 

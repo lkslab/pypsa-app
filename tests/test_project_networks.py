@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -35,6 +36,7 @@ from pypsa_app.backend.kernel.workdir import (
     set_source_verdict,
 )
 from pypsa_app.backend.models import ProjectRole, Run, RunStatus, User
+from pypsa_app.backend.services.networks import store
 from pypsa_app.backend.tasks import conversions
 from tests.helpers.git import mark_checkout
 from tests.helpers.networks import (
@@ -299,7 +301,7 @@ def test_losing_a_publish_race_keeps_the_winners_record(
     assert (dest / "winner").read_text() == "won"
 
 
-def test_a_conversion_that_dies_without_a_verdict_does_not_requeue_forever(
+def test_a_conversion_that_dies_without_a_verdict_is_retried_then_fails(
     env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app, project, root = env
@@ -309,23 +311,170 @@ def test_a_conversion_that_dies_without_a_verdict_does_not_requeue_forever(
         raise OSError("disk full")
 
     monkeypatch.setattr(flows, "convert_project_source", boom)
-    queued: list[str] = []
+    monkeypatch.setattr(store, "CONVERSION_RETRY_DELAYS", (0.0, 0.0))
+    keys: list[str] = []
     real = conversions.queue_flow
 
     async def spy(flow, **kwargs):
-        queued.append(kwargs["idempotency_key"])
+        keys.append(kwargs["idempotency_key"])
         return await real(flow, **kwargs)
 
     monkeypatch.setattr(conversions, "queue_flow", spy)
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
 
-    failed = settled(client, project, "study.nc", "failed")
+    def final() -> dict | None:
+        entry = listing(client, project).get("study.nc")
+        return entry if entry and entry["state"] == "failed" else None
+
+    failed = wait_for(final, timeout=120, interval=0.3, message="never failed")
     assert failed["error"] == "conversion did not complete"
-    settled_count = len(queued)
-    for _ in range(3):
-        assert listing(client, project)["study.nc"]["state"] == "failed"
-    assert len(queued) == settled_count
+    assert len(set(keys)) == store.MAX_CONVERSION_ATTEMPTS
+    settled_count = len(keys)
+    assert listing(client, project)["study.nc"]["state"] == "failed"
+    assert len(keys) == settled_count
+
+
+def _stat_of(root: Path, rel: str) -> tuple[int, int]:
+    stat = (root / rel).stat()
+    return stat.st_size, stat.st_mtime_ns
+
+
+def _convert_raising(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception | None, clock: list[float]
+) -> None:
+    real = store.convert_to_record
+    calls = {"n": 0}
+
+    def convert(*args, **kwargs):
+        calls["n"] += 1
+        if exc is not None and (calls["n"] == 1 or clock[0] < 0):
+            raise exc
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(store, "convert_to_record", convert)
+
+
+def test_a_disk_full_write_is_retried_after_the_delay_and_succeeds(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    clock = [1000.0]
+    monkeypatch.setattr(store.time, "time", lambda: clock[0])
+    _convert_raising(monkeypatch, OSError(28, "No space left on device"), clock)
+
+    store.convert_project_source(project, "study.nc")
+
+    verdict = read_network_state(project)["study.nc"]
+    assert verdict.transient
+    assert verdict.attempts == 1
+    assert verdict.retry_at == 1000.0 + store.CONVERSION_RETRY_DELAYS[0]
+    early = store.scan_project_networks(project, live=False)
+    assert [e.state for e in early.entries] == ["converting"]
+    assert early.to_queue == []
+
+    clock[0] = verdict.retry_at
+    due = store.scan_project_networks(project, live=False)
+    assert [e.state for e in due.entries] == ["converting"]
+    assert [s.path for s in due.to_queue] == ["study.nc"]
+
+    store.convert_project_source(project, "study.nc")
+    assert "study.nc" not in read_network_state(project)
+    assert (root / "study.record").is_dir()
+
+
+def test_the_third_transient_failure_sticks_as_failed(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    clock = [0.0]
+    monkeypatch.setattr(store.time, "time", lambda: clock[0])
+    _convert_raising(monkeypatch, OSError("disk full"), [-1.0])
+
+    for expected in (1, 2):
+        store.convert_project_source(project, "study.nc")
+        verdict = read_network_state(project)["study.nc"]
+        assert (verdict.transient, verdict.attempts) == (True, expected)
+    store.convert_project_source(project, "study.nc")
+
+    verdict = read_network_state(project)["study.nc"]
+    assert not verdict.transient
+    assert verdict.attempts == store.MAX_CONVERSION_ATTEMPTS
+    assert verdict.retry_at is None
+    assert verdict.detail == "the network file could not be read"
+    listed = store.scan_project_networks(project, live=False)
+    assert [e.state for e in listed.entries] == ["failed"]
+    assert listed.to_queue == []
+
+
+def test_a_source_load_failure_is_permanent_and_waits_for_the_file(env) -> None:
+    _app, project, root = env
+    write_nc(dtype_clash_network(), root / "bad.nc")
+
+    store.convert_project_source(project, "bad.nc")
+
+    verdict = read_network_state(project)["bad.nc"]
+    assert not verdict.transient
+    assert verdict.retry_at is None
+    listed = store.scan_project_networks(project, live=False)
+    assert [e.state for e in listed.entries] == ["failed"]
+    assert listed.to_queue == []
+
+
+def test_an_interrupted_conversion_is_retried(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    monkeypatch.setattr(store.time, "time", lambda: 50.0)
+    source = store.scan_project_networks(project, live=False).to_queue[0]
+
+    store.mark_interrupted(project, source)
+
+    verdict = read_network_state(project)["study.nc"]
+    assert verdict.transient
+    assert verdict.detail == store.INTERRUPTED_DETAIL
+    assert verdict.retry_at == 50.0 + store.CONVERSION_RETRY_DELAYS[0]
+    monkeypatch.setattr(store.time, "time", lambda: verdict.retry_at)
+    due = store.scan_project_networks(project, live=False)
+    assert [s.path for s in due.to_queue] == ["study.nc"]
+
+
+def test_the_queue_key_changes_per_attempt(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    _app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    source = store.scan_project_networks(project, live=False).to_queue[0]
+    keys: list[str] = []
+
+    async def fake(_flow, **kwargs):
+        keys.append(kwargs["idempotency_key"])
+        return SimpleNamespace(state=None)
+
+    monkeypatch.setattr(conversions, "queue_flow", fake)
+    asyncio.run(conversions._queue(project, [source]))
+    set_source_verdict(
+        project,
+        "study.nc",
+        SourceVerdict(
+            size=source.size,
+            mtime_ns=source.mtime_ns,
+            kind="failed",
+            transient=True,
+            attempts=1,
+            retry_at=0.0,
+        ),
+    )
+    asyncio.run(conversions._queue(project, [source]))
+
+    assert keys[0] != keys[1]
+    assert keys[0].endswith(":0")
+    assert keys[1].endswith(":1")
 
 
 def test_losing_the_aside_step_of_a_publish_race_keeps_the_winners_record(
