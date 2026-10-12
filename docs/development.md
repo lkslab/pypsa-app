@@ -46,7 +46,7 @@ topology: pulls the tag instead of building, no host ports, routed through the V
 The persistent `dev.pypsa.org` adds `compose/compose.dev.yaml` on top and tracks `:main`, plus
 `compose/compose.preview-sandbox.yaml`: the image-run counterpart of `compose.microvm.yaml` (exec,
 cells and runs in microVMs, guest images pulled from ghcr at the app's short sha,
-`KVM_GID`/`SANDBOX_TAG` from the reconciler). It reads an infra-owned
+`KVM_GID`/`SANDBOX_TAG` from the reconciler). The persistent stack reads an infra-owned
 `/etc/pypsa-app/cluster/backends.yaml` through `compose.dev.yaml`, so previews never see a cluster.
 
 The reconciler seeds a fresh deploy with `scripts/preview_seed.sh` and posts the sticky
@@ -64,8 +64,8 @@ Fixtures under `frontend/app/design-lint-fixtures/` lock the config via
 dedicated `@shadcn/lint`-under-ESLint pass is the documented fallback if that host ever stops
 honouring `settings.shadcn`/`contracts`. The same file's `no-restricted-imports` rule enforces the
 barrel rule (curated named re-exports, no `export *`; intra-feature imports stay relative; dynamic
-`import()` keeps deep paths for code splitting), with overrides for tests and the files that legitimately lazy-import deep feature
-paths.
+`import()` keeps deep paths for code splitting), with overrides for tests and the files that
+legitimately lazy-import deep feature paths.
 
 **API types.** Regenerate after backend route or schema changes with the two commands in the
 README's Frontend section: `scripts/dump_openapi.py` merges server and local mode into repo-root
@@ -116,9 +116,9 @@ Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-ra
 `run_git`); nothing else in `pypsa_app/backend` imports `subprocess`.
 
 **Authorization.** `backend/policy.py` is the only place a project role is computed; route
-dependencies (`api/deps.py`) resolve an `Access` once and services take it. 404 when the caller
-holds no role on the project at all, 403 once a role exists but ranks below what the action
-demands. Admin capabilities are the four `Permission` members (`users:manage`,
+dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-deriving
+the role. 404 when the caller holds no role on the project at all, 403 once a role exists but
+ranks below what the action demands. Admin capabilities are the four `Permission` members (`users:manage`,
 `backends:manage`, `system:manage`, `projects:manage_all`), an instance-wide concern separate from
 project roles. Membership writes go through `services/projects/members.py`, security-relevant
 events are audited through `backend/audit.py`, and which compute backends a user may run against
