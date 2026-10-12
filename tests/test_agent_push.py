@@ -262,7 +262,9 @@ async def test_finishing_with_nothing_queued_sends_an_empty_final() -> None:
 
 
 def _http_sink(handler: httpx.MockTransport) -> HttpPushSink:
-    return HttpPushSink("http://app/", "tok", "m1", transport=handler)
+    return HttpPushSink(
+        "http://app/api/v1/agent/turns/m1/push", "tok", transport=handler
+    )
 
 
 async def test_the_http_sink_posts_the_batch_with_the_turn_token() -> None:

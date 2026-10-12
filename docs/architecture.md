@@ -178,7 +178,7 @@ Endpoints the agent service calls with a scoped credential.
 Authentication module
 
 - `authenticate.py`: Identity resolution: scoped-credential bearer, session and auth-disabled mode.
-- `credentials.py`: Scoped credentials: one signed token binding a user, a project and a turn.
+- `credentials.py`: Scoped credentials: one signed token binding a user, a project and a job.
 - `federation.py`: JIT provisioning of a local user from a validated OIDC identity.
 - `oidc.py`: OIDC client adapter for discovery, PKCE code flow, and ID-token validation.
 - `password.py`: Argon2id password hashing for internal accounts.
@@ -349,8 +349,9 @@ Project lifecycle: creation, membership, registry, git and workflow.
 
 Reports: report documents and the cell runs that execute their code.
 
-- `cell_runs.py`: Report cell runs: the fence extractor, the per-process run registry, and the sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
+- `cell_runs.py`: Report cell runs: the fence extractor, the run rows, and the sidecar.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
+- `run_push.py`: Push ingestion for report cell runs: the api's half of a detached agent job.
 
 ### src/pypsa_app/backend/services/runs
 
@@ -410,7 +411,7 @@ Background flows, their serving layer, and dispatch helpers.
 - `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
 - `dispatch.py`: Submitting background flows and answering status polls.
 - `flows.py`: Prefect flows for long-running PyPSA operations
-- `reaper.py`: The reaper: settle rows owned by api instances that stopped heartbeating.
+- `reaper.py`: The reaper: settle rows whose owner stopped heartbeating.
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
 - `serving.py`: Publishing the background flows to a Prefect serve loop.
 - `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
@@ -438,6 +439,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `artifact_tools.py`: Tools over the artifact back-channel: specs.yaml, bundle.yaml.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
+- `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `decide.py`: Structured decisions over a state: named questions in, typed answers out.
@@ -446,7 +448,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
-- `jobs.py`: Detached turn jobs: a turn runs on the agent, not on the request that began it.
+- `jobs.py`: Detached jobs: a turn or cell run executes on the agent, not on its request.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.

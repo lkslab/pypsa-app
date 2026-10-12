@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0046
+Revision ID: 0048
 Revises:
-Create Date: 2026-10-11 21:52:21.070392
+Create Date: 2026-10-12 06:06:51.485318
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0046"
+revision: str = "0048"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -203,7 +203,6 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
-        sa.Column("run_owner_instance_id", sa.Uuid(), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -221,12 +220,6 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_reports_project_id"), "reports", ["project_id"], unique=False
-    )
-    op.create_index(
-        op.f("ix_reports_run_owner_instance_id"),
-        "reports",
-        ["run_owner_instance_id"],
-        unique=False,
     )
     op.create_table(
         "task_owners",
@@ -297,6 +290,50 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
+    )
+    op.create_table(
+        "report_runs",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("report_id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "running",
+                "done",
+                "error",
+                "timeout",
+                "stopped",
+                "superseded",
+                name="report_run_status",
+            ),
+            nullable=False,
+        ),
+        sa.Column("reason", sa.String(length=500), nullable=True),
+        sa.Column("total", sa.Integer(), nullable=False),
+        sa.Column("cell_index", sa.Integer(), nullable=False),
+        sa.Column("current", sa.Integer(), nullable=True),
+        sa.Column("acked_seq", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column("finished_at", sa.TIMESTAMP(), nullable=True),
+        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_report_runs_report_id"), "report_runs", ["report_id"], unique=False
+    )
+    op.create_index(
+        "uq_report_runs_one_running",
+        "report_runs",
+        ["report_id"],
+        unique=True,
+        sqlite_where=sa.text("status = 'running'"),
+        postgresql_where=sa.text("status = 'running'"),
     )
     op.create_table(
         "agent_messages",

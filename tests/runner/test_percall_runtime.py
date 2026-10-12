@@ -192,7 +192,7 @@ def test_turns_hides_exec_tools_when_runtime_disabled(
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
     model = TestModel(call_tools=[], custom_output_text="ok")
     sink = FakeSink()
-    app = agent_main.create_app(sink_factory=lambda request: sink)
+    app = agent_main.create_app(sink_factory=lambda url, token: sink)
     with pydantic_agent.override(model=model), TestClient(app) as client:
         _post_turn(client, sink)
 
@@ -218,7 +218,7 @@ def test_turns_wires_the_disabled_executor_when_runtime_disabled(
 
     monkeypatch.setattr(jobs_module, "turn_events", fake_turn_events)
     sink = FakeSink()
-    app = agent_main.create_app(sink_factory=lambda request: sink)
+    app = agent_main.create_app(sink_factory=lambda url, token: sink)
     with TestClient(app) as client:
         _post_turn(client, sink)
 
@@ -232,7 +232,7 @@ def test_turns_exposes_exec_tools_when_runtime_allows_exec(
     monkeypatch.setenv("AGENT_EXEC_RUNTIME", "unsafe-process")
     model = TestModel(call_tools=[], custom_output_text="ok")
     sink = FakeSink()
-    app = agent_main.create_app(sink_factory=lambda request: sink)
+    app = agent_main.create_app(sink_factory=lambda url, token: sink)
     with pydantic_agent.override(model=model), TestClient(app) as client:
         _post_turn(client, sink)
 

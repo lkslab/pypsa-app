@@ -9,13 +9,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select, update
+from sqlalchemy import select, update
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import liveness
 from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.workdir import read_report_outputs, write_report_outputs
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -26,10 +25,16 @@ from pypsa_app.backend.models import (
     MonitorKind,
     Project,
     Report,
+    ReportCellRun,
+    ReportRunStatus,
 )
 from pypsa_app.backend.services.agent.status import (
     TURN_BACKSTOP_SLACK,
     TURN_STALE_AFTER,
+)
+from pypsa_app.backend.services.reports.cell_runs import (
+    REPORT_RUN_BACKSTOP_SLACK,
+    REPORT_RUN_STALE_AFTER,
 )
 from pypsa_app.backend.tasks import reaper
 from tests.helpers.agent_monitors import add_run, add_session
@@ -38,21 +43,11 @@ from tests.helpers.users import add_project, add_user
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from sqlalchemy.orm import ORMExecuteState, Session
+    from sqlalchemy.orm import Session
 
 _STALE_TURN = TURN_STALE_AFTER + timedelta(seconds=30)
 
-_RUNNING = {
-    "run": {
-        "state": "running",
-        "started": "2024-01-01T00:00:00",
-        "finished": None,
-        "total": 1,
-        "index": 0,
-        "reason": None,
-    },
-    "cells": [],
-}
+_STALE_RUN = REPORT_RUN_STALE_AFTER + timedelta(seconds=30)
 
 
 def _instance(heartbeat_age: timedelta, instance_id: uuid.UUID | None = None):
@@ -81,7 +76,7 @@ def _live() -> uuid.UUID:
 
 
 class _Rows:
-    """One streaming turn, one half-claimed monitor and one running report."""
+    """One streaming turn, one half-claimed monitor and one running report run."""
 
     def __init__(
         self,
@@ -89,6 +84,7 @@ class _Rows:
         tmp_path: Path,
         owner: uuid.UUID | None,
         turn_age: timedelta = timedelta(seconds=1),
+        run_age: timedelta = timedelta(seconds=1),
     ) -> None:
         user = add_user(db)
         project = add_project(db, user)
@@ -115,41 +111,45 @@ class _Rows:
             claimed_by_instance_id=owner,
         )
         db.add(self.monitor)
-        self.report = Report(
-            project_id=project.id, name="R", run_owner_instance_id=owner
-        )
+        self.report = Report(project_id=project.id, name="R")
         db.add(self.report)
+        db.flush()
+        self.run = ReportCellRun(
+            report_id=self.report.id,
+            status=ReportRunStatus.RUNNING,
+            total=1,
+            heartbeat_at=db_now(-run_age),
+        )
+        db.add(self.run)
         db.commit()
+        self.run_id = self.run.id
         self.message_id = self.message.id
         self.monitor_id = self.monitor.id
         self.report_id = self.report.id
         db.refresh(project)
         db.expunge(project)
-        write_report_outputs(project, self.report_id, _RUNNING)
 
-    def state(self, db: Session) -> tuple[str, bool, uuid.UUID | None, str | None]:
+    def state(self, db: Session) -> tuple[str, bool, str]:
         db.expire_all()
-        data = read_report_outputs(self.project, self.report_id)
-        assert data is not None
         return (
             db.get(AgentMessage, self.message_id).status,
             db.get(AgentMonitor, self.monitor_id).delivered_at is not None,
-            db.get(Report, self.report_id).run_owner_instance_id,
-            data["run"]["state"],
+            db.get(ReportCellRun, self.run_id).status,
         )
 
 
 def test_reaps_a_stale_instances_rows(engine_db: Session, tmp_path: Path) -> None:
-    rows = _Rows(engine_db, tmp_path, _stale(), turn_age=_STALE_TURN)
+    rows = _Rows(
+        engine_db, tmp_path, _stale(), turn_age=_STALE_TURN, run_age=_STALE_RUN
+    )
 
     result = reaper.reap()
 
     assert (result.turns, result.claims, result.report_runs) == (1, 1, 1)
-    status, claimed, owner, sidecar = rows.state(engine_db)
-    assert (status, claimed, owner, sidecar) == ("interrupted", False, None, "error")
-    data = read_report_outputs(rows.project, rows.report_id)
-    assert data["run"]["reason"] == "The app instance running this report went away"
-    assert data["run"]["finished"] is not None
+    assert rows.state(engine_db) == ("interrupted", False, "error")
+    run = engine_db.get(ReportCellRun, rows.run_id)
+    assert run.reason == "The execution host stopped reporting this run"
+    assert run.finished_at is not None
     assert engine_db.get(AgentMessage, rows.message_id).completed_at is not None
     assert engine_db.get(AgentMonitor, rows.monitor_id).claimed_by_instance_id is None
 
@@ -161,18 +161,20 @@ def test_leaves_a_live_instances_rows(engine_db: Session, tmp_path: Path) -> Non
     result = reaper.reap()
 
     assert (result.turns, result.claims, result.report_runs) == (0, 0, 0)
-    assert rows.state(engine_db) == ("streaming", True, owner, "running")
+    assert rows.state(engine_db) == ("streaming", True, "running")
 
 
 def test_reaps_rows_whose_owner_has_no_instance_row(
     engine_db: Session, tmp_path: Path
 ) -> None:
-    rows = _Rows(engine_db, tmp_path, uuid.uuid4(), turn_age=_STALE_TURN)
+    rows = _Rows(
+        engine_db, tmp_path, uuid.uuid4(), turn_age=_STALE_TURN, run_age=_STALE_RUN
+    )
 
     result = reaper.reap()
 
     assert (result.turns, result.claims, result.report_runs) == (1, 1, 1)
-    assert rows.state(engine_db) == ("interrupted", False, None, "error")
+    assert rows.state(engine_db) == ("interrupted", False, "error")
 
 
 def _turn(db: Session, tmp_path: Path, *, heartbeat_age: timedelta) -> uuid.UUID:
@@ -260,72 +262,53 @@ def test_stale_self_row_is_kept(engine_db: Session) -> None:
     assert engine_db.get(Instance, me) is not None
 
 
-def test_unwritable_sidecar_keeps_the_owner_for_the_next_pass(
+def test_a_run_past_the_backstop_times_out_despite_a_fresh_heartbeat(
+    engine_db: Session, tmp_path: Path
+) -> None:
+    rows = _Rows(engine_db, tmp_path, _live())
+    backstop = (
+        timedelta(seconds=settings_module.settings.report_run_job_timeout)
+        + REPORT_RUN_BACKSTOP_SLACK
+    )
+    with new_session() as s:
+        s.execute(
+            update(ReportCellRun)
+            .where(ReportCellRun.id == rows.run_id)
+            .values(created_at=db_now(-backstop - timedelta(seconds=5)))
+        )
+        s.commit()
+
+    assert reaper.reap().report_runs == 1
+
+    engine_db.expire_all()
+    run = engine_db.get(ReportCellRun, rows.run_id)
+    assert (run.status, run.reason) == (
+        ReportRunStatus.TIMEOUT,
+        "The run exceeded its time limit",
+    )
+
+
+def test_a_settled_run_is_left_alone_and_reaping_touches_no_file(
     engine_db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from pypsa_app.backend.services.reports import cell_runs
 
-    stale = _stale()
-    rows = _Rows(engine_db, tmp_path, stale)
+    rows = _Rows(engine_db, tmp_path, _live(), run_age=_STALE_RUN)
+    with new_session() as s:
+        s.execute(
+            update(ReportCellRun)
+            .where(ReportCellRun.id == rows.run_id)
+            .values(status=ReportRunStatus.DONE)
+        )
+        s.commit()
 
     def _boom(*_a: object, **_k: object) -> None:
         raise OSError("disk")
 
     monkeypatch.setattr(cell_runs, "write_report_outputs", _boom)
+
     assert reaper.reap().report_runs == 0
-    assert rows.state(engine_db)[2] == stale
-
-    monkeypatch.undo()
-    assert reaper.reap().report_runs == 1
-
-
-def test_a_clean_report_owner_is_cleared_without_a_sidecar_rewrite(
-    engine_db: Session, tmp_path: Path
-) -> None:
-    rows = _Rows(engine_db, tmp_path, _stale())
-    write_report_outputs(
-        rows.project,
-        rows.report_id,
-        {"run": {**_RUNNING["run"], "state": "done"}, "cells": []},
-    )
-
-    reaper.reap()
-
-    assert rows.state(engine_db)[2:] == (None, "done")
-
-
-def test_owner_restamped_before_the_locked_recheck_is_left_alone(
-    engine_db: Session, tmp_path: Path
-) -> None:
-    from pypsa_app.backend.services.reports.cell_runs import reap_stale_report_runs
-
-    rows = _Rows(engine_db, tmp_path, _stale())
-    live = _live()
-    fired: list[bool] = []
-
-    def _restamp(state: ORMExecuteState) -> None:
-        # Only the locked re-check carries FOR UPDATE, so the re-stamp lands
-        # after the candidate select and before the guarded one.
-        if fired or state.statement._for_update_arg is None:  # type: ignore[union-attr]
-            return
-        fired.append(True)
-        with new_session() as other:
-            other.execute(
-                update(Report)
-                .where(Report.id == rows.report_id)
-                .values(run_owner_instance_id=live)
-            )
-            other.commit()
-
-    event.listen(engine_db, "do_orm_execute", _restamp)
-    try:
-        assert reap_stale_report_runs(engine_db) == 0
-    finally:
-        event.remove(engine_db, "do_orm_execute", _restamp)
-    engine_db.rollback()
-
-    assert fired
-    assert rows.state(engine_db)[2:] == (live, "running")
+    assert rows.state(engine_db)[2] == "done"
 
 
 def test_failing_deregister_does_not_mask_the_boot_error(
@@ -353,7 +336,7 @@ def test_concurrent_reap_returns_zeros_while_the_lock_is_held(
 ) -> None:
     if engine_db.get_bind().dialect.name != "postgresql":
         pytest.skip("advisory locks need postgres")
-    _Rows(engine_db, tmp_path, _stale(), turn_age=_STALE_TURN)
+    _Rows(engine_db, tmp_path, _stale(), turn_age=_STALE_TURN, run_age=_STALE_RUN)
     holding = threading.Event()
     release = threading.Event()
 
@@ -380,18 +363,18 @@ def test_boot_leaves_stale_rows_for_the_reaper(app_factory, tmp_path: Path) -> N
     app_factory()
     owner = uuid.uuid4()
     with new_session() as db:
-        rows = _Rows(db, tmp_path, owner, turn_age=_STALE_TURN)
+        rows = _Rows(db, tmp_path, owner, turn_age=_STALE_TURN, run_age=_STALE_RUN)
 
     with TestClient(create_app(settings_module.settings)):
         pass
 
     with new_session() as db:
-        assert rows.state(db) == ("streaming", True, owner, "running")
+        assert rows.state(db) == ("streaming", True, "running")
 
     reaper.reap()
 
     with new_session() as db:
-        assert rows.state(db) == ("interrupted", False, None, "error")
+        assert rows.state(db) == ("interrupted", False, "error")
 
 
 def test_failed_boot_deregisters_its_instance(

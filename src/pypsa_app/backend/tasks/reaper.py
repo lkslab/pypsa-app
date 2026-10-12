@@ -1,7 +1,4 @@
-"""The reaper: settle rows owned by api instances that stopped heartbeating.
-
-One pass per tick (phase 0), under an advisory lock so one instance sweeps at a time.
-"""
+"""The reaper: settle rows whose owner stopped heartbeating."""
 
 from __future__ import annotations
 
@@ -54,8 +51,8 @@ def reap() -> ReapResult:
     result = ReapResult(turns, claims, report_runs, instances)
     if result.total:
         logger.info(
-            "Reaped rows of stopped instances: %d turn(s), %d claim(s), "
-            "%d report run(s), %d instance row(s)",
+            "Reaped %d turn(s) and %d claim(s) of stopped instances, "
+            "%d report run(s) by heartbeat, %d instance row(s)",
             turns,
             claims,
             report_runs,

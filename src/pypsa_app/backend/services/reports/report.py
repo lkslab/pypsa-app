@@ -13,7 +13,7 @@ import logging
 from datetime import UTC
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.errors import DomainError
@@ -24,13 +24,14 @@ from pypsa_app.backend.kernel.workdir import (
     read_report_file,
     write_report_file,
 )
-from pypsa_app.backend.models import Project, Report, utcnow
+from pypsa_app.backend.models import Project, Report, ReportCellRun, utcnow
 from pypsa_app.backend.policy import effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
 from pypsa_app.backend.services.figures.bundles import (
     parse_figure_directives,
     read_bundle_metas,
 )
+from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.refs import parse_entity_ref_offsets
 
@@ -43,7 +44,6 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import ProjectRole, User
     from pypsa_app.backend.policy import Access
-    from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -303,43 +303,31 @@ def edit_report(db: Session, report: Report, old: str, new: str) -> Report:
     return _write_locked(db, locked, name=None, markdown=text.replace(old, new, 1))
 
 
-async def delete_report(
-    db: Session, report: Report, registry: ReportRunRegistry
-) -> None:
-    """Cancel any live run, then delete a report's row, commit, then its file.
+def delete_report(db: Session, report: Report) -> None:
+    """Delete a report's row and run rows, commit, then its file and sidecar.
 
-    Project and id are captured before the delete: the ORM instance's
-    attributes are unusable once it's gone from the session. The whole
-    sequence -- cancel, row delete, commit, file removal -- runs under the
-    report's own lock, not just the cancel: releasing it early would let a
-    `start_run` queued behind it observe the row still present (or its files
-    still on disk) and schedule a fresh run for a report this call is in the
-    middle of removing (`start_run` also re-checks under the same lock that
-    the report still exists, so a queued start that only reaches the front of
-    the queue after this returns refuses cleanly instead). The file removal
-    is best-effort: the row is already gone and committed by the time it
-    runs, so a filesystem failure here (permissions, a vanished mount) must
-    not turn an otherwise-successful delete into a 500 — it's logged instead.
+    File removal is best-effort, a failure is logged and not raised.
     """
     project = report.project
     report_id = report.id
-    async with registry.lock(report_id):
-        await registry.cancel(report_id, mark="stopped")
-        db.delete(report)
-        db.commit()
-        try:
-            delete_report_file(project, report_id)
-        except OSError:
-            logger.warning(
-                "Could not remove report file after deleting its row",
-                extra={"report_id": str(report_id)},
-                exc_info=True,
-            )
-        try:
-            delete_report_outputs(project, report_id)
-        except OSError:
-            logger.warning(
-                "Could not remove report outputs sidecar after deleting its row",
-                extra={"report_id": str(report_id)},
-                exc_info=True,
-            )
+    fence_report(db, report_id)
+    # Explicitly: SQLite does not enforce the FK cascade.
+    db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
+    db.delete(report)
+    db.commit()
+    try:
+        delete_report_file(project, report_id)
+    except OSError:
+        logger.warning(
+            "Could not remove report file after deleting its row",
+            extra={"report_id": str(report_id)},
+            exc_info=True,
+        )
+    try:
+        delete_report_outputs(project, report_id)
+    except OSError:
+        logger.warning(
+            "Could not remove report outputs sidecar after deleting its row",
+            extra={"report_id": str(report_id)},
+            exc_info=True,
+        )

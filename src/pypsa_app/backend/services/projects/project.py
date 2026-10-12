@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import joinedload, selectinload
 from starlette.concurrency import run_in_threadpool
 
@@ -27,6 +26,7 @@ from pypsa_app.backend.models import (
     ProjectMember,
     ProjectRole,
     Report,
+    ReportCellRun,
     Run,
     User,
 )
@@ -51,6 +51,7 @@ from pypsa_app.backend.schemas.project import (
     ProjectUpdate,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
+from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.services.reports.report import report_network_paths
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.settings import settings
@@ -62,7 +63,6 @@ if TYPE_CHECKING:
     from sqlalchemy import CursorResult, ScalarSelect, Select
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
-    from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
@@ -143,11 +143,16 @@ def _delete_project_contents_sync(
     (`runs.control._cancel_prefect_run_blocking`), launcher HTTP round trips,
     and a multi-GB `shutil.rmtree` of a provisioned project's workdir, any of
     which would otherwise freeze the whole API process for the request's
-    duration. Every affected report's lock is held by the async caller for
-    this whole call (see `delete_project_cascade`), so touching a report's row
-    and files here never races a `start_run` queued behind it. Runs go last
-    because deleting one talks to the backend.
+    duration. Runs go last because deleting one talks to the backend.
     """
+    for report in contents.reports:
+        fence_report(db, report.id)
+        # Explicitly: SQLite does not enforce the FK cascade.
+        db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report.id))
+        db.delete(report)
+    # Rows first: a push in flight then finds no row and cannot re-create the
+    # sidecar after the unlink below.
+    db.commit()
     for report in contents.reports:
         # Even for a registered directory, whose own tree `delete_project_dir`
         # never touches: a report's file (and its run sidecar) live in the
@@ -155,8 +160,6 @@ def _delete_project_contents_sync(
         # row.
         delete_report_file(project, report.id)
         delete_report_outputs(project, report.id)
-        db.delete(report)
-    db.commit()
     for session in contents.sessions:
         delete_agent_session(session, db)
     for run in contents.runs:
@@ -172,51 +175,19 @@ async def delete_project_cascade(
     project: Project,
     db: Session,
     registry: BackendRegistry,
-    report_run_registry: ReportRunRegistry | None = None,
 ) -> None:
     """Delete a project and everything attached to it.
 
-    Only a report's live cell run gets cancelled here, on the event loop
-    (`report_run_registry.cancel`, under the report's own lock). Everything
-    else -- report row/file, session and run delete, the
-    Prefect cancel a run's own delete can block on, launcher HTTP calls, and
-    the workdir's `shutil.rmtree` -- runs off it, in one `run_in_threadpool`
-    call (`_delete_project_contents_sync`), so a single project delete can
-    never freeze the whole API process the way running that on the event loop
+    Every report row/file, session and run delete, the Prefect cancel
+    a run's own delete can block on, launcher HTTP calls, and the workdir's
+    `shutil.rmtree` runs off the event loop, in one `run_in_threadpool` call
+    (`_delete_project_contents_sync`), so a single project delete can never
+    freeze the whole API process the way running that on the event loop
     directly would.
 
-    ``report_run_registry`` is optional: every route that reaches this passes
-    its process-wide registry, so each report's live cell run is cancelled
-    before its files go (otherwise the run's own task keeps writing into a
-    workdir that is being removed, recreating `.pypsa-app/` after
-    `delete_project_dir` for a provisioned project). ``None`` only covers a
-    caller with no registry of its own to pass (there is none today; a future
-    CLI-side delete would be one) -- it skips cancellation and lets the
-    synchronous remainder remove each report's files unguarded, same as
-    before this parameter existed.
-
-    Every affected report's lock is acquired up front and held for the whole
-    call, not just the cancel: a `start_run` queued on the same lock (a
-    request racing this delete) would otherwise be free to run between the
-    cancel and the report's row/file removal below, scheduling a fresh run
-    for a report this call is in the middle of deleting. Holding every lock
-    through the synchronous phase (`contextlib.AsyncExitStack`, since
-    `run_in_threadpool` itself can't acquire or hold an asyncio lock from its
-    worker thread) makes such a request wait until the report is actually
-    gone; `start_run` re-checks under its own lock that the report still
-    exists before doing anything else, so a queued start that reaches the
-    front of the queue after this returns refuses cleanly instead of
-    resurrecting the report's files. Locks are acquired in sorted report-id
-    order, not `contents.reports`'s own `created_at desc`, so two concurrent
-    cascades over an overlapping report set can never deadlock on a tie.
-
-    A cancelled request unwinds the `AsyncExitStack` and releases every lock
-    it holds while `_delete_project_contents_sync` keeps running in its
-    threadpool -- `run_in_threadpool` has no cancellation hook back into the
-    worker thread, so the delete finishes regardless; a queued `start_run` is
-    then free to race the tail of a delete no longer holding its lock. Left
-    as an accepted edge rather than papering over it with `asyncio.shield`,
-    since the caller observes the request as failed either way.
+    A report's running cell run needs no cancel here: its row goes with the
+    report, and the agent's next push gets 410 and stops. The api never
+    recreates a deleted report's sidecar or `.pypsa-app/`.
 
     Deletes commit per object, so a failure leaves the project partly emptied.
     The session is rolled back, undoing only what is still pending, and the
@@ -224,15 +195,9 @@ async def delete_project_cascade(
     """
     try:
         contents = project_contents(db, project)
-
-        async with contextlib.AsyncExitStack() as stack:
-            if report_run_registry is not None:
-                for report_id in sorted(report.id for report in contents.reports):
-                    await stack.enter_async_context(report_run_registry.lock(report_id))
-                    await report_run_registry.cancel(report_id, mark="stopped")
-            await run_in_threadpool(
-                _delete_project_contents_sync, project, db, registry, contents
-            )
+        await run_in_threadpool(
+            _delete_project_contents_sync, project, db, registry, contents
+        )
     except Exception:
         db.rollback()
         raise
