@@ -610,6 +610,11 @@ class Settings(BaseSettings):
     )
 
     @property
+    def report_run_job_timeout(self) -> int:
+        """The outer bound on one report run, past the driver's own timeout."""
+        return self.report_run_timeout + 30
+
+    @property
     def agent_enabled(self) -> bool:
         """The assistant needs both a service to call and a secret to sign with."""
         return bool(self.agent_service_url and self.agent_service_secret)

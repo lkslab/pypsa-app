@@ -56,7 +56,7 @@ def _mint_turn(db: Session, user: User, project: Project) -> str:
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_scoped_credential(user.id, project.id, turn.id)
+    return mint_scoped_credential(user.id, project.id, turn.id, kind="turn")
 
 
 async def test_run_config_mid_clone_halts_on_the_clone_monitor(

@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agent_contract.knowledge import Model
+from runner.percall.cell_run import CellRunRequest
 from runner.percall.models import ExecConfig, ExecProject
 
 ModelKind = Literal["chat", "decision"]
@@ -215,6 +216,23 @@ class TurnRequest(BaseModel):
         return self
 
 
+class CellRunJob(BaseModel):
+    """A report cell run the agent runs detached, pushing its events to the api."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    report_id: str
+    push_url: str
+    token: str
+    # The api's `report_run_job_timeout`, which the agent's job enforces.
+    timeout: float
+    # The run row's created_at (db clock) as a timestamp: the agent keeps the
+    # newest of two hand-overs for one report, whatever order they arrive in.
+    ordered_at: float
+    run: CellRunRequest
+
+
 class PushEvent(BaseModel):
     """One numbered turn event the agent pushes to the api."""
 
@@ -224,10 +242,7 @@ class PushEvent(BaseModel):
 
 
 class PushBatch(BaseModel):
-    """A contiguous run of events, optionally closing the turn.
-
-    No events and no `final` is a keepalive.
-    """
+    """A contiguous run of events, optionally closing the job. Empty is a keepalive."""
 
     events: list[PushEvent]
     final: Literal["complete", "error", "cancelled"] | None = None

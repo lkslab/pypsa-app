@@ -1,9 +1,12 @@
-"""Scoped credentials: one signed token binding a user, a project and a turn.
+"""Scoped credentials: one signed token binding a user, a project and a job.
 
-The app mints one per agent turn and the agent sends it as a Bearer token.
+The app mints one per agent job and the agent sends it as a Bearer token. The
+``kind`` names the job (a turn or a report cell run), and a route's marker names
+the one kind it admits.
 """
 
-from typing import Any, NamedTuple
+from datetime import UTC, datetime
+from typing import Literal, NamedTuple, get_args
 from uuid import UUID
 
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -11,14 +14,20 @@ from starlette.requests import Request
 
 from pypsa_app.backend.settings import settings
 
-SCOPED_CREDENTIAL_ROUTE: dict[str, Any] = {"x-scoped-credential": True}
-"""A route's ``openapi_extra`` opt-in to scoped credentials."""
+CredentialKind = Literal["turn", "report_run"]
+
+SCOPED_CREDENTIAL_ROUTE: dict[str, str] = {"x-scoped-credential": "turn"}
+"""A route's ``openapi_extra`` opt-in to turn credentials."""
+
+REPORT_RUN_CREDENTIAL_ROUTE: dict[str, str] = {"x-scoped-credential": "report_run"}
+"""A route's ``openapi_extra`` opt-in to report-run credentials."""
 
 
 class ScopedCredential(NamedTuple):
     user_id: UUID
     project_id: UUID
-    turn_id: UUID
+    job_id: UUID
+    kind: CredentialKind
 
 
 def _serializer() -> URLSafeTimedSerializer:
@@ -30,25 +39,45 @@ def _serializer() -> URLSafeTimedSerializer:
     )
 
 
-def mint_scoped_credential(user_id: UUID, project_id: UUID, turn_id: UUID) -> str:
+def mint_scoped_credential(
+    user_id: UUID,
+    project_id: UUID,
+    job_id: UUID,
+    *,
+    kind: CredentialKind,
+) -> str:
     return _serializer().dumps(
         {
             "user_id": str(user_id),
             "project_id": str(project_id),
-            "turn_id": str(turn_id),
+            "job_id": str(job_id),
+            "kind": kind,
         }
     )
+
+
+def _max_age(kind: CredentialKind) -> int:
+    if kind == "report_run":
+        return settings.report_run_job_timeout + 60
+    return settings.agent_turn_timeout + 60
 
 
 def verify_scoped_credential(token: str) -> ScopedCredential | None:
     """Return the credential, or None for anything invalid or expired."""
     if not settings.agent_service_secret:
         return None
-    max_age = settings.agent_turn_timeout + 60
     try:
-        data = _serializer().loads(token, max_age=max_age)
+        data, issued_at = _serializer().loads(token, return_timestamp=True)
+        kind = data["kind"]
+        if kind not in get_args(CredentialKind):
+            return None
+        if (datetime.now(UTC) - issued_at).total_seconds() > _max_age(kind):
+            return None
         return ScopedCredential(
-            UUID(data["user_id"]), UUID(data["project_id"]), UUID(data["turn_id"])
+            UUID(data["user_id"]),
+            UUID(data["project_id"]),
+            UUID(data["job_id"]),
+            kind,
         )
     except (BadSignature, KeyError, ValueError, TypeError):
         return None

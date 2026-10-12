@@ -479,7 +479,7 @@ submission. `GET /agent/runs/{id}` carries a failed run's log tail and a bundle 
 every scenario with the network it produced and the scenarios the workflow reported failed, so the
 analyst and diagnostician self-serve.
 
-- **Replicas.** api replicas hold no per-process state a second replica would break. Periodic work either claims rows (`claims.claim`/`claim_due`) or takes an advisory xact lock (`try_advisory_xact_lock`). Rows the api owns in flight carry an owner instance id that the reaper fails once its heartbeat is stale. Still per-process: `ReportRunRegistry` until phase 3, and `TickHealth` by design. The agent is the one stateful tier, a single replica.
+- **Replicas.** api replicas hold no per-process state a second replica would break. Periodic work either claims rows (`claims.claim`/`claim_due`) or takes an advisory xact lock (`try_advisory_xact_lock`). Rows the api owns in flight carry an owner instance id that the reaper fails once its heartbeat is stale. Only `TickHealth` stays per-process, by design: it reports its own replica's tick. The agent is the one stateful tier, a single replica.
 
 Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per model. That file
 is the repo pin and retrieved inputs plus the result-path templates and specs rules.
@@ -503,6 +503,7 @@ error surfacing); read it before larger frontend work.
 ### Agent turns
 
 The api opens a turn (the streaming row commits first), hands the request to the agent (`POST /turns`, 202), and the agent runs it detached, pushing numbered events to `/agent/turns/{id}/push`. Events land in the turn log (Redis Streams, or memory in local mode), and any api replica serves the SSE from it, resuming on `Last-Event-ID`. Cancel is a flag on the row that the agent reads off its next push ack.
+Report cell runs take the same shape: the api inserts a `report_runs` row (one running per report, partial unique index), the agent runs the job detached and pushes to `/reports/{id}/runs/{run_id}/push`, and the reaper errors a stale heartbeat.
 
 ### Project workdirs
 

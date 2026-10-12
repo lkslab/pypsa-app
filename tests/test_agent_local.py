@@ -190,9 +190,9 @@ def test_turn_token_round_trips_with_generated_secret(
         settings_module.settings, "agent_service_secret", secrets.token_urlsafe(32)
     )
     user_id, project_id, turn_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    token = mint_scoped_credential(user_id, project_id, turn_id)
+    token = mint_scoped_credential(user_id, project_id, turn_id, kind="turn")
     assert verify_scoped_credential(token) == ScopedCredential(
-        user_id, project_id, turn_id
+        user_id, project_id, turn_id, "turn"
     )
 
 

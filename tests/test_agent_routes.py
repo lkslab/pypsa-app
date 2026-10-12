@@ -214,7 +214,7 @@ def test_backchannel_refuses_a_credential_for_another_project(
     _, session, _project = _mint_turn_with_project(db, user)
     turn = db.scalar(select(AgentMessage).where(AgentMessage.session_id == session.id))
     _, _, other_project = _mint_turn_with_project(db, user)
-    forged = mint_scoped_credential(user.id, other_project.id, turn.id)
+    forged = mint_scoped_credential(user.id, other_project.id, turn.id, kind="turn")
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/reports",
@@ -589,7 +589,7 @@ def test_backchannel_edit_routes_into_a_bound_report(
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    token = mint_scoped_credential(test_user.id, project.id, turn.id)
+    token = mint_scoped_credential(test_user.id, project.id, turn.id, kind="turn")
 
     r = _edit(agent_client, token, "world", "there")
 
@@ -725,7 +725,7 @@ def _mint_turn(db: Session, user: User, project: "Project") -> str:
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_scoped_credential(user.id, project.id, turn.id)
+    return mint_scoped_credential(user.id, project.id, turn.id, kind="turn")
 
 
 def _network_names(client: TestClient, token: str) -> set[str]:
@@ -2366,7 +2366,11 @@ def _mint_turn_with_project(
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_scoped_credential(user.id, project.id, turn.id), session, project
+    return (
+        mint_scoped_credential(user.id, project.id, turn.id, kind="turn"),
+        session,
+        project,
+    )
 
 
 def _mark_workflow_cloned(project: Project) -> None:

@@ -7355,7 +7355,7 @@
     "type": "object"
    },
    "PushBatch": {
-    "description": "A contiguous run of events, optionally closing the turn.\n\nNo events and no `final` is a keepalive.",
+    "description": "A contiguous run of events, optionally closing the job. Empty is a keepalive.",
     "properties": {
      "events": {
       "items": {
@@ -14531,7 +14531,7 @@
     "tags": [
      "agent"
     ],
-    "x-scoped-credential": true
+    "x-scoped-credential": "turn"
    }
   },
   "/api/v1/agent/workdir/live-run": {
@@ -15988,7 +15988,7 @@
     "tags": [
      "plots"
     ],
-    "x-scoped-credential": true
+    "x-scoped-credential": "turn"
    }
   },
   "/api/v1/projects/": {
@@ -16960,7 +16960,7 @@
     "tags": [
      "projects"
     ],
-    "x-scoped-credential": true
+    "x-scoped-credential": "turn"
    }
   },
   "/api/v1/projects/{project_id}/workdir": {
@@ -17195,7 +17195,7 @@
     "tags": [
      "projects"
     ],
-    "x-scoped-credential": true
+    "x-scoped-credential": "turn"
    },
    "post": {
     "description": "Clone the project's workflow into its workdir in the background.",
@@ -17676,6 +17676,71 @@
     "tags": [
      "reports"
     ]
+   }
+  },
+  "/api/v1/reports/{report_id}/runs/{run_id}/push": {
+   "post": {
+    "description": "Take a batch of a report run's cell events from its agent job.",
+    "operationId": "push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "report_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Report Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PushBatch"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PushAck"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Push Report Run Events",
+    "tags": [
+     "reports"
+    ],
+    "x-scoped-credential": "report_run"
    }
   },
   "/api/v1/runs/": {

@@ -311,11 +311,10 @@ async def test_the_first_exchange_carries_a_title_plan_and_title_precedes_done(
 async def test_the_real_agent_completes_a_turn_end_to_end(
     api: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def sink_factory(request):
+    def sink_factory(url, token):
         return HttpPushSink(
-            "http://api",
-            request.app.turn_token,
-            request.message_id,
+            url,
+            token,
             transport=StreamingASGITransport(api),
         )
 

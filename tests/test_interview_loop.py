@@ -145,7 +145,11 @@ def _mint_turn_with_registered_project(
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_scoped_credential(user.id, project.id, turn.id), project, session
+    return (
+        mint_scoped_credential(user.id, project.id, turn.id, kind="turn"),
+        project,
+        session,
+    )
 
 
 def _wait_for_terminal(run_id: uuid.UUID, timeout: float = 20.0) -> Run:

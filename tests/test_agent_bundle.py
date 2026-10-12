@@ -421,7 +421,7 @@ def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSes
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_scoped_credential(user.id, project.id, turn.id), session
+    return mint_scoped_credential(user.id, project.id, turn.id, kind="turn"), session
 
 
 # --- gate_bundle / build_submission (pure functions) --------------------------

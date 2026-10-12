@@ -2502,6 +2502,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/{report_id}/runs/{run_id}/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Push Report Run Events
+         * @description Take a batch of a report run's cell events from its agent job.
+         */
+        post: operations["push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/": {
         parameters: {
             query?: never;
@@ -5742,9 +5762,7 @@ export interface components {
         };
         /**
          * PushBatch
-         * @description A contiguous run of events, optionally closing the turn.
-         *
-         *     No events and no `final` is a keepalive.
+         * @description A contiguous run of events, optionally closing the job. Empty is a keepalive.
          */
         PushBatch: {
             /** Events */
@@ -11363,6 +11381,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportOutputs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushBatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushAck"];
                 };
             };
             /** @description Validation Error */
