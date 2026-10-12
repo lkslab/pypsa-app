@@ -349,7 +349,7 @@ A project's workdir *is* the workflow git checkout: repo content at the root, so
 own directory in place. The app is a guest in registered directories: runs execute the working tree
 as-is on any backend the user may use with HEAD recorded per run, git state is never mutated, and
 the app's only writes are `.pypsa-app/` content, the `*.record/` directory it converts next to
-a network file (and, for an upload, the record in the project's `networks/` folder), the idempotent
+a network file (and, for an upload, the record in the project's `networks/` folder plus the uploaded or opened source kept beside it as `networks/<stem><suffix>`, a hardlink of the app's staged file or a copy of a user's, an ordinary scanned source that is deliberately not git-excluded: it is the project's input and its name is per-upload, so exclude lines would only accumulate), the idempotent
 `.pypsa-app/` and `*.record/` lines in `.git/info/exclude`, and, after a run on a remote backend, the files that run produced, pulled
 newer-local-wins and never deleting anything local. Delete only unregisters. Identity lives in
 `.pypsa-app/project.json`, so a moved directory reattaches to the same project row on

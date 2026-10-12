@@ -3,7 +3,7 @@
 The local-mode counterpart to uploading: a provisioned project named after the
 file stem is created and the file is converted into its `networks/` folder.
 The file is only read, nothing is written next to it (the project keeps a
-hardlink or copy of it beside the record), and every open makes a new project.
+copy of it beside the record), and every open makes a new project.
 """
 
 from __future__ import annotations
@@ -69,25 +69,27 @@ def _convert_into(project: Project, path: Path) -> None:
     while True:
         rel = workdir.upload_record_rel(project, path.name)
         source_rel = workdir.upload_source_rel(rel, path.name)
+        # A copy: a hardlink would let a write to the project's file reach the user's.
+        placed = workdir.place_upload_source(project, path, source_rel, link=False)
         try:
-            source = workdir.place_upload_source(project, path, source_rel)
+            convert_to_record(
+                placed,
+                workdir.upload_record_dest(project, rel),
+                staging_root=workdir.conversion_staging_root(project),
+                origin="upload",
+                source_path=source_rel,
+                run_id=None,
+                display_name=path.name,
+                replace=False,
+            )
         except FileExistsError:
+            placed.unlink(missing_ok=True)
             continue
-        break
-    try:
-        convert_to_record(
-            source,
-            workdir.upload_record_dest(project, rel),
-            staging_root=workdir.conversion_staging_root(project),
-            origin="upload",
-            source_path=source_rel,
-            run_id=None,
-            display_name=path.name,
-            replace=True,
-        )
-    except BaseException:
-        source.unlink(missing_ok=True)
-        raise
+        except BaseException:
+            placed.unlink(missing_ok=True)
+            raise
+        workdir.publish_upload_source(project, placed, source_rel)
+        return
 
 
 def _validate_path(path: Path) -> None:

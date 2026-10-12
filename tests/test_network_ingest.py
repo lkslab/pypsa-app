@@ -465,6 +465,23 @@ def test_open_file_keeps_a_copy_of_the_source(
     assert listing(client, res.json()["id"])["networks/grid.record"]["state"] == "ready"
 
 
+def test_writing_the_opened_copy_leaves_the_original_alone(
+    app: FastAPI, sources: dict[str, Path]
+) -> None:
+    client = TestClient(app)
+    original = sources[".nc"]
+    before = original.read_bytes()
+
+    res = client.post("/projects/open-file", json={"path": str(original)})
+
+    assert res.status_code == 201, res.text
+    kept = workdir_of(res.json()["id"]) / "networks" / "grid.nc"
+    assert kept.stat().st_ino != original.stat().st_ino
+    with kept.open("wb") as handle:
+        handle.write(b"clobbered")
+    assert original.read_bytes() == before
+
+
 def test_every_open_is_a_new_project(app: FastAPI, sources: dict[str, Path]) -> None:
     client = TestClient(app)
     body = {"path": str(sources[".nc"])}

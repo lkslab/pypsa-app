@@ -27,8 +27,11 @@ from pypsa_app.backend.kernel.record import (
 )
 from pypsa_app.backend.kernel.workdir import (
     SourceVerdict,
+    place_upload_source,
     project_dir,
+    publish_upload_source,
     read_network_state,
+    scan_networks,
     set_source_verdict,
 )
 from pypsa_app.backend.models import ProjectRole, Run, RunStatus, User
@@ -557,6 +560,44 @@ def test_a_stamp_of_an_older_format_reconverts(env) -> None:
     stamp = read_stamp(root / "study.record")
     assert stamp is not None
     assert stamp.format == RECORD_FORMAT
+
+
+def test_a_placed_upload_source_is_invisible_until_published(env) -> None:
+    app, project, root = env
+    staged = write_nc(tiny("up"), root / ".pypsa-app" / "uploads" / "x" / "up.nc")
+    client = TestClient(app)
+
+    placed = place_upload_source(project, staged, "networks/up.nc", link=True)
+
+    assert placed.is_file()
+    assert scan_networks(project).sources == []
+    assert listing(client, project) == {}
+    assert not (root / "networks" / "up.nc").exists()
+
+    publish_upload_source(project, placed, "networks/up.nc")
+
+    assert not placed.exists()
+    assert [s.path for s in scan_networks(project).sources] == ["networks/up.nc"]
+
+
+def test_a_non_dict_stamp_with_an_existing_source_is_not_swept(env) -> None:
+    app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    client = TestClient(app)
+    settled(client, project, "study.record", "ready")
+    manifest = root / "study.record" / "manifest.json"
+    data = json.loads(manifest.read_text())
+    data["meta"][_STAMP_KEY] = ["not", "a", "stamp"]
+    manifest.write_text(json.dumps(data))
+
+    listing(client, project)
+
+    assert (root / "study.record").is_dir()
+    settled(client, project, "study.record", "ready")
+    stamp = read_stamp(root / "study.record")
+    assert stamp is not None
+    assert stamp.format == RECORD_FORMAT
+    assert stamp.source_path == "study.nc"
 
 
 def test_deleting_a_converted_source_drops_its_record_and_verdict(env) -> None:
