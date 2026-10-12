@@ -24,6 +24,7 @@ from pypsa_app.backend.errors import DomainError, NotFoundError, UnsupportedSour
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
+    RECORD_FORMAT,
     SUPPORTED_SOURCE_SUFFIXES,
     ConversionStamp,
     RecordError,
@@ -76,6 +77,9 @@ class NetworkListing:
 
     entries: list[NetworkEntry] = field(default_factory=list)
     to_queue: list[ScannedSource] = field(default_factory=list)
+    # Records whose source is gone, left out of `entries` and removed by `drop_orphans`.
+    orphans: list[str] = field(default_factory=list)
+    sources: set[str] = field(default_factory=set)
 
 
 def _display_name(stamp: ConversionStamp | None, path: str) -> str:
@@ -123,7 +127,23 @@ def _is_due(source: ScannedSource, record: ScannedRecord | None) -> bool:
     stamp = record.stamp
     if stamp is None:
         return False
-    return stamp.source_size != source.size or stamp.source_mtime_ns != source.mtime_ns
+    return (
+        stamp.format != RECORD_FORMAT
+        or stamp.source_size != source.size
+        or stamp.source_mtime_ns != source.mtime_ns
+    )
+
+
+def _is_orphan(record: ScannedRecord, sources: set[str]) -> bool:
+    """Whether the app converted `record` from a source that is gone.
+
+    A stamp naming no source at all counts too. A record without a stamp is a
+    workflow's own output and never is one.
+    """
+    stamp = record.stamp
+    return stamp is not None and (
+        stamp.source_path is None or stamp.source_path not in sources
+    )
 
 
 def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
@@ -135,8 +155,9 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
     scan = workdir.scan_networks(project)
     verdicts = workdir.read_network_state(project)
     records = {record.path: record for record in scan.records}
-    listing = NetworkListing()
-    superseded: set[str] = set()
+    listing = NetworkListing(sources={source.path for source in scan.sources})
+    listing.orphans = [r.path for r in scan.records if _is_orphan(r, listing.sources)]
+    superseded: set[str] = set(listing.orphans)
     pending: list[NetworkEntry] = []
 
     claimed: set[str] = set()
@@ -190,6 +211,17 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
     return listing
 
 
+def drop_orphans(project: Project, listing: NetworkListing) -> None:
+    """Remove the records whose source is gone, and the verdicts of sources gone.
+
+    Only for a project no run is live on: a run may be about to write the
+    source a record still waits for.
+    """
+    for rel in listing.orphans:
+        workdir.discard_record(project, rel)
+    workdir.prune_network_state(project, listing.sources)
+
+
 def _started_ns(run: Run | None) -> int | None:
     if run is None or run.started_at is None:
         return None
@@ -213,13 +245,17 @@ def convert_project_source(
     except OSError:
         return
     workdir.exclude_records(project)
+    existing = read_stamp(workdir.record_dest(project, source_rel))
+    origin: Literal["converted", "upload"] = (
+        "upload" if existing and existing.origin == "upload" else "converted"
+    )
     run_id = run.id if run and stat.st_mtime_ns >= (_started_ns(run) or 0) else None
     try:
         convert_to_record(
             source,
             workdir.record_dest(project, source_rel),
             staging_root=workdir.conversion_staging_root(project),
-            origin="converted",
+            origin=origin,
             source_path=source_rel,
             run_id=run_id,
             display_name=PurePosixPath(source_rel).name,
@@ -343,6 +379,8 @@ def delete_network(project: Project, path: str) -> str:
     if stamp is None or stamp.origin != "upload":
         raise NetworkNotDeletableError
     workdir.delete_network_record(project, path)
+    if stamp.source_path and workdir.record_rel_for(stamp.source_path) == path:
+        workdir.remove_source(project, stamp.source_path)
     return PurePosixPath(path).stem
 
 
@@ -432,11 +470,13 @@ def download_upload(project: Project, upload_id: str, url: str) -> None:
 def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
     """Convert the staged upload into the next free `networks/<stem>.record`.
 
-    Never replaces a record: a name taken meanwhile moves on to the next free
-    one. Only the record is kept, the staging goes whether this succeeds or not.
+    The source is kept next to its record as `networks/<stem><suffix>`, from
+    then on an ordinary scanned source. A name taken meanwhile moves on to the
+    next free one. The staging goes whether this succeeds or not, and a failed
+    conversion takes the placed source with it.
     """
-    source = workdir.staged_upload_path(project, upload_id)
-    filename = source.name
+    staged = workdir.staged_upload_path(project, upload_id)
+    filename = staged.name
     workdir.exclude_records(project)
     try:
         while True:
@@ -444,19 +484,25 @@ def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
             with new_session() as db:
                 workdir.require_workdir_writable(db, project)
             rel = workdir.upload_record_rel(project, filename)
+            source_rel = workdir.upload_source_rel(rel, filename)
+            try:
+                source = workdir.place_upload_source(project, staged, source_rel)
+            except FileExistsError:
+                continue
             try:
                 stamp = convert_to_record(
                     source,
                     workdir.upload_record_dest(project, rel),
                     staging_root=workdir.conversion_staging_root(project),
                     origin="upload",
-                    source_path=None,
+                    source_path=source_rel,
                     run_id=None,
                     display_name=filename,
-                    replace=False,
+                    replace=True,
                 )
-            except FileExistsError:
-                continue
+            except BaseException:
+                source.unlink(missing_ok=True)
+                raise
             return {"path": rel, "rename_note": stamp.rename_note}
     finally:
         workdir.drop_staged_upload(project, upload_id)

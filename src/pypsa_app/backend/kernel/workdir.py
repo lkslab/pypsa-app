@@ -219,8 +219,11 @@ def _is_empty_dir(path: Path) -> bool:
 
 
 def _holds_only_records(path: Path) -> bool:
+    """Whether `path` holds only records and the network files they came from."""
     return path.is_dir() and all(
-        child.is_dir() and is_record_dir(child) for child in path.iterdir()
+        (child.is_dir() and is_record_dir(child))
+        or (child.suffix.lower() in SUPPORTED_SOURCE_SUFFIXES and child.is_file())
+        for child in path.iterdir()
     )
 
 
@@ -898,6 +901,44 @@ def upload_record_dest(project: Project, rel: str) -> Path:
     return _resolve_visible(project_dir(project), rel, must_exist=False)
 
 
+def upload_source_rel(record_rel: str, filename: str) -> str:
+    """The source path kept beside upload record `record_rel`, in its file's suffix."""
+    return (
+        PurePosixPath(record_rel).with_suffix(PurePosixPath(filename).suffix).as_posix()
+    )
+
+
+def place_upload_source(project: Project, source: Path, source_rel: str) -> Path:
+    """Put `source` at `source_rel` as a hardlink, copying when it cannot link.
+
+    Never replaces a file: a taken name is a `FileExistsError`, and nothing is
+    left behind by a failed copy. Returns the placed file.
+    """
+    dest = _resolve_visible(project_dir(project), source_rel, must_exist=False)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(source, dest)
+    except FileExistsError:
+        raise
+    except OSError:
+        try:
+            with source.open("rb") as src, dest.open("xb") as out:
+                shutil.copyfileobj(src, out)
+            shutil.copystat(source, dest)
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
+    return dest
+
+
+def remove_source(project: Project, source_rel: str) -> None:
+    """Delete the source file at `source_rel`, tolerating one already gone."""
+    try:
+        resolve_workdir_file(project, source_rel).unlink(missing_ok=True)
+    except (InvalidPathError, OSError):
+        logger.debug("Source %s could not be removed", source_rel, exc_info=True)
+
+
 def _staged_dir(project: Project, upload_id: str) -> Path:
     if not re.fullmatch(r"[0-9a-f]{32}", upload_id):
         raise NetworkNotFoundError
@@ -1067,6 +1108,29 @@ def set_source_verdict(
             state.pop(rel, None)
         else:
             state[rel] = verdict
+        scratch = directory / f"{NETWORK_STATE_FILE}.{uuid.uuid4().hex}.tmp"
+        scratch.write_text(
+            json.dumps({key: value.model_dump() for key, value in state.items()})
+        )
+        scratch.replace(directory / NETWORK_STATE_FILE)
+
+
+def prune_network_state(project: Project, keep: set[str]) -> None:
+    """Drop every verdict whose source path is not in `keep`.
+
+    Under the same lock as `set_source_verdict`, so a concurrent verdict is
+    not lost to the rewrite.
+    """
+    if not any(rel not in keep for rel in read_network_state(project)):
+        return
+    directory = ensure_app_dir(project)
+    with (directory / _NETWORK_STATE_LOCK).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = {
+            rel: verdict
+            for rel, verdict in read_network_state(project).items()
+            if rel in keep
+        }
         scratch = directory / f"{NETWORK_STATE_FILE}.{uuid.uuid4().hex}.tmp"
         scratch.write_text(
             json.dumps({key: value.model_dump() for key, value in state.items()})

@@ -9,19 +9,29 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 import pandas as pd
 import pypsa
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from pypsa_app.backend.api.routes.project_networks import router
-from pypsa_app.backend.kernel.record import _STAMP_KEY, convert_to_record
-from pypsa_app.backend.kernel.workdir import project_dir, read_network_state
-from pypsa_app.backend.models import ProjectRole, User
+from pypsa_app.backend.kernel.record import (
+    _STAMP_KEY,
+    RECORD_FORMAT,
+    convert_to_record,
+    read_stamp,
+)
+from pypsa_app.backend.kernel.workdir import (
+    SourceVerdict,
+    project_dir,
+    read_network_state,
+    set_source_verdict,
+)
+from pypsa_app.backend.models import ProjectRole, Run, RunStatus, User
 from pypsa_app.backend.tasks import conversions
 from tests.helpers.git import mark_checkout
 from tests.helpers.networks import (
@@ -33,6 +43,7 @@ from tests.helpers.networks import (
 )
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
 from tests.helpers.waiting import wait_for
+from tests.helpers.workdir import add_live_run
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -354,10 +365,15 @@ def test_an_invalid_stamp_keeps_its_parsed_fields_and_lists_with_a_name(
     client = TestClient(app)
     settled(client, project, "study.record", "ready")
     (root / "study.nc").unlink()
+    write_nc(tiny(), root / "kept.nc")
 
     manifest = root / "study.record" / "manifest.json"
     data = json.loads(manifest.read_text())
-    data["meta"][_STAMP_KEY] = {"origin": "upload", "source_size": "bad"}
+    data["meta"][_STAMP_KEY] = {
+        "origin": "upload",
+        "source_size": "bad",
+        "source_path": "kept.nc",
+    }
     manifest.write_text(json.dumps(data))
 
     entry = listing(client, project)["study.record"]
@@ -374,20 +390,20 @@ def url(project: Project, route: str = "") -> str:
 
 
 def add_upload(project: Project, rel: str, network: pypsa.Network) -> str:
-    """An app-stamped upload record at `rel`, converted from a throwaway file."""
+    """An upload as the app keeps it: `rel` and its source `.nc` side by side."""
     root = project_dir(project)
-    source = write_nc(network, root / ".pypsa-app" / "scratch" / f"{network.name}.nc")
+    source_rel = str(PurePosixPath(rel).with_suffix(".nc"))
+    source = write_nc(network, root / source_rel)
     convert_to_record(
         source,
         root / rel,
         staging_root=root / ".pypsa-app" / "staging",
         origin="upload",
-        source_path=None,
+        source_path=source_rel,
         run_id=None,
         display_name=f"{network.name}.nc",
         replace=False,
     )
-    source.unlink()
     return rel
 
 
@@ -484,6 +500,109 @@ def test_deleting_an_uploaded_record_removes_it(env) -> None:
     assert res.status_code == 200, res.text
     assert not (root / rel).exists()
     assert rel not in listing(client, project)
+
+
+def test_deleting_an_upload_removes_its_source_too(env) -> None:
+    app, project, root = env
+    rel = add_upload(project, "networks/up.record", tiny("up"))
+    assert (root / "networks" / "up.nc").is_file()
+
+    res = TestClient(app).delete(url(project), params={"path": rel})
+
+    assert res.status_code == 200, res.text
+    assert not (root / rel).exists()
+    assert not (root / "networks" / "up.nc").exists()
+
+
+def test_touching_an_uploaded_source_reconverts_it_and_keeps_it_deletable(env) -> None:
+    app, project, root = env
+    rel = add_upload(project, "networks/up.record", tiny("up"))
+    client = TestClient(app)
+    before = settled(client, project, rel, "ready")
+    assert before["origin"] == "upload"
+
+    bump_mtime(root / "networks" / "up.nc")
+    assert listing(client, project)[rel]["state"] == "converting"
+
+    def newer() -> dict | None:
+        entry = listing(client, project).get(rel)
+        ok = entry and entry["state"] == "ready"
+        return entry if ok and entry["version"] != before["version"] else None
+
+    entry = wait_for(
+        newer, timeout=60, interval=0.3, message="upload never reconverted"
+    )
+    assert entry["origin"] == "upload"
+    assert client.delete(url(project), params={"path": rel}).status_code == 200
+    assert not (root / "networks" / "up.nc").exists()
+
+
+def test_a_stamp_of_an_older_format_reconverts(env) -> None:
+    app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    client = TestClient(app)
+    before = settled(client, project, "study.record", "ready")
+
+    manifest = root / "study.record" / "manifest.json"
+    data = json.loads(manifest.read_text())
+    data["meta"][_STAMP_KEY]["format"] = RECORD_FORMAT - 1
+    manifest.write_text(json.dumps(data))
+
+    def reconverted() -> dict | None:
+        entry = listing(client, project).get("study.record")
+        ok = entry and entry["state"] == "ready"
+        return entry if ok and entry["version"] != before["version"] else None
+
+    wait_for(reconverted, timeout=60, interval=0.3, message="old format kept")
+    stamp = read_stamp(root / "study.record")
+    assert stamp is not None
+    assert stamp.format == RECORD_FORMAT
+
+
+def test_deleting_a_converted_source_drops_its_record_and_verdict(env) -> None:
+    app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    client = TestClient(app)
+    settled(client, project, "study.record", "ready")
+    (root / "bad.nc").write_bytes(b"not a network")
+    set_source_verdict(
+        project, "bad.nc", SourceVerdict(size=1, mtime_ns=1, kind="not_network")
+    )
+    (root / "bad.nc").unlink()
+    (root / "study.nc").unlink()
+
+    assert "study.record" not in listing(client, project)
+
+    assert not (root / "study.record").exists()
+    assert read_network_state(project) == {}
+
+
+def test_a_workflow_record_survives_the_orphan_cleanup(env) -> None:
+    app, project, root = env
+    add_record_network(project, "results/base.record", tiny("base"))
+    client = TestClient(app)
+
+    assert "results/base.record" in listing(client, project)
+    assert "results/base.record" in listing(client, project)
+
+    assert (root / "results" / "base.record").is_dir()
+
+
+def test_orphan_cleanup_drops_nothing_while_a_run_is_live(env, db: Session) -> None:
+    app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    client = TestClient(app)
+    settled(client, project, "study.record", "ready")
+    (root / "study.nc").unlink()
+    add_live_run(db, project, RunStatus.RUNNING)
+
+    assert "study.record" not in listing(client, project)
+    assert (root / "study.record").is_dir()
+
+    db.execute(delete(Run))
+    db.commit()
+    assert "study.record" not in listing(client, project)
+    assert not (root / "study.record").exists()
 
 
 def test_deleting_a_converted_record_is_409(env) -> None:

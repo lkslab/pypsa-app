@@ -168,6 +168,11 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
         raise RecordWriteError(msg) from exc
 
 
+# Bumped whenever the record a conversion writes changes shape, so every
+# record stamped with an older number is converted again from its source.
+RECORD_FORMAT: int = 1
+
+
 class ConversionStamp(BaseModel):
     """What a conversion knows about its record, kept in the record's manifest.
 
@@ -175,6 +180,7 @@ class ConversionStamp(BaseModel):
     read, so a record is current exactly while they still match the file.
     """
 
+    format: int
     name: str
     origin: Literal["converted", "upload"]
     source_path: str | None = None
@@ -220,10 +226,13 @@ def read_stamp(record_dir: Path) -> ConversionStamp | None:
         return ConversionStamp.model_validate(raw)
     except ValidationError:
         if not isinstance(raw, dict):
-            return ConversionStamp(name="", origin="converted")
+            return ConversionStamp(format=0, name="", origin="converted")
         name = raw.get("name")
         origin = raw.get("origin")
+        source_path = raw.get("source_path")
         return ConversionStamp(
+            format=0,
+            source_path=source_path if isinstance(source_path, str) else None,
             name=name if isinstance(name, str) else "",
             origin="upload" if origin == "upload" else "converted",
         )
@@ -283,6 +292,7 @@ def convert_to_record(  # noqa: PLR0913
     stat = source.stat()
     n, renames = load_source_network(source, display_name=display_name)
     stamp = ConversionStamp(
+        format=RECORD_FORMAT,
         name=n.name or Path(display_name).stem,
         origin=origin,
         source_path=source_path,
