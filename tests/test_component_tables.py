@@ -10,9 +10,7 @@ from __future__ import annotations
 
 import json
 import shutil
-import uuid
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -20,12 +18,12 @@ import pypsa
 import pytest
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.models import Network, Project
+from pypsa_app.backend.api.routes.project_networks import router as networks_router
+from tests.helpers.networks import RecordedNetwork, write_record_network
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import httpx
     from fastapi import FastAPI
 
@@ -36,7 +34,7 @@ GENERATOR_COUNT = 4
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/networks"))
+    return app_factory((networks_router, "/projects"))
 
 
 @pytest.fixture
@@ -66,12 +64,10 @@ class Tables:
     """The component endpoint of one network, as the client sees it."""
 
     client: TestClient
-    network_id: uuid.UUID
+    record: RecordedNetwork
 
     def get(self, component: str, **params: Any) -> httpx.Response:
-        return self.client.get(
-            f"/networks/{self.network_id}/components/{component}", params=params
-        )
+        return self.record.get(self.client, f"components/{component}", **params)
 
     def page(self, component: str, **params: Any) -> dict[str, Any]:
         res = self.get(component, **params)
@@ -82,24 +78,7 @@ class Tables:
 @pytest.fixture
 def tables(app: FastAPI, network: pypsa.Network, tmp_path: Path) -> Tables:
     """One network, stored as a record, reachable through the routes."""
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    write_network_record(network, record_path)
-
-    with new_session() as db:
-        project = Project(name="p")
-        db.add(project)
-        db.flush()
-        row = Network(
-            project_id=project.id,
-            filename="grid.nc",
-            record_path=str(record_path),
-        )
-        db.add(row)
-        db.commit()
-        network_id = row.id
-
-    return Tables(TestClient(app), network_id)
+    return Tables(TestClient(app), write_record_network(network, tmp_path))
 
 
 def test_the_default_page_carries_the_whole_table_shape(tables: Tables) -> None:
@@ -127,14 +106,12 @@ def test_the_name_and_the_records_bookkeeping_are_not_columns(tables: Tables) ->
 def test_a_missing_record_reads_as_gone_not_as_an_unknown_component(
     tables: Tables,
 ) -> None:
-    with new_session() as db:
-        row = db.get(Network, tables.network_id)
-        shutil.rmtree(row.record_path)
+    shutil.rmtree(tables.record.record_dir)
 
     res = tables.get("Bus")
 
     assert res.status_code == 404, res.text
-    assert res.json()["detail"] == "Network record not found"
+    assert res.json()["detail"] == "Network not found"
 
 
 def test_a_second_component_type_reads_from_the_same_record(tables: Tables) -> None:
@@ -244,21 +221,19 @@ def test_reading_a_page_never_builds_the_network(
     tables.page("Bus")
 
 
-def test_a_record_from_an_older_format_asks_to_be_reimported(tables: Tables) -> None:
-    """A manifest without PyPSA's `meta.pypsa` is a record an older app wrote."""
-    with new_session() as db:
-        row = db.get(Network, tables.network_id)
-        manifest = Path(row.record_path) / "manifest.json"
+def test_a_directory_without_pypsa_manifest_meta_is_not_a_network(
+    tables: Tables,
+) -> None:
+    """A manifest without PyPSA's `meta.pypsa` is no record, so it is a 404."""
+    manifest = tables.record.record_dir / "manifest.json"
     body = json.loads(manifest.read_text())
     body["meta"].pop("pypsa")
     manifest.write_text(json.dumps(body))
 
     res = tables.get("Bus")
 
-    assert res.status_code == 409, res.text
-    assert res.json()["detail"] == (
-        "the network was stored by an older app version; re-import it"
-    )
+    assert res.status_code == 404, res.text
+    assert res.json()["detail"] == "Network not found"
 
 
 def test_an_unknown_component_is_a_404(tables: Tables) -> None:

@@ -5,7 +5,7 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { MessagePart, NetworkResponse, ReportResponse } from "@/lib/api/client"
+import type { MessagePart, ReportResponse } from "@/lib/api/client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
 import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
@@ -414,19 +414,8 @@ describe("tool entries", () => {
 })
 
 describe("inline reference chips in text", () => {
-  const NETWORK_ID = "55555555-5555-5555-5555-555555555555"
+  const NETWORK_PATH = "results/networks/base.record"
   const REPORT_ID = "66666666-6666-6666-6666-666666666666"
-
-  const NETWORK: NetworkResponse = {
-    id: NETWORK_ID,
-    filename: "base.nc",
-    name: "Base network",
-    project_id: "p1",
-    effective_role: "editor",
-    created_at: "2026-01-01T00:00:00Z",
-    record_missing: false,
-    record_size: 2_400_000,
-  }
 
   const REPORT: ReportResponse = {
     id: REPORT_ID,
@@ -457,11 +446,13 @@ describe("inline reference chips in text", () => {
 
   it("renders :network and :report directives inline with their names", async () => {
     const fetch = stubFetch()
-    fetch.route(`/api/v1/networks/${NETWORK_ID}`, NETWORK)
+    fetch.route("/api/v1/projects/p1/networks", {
+      data: [{ path: NETWORK_PATH, name: "Base network", state: "ready", origin: "workflow" }],
+    })
     fetch.route(`/api/v1/reports/${REPORT_ID}`, REPORT)
     renderTurn(
       assistantTurn([
-        { type: "text", text: `See :network{id="${NETWORK_ID}"} and :report{id="${REPORT_ID}"}.` },
+        { type: "text", text: `See :network{id="${NETWORK_PATH}"} and :report{id="${REPORT_ID}"}.` },
       ]),
     )
 

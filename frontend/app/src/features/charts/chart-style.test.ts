@@ -6,8 +6,8 @@ import { liftForDark } from "@/lib/registry/colour"
 import { hashColor } from "@/lib/registry/carriers"
 import { chartStyle } from "./chart-style"
 
-const NET_A = "11111111-1111-4111-8111-111111111111"
-const NET_B = "22222222-2222-4222-8222-222222222222"
+const NET_A = "results/networks/base.record"
+const NET_B = "results/networks/net-zero.record"
 
 function chart(spec: Partial<ChartResponse["spec"]>): Pick<ChartResponse, "networks" | "spec"> {
   return {
@@ -59,7 +59,7 @@ describe("chartStyle through bindFigure", () => {
     expect(colorsOf(out.option)).toEqual([palette[1], palette[0]])
     const legend = (out.option as { legend: { formatter: (n: string) => string } }).legend
     expect(legend.formatter(NET_A)).toBe("Base case")
-    expect(style.nameFor(NET_B.replaceAll("-", ""), "network")).toBe("Net zero")
+    expect(style.nameFor(NET_B, "network")).toBe("Net zero")
   })
 
   it("uses the record's colour and name when the token is missing", () => {

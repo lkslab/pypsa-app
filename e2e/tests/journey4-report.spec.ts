@@ -32,30 +32,37 @@ const POLL_INTERVAL_MS = 1_000
 interface TaskStatus {
   state: string
   error?: string | null
-  result?: {
-    status: string
-    error?: string | null
-    data?: { network_id?: string } | null
-  } | null
+  result?: { status: string; error?: string | null } | null
+}
+
+/** The subset of a network listing entry this journey reads. */
+interface NetworkEntry {
+  path: string
+  state: string
+  name: string
+  error?: string | null
 }
 
 /**
- * Upload the fixture into `projectId` and wait for the import task, returning
- * the network's id. Copied from journey 3 on purpose. See its own comment
- * for why this isn't shared through a helper.
+ * Upload the fixture into `projectId` under a unique file name and wait for it
+ * to be a ready record, returning its listing entry.
+ *
+ * The record lands at `networks/<stem>.record`, and the unique stem keeps re-runs
+ * on a shared stack apart.
  */
 async function importFixtureNetwork(
   request: APIRequestContext,
   projectId: string,
-): Promise<string> {
-  const upload = await request.post("/api/v1/networks/", {
+  stem: string,
+): Promise<NetworkEntry> {
+  const upload = await request.post(`/api/v1/projects/${projectId}/networks/upload`, {
     multipart: {
+      // The route gates on the extension (.nc/.h5/.xlsx) before it reads a byte.
       file: {
-        name: "e2e-network.nc",
+        name: `${stem}.nc`,
         mimeType: "application/x-netcdf",
         buffer: readFileSync(FIXTURE),
       },
-      project_id: projectId,
     },
   })
   expect(upload.status(), await upload.text()).toBe(202)
@@ -73,6 +80,8 @@ async function importFixtureNetwork(
           )
         }
         status = (await response.json()) as TaskStatus
+        // FAILURE/REVOKED are terminal, so polling to timeout would only waste
+        // the budget. Thrown with the payload for whoever reads the failure.
         if (status.state === "FAILURE" || status.state === "REVOKED") {
           throw new Error(`network import ended ${status.state}: ${JSON.stringify(status)}`)
         }
@@ -81,12 +90,29 @@ async function importFixtureNetwork(
       { timeout: IMPORT_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
     )
     .toBe("SUCCESS")
-
-  const networkId = status?.result?.data?.network_id
-  if (status?.result?.status !== "success" || !networkId) {
-    throw new Error(`network import failed: ${status?.result?.error ?? "no reason given"}`)
+  if (status?.result && status.result.status !== "success") {
+    throw new Error(`network import failed: ${status.result.error ?? "no reason given"}`)
   }
-  return networkId
+
+  // Filtered on this run's own record path, never counted or tested for emptiness.
+  const recordPath = `networks/${stem}.record`
+  let entry: NetworkEntry | undefined
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(`/api/v1/projects/${projectId}/networks`)
+        expect(response.status(), await response.text()).toBe(200)
+        const { data } = (await response.json()) as { data: NetworkEntry[] }
+        entry = data.find((e) => e.path === recordPath)
+        if (entry?.state === "failed") {
+          throw new Error(`network conversion failed: ${entry.error ?? "no reason given"}`)
+        }
+        return entry?.state
+      },
+      { timeout: IMPORT_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
+    )
+    .toBe("ready")
+  return entry as NetworkEntry
 }
 
 /** The subset of `ChartListItem` (schemas/charts.py) this journey reads. */
@@ -110,14 +136,14 @@ test("a report's paragraph and chart render, an edit saves, and the chart pill a
   expect(project.status(), await project.text()).toBe(201)
   const { id: projectId } = (await project.json()) as { id: string }
 
-  const networkId = await importFixtureNetwork(request, projectId)
+  const network = await importFixtureNetwork(request, projectId, `e2e-network-${suffix}`)
 
   // A generic statistics chart over the imported network. `installed_capacity`
   // needs no optimization results, so the fixture's unsolved network draws.
   const chartResponse = await request.post(`/api/v1/projects/${projectId}/charts`, {
     data: {
       recipe: "statistics",
-      networks: [networkId],
+      networks: [network.path],
       params: { metric: "installed_capacity", kind: "bar" },
     },
   })

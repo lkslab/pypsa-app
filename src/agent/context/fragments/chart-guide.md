@@ -1,8 +1,8 @@
 Charts. A chart is a stored recipe call, never a script or an option: call
 `list_recipes` for the recipes and their params schemas, then `create_chart`
-with the recipe name, the network ids in drawing order and the params. The app
-renders it live and themed, so you set content only, never colours, axes or
-layout.
+with the recipe name, the network paths from `list_networks` in drawing order
+and the params. The app renders it live and themed, so you set content only,
+never colours, axes or layout.
 
 The generic recipe `statistics` takes the same params as the `statistics`
 tool plus kind: bar, stacked_bar, line or area. Nothing else shapes

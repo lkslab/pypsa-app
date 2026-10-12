@@ -9,7 +9,6 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import httpx
-import pypsa
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -27,7 +26,6 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import get_engine, new_session
-from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
@@ -42,7 +40,6 @@ from pypsa_app.backend.models import (
     ComputeBackendRow,
     MonitorKind,
     MonitorState,
-    Network,
     Project,
     ProjectMember,
     ProjectRole,
@@ -683,27 +680,6 @@ def test_backchannel_editor_token_creates_a_report_in_the_sessions_project(
     assert report.project_id == project.id
 
 
-def _add_network(
-    db: Session, owner: User, name: str, project: "Project", tmp_path: Path
-) -> Network:
-    """A `Network` row in `project`, backed by a real (empty) record on disk.
-
-    The agent-facing listing omits a network whose record has gone missing,
-    so a caller wanting to be found in that listing needs a real record.
-    """
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    write_network_record(pypsa.Network(), record_path)
-    network = Network(
-        project_id=project.id,
-        name=name,
-        filename=f"{name}.nc",
-        record_path=str(record_path),
-    )
-    db.add(network)
-    db.commit()
-    return network
-
-
 def _mint_turn(db: Session, user: User, project: "Project") -> str:
     """A session in ``project`` with one turn for the user, and the turn's token.
 
@@ -718,28 +694,6 @@ def _mint_turn(db: Session, user: User, project: "Project") -> str:
     db.add(turn)
     db.commit()
     return mint_scoped_credential(user.id, project.id, turn.id, kind="turn")
-
-
-def _network_names(client: TestClient, token: str) -> set[str]:
-    r = client.get(
-        f"{AGENT_PREFIX}/networks", headers={"Authorization": f"Bearer {token}"}
-    )
-    assert r.status_code == 200, r.text
-    return {n["name"] for n in r.json()}
-
-
-def test_backchannel_lists_only_the_sessions_project(
-    agent_client: TestClient, db: Session, tmp_path: Path
-) -> None:
-    test_user = add_user(db)
-    project = _add_project(db, test_user)
-    _add_network(db, test_user, "inside", project, tmp_path)
-    _add_network(db, test_user, "outside", _add_project(db, test_user), tmp_path)
-    _add_network(db, test_user, "other-project", _add_project(db, test_user), tmp_path)
-
-    names = _network_names(agent_client, _mint_turn(db, test_user, project))
-
-    assert names == {"inside"}
 
 
 def _create_session(agent_client, project_id: str) -> str:
@@ -2871,7 +2825,7 @@ def test_agent_run_status_requires_a_token(agent_client: TestClient) -> None:
     assert r.status_code == 401
 
 
-# --- back-channel promote --------------------------------------------------
+# --- back-channel live run --------------------------------------------------
 
 
 def _live_run_get(client: TestClient, token: str) -> httpx.Response:

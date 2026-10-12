@@ -105,7 +105,9 @@ const routes = ({
   })
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha"))
-  http.route(`/api/v1/projects/${ALPHA}/contents`, { networks: [], reports: [], runs: [], sessions: [] })
+  http.route(`/api/v1/projects/${ALPHA}/contents`, { reports: [], runs: [], sessions: [] })
+  http.route(`/api/v1/projects/${ALPHA}/networks`, { data: [] })
+  http.route(`/api/v1/projects/${BETA}/networks`, { data: [] })
   http.route(SESSIONS_PATH, sessions)
   http.route("/api/v1/agent/sessions/s1/messages", [])
   http.route("/api/v1/agent/sessions/s2/messages", [])
@@ -796,7 +798,7 @@ describe("shell header chat toggle", () => {
     // A tab open so the split state applies and the four cases below keep
     // their clickable toggle rather than the chat filling the empty frame.
     useTabStore.getState().setActiveProject(ALPHA)
-    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    useTabStore.getState().open({ kind: "network", path: "n1" })
   })
 
   const renderShell = (path: string) => {

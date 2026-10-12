@@ -39,8 +39,8 @@ def validate_path(
 ) -> Path:
     """Validate file path is within base directory.
 
-    The default admits the whole data dir, not just networks_path, so a local run
-    output referenced in place from the runner scratch dir still loads.
+    The default admits the whole data dir, so a local run output referenced in
+    place from the runner scratch dir still loads.
 
     In local mode, an unset base_dir skips the traversal guard entirely, since
     there is one user on their own machine and the files live wherever they

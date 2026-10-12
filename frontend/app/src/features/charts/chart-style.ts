@@ -14,7 +14,6 @@ function validColor(color: string | null | undefined): color is string {
   return typeof color === "string" && color.trim() !== "" && color !== "nan" && color !== "None"
 }
 
-const hex = (id: string) => id.replaceAll("-", "").toLowerCase()
 
 const CARRIER_SUFFIX = "-Carrier"
 
@@ -58,7 +57,7 @@ export function chartStyle(chart: Pick<ChartResponse, "networks" | "spec">, isDa
   const records = chart.spec.carriers ?? {}
   const networkNames = new Map<string, string>()
   chart.networks.forEach((network) => {
-    networkNames.set(hex(network.id), network.name)
+    networkNames.set(network.id, network.name)
     networkNames.set(network.name, network.name)
   })
   const palette = theme.categorical
@@ -70,7 +69,7 @@ export function chartStyle(chart: Pick<ChartResponse, "networks" | "spec">, isDa
   }
   // Networks colour by their order in the chart, not by when a series is met.
   const networkSlot = (value: string) => {
-    const index = chart.networks.findIndex((n) => hex(n.id) === hex(value) || n.name === value)
+    const index = chart.networks.findIndex((n) => n.id === value || n.name === value)
     return index < 0 ? undefined : palette[index % palette.length]
   }
 
@@ -104,7 +103,7 @@ export function chartStyle(chart: Pick<ChartResponse, "networks" | "spec">, isDa
       return slotColor(dimension, name)
     },
     nameFor: (name, dimension) => {
-      if (dimension === NETWORK_DIMENSION) return networkNames.get(hex(name)) ?? networkNames.get(name) ?? name
+      if (dimension === NETWORK_DIMENSION) return networkNames.get(name) ?? name
       if (dimension === undefined || CARRIER_DIMENSIONS.has(dimension)) return carrierName(name)
       return name
     },

@@ -40,14 +40,13 @@ def get_chart_recipes() -> list[RecipeInfo]:
 @router.get("/charts/{chart_id}", dependencies=[Depends(rate_limit_expensive)])
 def get_chart_route(
     auth: Annotated[Authorized[Chart], Depends(require_chart())],
-    db: Annotated[Session, Depends(get_db)],
 ) -> ChartResponse:
     """A chart with its spec, rendered from the networks' current records.
 
     404 for an unknown chart, one whose project the caller holds no role on, or
     one of whose networks is gone.
     """
-    rendered = render_chart(db, auth.model)
+    rendered = render_chart(auth.model)
     chart = rendered.chart
     return ChartResponse(
         id=chart.id,

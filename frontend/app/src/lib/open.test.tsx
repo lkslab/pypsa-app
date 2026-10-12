@@ -8,7 +8,6 @@ import { focusedGroup, tabKey, useTabStore } from "@/stores/tabs"
 import { memberOf, projectPath, runPath, useOpenInProject } from "./open"
 
 const contents = (over: Partial<ProjectContentsResponse> = {}): ProjectContentsResponse => ({
-  networks: [],
   reports: [],
   runs: [],
   sessions: [],
@@ -16,17 +15,8 @@ const contents = (over: Partial<ProjectContentsResponse> = {}): ProjectContentsR
 })
 
 describe("memberOf", () => {
-  it("says true for a network the project holds", () => {
-    expect(
-      memberOf(contents({ networks: [{ id: "n1" } as ProjectContentsResponse["networks"][number]] }), {
-        kind: "network",
-        networkId: "n1",
-      }),
-    ).toBe(true)
-  })
-
-  it("says false for a network the project does not hold", () => {
-    expect(memberOf(contents({ networks: [] }), { kind: "network", networkId: "n1" })).toBe(false)
+  it("says true for any network once contents exist, since a path is project-relative by construction", () => {
+    expect(memberOf(contents(), { kind: "network", path: "results/networks/base.record" })).toBe(true)
   })
 
   it("says true for a run the project holds and false otherwise", () => {
@@ -35,12 +25,18 @@ describe("memberOf", () => {
     expect(memberOf(contents({ runs }), { kind: "run", runId: "r2" })).toBe(false)
   })
 
-  it("is undefined without contents", () => {
-    expect(memberOf(undefined, { kind: "network", networkId: "n1" })).toBeUndefined()
+  it("is undefined without contents, for runs", () => {
+    expect(memberOf(undefined, { kind: "run", runId: "r1" })).toBeUndefined()
   })
 })
 
 describe("projectPath", () => {
+  it("addresses a network by its record path, slashes kept and segments encoded", () => {
+    expect(projectPath("p1", { kind: "network", path: "results/networks/base s.record" })).toBe(
+      "/projects/p1/networks/results/networks/base%20s.record",
+    )
+  })
+
   it("addresses a report inside the project", () => {
     expect(projectPath("p1", { kind: "report", reportId: "r1" })).toBe("/projects/p1/reports/r1")
   })
@@ -75,32 +71,44 @@ describe("useOpenInProject", () => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
   })
 
-  it("opens a tab for a member and leaves the location alone", () => {
+  it("opens a network as a tab keyed by its path and leaves the location alone", () => {
     stubFetch()
     const client = testQueryClient()
-    client.setQueryData(
-      keys.projectContents("p1"),
-      contents({ networks: [{ id: "n1" } as ProjectContentsResponse["networks"][number]] }),
-    )
+    client.setQueryData(keys.projectContents("p1"), contents())
     useTabStore.getState().setActiveProject("p1")
     const { result } = renderHook(() => useHarness("p1"), { wrapper: wrapper(client, ["/projects/p1"]) })
 
-    act(() => result.current.open({ kind: "network", networkId: "n1" }))
+    act(() => result.current.open({ kind: "network", path: "results/networks/base.record" }))
 
-    const key = tabKey({ kind: "network", networkId: "n1" })
+    const key = tabKey({ kind: "network", path: "results/networks/base.record" })
+    expect(key).toBe("network:results/networks/base.record")
     expect(focusedGroup(useTabStore.getState()).entries.map((e) => e.key)).toContain(key)
     expect(result.current.location.pathname).toBe("/projects/p1")
   })
 
-  it("navigates a stranger to its in-project path", () => {
+  it("opens a network tab even before the project contents have loaded", () => {
+    stubFetch()
+    useTabStore.getState().setActiveProject("p1")
+    const { result } = renderHook(() => useHarness("p1"), {
+      wrapper: wrapper(testQueryClient(), ["/projects/p1"]),
+    })
+
+    act(() => result.current.open({ kind: "network", path: "networks/up.record" }))
+
+    expect(focusedGroup(useTabStore.getState()).entries.map((e) => e.key)).toContain(
+      "network:networks/up.record",
+    )
+  })
+
+  it("navigates a run of another project to its in-project path", () => {
     stubFetch()
     const client = testQueryClient()
     client.setQueryData(keys.projectContents("p1"), contents())
     const { result } = renderHook(() => useHarness("p1"), { wrapper: wrapper(client, ["/projects/p1"]) })
 
-    act(() => result.current.open({ kind: "network", networkId: "n9" }))
+    act(() => result.current.open({ kind: "run", runId: "r9" }))
 
-    expect(result.current.location.pathname).toBe("/projects/p1/networks/n9")
+    expect(result.current.location.pathname).toBe("/projects/p1/runs/r9")
   })
 
   it("does nothing while pending", () => {
@@ -108,7 +116,7 @@ describe("useOpenInProject", () => {
     const client = testQueryClient()
     const { result } = renderHook(() => useHarness("p1"), { wrapper: wrapper(client, ["/projects/p1"]) })
 
-    act(() => result.current.open({ kind: "network", networkId: "n9" }))
+    act(() => result.current.open({ kind: "run", runId: "r9" }))
 
     expect(result.current.location.pathname).toBe("/projects/p1")
   })

@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.charts.cache import cached_spec
 from pypsa_app.backend.services.charts.registry import render_recipe, validate_params
-from pypsa_app.backend.services.networks.queries import readable_record_path
+from pypsa_app.backend.services.networks.store import network_name, optional_network
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
-
-    from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Chart
     from pypsa_app.backend.services.charts.spec import ChartSpec
@@ -51,34 +47,26 @@ def render_cached(
     )
 
 
-def render_chart(db: Session, chart: Chart) -> RenderedChart:
+def render_chart(chart: Chart) -> RenderedChart:
     """The chart's spec and its networks' current names.
 
-    404 naming the network when one of the chart's networks is gone or its
-    record has left the disk. Names are read after the cache, so a rename
-    never serves a stale one.
+    404 naming the network when one of the chart's records has left the
+    workdir. Names are read after the cache, so a rename never serves a stale
+    one.
     """
-    rows: list[Network] = []
-    for raw in chart.network_ids:
-        network = _load(db, chart, raw)
-        if network is None or network.record_missing:
-            msg = f"Network {raw} of this chart not found"
+    records: list[Path] = []
+    for path in chart.network_ids:
+        record = optional_network(chart.project, path)
+        if record is None:
+            msg = f"Network {path} of this chart not found"
             raise NotFoundError(msg)
-        rows.append(network)
-    records = [readable_record_path(n) for n in rows]
+        records.append(record)
     spec = render_cached(chart.recipe, chart.params, records, chart.network_ids)
     return RenderedChart(
         chart=chart,
         spec=spec,
-        networks=[{"id": n.id, "name": n.name} for n in rows],
+        networks=[
+            {"id": path, "name": network_name(record, path)}
+            for path, record in zip(chart.network_ids, records, strict=True)
+        ],
     )
-
-
-def _load(db: Session, chart: Chart, raw: str) -> Network | None:
-    try:
-        network = db.get(Network, uuid.UUID(raw))
-    except ValueError:
-        return None
-    if network is None or network.project_id != chart.project_id:
-        return None
-    return network

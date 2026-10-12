@@ -119,6 +119,21 @@ def _exec_request(
     )
 
 
+NETWORKS_BODY = {
+    "data": [
+        {
+            "path": "results/a.record",
+            "state": "ready",
+            "name": "scenario-a",
+            "origin": "upload",
+        }
+    ]
+}
+NETWORKS_URL = (
+    "http://app:8000/api/v1/projects/dead0000-0000-0000-0000-000000000000/networks"
+)
+
+
 @respx.mock
 async def test_plain_text_turn() -> None:
     with agent.override(
@@ -136,9 +151,7 @@ async def test_plain_text_turn() -> None:
 
 @respx.mock
 async def test_tool_call_turn_emits_tool_events() -> None:
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
+    respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
@@ -147,7 +160,7 @@ async def test_tool_call_turn_emits_tool_events() -> None:
             yield "You have one network."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_request())]
+        events = [e async for e in turn_events(_exec_request())]
 
     names = [n for n, _ in events]
     assert "tool-call" in names
@@ -164,12 +177,10 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return() 
         else:
             yield "You have one network."
 
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
+    respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_request())]
+        events = [e async for e in turn_events(_exec_request())]
 
     history_events = [d for n, d in events if n == "history"]
     assert len(history_events) == 1
@@ -194,12 +205,10 @@ async def test_replaying_recorded_history_hands_tool_return_to_the_model() -> No
         else:
             yield "You have one network."
 
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
+    respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        first_events = [e async for e in turn_events(_request())]
+        first_events = [e async for e in turn_events(_exec_request())]
 
     recorded_messages = next(d for n, d in first_events if n == "history")["messages"]
 
@@ -1304,15 +1313,13 @@ async def test_run_config_monitor_halts_and_hides_every_tool() -> None:
 async def test_tool_call_budget_exhausted_yields_budget_error() -> None:
     """A model that keeps calling a tool forever hits the per-turn budget
     instead of looping past it, and the stream reports why."""
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
+    respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     async def stream_model(messages, info: AgentInfo):
         yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_request())]
+        events = [e async for e in turn_events(_exec_request())]
 
     names = [n for n, _ in events]
     assert names.count("tool-call") == 25
@@ -1339,15 +1346,13 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
     """A model that keeps requesting past the tree budget ends the turn with a
     `budget` error naming the request budget, after usage."""
     monkeypatch.setattr("agent.deps.TREE_REQUEST_BUDGET", 3)
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
+    respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     async def stream_model(messages, info: AgentInfo):
         yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_request())]
+        events = [e async for e in turn_events(_exec_request())]
 
     names = [n for n, _ in events]
     assert names.index("usage") < names.index("error")

@@ -29,7 +29,6 @@ from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
     MonitorKind,
-    Network,
     Project,
     ProjectRole,
     Run,
@@ -287,7 +286,7 @@ def test_get_own_run(app: FastAPI, db: Session) -> None:
     assert body["status"] == "COMPLETED"
     assert "owner" not in body
     assert body["backend"]["name"] == "local"
-    assert body["networks"] == []
+    assert "networks" not in body
 
 
 def test_get_own_run_carries_exit_code(app: FastAPI, db: Session) -> None:
@@ -552,9 +551,8 @@ def test_list_filters_by_project(app: FastAPI, db: Session) -> None:
 def test_list_does_not_query_jobs_or_networks_per_row(
     app: FastAPI, db: Session
 ) -> None:
-    """``RunListResponse.data`` is ``RunSummary``, which never serializes jobs
-    or networks, so a run with many job rows and a linked network must not
-    cost the list an extra per-row query for either."""
+    """``RunListResponse.data`` is ``RunSummary``, which never serializes jobs,
+    so a run with many job rows must not cost the list an extra per-row query."""
     project = add_project(db, admin_user(db))
     run = add_run(db, project)
     for i in range(20):
@@ -566,14 +564,6 @@ def test_list_does_not_query_jobs_or_networks_per_row(
                 status=RunJobStatus.COMPLETED,
             )
         )
-    db.add(
-        Network(
-            project_id=project.id,
-            source_run_id=run.id,
-            filename="net.nc",
-            record_path=f"/nonexistent/{uuid.uuid4()}",
-        )
-    )
     db.commit()
 
     statements: list[str] = []
@@ -591,7 +581,6 @@ def test_list_does_not_query_jobs_or_networks_per_row(
     assert res.status_code == 200
     assert [r["id"] for r in res.json()["data"]] == [str(run.id)]
     assert not any("run_jobs" in s for s in statements)
-    assert not any("networks" in s for s in statements)
 
 
 def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> None:

@@ -42,7 +42,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.networks import add_recorded_network, example_network, solved
+from tests.helpers.networks import add_record_network, example_network, solved
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -189,8 +189,10 @@ def project(
     db.add(project_row)
     db.commit()
     db.refresh(project_row)
-    add_recorded_network(
-        db, project_row, tmp_path, solved(example_network("ac_dc_meshed"))
+    add_record_network(
+        project_row,
+        "networks/ac_dc_meshed.record",
+        solved(example_network("ac_dc_meshed")),
     )
     return project_row
 

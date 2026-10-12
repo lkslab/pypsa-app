@@ -5,7 +5,7 @@ ships as VM-runnable code, driven by `runner.percall.cell_run.run_cells` through
 the generic `stream_script` seam, never imported by the app itself.
 
 Reads a JSON payload from argv[1]: `{"cells": [{"index", "hash", "code"}, ...],
-"networks": {name: record_path}}`. Runs each cell in one persistent
+"networks": {path: record_path}}`. Runs each cell in one persistent
 `InteractiveShell`, writing `{"event": "started", "index", "hash"}` to stdout
 before each cell and one NDJSON line per finished cell after it:
 `{"index", "hash", "ok", "outputs": [<Jupyter output objects>]}`. Stops after

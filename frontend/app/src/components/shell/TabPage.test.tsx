@@ -23,7 +23,7 @@ const NESTING_KIND: TabKindDescriptor<string> = {
   defaultSection: () => "one",
 }
 
-const entry: TabEntry = { key: "network:e1", desc: { kind: "network", networkId: "e1" }, state: {} }
+const entry: TabEntry = { key: "network:e1", desc: { kind: "network", path: "e1" }, state: {} }
 
 describe("TabPage", () => {
   it("throws when a section renders its own SectionBar", () => {

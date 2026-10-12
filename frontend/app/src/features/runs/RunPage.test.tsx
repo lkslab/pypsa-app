@@ -200,6 +200,7 @@ const setup = ({
   http.route("/api/v1/runs/", { data: runsList.map((r) => ({ ...RUN, ...r })), meta: LIST_META })
   // A literal path keeps the route schema-checked against RUN.project_id, a template string would widen it to `string`.
   http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { path: "", entries: [] })
+  http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
   // Overview's meta line names the project the role comes from.
   http.route(`/api/v1/projects/${PROJECT_ID}`, PROJECT)
 
@@ -643,13 +644,14 @@ const openConfigTab = async () => {
 }
 
 describe("RunPage outputs tab", () => {
-  it("renders the promoted networks and the project workdir tree", async () => {
+  it("lists the networks this run produced, and the project workdir tree", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
-    setup({
-      runOverrides: {
-        status: "COMPLETED",
-        networks: [{ id: "n1", name: "Base", filename: "base.nc" }],
-      },
+    setup({ runOverrides: { status: "COMPLETED" } })
+    http.route(`/api/v1/projects/${PROJECT_ID}/networks`, {
+      data: [
+        { path: "results/networks/base.record", name: "Base", state: "ready", origin: "workflow", run_id: RUN_ID, version: "v1" },
+        { path: "networks/other.record", name: "Other", state: "ready", origin: "upload", version: "v1" },
+      ],
     })
     // The workdir root is fetched when the outputs section mounts.
     http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, {
@@ -660,33 +662,31 @@ describe("RunPage outputs tab", () => {
     await loaded()
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
 
-    expect(await screen.findByText("Promoted networks")).toBeInTheDocument()
-    // The produced network file shows in the tree and offers to be promoted.
+    expect(await screen.findByText("Networks from this run")).toBeInTheDocument()
+    expect(await screen.findByText("Base")).toBeInTheDocument()
+    expect(screen.queryByText("Other")).not.toBeInTheDocument()
+    // The produced file shows in the tree with a download, and no promote step.
     expect(await screen.findByText("base.nc")).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: /actions for base\.nc/i }))
-    expect(await screen.findByRole("menuitem", { name: /promote to network/i })).toBeInTheDocument()
+    expect(await screen.findByRole("menuitem", { name: /download/i })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
     // The tree mounted at the workdir root, not at some remembered directory.
     const workdirCalls = http.requests.filter((r) => r.path === `/api/v1/projects/${PROJECT_ID}/workdir`)
     expect(workdirCalls.length).toBeGreaterThan(0)
     expect(workdirCalls.every((r) => (new URL(r.url).searchParams.get("path") ?? "") === "")).toBe(true)
   })
 
-  it("hides Promote from a viewer, whose call would only 403", async () => {
+  it("shows no networks section for a run that produced none", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
-    setup({
-      runOverrides: { status: "COMPLETED", effective_role: "viewer" },
-    })
-    http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, {
-      path: "",
-      entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048 }],
-    })
+    setup({ runOverrides: { status: "COMPLETED" } })
+    http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
+    http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { path: "", entries: [] })
 
     await loaded()
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
 
-    await userEvent.click(await screen.findByRole("button", { name: /actions for base\.nc/i }))
-    expect(await screen.findByRole("menu")).toBeInTheDocument()
-    expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
+    await screen.findByText("Workdir files")
+    expect(screen.queryByText("Networks from this run")).not.toBeInTheDocument()
   })
 })
 

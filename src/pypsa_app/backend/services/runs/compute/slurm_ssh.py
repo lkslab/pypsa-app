@@ -88,9 +88,11 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-# Root-anchored and shared by push and pull, so a run's control state, caches
-# and locks never mirror.
+# Shared by push and pull, so a run's control state, caches and locks never
+# mirror. Root-anchored except `*.record/`: converted records are hub-side
+# state at any depth, rebuilt from the pulled sources.
 SYNC_EXCLUDES: tuple[str, ...] = (
+    "*.record/",
     "/.pixi/",
     "/.pypsa-app/",
     "/.snakemake/conda/",

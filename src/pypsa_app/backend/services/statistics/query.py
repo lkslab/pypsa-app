@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Self
+from uuid import UUID  # noqa: TC003 - pydantic resolves it at runtime
 
 from pydantic import Field, ValidationError, model_validator
 
@@ -81,6 +82,13 @@ class StatisticsQuery(StatisticsParams):
     def _check(self) -> Self:
         _check_options(self)
         return self
+
+
+class StatisticsRequest(StatisticsQuery):
+    """`StatisticsQuery` as the HTTP surfaces take it: `networks` are record
+    paths inside the workdir of `project_id`."""
+
+    project_id: UUID
 
 
 def parse_query(payload: object) -> StatisticsQuery:
@@ -225,5 +233,6 @@ __all__ = [
     "StatisticsFrame",
     "StatisticsQuery",
     "StatisticsQueryError",
+    "StatisticsRequest",
     "parse_query",
 ]

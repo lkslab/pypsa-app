@@ -27,8 +27,8 @@ export interface MapTime {
   error: unknown
 }
 
-export function useMapTime(networkId: string, timeVarying: boolean): MapTime {
-  const snapshots = useMapSnapshots(networkId, timeVarying)
+export function useMapTime(projectId: string, path: string, timeVarying: boolean): MapTime {
+  const snapshots = useMapSnapshots(projectId, path, timeVarying)
   const axis = useMemo(() => (snapshots.data ? axisOf(snapshots.data) : null), [snapshots.data])
 
   const [t, setT] = useTabField("t", "")
@@ -42,18 +42,18 @@ export function useMapTime(networkId: string, timeVarying: boolean): MapTime {
     setLive({ step: committed.step, index: committed.index })
   }, [committed.step, committed.index])
 
-  // A `networkId` change after mount clears `t` and resets `live` directly,
+  // A `path` change after mount clears `t` and resets `live` directly,
   // because if `t` was already "" on both networks, `committed` stays ALL on
   // both and the effect above never fires, leaving a stale `live` from a
-  // mid-scrub or mid-play. MapView also keys `TimeStrip` on `networkId`, so
+  // mid-scrub or mid-play. MapView also keys `TimeStrip` on `path`, so
   // its `playing` state doesn't carry over to the new axis either.
-  const prevNetworkId = useRef(networkId)
+  const prevPath = useRef(path)
   useEffect(() => {
-    if (prevNetworkId.current === networkId) return
-    prevNetworkId.current = networkId
+    if (prevPath.current === path) return
+    prevPath.current = path
     setT("")
     setLive(ALL)
-  }, [networkId, setT])
+  }, [path, setT])
 
   const request = axis ? requestFor(live, axis) : { step: "all" as const, window: null }
 

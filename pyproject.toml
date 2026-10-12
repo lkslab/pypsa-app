@@ -320,6 +320,11 @@ name = "service-domains"
 type = "layers"
 containers = ["pypsa_app.backend.services"]
 layers = ["projects | map", "charts", "runs | networks | statistics"]
+# A run's finalize converts the networks it produced, which `runs.dispatch`
+# reaches through the run flow.
+ignore_imports = [
+    "pypsa_app.backend.tasks.run_flow -> pypsa_app.backend.services.networks.store",
+]
 
 [tool.ruff]
 # submodules: the fork, the knowledge base and pypsa-app-dev lint themselves

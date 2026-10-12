@@ -19,16 +19,15 @@ import type { components, paths } from "@/lib/api/schema"
 
 type SchemaKey = keyof paths & string
 
-/** "/api/v1/networks/{network_id}/map" → `/api/v1/networks/${string}/map` */
+/** "/api/v1/projects/{project_id}/networks/map" → `/api/v1/projects/${string}/networks/map` */
 type PatternOf<K extends string> = K extends `${infer Head}{${string}}${infer Tail}`
   ? `${Head}${string}${PatternOf<Tail>}`
   : K
 
 /**
- * The schema key(s) a concrete path resolves to. An exact key wins outright,
- * so `/api/v1/networks/` gets the list response rather than a union with
- * `{network_id}` matching an empty segment; otherwise every template-matching
- * key contributes.
+ * The schema key(s) a concrete path resolves to. A key that is itself the path
+ * wins outright; otherwise every template-matching key contributes, so a path
+ * matching two templates gets the union of both bodies.
  */
 type MatchKey<S extends string> = S extends SchemaKey
   ? S
@@ -61,7 +60,7 @@ export type RouteBody<S extends string> = MatchKey<S> extends infer K
 /**
  * A map response with nothing to draw, for tests that mount a network tab
  * without exercising the map lens itself, the default view, so most of them
- * do. Route it at `/api/v1/networks/{id}/map` to keep MapView's mount from
+ * do. Route it at `/api/v1/projects/{id}/networks/map` to keep MapView's mount from
  * falling through the fetch stub's generic `{}` and crashing on a shape it
  * never expects.
  */
@@ -91,7 +90,7 @@ export const EMPTY_MAP_GEO: MapGeoResponse = {
 /**
  * A map metrics response with nothing to draw, the unsolved-network shape:
  * has_results false, results-only arrays null. Route it at
- * `/api/v1/networks/{id}/map/metrics` alongside EMPTY_MAP_GEO.
+ * `/api/v1/projects/{id}/networks/map/metrics` alongside EMPTY_MAP_GEO.
  */
 export const EMPTY_MAP_METRICS: MapMetricsResponse = {
   carrier: null,
@@ -125,7 +124,7 @@ export const EMPTY_MAP_METRICS: MapMetricsResponse = {
 /**
  * A map frames response with nothing to draw, the unsolved-network shape:
  * has_results false, steps/buses/branches empty. Route it at
- * `/api/v1/networks/{id}/map/frames` alongside EMPTY_MAP_GEO and EMPTY_MAP_METRICS.
+ * `/api/v1/projects/{id}/networks/map/frames` alongside EMPTY_MAP_GEO and EMPTY_MAP_METRICS.
  */
 export const EMPTY_MAP_FRAMES: MapFramesResponse = {
   carrier: null,
@@ -143,7 +142,7 @@ export const EMPTY_MAP_FRAMES: MapFramesResponse = {
 /**
  * A map source catalog with nothing to bind to, for tests that mount the
  * encoding editor without exercising its source pickers. Route it at
- * `/api/v1/networks/{id}/map/sources` alongside the other EMPTY_MAP_* bodies.
+ * `/api/v1/projects/{id}/networks/map/sources` alongside the other EMPTY_MAP_* bodies.
  */
 export const EMPTY_MAP_SOURCES: MapSourcesResponse = {
   statistics: {},
@@ -152,7 +151,7 @@ export const EMPTY_MAP_SOURCES: MapSourcesResponse = {
 
 /**
  * A single-row source values response, the static (non-time-varying) shape:
- * one member, no time axis. Route it at `/api/v1/networks/{id}/map/values`
+ * one member, no time axis. Route it at `/api/v1/projects/{id}/networks/map/values`
  * alongside EMPTY_MAP_SOURCES.
  */
 export const EMPTY_SOURCE_VALUES: SourceValuesResponse = {
@@ -224,8 +223,16 @@ export const RUN: components["schemas"]["RunResponse"] = {
   effective_role: "editor",
   has_config_snapshot: false,
   monitored: false,
-  networks: [],
   keep: [],
+}
+
+/** A ready, workflow-produced network listing entry. Spread over it for a variant. */
+export const NETWORK_ENTRY: components["schemas"]["NetworkEntry"] = {
+  path: "results/networks/base.record",
+  state: "ready",
+  name: "base",
+  origin: "workflow",
+  version: "v1",
 }
 
 export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
@@ -300,7 +307,6 @@ export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
 }
 
 export const EMPTY_CONTENTS: components["schemas"]["ProjectContentsResponse"] = {
-  networks: [],
   reports: [],
   runs: [],
   sessions: [],
@@ -332,6 +338,14 @@ export interface FetchStub {
   last: () => RecordedRequest | undefined
 }
 
+/**
+ * What an unrouted path answers. A project's network listing is read by the tab
+ * strip, the title and the explorer alike, so a bare `{}` would crash every test
+ * that mounts one without caring about networks; an empty listing is the neutral reply.
+ */
+const unroutedBody = (path: string): unknown =>
+  /^\/api\/v1\/projects\/[^/]+\/networks$/.test(path) ? { data: [] } : {}
+
 export function stubFetch(): FetchStub {
   const requests: RecordedRequest[] = []
   const queued: { body: unknown; status: number }[] = []
@@ -352,10 +366,10 @@ export function stubFetch(): FetchStub {
       const recorded = { method: request.method, path, url: request.url, body }
       requests.push(recorded)
 
-      const next = queued.shift() ?? routes.get(path) ?? { body: {}, status: 200 }
+      const next = queued.shift() ?? routes.get(path) ?? { body: unroutedBody(path), status: 200 }
       const resolved =
         typeof next.body === "function"
-          ? (next.body as (request: RecordedRequest) => unknown)(recorded)
+          ? await (next.body as (request: RecordedRequest) => unknown)(recorded)
           : next.body
       return new Response(next.status === 204 ? null : JSON.stringify(resolved), {
         status: next.status,

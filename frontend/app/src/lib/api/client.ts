@@ -2,8 +2,9 @@ import createClient, { type Middleware } from "openapi-fetch"
 import type { components, paths } from "./schema"
 
 export type Schemas = components["schemas"]
-export type NetworkResponse = Schemas["NetworkResponse"]
-export type NetworkListResponse = Schemas["NetworkListResponse"]
+export type NetworkEntry = Schemas["NetworkEntry"]
+export type NetworkDetail = Schemas["NetworkDetail"]
+export type ProjectNetworkListResponse = Schemas["ProjectNetworkListResponse"]
 export type ComponentDataResponse = Schemas["ComponentDataResponse"]
 export type TaskQueuedResponse = Schemas["TaskQueuedResponse"]
 export type TaskStatusResponse = Schemas["TaskStatusResponse"]

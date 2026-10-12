@@ -1,6 +1,7 @@
 """The chart render cache: an in-process LRU in front of the Redis layer.
 
-The key holds the engine salt, so a compiler change never serves an old render.
+The key holds the engine salt and each record's version, so neither a compiler
+change nor a reconverted record ever serves an old render.
 """
 
 from __future__ import annotations
@@ -13,6 +14,8 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.cache import get_cache_service
+from pypsa_app.backend.kernel.record import record_version
+from pypsa_app.backend.kernel.workdir import NetworkNotFoundError
 from pypsa_app.backend.services.charts.spec import ENGINE_SALT, ChartSpec
 from pypsa_app.backend.settings import settings
 
@@ -26,15 +29,20 @@ _MAX_ENTRIES = 256
 
 
 def cache_key(
-    recipe: str, params: Mapping[str, Any], record_paths: Sequence[Path]
+    recipe: str,
+    params: Mapping[str, Any],
+    record_paths: Sequence[Path],
+    versions: Sequence[str],
 ) -> str:
-    """A stable key over the engine salt, recipe, params and ordered record paths.
+    """A stable key over the engine salt, recipe, params and ordered records.
 
     `params` must already be the recipe params model's `model_dump(mode="json")`,
     so `{}` and its explicit-defaults equivalent hash alike. Dict key order never
-    matters; record-path order does, since it is the order networks are drawn.
+    matters; record order does, since it is the order networks are drawn.
+    `versions` holds each record's `record_version`, aligned with `record_paths`.
     """
-    payload = [ENGINE_SALT, recipe, params, [str(p) for p in record_paths]]
+    records = [[str(p), v] for p, v in zip(record_paths, versions, strict=True)]
+    payload = [ENGINE_SALT, recipe, params, records]
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return f"chart:{digest}"
 
@@ -76,9 +84,15 @@ def cached_spec(
     """`compute()`'s spec, cached by `cache_key`.
 
     Checks the LRU, then the shared Redis cache (a no-op in local mode), and
-    calls `compute` only on a miss in both. A Redis hit warms the LRU.
+    calls `compute` only on a miss in both. A Redis hit warms the LRU. Reads
+    only each record's manifest for its version before the lookup, so a hit
+    never opens a record's SQL door; a record gone by then is a 404.
     """
-    key = cache_key(recipe, params, record_paths)
+    try:
+        versions = [record_version(p) for p in record_paths]
+    except OSError as exc:
+        raise NetworkNotFoundError from exc
+    key = cache_key(recipe, params, record_paths, versions)
     lru = _get_lru()
 
     hit = lru.get(key)

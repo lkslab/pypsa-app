@@ -44,12 +44,6 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
         keys.reports(),
         ...(projectId ? [keys.projectContents(projectId)] : []),
       ]
-    case "promote_network":
-      return [
-        keys.networks(),
-        keys.adminNetworks(),
-        ...(projectId ? [keys.projectContents(projectId)] : []),
-      ]
     case "monitor":
       return [keys.agentSession(sessionId)]
     default:

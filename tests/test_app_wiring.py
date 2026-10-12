@@ -63,7 +63,9 @@ def test_the_module_level_app_is_importable() -> None:
     from pypsa_app.backend.main import app
 
     assert isinstance(app, FastAPI)
-    assert f"{API_V1_PREFIX}/networks/" in paths(app)
+    networks = f"{API_V1_PREFIX}/projects/{{project_id}}/networks"
+    assert {f"{networks}/upload", f"{networks}/upload-url"} <= paths(app)
+    assert f"{API_V1_PREFIX}/networks/" not in paths(app)
 
 
 def test_anonymous_deployment_omits_the_auth_only_routers() -> None:
@@ -304,12 +306,12 @@ def test_version_keeps_every_enabled_model_when_the_fetch_fails(
 
 REGISTER_PATH = f"{API_V1_PREFIX}/projects/register"
 BROWSE_PATH = f"{API_V1_PREFIX}/projects/browse"
-NETWORK_REGISTER_PATH = f"{API_V1_PREFIX}/networks/register"
+OPEN_FILE_PATH = f"{API_V1_PREFIX}/projects/open-file"
 
 
 def test_local_mode_mounts_the_registration_routes() -> None:
     """Registration adopts what is on this machine, so it is local-only."""
-    assert {REGISTER_PATH, BROWSE_PATH, NETWORK_REGISTER_PATH} <= paths(build())
+    assert {REGISTER_PATH, BROWSE_PATH, OPEN_FILE_PATH} <= paths(build())
 
 
 def test_server_mode_omits_the_registration_routes() -> None:
@@ -317,7 +319,19 @@ def test_server_mode_omits_the_registration_routes() -> None:
 
     assert REGISTER_PATH not in server_paths
     assert BROWSE_PATH not in server_paths
-    assert NETWORK_REGISTER_PATH not in server_paths
+    assert OPEN_FILE_PATH not in server_paths
+
+
+@pytest.mark.parametrize("app_builder", [build, build_authenticated])
+def test_networks_are_read_by_project_and_path_only(app_builder) -> None:
+    """The UUID-keyed network routes and the admin network list are gone."""
+    mounted = paths(app_builder())
+
+    networks = f"{API_V1_PREFIX}/projects/{{project_id}}/networks"
+    assert {f"{networks}/detail", f"{networks}/map", f"{networks}/export"} <= mounted
+    assert not any(p.startswith(f"{API_V1_PREFIX}/admin/networks") for p in mounted)
+    assert not any(p.startswith(f"{API_V1_PREFIX}/networks") for p in mounted)
+    assert not any(p.endswith("/promote") for p in mounted)
 
 
 def test_local_mode_omits_the_admin_router() -> None:

@@ -30,14 +30,12 @@ const generatorTable = {
   total: 2,
 }
 
-const network: components["schemas"]["NetworkResponse"] = {
-  id: NETWORK_ID,
+const network: components["schemas"]["NetworkDetail"] = {
+  path: NETWORK_ID,
   name: "Grid",
-  filename: "grid.nc",
-  created_at: "2026-01-01T00:00:00Z",
-  project_id: "p1",
+  state: "ready",
+  origin: "workflow",
   effective_role: "editor",
-  record_missing: false,
   components_count: { Generator: 2 },
 }
 
@@ -55,13 +53,13 @@ function Harness() {
   if (!entry) return null
   return (
     <TabProvider groupId="g1" entry={entry} isFocused>
-      <TablesView networkId={NETWORK_ID} />
+      <TablesView projectId="p1" path={NETWORK_ID} />
     </TabProvider>
   )
 }
 
 const setup = (state: Record<string, unknown> = {}) => {
-  const entry: TabEntry = { key: KEY, desc: { kind: "network", networkId: NETWORK_ID }, state }
+  const entry: TabEntry = { key: KEY, desc: { kind: "network", path: NETWORK_ID }, state }
   useTabStore.setState({
     activeProjectId: "p1",
     projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
@@ -81,15 +79,15 @@ const rowFor = (name: string) => screen.getByText(name).closest("tr") as HTMLEle
 beforeEach(() => {
   http = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: null })
-  http.route(`/api/v1/networks/${NETWORK_ID}`, network)
-  http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, emptyTable)
-  http.route(`/api/v1/networks/${NETWORK_ID}/components/Generator`, generatorTable)
+  http.route(`/api/v1/projects/p1/networks/detail`, network)
+  http.route(`/api/v1/projects/p1/networks/components/Carrier`, emptyTable)
+  http.route(`/api/v1/projects/p1/networks/components/Generator`, generatorTable)
 })
 
 describe("TablesView", () => {
   it("shows the network's rename note above the table", async () => {
     const note = "3 clashing names were suffixed with their component type: Link 1, Load 1, Store 1."
-    http.route(`/api/v1/networks/${NETWORK_ID}`, { ...network, rename_note: note })
+    http.route(`/api/v1/projects/p1/networks/detail`, { ...network, rename_note: note })
     setup()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(note)

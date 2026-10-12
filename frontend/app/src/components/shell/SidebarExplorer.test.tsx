@@ -13,12 +13,11 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
 import { queryClient } from "@/lib/api/query-client"
-import { NETWORK_IMPORT_KEY } from "@/lib/api/queries/networks"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
 import { groupsOf, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { EMPTY_CONTENTS, LIST_META, RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { EMPTY_CONTENTS, LIST_META, NETWORK_ENTRY, RUN, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { SidebarExplorer } from "./SidebarExplorer"
 
 const PROJECTS = "/api/v1/projects/"
@@ -40,14 +39,23 @@ const projectList = (id: string, name: string, effective_role: "owner" | "editor
   meta: { ...LIST_META, total: 1, count: 1 },
 })
 
-const network = (id: string, name: string, created_at = "2026-01-01T00:00:00Z") => ({ id, name, created_at, source_run_id: null })
+/** A ready listing entry whose record path is `path`. */
+const network = (path: string, name: string, over: Partial<typeof NETWORK_ENTRY> = {}) => ({
+  ...NETWORK_ENTRY,
+  path,
+  name,
+  ...over,
+})
+
+const NETWORKS = "/api/v1/projects/A/networks"
+const routeNetworks = (data: (typeof NETWORK_ENTRY)[]) => fetchStub.route(NETWORKS, { data })
 
 const report = (id: string, name: string, created_at = "2026-01-01T00:00:00Z", updated_at = created_at) => ({
   id,
   name,
   created_at,
   updated_at,
-  network_ids: [],
+  network_paths: [],
 })
 
 const run = (id: string, configfile: string, created_at = "2026-01-01T00:00:00Z") => ({
@@ -97,6 +105,7 @@ beforeEach(() => {
   useDialogStore.setState({ open: null })
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
+  fetchStub.route(NETWORKS, { data: [] })
 })
 
 afterEach(() => {
@@ -163,10 +172,7 @@ describe("SidebarExplorer categories", () => {
   })
 
   it("shows the count next to the heading unfolded and while folded", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      networks: [network("n1", "Net one"), network("n2", "Net two")],
-    })
+    routeNetworks([network("n1", "Net one"), network("n2", "Net two")])
     renderExplorer()
 
     await screen.findByText("Net one")
@@ -179,7 +185,7 @@ describe("SidebarExplorer categories", () => {
   })
 
   it("folds and unfolds a category without navigating", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    routeNetworks([network("n1", "Base case")])
     renderExplorer()
 
     await screen.findByText("Base case")
@@ -194,10 +200,7 @@ describe("SidebarExplorer categories", () => {
   })
 
   it("renders six networks uncapped, with no Show all control", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      networks: [1, 2, 3, 4, 5, 6].map((i) => network(`n${i}`, `Net ${i}`)),
-    })
+    routeNetworks([1, 2, 3, 4, 5, 6].map((i) => network(`n${i}`, `Net ${i}`)))
     renderExplorer()
 
     await screen.findByText("Net 1")
@@ -223,13 +226,9 @@ describe("SidebarExplorer categories", () => {
 
 describe("SidebarExplorer row order", () => {
   it("lists each section in API order, newest created first, with no client sort", async () => {
+    routeNetworks([network("n2", "Zulu net"), network("n3", "Mike net"), network("n1", "Alpha net")])
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
-      networks: [
-        network("n2", "Zulu net", "2024-06-01T00:00:00Z"),
-        network("n3", "Mike net", "2024-03-01T00:00:00Z"),
-        network("n1", "Alpha net", "2024-01-01T00:00:00Z"),
-      ],
       reports: [
         report("r2", "Zulu report", "2024-05-01T00:00:00Z", "2024-01-01T00:00:00Z"),
         report("r1", "Alpha report", "2024-02-01T00:00:00Z", "2024-09-01T00:00:00Z"),
@@ -259,22 +258,22 @@ describe("SidebarExplorer row order", () => {
 })
 
 describe("SidebarExplorer category actions", () => {
-  it("shows Import network for an editor and puts the dialog request in the store", async () => {
+  it("shows Upload network for an editor and puts the dialog request in the store", async () => {
     fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
     renderExplorer()
 
-    const importButton = await screen.findByRole("button", { name: "Import network" })
+    const importButton = await screen.findByRole("button", { name: "Upload network" })
     await userEvent.click(importButton)
 
     expect(useDialogStore.getState().open).toEqual({ kind: "uploadNetwork", projectId: "A" })
   })
 
-  it("hides Import network for a viewer", async () => {
+  it("hides Upload network for a viewer", async () => {
     fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "viewer"))
     renderExplorer()
 
     await screen.findByText("Networks")
-    expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Upload network" })).not.toBeInTheDocument()
   })
 
   it("shows New report for an editor", async () => {
@@ -363,7 +362,7 @@ describe("SidebarExplorer category actions", () => {
 
 describe("SidebarExplorer rows", () => {
   it("opens a network row as a tab and marks it active", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    routeNetworks([network("n1", "Base case")])
     renderExplorer()
 
     await userEvent.click(await screen.findByText("Base case"))
@@ -373,16 +372,13 @@ describe("SidebarExplorer rows", () => {
   })
 
   it("with two editor groups each showing a tab, only the focused group's row carries aria-current", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      networks: [network("n1", "Net one"), network("n2", "Net two")],
-    })
+    routeNetworks([network("n1", "Net one"), network("n2", "Net two")])
     useTabStore.setState({
       projects: {
         A: {
           groups: [
-            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", networkId: "n1" }, state: {} }], activeKey: "network:n1" },
-            { id: "g2", entries: [{ key: "network:n2", desc: { kind: "network", networkId: "n2" }, state: {} }], activeKey: "network:n2" },
+            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: {} }], activeKey: "network:n1" },
+            { id: "g2", entries: [{ key: "network:n2", desc: { kind: "network", path: "n2" }, state: {} }], activeKey: "network:n2" },
           ],
           focusedGroupId: "g2",
         },
@@ -398,62 +394,119 @@ describe("SidebarExplorer rows", () => {
   })
 })
 
-describe("SidebarExplorer pending imports", () => {
-  it("shows a spinner row labelled with the file name for this project, not another", async () => {
-    renderExplorer()
-    await screen.findByText("Networks")
-
-    const mutationA = queryClient.getMutationCache().build(queryClient, {
-      mutationKey: NETWORK_IMPORT_KEY,
-      mutationFn: () => new Promise(() => {}),
-    })
-    void mutationA.execute({ file: new File(["x"], "network-a.nc"), projectId: "A" })
-
-    const mutationB = queryClient.getMutationCache().build(queryClient, {
-      mutationKey: NETWORK_IMPORT_KEY,
-      mutationFn: () => new Promise(() => {}),
-    })
-    void mutationB.execute({ file: new File(["x"], "network-b.nc"), projectId: "other" })
-
-    render(
-      <MemoryRouter initialEntries={["/projects/A"]}>
-        <QueryClientProvider client={queryClient}>
-          <SidebarExplorer expanded />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    )
-
-    await waitFor(() => expect(screen.getAllByText("network-a.nc").length).toBeGreaterThan(0))
-    expect(screen.queryByText("network-b.nc")).not.toBeInTheDocument()
-    expect(screen.getAllByText("Importing…").length).toBeGreaterThan(0)
-    queryClient.getMutationCache().clear()
-    queryClient.clear()
+describe("SidebarExplorer network states", () => {
+  beforeEach(() => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
   })
 
-  it("shows a spinner row labelled with the file name, counted toward the folded Networks count", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
-    const mutation = queryClient.getMutationCache().build(queryClient, {
-      mutationKey: NETWORK_IMPORT_KEY,
-      mutationFn: () => new Promise(() => {}),
-    })
-    void mutation.execute({ file: new File(["x"], "importing.nc"), projectId: "A" })
+  const grouped = [
+    network("networks/upload.record", "upload", { origin: "upload" }),
+    network("resources/networks/base_s.record", "base_s"),
+    network("results/networks/base_s_39.record", "base_s_39", { run_id: "r1" }),
+    network("results/networks/solved.record", "solved"),
+  ]
 
-    render(
-      <MemoryRouter initialEntries={["/projects/A"]}>
-        <QueryClientProvider client={queryClient}>
-          <SidebarExplorer expanded />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    )
+  const folderHeadings = () =>
+    [...document.querySelectorAll("div.font-mono")].map((el) => el.textContent)
 
-    await screen.findByText("Base case")
-    await waitFor(() => expect(screen.getAllByText("importing.nc").length).toBeGreaterThan(0))
-    const heading = screen.getByRole("button", { name: "Networks" })
-    // 1 resolved network + 1 pending import.
+  it("groups rows by folder, results/networks then resources/networks then networks, labelled by file name", async () => {
+    routeNetworks(grouped)
+    renderExplorer()
+
+    await screen.findByText("solved")
+    expect(folderHeadings()).toEqual(["results/networks", "resources/networks", "networks"])
+    const order = ["base_s_39", "solved", "base_s", "upload"]
+    expect(titlesInOrder(order)).toEqual(order)
+  })
+
+  it("puts an unknown folder after the known ones, alphabetically", async () => {
+    routeNetworks([
+      network("zeta/z.record", "z"),
+      network("alpha/a.record", "a"),
+      network("networks/u.record", "u"),
+      network("top.record", "top"),
+    ])
+    renderExplorer()
+
+    await screen.findByText("top")
+    expect(folderHeadings()).toEqual(["networks", "/", "alpha", "zeta"])
+  })
+
+  it("shows a converting entry as a disabled row with a spinner, counted in the heading", async () => {
+    routeNetworks([
+      network("n1", "Base case"),
+      network("networks/new.nc", "new", { state: "converting", version: null }),
+    ])
+    renderExplorer()
+
+    const heading = await screen.findByRole("button", { name: "Networks" })
+    await screen.findByText("Converting…")
     expect(heading.parentElement).toHaveTextContent("Networks2")
+    const converting = screen.getByTitle("networks/new.nc")
+    await userEvent.click(converting)
+    expect(groupsOf(useTabStore.getState()).flatMap((g) => g.entries)).toEqual([])
+  })
 
-    queryClient.getMutationCache().clear()
-    queryClient.clear()
+  it("shows a failed entry with its error, disabled and with no delete for a converted file", async () => {
+    routeNetworks([
+      network("results/networks/bad.nc", "bad", { state: "failed", error: "Not a PyPSA network", origin: "converted", version: null }),
+    ])
+    renderExplorer()
+
+    expect(await screen.findByText("Not a PyPSA network")).toBeInTheDocument()
+    const row = screen.getByTitle("Not a PyPSA network")
+    await userEvent.click(row)
+    expect(groupsOf(useTabStore.getState()).flatMap((g) => g.entries)).toEqual([])
+    expect(screen.queryByRole("button", { name: "Row actions" })).not.toBeInTheDocument()
+  })
+
+  it("offers delete only on uploads, raising the confirm with the project and path", async () => {
+    routeNetworks([
+      network("networks/up.record", "up", { origin: "upload" }),
+      network("results/networks/solved.record", "solved"),
+    ])
+    renderExplorer()
+
+    await screen.findByText("solved")
+    await within(screen.getByTitle("up")).findByRole("button", { name: "Row actions" })
+    expect(within(screen.getByTitle("solved")).queryByRole("button", { name: "Row actions" })).toBeNull()
+    await userEvent.click(within(screen.getByTitle("up")).getByRole("button", { name: "Row actions" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
+    expect(useDialogStore.getState().open).toEqual({
+      kind: "deleteNetwork",
+      projectId: "A",
+      path: "networks/up.record",
+      label: "up",
+    })
+  })
+
+  it("lets a failed upload be deleted", async () => {
+    routeNetworks([
+      network("networks/up.nc", "up", { state: "failed", error: "bad file", origin: "upload", version: null }),
+    ])
+    renderExplorer()
+
+    await screen.findByText("bad file")
+    await userEvent.click(await within(screen.getByTitle("bad file")).findByRole("button", { name: "Row actions" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
+    expect(useDialogStore.getState().open).toMatchObject({ kind: "deleteNetwork", path: "networks/up.nc" })
+  })
+
+  it("opens a ready row as a tab keyed by its record path", async () => {
+    routeNetworks([network("results/networks/solved.record", "solved")])
+    renderExplorer()
+
+    await userEvent.click(await screen.findByRole("button", { name: /solved/ }))
+    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual([
+      "network:results/networks/solved.record",
+    ])
+  })
+
+  it("says so when the listing cannot load", async () => {
+    fetchStub.route(NETWORKS, { detail: "boom" }, 500)
+    renderExplorer()
+
+    expect(await screen.findByText("Could not load networks.")).toBeInTheDocument()
   })
 })
 
@@ -529,13 +582,18 @@ describe("SidebarExplorer row menus", () => {
   }
 
   it("raises the network delete confirm from a network row's menu", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    routeNetworks([network("n1", "Base case", { origin: "upload" })])
     renderExplorer()
 
     await openRowMenu(/base case/i)
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
 
-    expect(useDialogStore.getState().open).toEqual({ kind: "deleteNetwork", id: "n1", label: "Base case" })
+    expect(useDialogStore.getState().open).toEqual({
+      kind: "deleteNetwork",
+      projectId: "A",
+      path: "n1",
+      label: "Base case",
+    })
   })
 
   it("raises the report delete confirm from a report row's menu", async () => {
@@ -570,7 +628,7 @@ describe("SidebarExplorer row menus", () => {
   })
 
   it("opens the same menu on right-click", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    routeNetworks([network("n1", "Base case", { origin: "upload" })])
     renderExplorer()
 
     const row = await screen.findByRole("button", { name: /base case/i })
@@ -582,11 +640,8 @@ describe("SidebarExplorer row menus", () => {
 
   it("gives a viewer no row actions", async () => {
     fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "viewer"))
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      networks: [network("n1", "Base case")],
-      reports: [report("rep1", "Findings")],
-    })
+    routeNetworks([network("n1", "Base case", { origin: "upload" })])
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, reports: [report("rep1", "Findings")] })
     renderWithRuns([runRow("r1", "config/a.yaml")])
 
     await screen.findByText("a.yaml")
@@ -595,7 +650,7 @@ describe("SidebarExplorer row menus", () => {
   })
 
   it("opens the menu without opening the row's tab", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [network("n1", "Base case")] })
+    routeNetworks([network("n1", "Base case", { origin: "upload" })])
     renderExplorer()
 
     await openRowMenu(/base case/i)
@@ -640,21 +695,21 @@ describe("SidebarExplorer runs across a project switch", () => {
 })
 
 describe("SidebarExplorer links", () => {
-  const linkNetwork = (id: string, name: string, source_run_id: string | null) => ({ ...network(id, name), source_run_id })
-  const linkReport = (id: string, name: string, network_ids: string[]) => ({ ...report(id, name), network_ids })
+  const linkNetwork = (path: string, name: string, run_id: string | null) => network(path, name, { run_id })
+  const linkReport = (id: string, name: string, network_paths: string[]) => ({ ...report(id, name), network_paths })
 
   /** Runs r1/r2; networks n1 (r1), n2 (r2), n3 (no run); report p1 uses n1+n2, p2 uses none. */
   function setup(opts: { tabs?: "network" | "none"; role?: "owner" | "editor" | "viewer" } = {}) {
+    routeNetworks([linkNetwork("n1", "Net one", "r1"), linkNetwork("n2", "Net two", "r2"), linkNetwork("n3", "Net three", null)])
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
-      networks: [linkNetwork("n1", "Net one", "r1"), linkNetwork("n2", "Net two", "r2"), linkNetwork("n3", "Net three", null)],
       reports: [linkReport("p1", "Rep one", ["n1", "n2"]), linkReport("p2", "Rep two", [])],
     })
     if (opts.tabs === "network") {
       useTabStore.setState({
         projects: {
           A: {
-            groups: [{ id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", networkId: "n1" }, state: {} }], activeKey: "network:n1" }],
+            groups: [{ id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: {} }], activeKey: "network:n1" }],
             focusedGroupId: "g1",
           },
         },
@@ -831,7 +886,7 @@ describe("SidebarExplorer links", () => {
       projects: {
         A: {
           groups: [
-            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", networkId: "n1" }, state: {} }], activeKey: "network:n1" },
+            { id: "g1", entries: [{ key: "network:n1", desc: { kind: "network", path: "n1" }, state: {} }], activeKey: "network:n1" },
             { id: "g2", entries: [], activeKey: null },
           ],
           focusedGroupId: "g2",
@@ -868,15 +923,11 @@ describe("SidebarExplorer links", () => {
 })
 
 describe("SidebarExplorer pins", () => {
-  const pinNetworks = [
-    { ...network("n1", "Net one"), source_run_id: null },
-    { ...network("n2", "Net two"), source_run_id: null },
-    { ...network("n3", "Net three"), source_run_id: null },
-  ]
+  const pinNetworks = [network("n1", "Net one"), network("n2", "Net two"), network("n3", "Net three")]
 
   beforeEach(() => {
     useWorkspaceLayout.setState({ pins: {} })
-    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: pinNetworks })
+    routeNetworks(pinNetworks)
   })
 
   const netTitles = () => titlesInOrder(["Net one", "Net two", "Net three"])
@@ -926,7 +977,7 @@ describe("SidebarExplorer pins", () => {
     await act(() => useWorkspaceLayout.persist.rehydrate())
     expect(netTitles()[0]).toBe("Net two")
 
-    fetchStub.route("/api/v1/projects/B/contents", { ...EMPTY_CONTENTS, networks: pinNetworks })
+    fetchStub.route("/api/v1/projects/B/networks", { data: pinNetworks })
     cleanup()
     renderExplorer("/projects/B")
     await screen.findByText("Net one")
@@ -957,10 +1008,7 @@ describe("SidebarExplorer pins", () => {
   })
 
   it("keeps a pinned run in links: hovering it fills its networks", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      networks: [{ ...network("n1", "Net one"), source_run_id: "r1" }, { ...network("n2", "Net two"), source_run_id: null }],
-    })
+    routeNetworks([network("n1", "Net one", { run_id: "r1" }), network("n2", "Net two")])
     useWorkspaceLayout.setState({ pins: { A: { run: ["r2"] } } })
     renderWithRuns([runRow("r1", "config/one.yaml"), runRow("r2", "config/two.yaml")])
     await screen.findByText("Net one")
@@ -985,39 +1033,53 @@ describe("SidebarExplorer pins", () => {
     expect(useWorkspaceLayout.getState().pins).toEqual({ A: { run: ["old"] } })
   })
 
-  it("separates an all-pinned network list from a pending import", async () => {
-    useWorkspaceLayout.setState({ pins: { A: { network: ["n1", "n2", "n3"] } } })
-    const mutation = queryClient.getMutationCache().build(queryClient, {
-      mutationKey: NETWORK_IMPORT_KEY,
-      mutationFn: () => new Promise(() => {}),
-    })
-    void mutation.execute({ file: new File(["x"], "importing.nc"), projectId: "A" })
-    render(
-      <MemoryRouter initialEntries={["/projects/A"]}>
-        <QueryClientProvider client={queryClient}>
-          <SidebarExplorer expanded />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    )
-    await screen.findByText("Net one")
-    await waitFor(() => expect(screen.getAllByText("importing.nc").length).toBeGreaterThan(0))
-    expect(screen.getAllByRole("separator")).toHaveLength(1)
-    queryClient.getMutationCache().clear()
-    queryClient.clear()
+  it("keeps a folder's heading on its first unpinned row when the first entry is pinned", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { network: ["results/networks/a.record"] } } })
+    routeNetworks([
+      network("results/networks/a.record", "a"),
+      network("results/networks/b.record", "b"),
+      network("networks/c.record", "c"),
+    ])
+    renderExplorer()
+    await screen.findByText("b")
+    expect([...document.querySelectorAll("div.font-mono")].map((el) => el.textContent)).toEqual([
+      "results/networks",
+      "networks",
+    ])
   })
 
-  it("keeps network and report pins while contents are loading", async () => {
+  it("keeps a pin on a network that goes converting", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { network: ["n2"] } } })
+    routeNetworks([network("n1", "Net one"), network("n2", "Net two", { state: "converting", version: null })])
+    renderExplorer()
+    await screen.findByText("Net one")
+    await new Promise((r) => setTimeout(r, 50))
+    expect(useWorkspaceLayout.getState().pins).toEqual({ A: { network: ["n2"] } })
+  })
+
+  it("separates an all-pinned network list from a converting row", async () => {
+    useWorkspaceLayout.setState({ pins: { A: { network: ["n1", "n2", "n3"] } } })
+    routeNetworks([...pinNetworks, network("networks/importing.nc", "importing", { state: "converting", version: null })])
+    renderExplorer()
+    await screen.findByText("Net one")
+    await screen.findByText("importing")
+    expect(screen.getAllByRole("separator")).toHaveLength(1)
+  })
+
+  it("keeps network and report pins while contents and listing are loading", async () => {
     useWorkspaceLayout.setState({ pins: { A: { network: ["n2"], report: ["p1"] } } })
     fetchStub.route("/api/v1/projects/A/contents", () => new Promise<never>(() => {}))
+    fetchStub.route(NETWORKS, () => new Promise<never>(() => {}))
     renderExplorer()
     await screen.findByText("Networks")
     await new Promise((r) => setTimeout(r, 50))
     expect(useWorkspaceLayout.getState().pins).toEqual({ A: { network: ["n2"], report: ["p1"] } })
   })
 
-  it("keeps network and report pins when contents fail to load", async () => {
+  it("keeps network and report pins when contents and listing fail to load", async () => {
     useWorkspaceLayout.setState({ pins: { A: { network: ["n2"], report: ["p1"] } } })
     fetchStub.route("/api/v1/projects/A/contents", { detail: "boom" }, 500)
+    fetchStub.route(NETWORKS, { detail: "boom" }, 500)
     renderExplorer()
     await screen.findByText("Networks")
     await new Promise((r) => setTimeout(r, 50))
@@ -1032,10 +1094,10 @@ describe("SidebarExplorer pins", () => {
   })
 
   it("keeps the row's link source when focus moves to its pin button", async () => {
+    routeNetworks([network("n1", "Net one"), network("n2", "Net two")])
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
-      networks: [{ ...network("n1", "Net one"), source_run_id: null }, { ...network("n2", "Net two"), source_run_id: null }],
-      reports: [{ ...report("p1", "Rep one"), network_ids: ["n1"] }],
+      reports: [{ ...report("p1", "Rep one"), network_paths: ["n1"] }],
     })
     renderExplorer()
     await screen.findByText("Net one")

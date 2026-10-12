@@ -76,6 +76,8 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   1. `projects | map`
   2. `charts`
   3. `runs | networks | statistics`
+- Ignored imports:
+  - `pypsa_app.backend.tasks.run_flow -> pypsa_app.backend.services.networks.store`
 
 ## src/pypsa_app
 
@@ -118,9 +120,8 @@ PyPSA App
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
 - `charts.py`: Charts: stored recipe calls over a project's networks, rendered on read.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
-- `network_ingest.py`: Network import routes (upload, from-url).
-- `networks.py`: Network routes.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
+- `project_networks.py`: A project's networks: the listing, and every read keyed by record path.
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
@@ -131,13 +132,12 @@ PyPSA App
 
 ### src/pypsa_app/backend/api/routes/admin
 
-Admin routes (users, networks, projects, runs, backends, cache).
+Admin routes (users, projects, runs, backends, cache).
 
 - `backends.py`: Admin compute-backend management.
 - `cache.py`: Admin routes for inspecting and clearing the Redis cache.
 - `feedback.py`: Admin feedback listing: every rating and report, across every user.
 - `meta.py`: Admin meta endpoints (permission catalogue).
-- `networks.py`: Admin network management routes (bypasses project-membership rules).
 - `projects.py`: Admin project listing (bypasses project-membership rules).
 - `runs.py`: Admin run management routes (bypasses project-membership rules).
 - `sessions.py`: Admin assistant-session management routes, bypassing session privacy.
@@ -161,7 +161,7 @@ Endpoints the agent service calls with a scoped credential.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
 - `figures.py`: Agent figure storage: session-scoped `.png`/`.svg` uploads.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
-- `networks.py`: Agent network listing and ad hoc SQL query.
+- `networks.py`: Agent ad hoc SQL query over a network record.
 - `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
 - `statistics.py`: Agent statistics over a scoped credential, same table as the public route.
@@ -350,22 +350,18 @@ The map lens: what is lens-specific and nothing shared.
 
 Network import, loading, promotion and the read-only query door.
 
-- `importer.py`: Converting a source file into a record and filing the row for it.
-- `info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
-- `load.py`: Loading a `pypsa.Network` back out of a record.
-- `promote.py`: Promoting a produced workdir network file, shared by both promote routes.
-- `queries.py`: Listing, filtering, and deleting network rows.
+- `export.py`: Exporting a network record back to a netCDF file on demand.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
-- `uploads.py`: Temp paths for an incoming network file before it is imported.
+- `store.py`: A project's networks, as the records its workdir holds.
 
 ### src/pypsa_app/backend/services/projects
 
 Project lifecycle: creation, membership, registry, git and workflow.
 
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
-- `file_registration.py`: Registering a network file that already lives on the user's own disk.
 - `git.py`: Read-only git access to a project's workflow clone.
 - `members.py`: Project-membership service: add, promote/demote, remove and search members.
+- `open_file.py`: Opening one network file from the user's own disk as a new project.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
@@ -433,6 +429,7 @@ Record-backed statistics shared by the chart recipes and the map lens.
 
 Background flows, their serving layer, and dispatch helpers.
 
+- `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
 - `dispatch.py`: Submitting background flows and answering status polls.
 - `flows.py`: Prefect flows for long-running PyPSA operations
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating.
@@ -462,7 +459,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 
 - `artifact_tools.py`: Tools over the artifact back-channel: specs.yaml, bundle.yaml.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
-- `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
+- `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
 - `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
 - `chart_tools.py`: Chart tools: recipe discovery and chart creation over the app's back channel. A chart is a stored recipe call the app renders live, so neither tool needs an exec config, only a project.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.

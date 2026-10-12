@@ -43,8 +43,8 @@ import { projectPath, runPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
-  /** Set when the focused workspace tab is a network. */
-  networkId?: string
+  /** Set to the record path when the focused workspace tab is a network. */
+  networkPath?: string
   /** Runs are enabled on this deployment. */
   runsEnabled?: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
@@ -53,7 +53,7 @@ export interface CommandCtx {
   inWorkspace?: boolean
   /** True in local mode, gates commands that need a real filesystem (e.g. Import project). */
   isLocal?: boolean
-  /** False, or no active project, opens Import network with no project so the dialog creates one instead of naming one the caller can't write to. */
+  /** False, or no active project, opens Upload network with no project so the dialog creates one instead of naming one the caller can't write to. */
   canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
@@ -97,7 +97,7 @@ const inWorkspace = (ctx: CommandCtx) => !!ctx.inWorkspace
 export const commands: Command[] = [
   {
     id: "create.network",
-    label: "Import network",
+    label: "Upload network",
     group: "Create",
     icon: Plus,
     run: (c) => {
@@ -158,7 +158,7 @@ export const commands: Command[] = [
     group: "View",
     icon: MapIcon,
     // Nothing to draw a map of outside a focused network tab.
-    enabled: (c) => !!c.networkId,
+    enabled: (c) => !!c.networkPath,
     run: () => setFocusedTabState({ section: "map" }),
   },
   {
@@ -166,7 +166,7 @@ export const commands: Command[] = [
     label: "View: Tables",
     group: "View",
     icon: Table,
-    enabled: (c) => !!c.networkId,
+    enabled: (c) => !!c.networkPath,
     run: () => setFocusedTabState({ section: "tables" }),
   },
   {
@@ -293,14 +293,20 @@ export const commands: Command[] = [
   },
 ]
 
-export function networkCommands(networks: { id: string; name?: string | null }[], projectId: string): Command[] {
-  return networks.map((n) => ({
-    id: `network.${n.id}`,
-    label: n.name ?? n.id,
-    group: "Open network",
-    icon: Network,
-    run: (c) => c.navigate(projectPath(projectId, { kind: "network", networkId: n.id })),
-  }))
+/** Only ready networks open; a converting or failed one has no record to show. */
+export function networkCommands(
+  networks: { path: string; name: string; state: string }[],
+  projectId: string,
+): Command[] {
+  return networks
+    .filter((n) => n.state === "ready")
+    .map((n) => ({
+      id: `network.${n.path}`,
+      label: n.name,
+      group: "Open network",
+      icon: Network,
+      run: (c) => c.navigate(projectPath(projectId, { kind: "network", path: n.path })),
+    }))
 }
 
 export function reportCommands(reports: { id: string; name: string }[], projectId: string): Command[] {

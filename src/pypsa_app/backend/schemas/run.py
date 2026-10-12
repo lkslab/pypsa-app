@@ -16,17 +16,6 @@ from pypsa_app.backend.settings import settings
 RunKind = Literal["study", "bundle"]
 
 
-class RunNetworkSummary(BaseModel):
-    """Lightweight summary of a network imported by a run."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    name: str | None = None
-    filename: str
-    source_path: str | None = None
-
-
 class RunCreate(BaseModel):
     """POST /runs request body."""
 
@@ -195,7 +184,6 @@ class RunResponse(RunSummary):
     pull: list[str] | None = None
     keep: list[str] = []
     callback_url: str | None = None
-    networks: list[RunNetworkSummary] = []
     # The workflow-level failure message, null unless the run's `error` event fired.
     error: str | None = None
     # The run's earliest failed job, null for a run with no FAILED job row.

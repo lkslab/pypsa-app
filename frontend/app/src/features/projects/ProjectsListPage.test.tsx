@@ -36,7 +36,6 @@ const project = {
 }
 
 const contents = {
-  networks: [{ id: "n1", name: "base.nc", source_run_id: null }],
   runs: [
     { id: "r1", workflow: "pypsa-eur", status: "COMPLETED" as const, created_at: "2026-01-01T00:00:00Z" },
   ],
@@ -46,7 +45,7 @@ const contents = {
       name: "Summary",
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
-      network_ids: [],
+      network_paths: [],
     },
   ],
   sessions: [{ id: "s1", name: "Chat about costs" }],
@@ -78,6 +77,9 @@ const setup = ({
   })
   http.route(`/api/v1/projects/${PROJECT_ID}`, project)
   http.route(`/api/v1/projects/${PROJECT_ID}/contents`, contents)
+  http.route(`/api/v1/projects/${PROJECT_ID}/networks`, {
+    data: [{ path: "networks/base.record", name: "base.nc", state: "ready", origin: "upload", version: "v1" }],
+  })
 
   const Wrapper = wrapper(testQueryClient(), ["/projects"])
   render(

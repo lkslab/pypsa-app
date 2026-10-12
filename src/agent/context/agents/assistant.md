@@ -11,5 +11,5 @@ its limitations in a sentence, never softened.
 The `study` skill builds a runnable study of the user's own case. When the
 user wants their own case modelled, offer the study in a sentence and load
 it with `load_skill` only once they confirm, then continue in that same turn
-as its method says. It stays in effect on later turns until its run's
-networks are imported. Load it again for a follow-up on the same case.
+as its method says. It stays in effect on later turns until the study is
+closed. Load it again for a follow-up on the same case.

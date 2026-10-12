@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -19,10 +20,7 @@ from pypsa_app.backend.services.charts.registry import (
 from pypsa_app.backend.services.charts.render import render_cached
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import default_title
-from pypsa_app.backend.services.networks.queries import (
-    get_project_networks,
-    readable_record_path,
-)
+from pypsa_app.backend.services.networks.store import require_network
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -66,25 +64,28 @@ def create_chart(
 ) -> CreatedChart:
     """Validate and store a recipe call on the project's networks.
 
-    Refuses an unknown recipe, invalid params, a foreign network (404), more
-    networks than the recipe's `max_networks` (422), a duplicate network (422),
-    and a network with no record (404). A `lint` recipe renders once through
-    the cache and its result is returned as `ChartLint`; a render failure
-    refuses the create with that error's detail. Other recipes store without
-    rendering.
+    `network_ids` are record paths in the project's workdir. Refuses an unknown
+    recipe, invalid params, more networks than the recipe's `max_networks`
+    (422), a duplicate network (422), and a path that is no record (404). A
+    `lint` recipe renders once through the cache and its result is returned as
+    `ChartLint`; a render failure refuses the create with that error's detail.
+    Other recipes store without rendering.
     """
     chosen = get_recipe(recipe)
     validated = validate_params(recipe, params)
     stored = validated.model_dump(mode="json", exclude_unset=True)
 
     check_network_count(chosen, network_ids)
-    networks = get_project_networks(db, project.id, network_ids)
-    canonical = [str(n.id) for n in networks]
-    if len(set(canonical)) != len(canonical):
-        dup = next(i for i in canonical if canonical.count(i) > 1)
+    canonical = [PurePosixPath(path).as_posix() for path in network_ids]
+    records = [require_network(project, path) for path in canonical]
+    if len(set(records)) != len(records):
+        dup = next(
+            path
+            for path, record in zip(canonical, records, strict=True)
+            if records.count(record) > 1
+        )
         msg = f"duplicate network {dup} in the chart's networks"
         raise ChartRenderError(msg)
-    records = [readable_record_path(n) for n in networks]
     lint: ChartLint | None = None
     if chosen.lint:
         spec = render_cached(recipe, stored, records, canonical)

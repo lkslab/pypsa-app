@@ -41,7 +41,6 @@ from pypsa_app.backend.schemas.run import (
     RunJobFailure,
     RunListMeta,
     RunListResponse,
-    RunNetworkSummary,
     RunResponse,
     RunSummary,
 )
@@ -62,8 +61,8 @@ def _resolved_role(access: Access) -> ProjectRole:
 def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
     """The fields ``RunSummary`` (and, extended, ``RunResponse``) serializes.
 
-    Reads only eager-loaded columns and relationships, never ``run.networks``
-    or ``run.jobs``, which would add a query per listed run.
+    Reads only eager-loaded columns and relationships, never ``run.jobs``,
+    which would add a query per listed run.
     """
     return {
         "id": run.id,
@@ -89,7 +88,7 @@ def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
 
 
 def run_summary(run: Run, access: Access, *, monitored: bool = False) -> RunSummary:
-    """A run's list-row response. Never touches ``run.networks``/``run.jobs``,
+    """A run's list-row response. Never touches ``run.jobs``,
     so listing a run with many job rows costs no more than one without."""
     return RunSummary(
         **_run_summary_fields(run, _resolved_role(access)), monitored=monitored
@@ -98,8 +97,8 @@ def run_summary(run: Run, access: Access, *, monitored: bool = False) -> RunSumm
 
 def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunResponse:
     """A run's full detail response, stamped with the access it was resolved
-    under. Unlike ``run_summary``, reads ``run.networks`` and ``record.failed_job_of``,
-    each an extra query, affordable for a single row but never called from the
+    under. Unlike ``run_summary``, reads ``record.failed_job_of``,
+    an extra query, affordable for a single row but never called from the
     list path."""
     role = _resolved_role(access)
     failed_job = record.failed_job_of(run)
@@ -110,7 +109,6 @@ def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunRes
         pull=run.pull,
         keep=run.keep or [],
         callback_url=run.callback_url,
-        networks=[RunNetworkSummary.model_validate(n) for n in run.networks],
         error=run.error,
         failed_job=(
             RunJobFailure.model_validate(failed_job) if failed_job is not None else None

@@ -15,8 +15,7 @@ import { Dropzone } from "@/components/ui/dropzone"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
-import type { NetworkResponse } from "@/lib/api/client"
-import { useCreateProject, useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { useCreateProject, useUploadNetwork } from "@/lib/api/queries"
 import { stemOf } from "@/lib/stem"
 import { useAuth } from "@/stores/auth"
 
@@ -65,11 +64,11 @@ export function UploadNetworkDialog({
   const navigate = useNavigate()
   const [url, setUrl] = useState("")
   const [file, setFile] = useState<File | null>(initialFile ?? null)
-  const importNetwork = useImportNetwork()
+  const importNetwork = useUploadNetwork()
   const createProject = useCreateProject()
 
   /**
-   * An import runs for minutes, so the dialog gets out of the way at once. The
+   * An upload runs for minutes, so the dialog gets out of the way at once. The
    * mutation's own callbacks report the outcome, so nothing is lost by
    * unmounting here. Without a `projectId`, a project is created first (the
    * one await in an otherwise fire-and-forget flow) and navigated to, since
@@ -104,39 +103,34 @@ export function UploadNetworkDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="md">
         <DialogHeader>
-          <DialogTitle>Import network</DialogTitle>
+          <DialogTitle>Upload network</DialogTitle>
           {isLocal && (
             <DialogDescription>
-              Import a network from a URL. For a file on this machine use Open from disk.
+              Uploading copies the file into the project. To work on a file in place use Open from disk.
             </DialogDescription>
           )}
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          {!isLocal && (
-            <>
-              <Field>
-                <Dropzone
-                  accept=".nc, .h5, .xlsx"
-                  onFiles={(files) => {
-                    setFile(files[0] ?? null)
-                    setUrl("")
-                  }}
-                />
-                {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
-              </Field>
-              <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                <Separator className="flex-1" />
-                or
-                <Separator className="flex-1" />
-              </div>
-            </>
-          )}
+          <Field>
+            <Dropzone
+              accept=".nc, .h5, .xlsx"
+              onFiles={(files) => {
+                setFile(files[0] ?? null)
+                setUrl("")
+              }}
+            />
+            {file && <FieldDescription>Selected {file.name}.</FieldDescription>}
+          </Field>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <Separator className="flex-1" />
+            or
+            <Separator className="flex-1" />
+          </div>
           <Field>
             <FieldLabel htmlFor="nc-url">URL to network file</FieldLabel>
             <Input
               id="nc-url"
               type="url"
-              autoFocus={isLocal}
               placeholder="https://example.org/network.nc"
               value={url}
               onChange={(e) => {
@@ -147,7 +141,7 @@ export function UploadNetworkDialog({
           </Field>
           {/* Local mode has no sharing to speak of. */}
           {!isLocal && (
-            <p className="text-xs text-muted-foreground">Imported networks are private until you share them.</p>
+            <p className="text-xs text-muted-foreground">Uploaded networks are private until you share them.</p>
           )}
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
@@ -155,58 +149,7 @@ export function UploadNetworkDialog({
                 no-op, which reads as a broken button. */}
             <Button type="submit" className="min-w-24" disabled={!source || createProject.isPending}>
               {createProject.isPending && <Loader2 className="size-4 animate-spin" />}
-              Import network
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-export function RenameNetworkDialog({
-  network,
-  open,
-  onOpenChange,
-}: DialogProps & { network: NetworkResponse }) {
-  const [name, setName] = useState(network.name ?? "")
-  const update = useUpdateNetwork()
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Rename network</DialogTitle>
-        </DialogHeader>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            // The mutation owns the toast, so renaming from anywhere says the same thing.
-            update.mutate(
-              { id: network.id, name: name || null },
-              { onSuccess: () => onOpenChange(false) },
-            )
-          }}
-          className="flex flex-col gap-4"
-        >
-          <Field>
-            <FieldLabel htmlFor="net-name">Name</FieldLabel>
-            <Input
-              id="net-name"
-              autoFocus
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={network.filename}
-            />
-            <FieldDescription>Leave blank to show the filename, {network.filename}.</FieldDescription>
-          </Field>
-          <DialogFooter>
-            <DialogClose render={<Button variant="outline" className="min-w-24" />}>
-              Cancel
-            </DialogClose>
-            <Button type="submit" className="min-w-24" disabled={update.isPending}>
-              {update.isPending && <Loader2 className="size-4 animate-spin" />}
-              Save
+              Upload network
             </Button>
           </DialogFooter>
         </form>

@@ -334,7 +334,7 @@ def test_expensive_route_enforces_the_configured_tier(
 ) -> None:
     """The statistics route answers 429 once settings.ratelimit_expensive is spent.
 
-    Requests under the limit are 404s because the network id is invented, which
+    Requests under the limit are 404s because the project id is invented, which
     proves the limiter ran before the handler body did.
     """
     limit = 3
@@ -346,7 +346,11 @@ def test_expensive_route_enforces_the_configured_tier(
         settings_module.settings, storage=MemoryStorage()
     )
 
-    body = {"metric": "optimal_capacity", "networks": [str(uuid.uuid4())]}
+    body = {
+        "metric": "optimal_capacity",
+        "project_id": str(uuid.uuid4()),
+        "networks": ["networks/x.record"],
+    }
     client = TestClient(app)
     responses = [client.post("/statistics", json=body) for _ in range(limit + 1)]
 

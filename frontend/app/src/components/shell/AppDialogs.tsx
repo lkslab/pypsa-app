@@ -13,9 +13,6 @@ import { useDialogStore } from "@/stores/dialogs"
 const UploadNetworkDialog = lazy(() =>
   import("@/features/networks/dialogs").then((m) => ({ default: m.UploadNetworkDialog })),
 )
-const RenameNetworkDialog = lazy(() =>
-  import("@/features/networks/dialogs").then((m) => ({ default: m.RenameNetworkDialog })),
-)
 const DeleteNetworkConfirm = lazy(() =>
   import("@/features/networks/confirms").then((m) => ({ default: m.DeleteNetworkConfirm })),
 )
@@ -80,9 +77,6 @@ export function AppDialogs() {
           initialFile={open.file}
           projectId={open.projectId}
         />
-      )}
-      {open?.kind === "renameNetwork" && (
-        <RenameNetworkDialog network={open.network} open onOpenChange={onOpenChange} />
       )}
       {open?.kind === "deleteNetwork" && (
         <DeleteNetworkConfirm request={open} onOpenChange={onOpenChange} />

@@ -21,7 +21,7 @@ import {
   type ProjectUpdate,
   type UserPublicResponse,
 } from "../client"
-import { invalidateNetworkLists, invalidateProjectLists, invalidateRunLists, keys } from "./keys"
+import { invalidateProjectLists, invalidateRunLists, keys } from "./keys"
 import { showApiError, type FilterAst } from "./shared"
 
 export interface ProjectListParams {
@@ -128,31 +128,6 @@ export function useWorkdirDir(projectId: string | undefined, path: string, live 
 }
 
 /**
- * Promote a produced workdir file into a project-owned network. The new network
- * joins the lists and the project contents, both on screen already, so there is
- * nothing left for a toast to say.
- */
-export function usePromoteNetwork(projectId: string) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (body: { path: string; run_id?: string }) =>
-      unwrap(
-        await api.POST("/api/v1/projects/{project_id}/promote", {
-          params: { path: { project_id: projectId } },
-          body,
-        }),
-      ),
-    onSuccess: () => {
-      invalidateNetworkLists(qc)
-      qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
-      // The promoted .nc lands under networks/, so the tree it came from is now stale.
-      qc.invalidateQueries({ queryKey: keys.projectWorkdirRoot(projectId) })
-    },
-    onError: showApiError,
-  })
-}
-
-/**
  * Clone a workflow into a project's empty workdir. `workflow` is a git URL,
  * callers never send the agent's default (`null`). Invalidates the workflow
  * status so the queued clone (`cloning`) shows right away, and also
@@ -228,6 +203,26 @@ export function useRegisterProject() {
   })
 }
 
+/**
+ * Opens a network file on this machine as a new project holding its converted
+ * record, local mode only. The route is synchronous and writes nothing next to
+ * the source, so this resolves with the project straight away.
+ */
+export function useOpenNetworkFile() {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: async (path: string) => unwrap(await api.POST("/api/v1/projects/open-file", { body: { path } })),
+    onSuccess: (project) => {
+      invalidateProjectLists(qc)
+      toast.success("Network opened as a project", {
+        action: { label: "Open project", onClick: () => navigate(`/projects/${project.id}`) },
+      })
+    },
+    onError: showApiError,
+  })
+}
+
 export function useUpdateProject(id: string) {
   const qc = useQueryClient()
   return useMutation({
@@ -238,7 +233,6 @@ export function useUpdateProject(id: string) {
       invalidateProjectLists(qc)
       // instance_visible reaches every object in the project, so every list
       // holding one is stale too.
-      invalidateNetworkLists(qc)
       invalidateRunLists(qc)
       qc.invalidateQueries({ queryKey: keys.reports() })
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
@@ -262,13 +256,13 @@ export function useDeleteProject() {
       // The server knows whether this was a delete or an unregister, so the message comes from it.
       toast.success(data.message)
       const contents = qc.getQueryData<ProjectContentsResponse>(keys.projectContents(id))
-      for (const n of contents?.networks ?? []) closeDeletedTab({ kind: "network", networkId: n.id })
       for (const r of contents?.reports ?? []) closeDeletedTab({ kind: "report", reportId: r.id })
       // The workspace itself is gone, blob and all.
       removeProjectTabs(id)
       qc.removeQueries({ queryKey: keys.project(id) })
+      qc.removeQueries({ queryKey: keys.projectNetworks(id) })
+      qc.removeQueries({ queryKey: keys.projectNetworkData(id) })
       invalidateProjectLists(qc)
-      invalidateNetworkLists(qc)
       invalidateRunLists(qc)
       qc.invalidateQueries({ queryKey: keys.reports() })
       qc.invalidateQueries({ queryKey: keys.agentSessions() })

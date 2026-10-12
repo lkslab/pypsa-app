@@ -64,12 +64,12 @@ async def create_chart(
 ) -> dict[str, Any]:
     """Store a chart from a recipe over one or more networks.
 
-    `networks` are network ids in the order the chart draws them. A refusal
-    names the field or rule to change; fix params and call again. The result
-    carries `directive` (the `::chart{id="..."}` line to paste into a
-    finding or a message), `title`, and `lint` when present: the encoding
-    the chart resolved to (x, series, series_count, points, unit) plus
-    notes about anything collapsed. Read it to check the chart says what you
-    intend before you quote it.
+    `networks` are record paths from list_networks, in the order the chart
+    draws them. A refusal names the field or rule to change; fix params and
+    call again. The result carries `directive` (the `::chart{id="..."}` line
+    to paste into a finding or a message), `title`, and `lint` when present:
+    the encoding the chart resolved to (x, series, series_count, points,
+    unit) plus notes about anything collapsed. Read it to check the chart
+    says what you intend before you quote it.
     """
     return await create_chart_impl(ctx.deps, recipe, networks, params)

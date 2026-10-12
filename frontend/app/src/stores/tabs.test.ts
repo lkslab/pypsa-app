@@ -53,12 +53,21 @@ describe("tabPath / resolveTab round trip", () => {
     expect(resolveTab("/projects/p1/files/x")).toBeNull()
   })
 
+  it("network with a nested record path round-trips through a splat route", () => {
+    const e = entry({ kind: "network", path: "results/networks/base s_39.record" })
+    expect(e.key).toBe("network:results/networks/base s_39.record")
+    expect(tabPath("p1", e)).toBe("/projects/p1/networks/results/networks/base%20s_39.record")
+    const r = roundTrip(e)
+    expect(r.projectId).toBe("p1")
+    expect(r.desc).toEqual({ kind: "network", path: "results/networks/base s_39.record" })
+  })
+
   it("network keeps component and row", () => {
-    const e = entry({ kind: "network", networkId: "n1" }, { component: "Generator", row: "coal 1" })
+    const e = entry({ kind: "network", path: "n1" }, { component: "Generator", row: "coal 1" })
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?component=Generator&row=coal+1")
     const r = roundTrip(e)
     expect(r.projectId).toBe("p1")
-    expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r.desc).toEqual({ kind: "network", path: "n1" })
     expect(r.addressable).toEqual({
       component: "Generator",
       row: "coal 1",
@@ -79,7 +88,7 @@ describe("tabPath / resolveTab round trip", () => {
   })
 
   it("network defaults to nothing selected", () => {
-    const r = roundTrip(entry({ kind: "network", networkId: "n1" }))
+    const r = roundTrip(entry({ kind: "network", path: "n1" }))
     expect(r.addressable).toEqual({
       component: null,
       row: null,
@@ -97,14 +106,14 @@ describe("tabPath / resolveTab round trip", () => {
       scale: null,
       t: null,
     })
-    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }))).toBe("/projects/p1/networks/n1")
+    expect(tabPath("p1", entry({ kind: "network", path: "n1" }))).toBe("/projects/p1/networks/n1")
   })
 
   it("network keeps section and carrier", () => {
-    const e = entry({ kind: "network", networkId: "n1" }, { section: "tables", carrier: "H2" })
+    const e = entry({ kind: "network", path: "n1" }, { section: "tables", carrier: "H2" })
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?section=tables&carrier=H2")
     const r = roundTrip(e)
-    expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r.desc).toEqual({ kind: "network", path: "n1" })
     expect(r.addressable).toEqual({
       component: null,
       row: null,
@@ -125,10 +134,10 @@ describe("tabPath / resolveTab round trip", () => {
   })
 
   it("network omits the default map view", () => {
-    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { section: "map" }))).toBe(
+    expect(tabPath("p1", entry({ kind: "network", path: "n1" }, { section: "map" }))).toBe(
       "/projects/p1/networks/n1",
     )
-    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { section: "map", carrier: "H2" }))).toBe(
+    expect(tabPath("p1", entry({ kind: "network", path: "n1" }, { section: "map", carrier: "H2" }))).toBe(
       "/projects/p1/networks/n1?carrier=H2",
     )
   })
@@ -141,11 +150,11 @@ describe("tabPath / resolveTab round trip", () => {
       branchcolor: "a:Line.carrier",
       flow: "s:p0",
     }
-    const e = entry({ kind: "network", networkId: "n1" }, { ...channels, scale: "2" })
+    const e = entry({ kind: "network", path: "n1" }, { ...channels, scale: "2" })
     const expectedParams = new URLSearchParams({ ...channels, scale: "2" })
     expect(tabPath("p1", e)).toBe(`/projects/p1/networks/n1?${expectedParams.toString()}`)
     const r = roundTrip(e)
-    expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r.desc).toEqual({ kind: "network", path: "n1" })
     expect(r.addressable).toEqual({
       component: null,
       row: null,
@@ -162,24 +171,24 @@ describe("tabPath / resolveTab round trip", () => {
   })
 
   it("network keeps the colormap params", () => {
-    const e = entry({ kind: "network", networkId: "n1" }, { buscmap: "magma", branchcmap: "plasma" })
+    const e = entry({ kind: "network", path: "n1" }, { buscmap: "magma", branchcmap: "plasma" })
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?buscmap=magma&branchcmap=plasma")
     const r = roundTrip(e)
-    expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r.desc).toEqual({ kind: "network", path: "n1" })
     expect(r.addressable.buscmap).toBe("magma")
     expect(r.addressable.branchcmap).toBe("plasma")
   })
 
   it("network omits the channel params, pie, split and scale at their defaults", () => {
     const e = entry(
-      { kind: "network", networkId: "n1" },
+      { kind: "network", path: "n1" },
       { size: "", buscolor: "", width: "", branchcolor: "", flow: "", pie: "1", split: "0", scale: "1" },
     )
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1")
   })
 
   it("pie=0 and split=1 round trip", () => {
-    const e = entry({ kind: "network", networkId: "n1" }, { pie: "0", split: "1" })
+    const e = entry({ kind: "network", path: "n1" }, { pie: "0", split: "1" })
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?pie=0&split=1")
     const r = roundTrip(e)
     expect(r.addressable.pie).toBe("0")
@@ -198,20 +207,20 @@ describe("tabPath / resolveTab round trip", () => {
 
   it("network keeps t and omits it when empty", () => {
     const e = entry(
-      { kind: "network", networkId: "n1" },
+      { kind: "network", path: "n1" },
       { t: "2024-01-01T00:00:00Z/2024-01-02T00:00:00Z" },
     )
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?t=2024-01-01T00%3A00%3A00Z%2F2024-01-02T00%3A00%3A00Z")
     const r = roundTrip(e)
-    expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r.desc).toEqual({ kind: "network", path: "n1" })
     expect(r.addressable.t).toBe("2024-01-01T00:00:00Z/2024-01-02T00:00:00Z")
 
-    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { t: "" }))).toBe("/projects/p1/networks/n1")
-    expect(roundTrip(entry({ kind: "network", networkId: "n1" })).addressable.t).toBeFalsy()
+    expect(tabPath("p1", entry({ kind: "network", path: "n1" }, { t: "" }))).toBe("/projects/p1/networks/n1")
+    expect(roundTrip(entry({ kind: "network", path: "n1" })).addressable.t).toBeFalsy()
   })
 
   it("carries the project id through", () => {
-    const r = roundTrip(entry({ kind: "network", networkId: "n1" }), "other-project")
+    const r = roundTrip(entry({ kind: "network", path: "n1" }), "other-project")
     expect(r.projectId).toBe("other-project")
   })
 })
@@ -242,7 +251,7 @@ describe("resolveTab", () => {
   it("resolves an old ?view= link to section, with no view key, and re-serializes to ?section=", () => {
     const r = resolveTab("/projects/p1/networks/n1", "?view=tables")
     expect(r).not.toBeNull()
-    expect(r!.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r!.desc).toEqual({ kind: "network", path: "n1" })
     expect(r!.addressable).toEqual({
       component: null,
       row: null,
@@ -273,7 +282,7 @@ describe("section and carrier history semantics", () => {
     useTabStore.setState({
       projects: {
         p1: {
-          groups: [{ id: "g1", entries: [entry({ kind: "network", networkId: "n0" })], activeKey: "network:n0" }],
+          groups: [{ id: "g1", entries: [entry({ kind: "network", path: "n0" })], activeKey: "network:n0" }],
           focusedGroupId: "g1",
         },
       },
@@ -336,7 +345,7 @@ describe("section and carrier history semantics", () => {
 describe("mergePersistedGroups", () => {
   it("repairs an entry with no state rather than dropping the tab", () => {
     const { groups } = mergePersistedGroups({
-      groups: [{ id: "g1", entries: [{ key: "network:abc", desc: { kind: "network", networkId: "abc" } }], activeKey: "network:abc" }],
+      groups: [{ id: "g1", entries: [{ key: "network:abc", desc: { kind: "network", path: "abc" } }], activeKey: "network:abc" }],
       focusedGroupId: "g1",
     })
     expect(groups[0].entries).toHaveLength(1)
@@ -350,7 +359,7 @@ describe("mergePersistedGroups", () => {
       groups: [
         {
           id: "g1",
-          entries: [{ key: "runs", desc: { kind: "runs" }, state: {} }, entry({ kind: "network", networkId: "n1" })],
+          entries: [{ key: "runs", desc: { kind: "runs" }, state: {} }, entry({ kind: "network", path: "n1" })],
           activeKey: "runs",
         },
       ],
@@ -385,7 +394,7 @@ describe("mergePersistedGroups", () => {
       groups: [
         {
           id: "g1",
-          entries: [entry({ kind: "network", networkId: "n1" }, { view: "tables" })],
+          entries: [entry({ kind: "network", path: "n1" }, { view: "tables" })],
           activeKey: "network:n1",
         },
       ],
@@ -399,7 +408,7 @@ describe("mergePersistedGroups", () => {
       groups: [
         {
           id: "g1",
-          entries: [entry({ kind: "network", networkId: "n1" }, { view: "tables", section: "map" })],
+          entries: [entry({ kind: "network", path: "n1" }, { view: "tables", section: "map" })],
           activeKey: "network:n1",
         },
       ],
@@ -428,12 +437,45 @@ describe("rehydration", () => {
     expect(stored).not.toHaveProperty("activeProjectId")
   })
 
+  it("drops network tabs persisted before they were keyed by path, keeping the rest", () => {
+    const options = useTabStore.persist.getOptions()
+    expect(options.version).toBe(1)
+    const legacy = {
+      projects: {
+        p1: {
+          groups: [
+            {
+              id: "g1",
+              entries: [
+                { key: "network:3f2a", desc: { kind: "network", networkId: "3f2a" }, state: {} },
+                entry({ kind: "report", reportId: "r1" }),
+              ],
+              activeKey: "network:3f2a",
+            },
+          ],
+          focusedGroupId: "g1",
+        },
+      },
+    }
+    const migrated = options.migrate!(legacy, 0)
+    const merged = options.merge!(migrated, useTabStore.getInitialState()) as ReturnType<
+      typeof useTabStore.getState
+    >
+    expect(merged.projects.p1.groups[0].entries.map((e) => e.key)).toEqual(["report:r1"])
+    expect(merged.projects.p1.groups[0].activeKey).toBe("report:r1")
+  })
+
+  it("leaves a current-version payload untouched", () => {
+    const current = { projects: {} }
+    expect(useTabStore.persist.getOptions().migrate!(current, 1)).toBe(current)
+  })
+
   it("repairs each project's slice on its own", () => {
     const merged = merge({
       projects: {
         p1: { groups: [], focusedGroupId: "g9" },
         p2: {
-          groups: [{ id: "g1", entries: [entry({ kind: "network", networkId: "n1" })], activeKey: "gone" }],
+          groups: [{ id: "g1", entries: [entry({ kind: "network", path: "n1" })], activeKey: "gone" }],
           focusedGroupId: "g9",
         },
       },
@@ -455,7 +497,7 @@ describe("the tab store", () => {
     useTabStore.setState({
       projects: {
         p1: {
-          groups: [{ id: "g1", entries: [entry({ kind: "network", networkId: "n0" })], activeKey: "network:n0" }],
+          groups: [{ id: "g1", entries: [entry({ kind: "network", path: "n0" })], activeKey: "network:n0" }],
           focusedGroupId: "g1",
         },
       },
@@ -478,14 +520,14 @@ describe("the tab store", () => {
   })
 
   it("appends and activates on open", () => {
-    store().open({ kind: "network", networkId: "n1" })
+    store().open({ kind: "network", path: "n1" })
     expect(keys()).toEqual(["network:n0", "network:n1"])
     expect(group().activeKey).toBe("network:n1")
   })
 
   it("re-activates an existing tab instead of duplicating it", () => {
-    store().open({ kind: "network", networkId: "n1" })
-    store().open({ kind: "network", networkId: "n0" })
+    store().open({ kind: "network", path: "n1" })
+    store().open({ kind: "network", path: "n0" })
     expect(keys()).toEqual(["network:n0", "network:n1"])
     expect(group().activeKey).toBe("network:n0")
   })
@@ -501,7 +543,7 @@ describe("project scoping", () => {
 
   it("keeps each project's tabs to itself", () => {
     store().setActiveProject("A")
-    store().open({ kind: "network", networkId: "n1" })
+    store().open({ kind: "network", path: "n1" })
     expect(keys()).toEqual(["network:n1"])
 
     store().setActiveProject("B")
@@ -521,10 +563,10 @@ describe("project scoping", () => {
 
   it("no-ops with no active project", () => {
     const before = store().projects
-    store().open({ kind: "network", networkId: "n1" })
+    store().open({ kind: "network", path: "n1" })
     store().splitRight("g1", "network:n1")
     store().close("g1", "network:n1")
-    store().syncFromLocation({ projectId: "A", desc: { kind: "network", networkId: "n1" }, addressable: {} })
+    store().syncFromLocation({ projectId: "A", desc: { kind: "network", path: "n1" }, addressable: {} })
     expect(store().projects).toBe(before)
     expect(keys()).toEqual([])
     expect(projectLocation(store())).toBe("/")
@@ -534,16 +576,16 @@ describe("project scoping", () => {
     // A location for project B must never open its tab in project A, whatever
     // order the router effects happen to run in.
     store().setActiveProject("A")
-    store().syncFromLocation({ projectId: "B", desc: { kind: "network", networkId: "n1" }, addressable: {} })
+    store().syncFromLocation({ projectId: "B", desc: { kind: "network", path: "n1" }, addressable: {} })
     expect(keys()).toEqual([])
 
-    store().syncFromLocation({ projectId: "A", desc: { kind: "network", networkId: "n1" }, addressable: {} })
+    store().syncFromLocation({ projectId: "A", desc: { kind: "network", path: "n1" }, addressable: {} })
     expect(keys()).toEqual(["network:n1"])
   })
 
   it("clears the active project without dropping its tabs", () => {
     store().setActiveProject("A")
-    store().open({ kind: "network", networkId: "n1" })
+    store().open({ kind: "network", path: "n1" })
     store().setActiveProject(null)
     expect(keys()).toEqual([])
     store().setActiveProject("A")
@@ -555,7 +597,7 @@ describe("project scoping", () => {
     store().open({ kind: "run", runId: "r1" })
     store().setActiveProject("B")
     store().open({ kind: "run", runId: "r1" })
-    store().open({ kind: "network", networkId: "n1" })
+    store().open({ kind: "network", path: "n1" })
     store().closeEverywhere({ kind: "run", runId: "r1" })
     expect(keys()).toEqual(["network:n1"])
     store().setActiveProject("A")

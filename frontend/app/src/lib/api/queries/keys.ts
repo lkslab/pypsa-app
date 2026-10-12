@@ -4,57 +4,77 @@
  * inline, so a key's shape is defined exactly once and a typo cannot silently
  * split a cache entry in two.
  *
- * The owner-facing and admin lists show the same networks and runs, so a write to
- * one is a write to both — invalidateNetworkLists and invalidateRunLists live
- * here too, rather than at each call site, where the admin one kept being the
- * one left out.
+ * The owner-facing and admin lists show the same runs, so a write to one is a
+ * write to both, and `invalidateRunLists` lives here instead of at each call site.
  */
 import type { QueryClient } from "@tanstack/react-query"
 import type { AdminSessionListParams } from "./admin"
 import type { AdminFeedbackListParams } from "./feedback"
-import type { ComponentParams, FramesWindow, NetworkListParams } from "./networks"
+import type { ComponentParams, FramesWindow } from "./networks"
 import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
 
 export const keys = {
   version: () => ["version"],
 
-  networks: () => ["networks"],
-  networksList: (params: NetworkListParams) => ["networks", params],
-  network: (id: string | undefined) => ["network", id],
-  components: (networkId: string | undefined, component: string | undefined, params: ComponentParams) => [
-    "components",
-    networkId,
-    component,
-    params,
+  /** A project's network listing. */
+  projectNetworks: (projectId: string | undefined) => ["project-networks", projectId],
+  /** Every read of one network record, so a reconversion drops them all with one invalidation. */
+  networkData: (projectId: string | undefined, path: string | undefined) => ["network-data", projectId, path],
+  /** Every network read of one project, for dropping a whole project's caches. */
+  projectNetworkData: (projectId: string | undefined) => ["network-data", projectId],
+  networkDetail: (projectId: string | undefined, path: string | undefined) => [
+    ...keys.networkData(projectId, path),
+    "detail",
   ],
-  mapGeo: (networkId: string | undefined, carrier: string | undefined) => [
+  components: (
+    projectId: string | undefined,
+    path: string | undefined,
+    component: string | undefined,
+    params: ComponentParams,
+  ) => [...keys.networkData(projectId, path), "components", component, params],
+  mapGeo: (projectId: string | undefined, path: string | undefined, carrier: string | undefined) => [
+    ...keys.networkData(projectId, path),
     "map-geo",
-    networkId,
     carrier ?? "",
   ],
-  mapMetrics: (networkId: string | undefined, carrier: string | undefined) => [
+  mapMetrics: (projectId: string | undefined, path: string | undefined, carrier: string | undefined) => [
+    ...keys.networkData(projectId, path),
     "map-metrics",
-    networkId,
     carrier ?? "",
   ],
   mapFrames: (
-    networkId: string | undefined,
+    projectId: string | undefined,
+    path: string | undefined,
     carrier: string | undefined,
     step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
     window: FramesWindow | null,
-  ) => ["map-frames", networkId, carrier ?? "", step ?? "", window?.start ?? "", window?.end ?? ""],
-  mapSnapshots: (networkId: string | undefined) => ["map-snapshots", networkId],
-  mapSources: (networkId: string | undefined) => ["map-sources", networkId],
+  ) => [
+    ...keys.networkData(projectId, path),
+    "map-frames",
+    carrier ?? "",
+    step ?? "",
+    window?.start ?? "",
+    window?.end ?? "",
+  ],
+  mapSnapshots: (projectId: string | undefined, path: string | undefined) => [
+    ...keys.networkData(projectId, path),
+    "map-snapshots",
+  ],
+  mapSources: (projectId: string | undefined, path: string | undefined) => [
+    ...keys.networkData(projectId, path),
+    "map-sources",
+  ],
   mapValues: (
-    networkId: string | undefined,
+    projectId: string | undefined,
+    path: string | undefined,
     component: string | undefined,
     source: string | undefined,
     step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
     window: FramesWindow | null,
   ) => [
+    ...keys.networkData(projectId, path),
     "map-values",
-    networkId,
     component ?? "",
     source ?? "",
     step ?? "",
@@ -97,8 +117,6 @@ export const keys = {
   runConfigDeviations: (id: string | undefined) => ["run", id, "config-deviations"],
   backends: () => ["backends"],
 
-  adminNetworks: () => ["admin", "networks"],
-  adminNetworksList: (params: NetworkListParams) => ["admin", "networks", params],
   adminRuns: () => ["admin", "runs"],
   adminRunsList: (params: RunListParams) => ["admin", "runs", params],
   adminUsers: () => ["admin", "users"],
@@ -121,11 +139,6 @@ export const keys = {
   agentModels: () => ["settings", "agent-models"],
 
   workflowStatus: (projectId: string) => ["projects", projectId, "workflow"],
-}
-
-export const invalidateNetworkLists = (qc: QueryClient) => {
-  qc.invalidateQueries({ queryKey: keys.networks() })
-  qc.invalidateQueries({ queryKey: keys.adminNetworks() })
 }
 
 export const invalidateRunLists = (qc: QueryClient) => {

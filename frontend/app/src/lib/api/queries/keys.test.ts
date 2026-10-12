@@ -10,58 +10,74 @@ describe("keys", () => {
   it("matches the literal array each factory replaces", () => {
     expect(keys.version()).toEqual(["version"])
 
-    expect(keys.networks()).toEqual(["networks"])
-    expect(keys.networksList({ limit: 10 })).toEqual(["networks", { limit: 10 }])
-    expect(keys.network("n1")).toEqual(["network", "n1"])
-    expect(keys.components("n1", "generators", { limit: 10 })).toEqual([
-      "components",
+    expect(keys.projectNetworks("p1")).toEqual(["project-networks", "p1"])
+    expect(keys.networkData("p1", "a/b.record")).toEqual(["network-data", "p1", "a/b.record"])
+    expect(keys.networkDetail("p1", "a/b.record")).toEqual(["network-data", "p1", "a/b.record", "detail"])
+    expect(keys.projectNetworkData("p1")).toEqual(["network-data", "p1"])
+    expect(keys.components("p1", "n1", "generators", { limit: 10 })).toEqual([
+      "network-data",
+      "p1",
       "n1",
+      "components",
       "generators",
       { limit: 10 },
     ])
-    expect(keys.mapGeo("n1", "AC")).toEqual(["map-geo", "n1", "AC"])
-    expect(keys.mapGeo("n1", undefined)).toEqual(["map-geo", "n1", ""])
-    expect(keys.mapMetrics("n1", "AC")).toEqual(["map-metrics", "n1", "AC"])
-    expect(keys.mapMetrics("n1", undefined)).toEqual(["map-metrics", "n1", ""])
-    expect(keys.mapFrames("n1", "AC", "D", { start: "a", end: "b" })).toEqual([
-      "map-frames",
+    expect(keys.mapGeo("p1", "n1", "AC")).toEqual(["network-data", "p1", "n1", "map-geo", "AC"])
+    expect(keys.mapGeo("p1", "n1", undefined)).toEqual(["network-data", "p1", "n1", "map-geo", ""])
+    expect(keys.mapMetrics("p1", "n1", "AC")).toEqual(["network-data", "p1", "n1", "map-metrics", "AC"])
+    expect(keys.mapMetrics("p1", "n1", undefined)).toEqual(["network-data", "p1", "n1", "map-metrics", ""])
+    expect(keys.mapFrames("p1", "n1", "AC", "D", { start: "a", end: "b" })).toEqual([
+      "network-data",
+      "p1",
       "n1",
+      "map-frames",
       "AC",
       "D",
       "a",
       "b",
     ])
-    expect(keys.mapFrames("n1", undefined, undefined, null)).toEqual(["map-frames", "n1", "", "", "", ""])
-
-    expect(keys.mapSnapshots("n1")).toEqual(["map-snapshots", "n1"])
-    expect(keys.mapSnapshots(undefined)).toEqual(["map-snapshots", undefined])
-
-    expect(keys.mapSources("n1")).toEqual(["map-sources", "n1"])
-    expect(keys.mapSources(undefined)).toEqual(["map-sources", undefined])
-
-    expect(keys.mapValues("n1", "Generator", "p_nom", "D", { start: "a", end: "b" })).toEqual([
-      "map-values",
+    expect(keys.mapFrames("p1", "n1", undefined, undefined, null)).toEqual([
+      "network-data",
+      "p1",
       "n1",
+      "map-frames",
+      "",
+      "",
+      "",
+      "",
+    ])
+
+    expect(keys.mapSnapshots("p1", "n1")).toEqual(["network-data", "p1", "n1", "map-snapshots"])
+    expect(keys.mapSources("p1", "n1")).toEqual(["network-data", "p1", "n1", "map-sources"])
+    expect(keys.mapSources("p1", undefined)).toEqual(["network-data", "p1", undefined, "map-sources"])
+
+    expect(keys.mapValues("p1", "n1", "Generator", "p_nom", "D", { start: "a", end: "b" })).toEqual([
+      "network-data",
+      "p1",
+      "n1",
+      "map-values",
       "Generator",
       "p_nom",
       "D",
       "a",
       "b",
     ])
-    expect(keys.mapValues("n1", undefined, undefined, undefined, null)).toEqual([
-      "map-values",
+    expect(keys.mapValues("p1", "n1", undefined, undefined, undefined, null)).toEqual([
+      "network-data",
+      "p1",
       "n1",
+      "map-values",
       "",
       "",
       "",
       "",
       "",
     ])
-    expect(keys.mapValues("n1", "Generator", "p_nom", "D", { start: "a", end: "b" })).not.toEqual(
-      keys.mapValues("n1", "Generator", "p_nom", "snapshot", { start: "a", end: "b" }),
+    expect(keys.mapValues("p1", "n1", "Generator", "p_nom", "D", { start: "a", end: "b" })).not.toEqual(
+      keys.mapValues("p1", "n1", "Generator", "p_nom", "snapshot", { start: "a", end: "b" }),
     )
-    expect(keys.mapValues("n1", "Generator", "p_nom", "snapshot", { start: "a", end: "b" })).not.toEqual(
-      keys.mapValues("n1", "Generator", "p_nom", "snapshot", { start: "c", end: "d" }),
+    expect(keys.mapValues("p1", "n1", "Generator", "p_nom", "snapshot", { start: "a", end: "b" })).not.toEqual(
+      keys.mapValues("p1", "n1", "Generator", "p_nom", "snapshot", { start: "c", end: "d" }),
     )
 
     expect(keys.projects()).toEqual(["projects"])
@@ -90,8 +106,6 @@ describe("keys", () => {
     expect(keys.runConfigDeviations("r1")).toEqual(["run", "r1", "config-deviations"])
     expect(keys.backends()).toEqual(["backends"])
 
-    expect(keys.adminNetworks()).toEqual(["admin", "networks"])
-    expect(keys.adminNetworksList({ limit: 10 })).toEqual(["admin", "networks", { limit: 10 }])
     expect(keys.adminRuns()).toEqual(["admin", "runs"])
     expect(keys.adminRunsList({ limit: 10 })).toEqual(["admin", "runs", { limit: 10 }])
     expect(keys.adminUsers()).toEqual(["admin", "users"])

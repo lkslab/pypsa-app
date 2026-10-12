@@ -21,7 +21,9 @@ __all__ = [
 
 
 class ChartNetwork(BaseModel):
-    id: UUID
+    """One network a chart draws: its record path and display name."""
+
+    id: str
     name: str
 
 

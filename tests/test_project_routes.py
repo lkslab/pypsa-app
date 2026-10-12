@@ -17,12 +17,13 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from httpx import Response
-from sqlalchemy import text
 from sqlalchemy.orm import Session, object_session
 
 import pypsa_app.backend.api.routes.projects as projects_module
 from agent_contract.errors import ErrorCode
+from pypsa_app.backend.api.routes.project_networks import (
+    router as project_networks_router,
+)
 from pypsa_app.backend.api.routes.projects import local_router as projects_local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
@@ -34,12 +35,10 @@ from pypsa_app.backend.kernel.workdir import (
 from pypsa_app.backend.models import (
     AgentSession,
     Chart,
-    Network,
     Project,
     ProjectRole,
     Report,
     Run,
-    RunStatus,
     User,
     UserStatus,
     utcnow,
@@ -59,8 +58,7 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.workflows.profile import PROFILES
 from tests.helpers.git import git, mark_checkout
-from tests.helpers.networks import add_network as _add_network_row
-from tests.helpers.networks import clashing_network_file
+from tests.helpers.networks import add_network
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -79,18 +77,10 @@ def app(app_factory) -> FastAPI:
     # Local router first, matching main._include_routers, so /browse isn't
     # swallowed by GET /{project_id}.
     return app_factory(
-        (projects_local_router, "/projects"), (projects_router, "/projects")
+        (projects_local_router, "/projects"),
+        (projects_router, "/projects"),
+        (project_networks_router, "/projects"),
     )
-
-
-def add_network(db: Session, project: Project, name: str = "net") -> Network:
-    """Like the shared factory, but with a real on-disk record (under
-    networks_path, which delete treats as owned) since this file's cascade
-    tests check that the file, not just the row, is cleaned up."""
-    path = settings.networks_path / str(uuid.uuid4())
-    path.mkdir(parents=True, exist_ok=True)
-    (path / "record.parquet").write_bytes(b"parquet-ish")
-    return _add_network_row(db, project, name=name, record_path=str(path))
 
 
 def add_run(db: Session, project: Project, workflow: str = "wf") -> Run:
@@ -550,28 +540,20 @@ def test_anonymous_gets_401(app: FastAPI, db: Session) -> None:
     assert client.get(f"/projects/{project.id}").status_code == 401
 
 
-def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
+def test_contents_lists_runs_reports_and_sessions(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
     other = add_project(db, owner, name="other")
-    network = add_network(db, project, name="in-net")
     run = add_run(db, project, workflow="in-wf")
     report = add_report(db, project, name="in-rep")
     session = add_session(db, owner, project, name="in-sess")
-    add_network(db, other, name="other-net")
+    add_run(db, other, workflow="other-wf")
 
     res = TestClient(app).get(f"/projects/{project.id}/contents")
 
     assert res.status_code == 200
     body = res.json()
-    assert len(body["networks"]) == 1
-    network_body = body["networks"][0]
-    assert network_body["created_at"]
-    assert {k: v for k, v in network_body.items() if k != "created_at"} == {
-        "id": str(network.id),
-        "name": "in-net",
-        "source_run_id": None,
-    }
+    assert "networks" not in body
     assert len(body["runs"]) == 1
     run_body = body["runs"][0]
     assert run_body["created_at"]
@@ -587,25 +569,8 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
     assert report_body["updated_at"]
     assert {
         k: v for k, v in report_body.items() if k not in {"created_at", "updated_at"}
-    } == {"id": str(report.id), "name": "in-rep", "network_ids": []}
+    } == {"id": str(report.id), "name": "in-rep", "network_paths": []}
     assert body["sessions"] == [{"id": str(session.id), "name": "in-sess"}]
-
-
-def test_contents_lists_networks_newest_first(app: FastAPI, db: Session) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    older = add_network(db, project, name="older-net")
-    older.created_at = utcnow() - timedelta(minutes=10)
-    db.commit()
-    newer = add_network(db, project, name="newer-net")
-
-    res = TestClient(app).get(f"/projects/{project.id}/contents")
-
-    assert res.status_code == 200
-    assert [entry["id"] for entry in res.json()["networks"]] == [
-        str(newer.id),
-        str(older.id),
-    ]
 
 
 def test_contents_lists_runs_and_reports_newest_first(
@@ -635,6 +600,19 @@ def test_contents_lists_runs_and_reports_newest_first(
     ]
 
 
+def _chart(db: Session, project: Project, networks: list[str]) -> Chart:
+    chart = Chart(
+        project_id=project.id,
+        recipe="statistics",
+        params={},
+        network_ids=networks,
+        meta={},
+    )
+    db.add(chart)
+    db.commit()
+    return chart
+
+
 def _report_with(db: Session, project: Project, body: str) -> Report:
     report = add_report(db, project)
     write_report_file(project, report.id, body)
@@ -647,90 +625,67 @@ def _contents(app: FastAPI, project: Project) -> dict:
     return res.json()
 
 
-def _report_network_ids(app: FastAPI, project: Project, report: Report) -> list[str]:
+def _report_network_paths(app: FastAPI, project: Project, report: Report) -> list[str]:
     [entry] = [
         r for r in _contents(app, project)["reports"] if r["id"] == str(report.id)
     ]
-    return entry["network_ids"]
-
-
-def test_contents_promoted_network_carries_its_run_id(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, admin_user(db))
-    run = add_run(db, project)
-    network = _add_network_row(db, project, source_run_id=run.id)
-
-    [entry] = _contents(app, project)["networks"]
-
-    assert entry["id"] == str(network.id)
-    assert entry["source_run_id"] == str(run.id)
-
-
-def test_contents_network_source_run_id_is_null_for_uploads_and_deleted_runs(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, admin_user(db))
-    run = add_run(db, project)
-    upload = _add_network_row(db, project, name="upload")
-    promoted = _add_network_row(db, project, name="promoted", source_run_id=run.id)
-    # SQLite leaves foreign keys off by default; the SET NULL is the schema's.
-    db.execute(text("PRAGMA foreign_keys=ON"))
-    db.delete(run)
-    db.commit()
-    db.expire_all()
-
-    by_id = {n["id"]: n for n in _contents(app, project)["networks"]}
-
-    assert by_id[str(upload.id)]["source_run_id"] is None
-    assert by_id[str(promoted.id)]["source_run_id"] is None
+    return entry["network_paths"]
 
 
 def test_contents_report_lists_the_networks_of_its_charts(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
-    first = _add_network_row(db, project, name="a")
-    second = _add_network_row(db, project, name="b")
-    chart = Chart(
-        project_id=project.id,
-        recipe="statistics",
-        params={},
-        network_ids=[str(second.id), str(first.id)],
-        meta={},
-    )
-    db.add(chart)
-    db.commit()
+    chart = _chart(db, project, ["networks/b.record", "networks/a.record"])
     report = _report_with(db, project, f'::chart{{id="{chart.id.hex}"}}\n')
 
-    assert _report_network_ids(app, project, report) == [str(second.id), str(first.id)]
+    assert _report_network_paths(app, project, report) == [
+        "networks/b.record",
+        "networks/a.record",
+    ]
 
 
 def test_contents_report_lists_inline_network_refs(app: FastAPI, db: Session) -> None:
     project = add_project(db, admin_user(db))
-    network = _add_network_row(db, project)
-    report = _report_with(db, project, f'See :network{{id="{network.id}"}} here.')
+    report = _report_with(db, project, 'See :network{id="networks/a.record"} here.')
 
-    assert _report_network_ids(app, project, report) == [str(network.id)]
+    assert _report_network_paths(app, project, report) == ["networks/a.record"]
 
 
-def test_contents_report_drops_foreign_deleted_and_malformed_refs(
+def test_contents_report_unions_chart_and_inline_networks_without_duplicates(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    chart = _chart(db, project, ["a.record"])
+    body = (
+        f'::chart{{id="{chart.id.hex}"}}\n\n'
+        ':network{id="a.record"} and :network{id="b.record"} '
+        ':network{id="b.record"}\n'
+    )
+    report = _report_with(db, project, body)
+
+    assert _report_network_paths(app, project, report) == ["a.record", "b.record"]
+
+
+def test_contents_report_ignores_unknown_and_foreign_charts(
     app: FastAPI, db: Session
 ) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
-    foreign = _add_network_row(db, add_project(db, owner, name="other"))
-    deleted = _add_network_row(db, project, name="gone")
-    deleted_id = deleted.id
-    db.delete(deleted)
-    db.commit()
-    body = (
-        f':network{{id="{foreign.id}"}} :network{{id="{deleted_id}"}} '
-        ':network{id="not-a-uuid"}'
-    )
+    foreign = _chart(db, add_project(db, owner, name="other"), ["a.record"])
+    body = f'::chart{{id="{foreign.id.hex}"}}\n\n::chart{{id="{"a" * 32}"}}\n'
     report = _report_with(db, project, body)
 
-    assert _report_network_ids(app, project, report) == []
+    assert _report_network_paths(app, project, report) == []
+
+
+def test_contents_report_keeps_refs_whose_record_is_gone(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    report = _report_with(db, project, ':network{id="gone.record"}')
+
+    assert _report_network_paths(app, project, report) == ["gone.record"]
 
 
 def test_contents_report_without_charts_or_refs_has_no_networks(
@@ -739,51 +694,40 @@ def test_contents_report_without_charts_or_refs_has_no_networks(
     project = add_project(db, admin_user(db))
     report = _report_with(db, project, "just prose\n")
 
-    assert _report_network_ids(app, project, report) == []
+    assert _report_network_paths(app, project, report) == []
 
 
-def test_contents_report_network_ids_follow_document_order(
+def test_contents_report_network_paths_follow_document_order(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
-    inline = _add_network_row(db, project, name="inline")
-    figured = _add_network_row(db, project, name="figured")
-    chart = Chart(
-        project_id=project.id,
-        recipe="statistics",
-        params={},
-        network_ids=[str(figured.id)],
-        meta={},
-    )
-    db.add(chart)
-    db.commit()
-    body = f':network{{id="{inline.id}"}}\n\n::chart{{id="{chart.id.hex}"}}\n'
+    chart = _chart(db, project, ["figured.record"])
+    body = f':network{{id="inline.record"}}\n\n::chart{{id="{chart.id.hex}"}}\n'
     report = _report_with(db, project, body)
 
-    assert _report_network_ids(app, project, report) == [
-        str(inline.id),
-        str(figured.id),
+    assert _report_network_paths(app, project, report) == [
+        "inline.record",
+        "figured.record",
     ]
 
 
 def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
-    network = add_network(db, project)
+    network = add_network(project)
     run = add_run(db, project)
     report = add_report(db, project)
     session = add_session(db, owner, project)
-    network_record = Path(network.record_path)
+    network_record = project_dir(project) / network
     project_workdir = project_dir(project)
     project_workdir.mkdir(parents=True, exist_ok=True)
-    network_id, run_id, report_id = network.id, run.id, report.id
+    run_id, report_id = run.id, report.id
     session_id, project_id = session.id, project.id
 
     res = TestClient(app).delete(f"/projects/{project_id}")
 
     assert res.status_code == 200
     with new_session() as fresh:
-        assert fresh.get(Network, network_id) is None
         assert fresh.get(Run, run_id) is None
         assert fresh.get(Report, report_id) is None
         assert fresh.get(AgentSession, session_id) is None
@@ -864,8 +808,7 @@ def test_delete_leaves_everything_outside_the_project_alone(
     owner = admin_user(db)
     project = add_project(db, owner)
     other = add_project(db, owner, name="other")
-    add_network(db, project)
-    elsewhere = add_network(db, other, name="elsewhere")
+    elsewhere = add_network(other, name="elsewhere")
     loose_run = add_run(db, other)
     loose_report = add_report(db, other)
     loose_session = add_session(db, owner, other)
@@ -873,8 +816,8 @@ def test_delete_leaves_everything_outside_the_project_alone(
     res = TestClient(app).delete(f"/projects/{project.id}")
 
     assert res.status_code == 200
+    assert (project_dir(other) / elsewhere).is_dir()
     with new_session() as fresh:
-        assert fresh.get(Network, elsewhere.id) is not None
         assert fresh.get(Run, loose_run.id) is not None
         assert fresh.get(Report, loose_report.id) is not None
         assert fresh.get(AgentSession, loose_session.id) is not None
@@ -935,20 +878,6 @@ def test_read_only_user_cannot_upload_to_public_project(
     assert res.status_code == 403
 
 
-def test_read_only_user_cannot_promote_in_public_project(
-    app: FastAPI, db: Session
-) -> None:
-    project = add_project(db, add_user(db), instance_visible=True)
-    authenticate_as(app, add_user(db))
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/net.nc"},
-    )
-
-    assert res.status_code == 403
-
-
 def test_upload_over_the_limit_is_a_413(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -973,177 +902,6 @@ def test_upload_over_the_limit_is_a_413(
 
     assert res.status_code == 413, res.text
     assert not (project_dir(project) / "big.bin").exists()
-
-
-def test_promote_route_appends_the_path_to_an_unsupported_suffix(
-    app: FastAPI, db: Session
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    dest = project_dir(project) / "results" / "notes.txt"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text("not a network")
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote", json={"path": "results/notes.txt"}
-    )
-
-    assert res.status_code == 422, res.text
-    assert "got: results/notes.txt" in res.json()["detail"]
-
-
-def _promote_run(
-    app: FastAPI, db: Session, nc_file: Path, *, kind: str, foreign: bool = False
-) -> tuple[AgentSession, Response]:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    session = add_session(db, owner, project)
-    session.skills = ["study"]
-    run = add_run(db, add_project(db, owner) if foreign else project)
-    run.kind = kind
-    run.status = RunStatus.COMPLETED
-    run.agent_session_id = session.id
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/net.nc", "run_id": str(run.id)},
-    )
-
-    db.expire_all()
-    return db.get(AgentSession, session.id), res
-
-
-def test_promote_of_a_bundle_run_closes_the_study(
-    app: FastAPI, db: Session, nc_file: Path
-) -> None:
-    session, res = _promote_run(app, db, nc_file, kind="bundle")
-
-    assert res.status_code == 201
-    assert session.skills == []
-
-
-def test_promote_of_a_plain_run_keeps_the_study(
-    app: FastAPI, db: Session, nc_file: Path
-) -> None:
-    session, res = _promote_run(app, db, nc_file, kind="study")
-
-    assert res.status_code == 201
-    assert session.skills == ["study"]
-
-
-def test_promote_with_a_run_from_another_project_is_422(
-    app: FastAPI, db: Session, nc_file: Path
-) -> None:
-    session, res = _promote_run(app, db, nc_file, kind="bundle", foreign=True)
-
-    assert res.status_code == 422
-    assert "run does not belong to this project" in res.json()["detail"]
-    assert session.skills == ["study"]
-
-
-def test_promote_under_a_credential_creates_a_network_with_provenance(
-    app: FastAPI, db: Session, nc_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    run = add_run(db, project)
-    run.status = RunStatus.COMPLETED
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-    bearer_identity(app, monkeypatch)
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/net.nc", "run_id": str(run.id)},
-        headers=credential_headers(owner, project),
-    )
-
-    assert res.status_code == 201, res.text
-    body = res.json()
-    network = db.get(Network, uuid.UUID(body["id"]))
-    assert network is not None
-    assert network.project_id == project.id
-    assert network.source_run_id == run.id
-    assert body["rename_note"] is None
-
-
-def test_promote_under_a_credential_reports_the_suffixed_names(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    clashing_network_file(project_dir(project) / "results" / "eur.nc")
-    bearer_identity(app, monkeypatch)
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/eur.nc"},
-        headers=credential_headers(owner, project),
-    )
-
-    assert res.status_code == 201, res.text
-    assert res.json()["rename_note"] == (
-        "3 clashing names were suffixed with their component type: "
-        "Link 1, Load 1, Store 1."
-    )
-
-
-def test_promote_under_a_credential_is_409_while_a_run_is_live(
-    app: FastAPI, db: Session, nc_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    run = add_run(db, project)
-    run.status = RunStatus.RUNNING
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-    bearer_identity(app, monkeypatch)
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/net.nc"},
-        headers=credential_headers(owner, project),
-    )
-
-    assert res.status_code == 409, res.text
-    assert res.json()["code"] == "run_in_progress"
-    assert res.json()["run_id"] == str(run.id)
-
-
-def test_promote_of_a_bundle_run_under_a_credential_closes_the_study(
-    app: FastAPI, db: Session, nc_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    session = add_session(db, owner, project)
-    session.skills = ["study"]
-    run = add_run(db, project)
-    run.kind = "bundle"
-    run.status = RunStatus.COMPLETED
-    run.agent_session_id = session.id
-    db.commit()
-    dest = project_dir(project) / "results" / "net.nc"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(nc_file.read_bytes())
-    bearer_identity(app, monkeypatch)
-
-    res = TestClient(app).post(
-        f"/projects/{project.id}/promote",
-        json={"path": "results/net.nc", "run_id": str(run.id)},
-        headers=credential_headers(owner, project),
-    )
-
-    assert res.status_code == 201, res.text
-    db.expire_all()
-    assert db.get(AgentSession, session.id).skills == []
 
 
 def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
@@ -1508,9 +1266,11 @@ def test_response_reports_instance_visible_false_when_disabled_even_if_the_row_i
 # --- scoped credential --------------------------------------------------------
 
 
-def test_promote_is_marked_for_scoped_credentials(app: FastAPI, db: Session) -> None:
-    """A credential reaches promote; the marked route then fails on its own
-    validation (422), not on the credential gate (403)."""
+def test_network_listing_is_marked_for_scoped_credentials(
+    app: FastAPI, db: Session
+) -> None:
+    """A credential reaches the listing: the marked route answers 200, not the
+    credential gate's 403."""
     owner = add_user(db)
     project = add_project(db, owner)
 
@@ -1518,15 +1278,14 @@ def test_promote_is_marked_for_scoped_credentials(app: FastAPI, db: Session) -> 
     mp = pytest.MonkeyPatch()
     try:
         bearer_identity(app, mp)
-        res = TestClient(app).post(
-            f"/projects/{project.id}/promote",
-            json={},
+        res = TestClient(app).get(
+            f"/projects/{project.id}/networks",
             headers=credential_headers(owner, project),
         )
     finally:
         mp.undo()
 
-    assert res.status_code == 422, res.text
+    assert res.status_code == 200, res.text
 
 
 def test_a_credential_for_another_project_cannot_read_workflow(

@@ -446,9 +446,7 @@ def _finalize(
     if not won:
         return False
     if status is MessageStatus.COMPLETE:
-        session = db.get(AgentSession, row.session_id)
-        if session is not None:
-            record_loads(session, parts)
+        record_loads(db, row.session_id, parts, row.created_at)
     if card is not None:
         outcome.after_commit.append(LogEntry(acked + 1, "change-card", card))
     outcome.after_commit.append(LogEntry(acked + 2, "done", {}))

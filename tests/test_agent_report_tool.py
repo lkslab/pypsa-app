@@ -34,4 +34,4 @@ def test_edit_report_description_teaches_snippets() -> None:
 def test_cell_guidance_names_the_networks_dict_on_both_write_tools() -> None:
     for name in ("save_report", "edit_report"):
         description = core_toolset.tools[name].description or ""
-        assert 'pypsa.Network(networks["<name>"])' in description
+        assert 'pypsa.Network(networks["<path>"])' in description

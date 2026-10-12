@@ -10,6 +10,12 @@ stays swappable from one file.
 
 The SQL views over an opened record live in `kernel.record_views`.
 
+A record the app converted carries a `ConversionStamp` under the manifest's
+`meta.pypsa_app` key, which is how a source file's record is told to be current
+and where its provenance lives. `convert_to_record` writes one atomically, into
+staging first and published by rename, so a scan never finds a half-written
+record.
+
 Failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
 narwhals happened to raise underneath. Callers refuse a bad file on one
 exception type instead of guessing at a library's exception tree. Their
@@ -24,17 +30,25 @@ lock the read path does not otherwise want.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
+import shutil
 import tempfile
 import threading
+import uuid
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
 import duckdb
+import netCDF4
+import openpyxl
 import pypsa
+import tables
 from datarecord import Record, connect, write_record
+from pydantic import BaseModel, ValidationError
 from pypsa.network.io.datarecord import (
     DatarecordExportError,
 )
@@ -42,7 +56,9 @@ from pypsa.network.io.datarecord import (
 from pypsa_app.backend.errors import DomainError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
+
+logger = logging.getLogger(__name__)
 
 
 # What `open_record` returns, for callers that hold one without importing
@@ -74,6 +90,18 @@ ACCEPTED_SOURCE_SUFFIXES = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
 # `pypsa.Network(source)` call below, reads of an already-written record are
 # pure parquet and take no lock.
 _source_load_lock = threading.Lock()
+
+
+# A network's record sits next to its source with the source's suffix swapped
+# for this one.
+RECORD_SUFFIX = ".record"
+
+_MANIFEST = "manifest.json"
+_STAMP_KEY = "pypsa_app"
+
+# Publishing swaps directories by rename, and two conversions of one source can
+# overlap in a single process (the local-mode task queue is a thread pool).
+_publish_lock = threading.Lock()
 
 
 class RecordError(DomainError):
@@ -195,6 +223,207 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
     except Exception as exc:
         msg = "the network could not be converted into a record"
         raise RecordWriteError(msg) from exc
+
+
+class ConversionStamp(BaseModel):
+    """What a conversion knows about its record, kept in the record's manifest.
+
+    `source_size` and `source_mtime_ns` are the source file's stat when it was
+    read, so a record is current exactly while they still match the file.
+    """
+
+    name: str
+    origin: Literal["converted", "upload"]
+    source_path: str | None = None
+    source_size: int | None = None
+    source_mtime_ns: int | None = None
+    run_id: str | None = None
+    rename_note: str | None = None
+
+
+def _read_manifest(record_dir: Path) -> dict[str, Any] | None:
+    """The raw manifest JSON, `None` when absent or unreadable.
+
+    Raw rather than through datarecord: a scan reads every directory's
+    manifest and must neither open a record nor fail on a malformed one.
+    """
+    try:
+        data = json.loads((record_dir / _MANIFEST).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def is_record_dir(path: Path) -> bool:
+    """Whether `path` is a PyPSA datarecord directory, by its manifest alone."""
+    manifest = _read_manifest(path)
+    meta = manifest.get("meta") if manifest else None
+    return isinstance(meta, dict) and isinstance(meta.get("pypsa"), dict)
+
+
+def read_stamp(record_dir: Path) -> ConversionStamp | None:
+    """The record's `ConversionStamp`, `None` for a record the app did not convert.
+
+    A stamp that no longer validates is an app conversion by an older format:
+    it keeps the origin and name that still parse and has no source stat, so
+    any source for it is due again.
+    """
+    manifest = _read_manifest(record_dir)
+    meta = manifest.get("meta") if manifest else None
+    raw = meta.get(_STAMP_KEY) if isinstance(meta, dict) else None
+    if raw is None:
+        return None
+    try:
+        return ConversionStamp.model_validate(raw)
+    except ValidationError:
+        if not isinstance(raw, dict):
+            return ConversionStamp(name="", origin="converted")
+        name = raw.get("name")
+        origin = raw.get("origin")
+        return ConversionStamp(
+            name=name if isinstance(name, str) else "",
+            origin="upload" if origin == "upload" else "converted",
+        )
+
+
+def record_version(record_dir: Path) -> str:
+    """An opaque token that changes whenever the record is rewritten."""
+    return str((record_dir / _MANIFEST).stat().st_mtime_ns)
+
+
+def rename_note(renames: Mapping[str, Mapping[str, str]]) -> str | None:
+    """The client-facing note on names pypsa suffixed on load, `None` when clean.
+
+    Counts per component type, in the order the loader reported them.
+    """
+    counts = [(component, len(names)) for component, names in renames.items() if names]
+    total = sum(count for _, count in counts)
+    if not total:
+        return None
+    breakdown = ", ".join(f"{component} {count}" for component, count in counts)
+    if total == 1:
+        return f"1 clashing name was suffixed with its component type: {breakdown}."
+    return (
+        f"{total} clashing names were suffixed with their component type: {breakdown}."
+    )
+
+
+def _stamp_manifest(record_dir: Path, stamp: ConversionStamp) -> None:
+    manifest = json.loads((record_dir / _MANIFEST).read_text())
+    manifest.setdefault("meta", {})[_STAMP_KEY] = stamp.model_dump()
+    (record_dir / _MANIFEST).write_text(json.dumps(manifest))
+
+
+def convert_to_record(  # noqa: PLR0913
+    source: Path,
+    dest: Path,
+    *,
+    staging_root: Path,
+    origin: Literal["converted", "upload"],
+    source_path: str | None,
+    run_id: uuid.UUID | None,
+    display_name: str,
+    replace: bool,
+) -> ConversionStamp:
+    """Convert the network file `source` into a stamped record at `dest`.
+
+    The record is written and stamped under `staging_root`, then published by
+    rename, so `dest` is either absent, the old record, or the whole new one.
+    `staging_root` must share a filesystem with `dest`. With `replace` an
+    existing `dest` is swapped out; without it, it is a `FileExistsError`. A
+    conversion that loses a publish race to another process leaves the winner's
+    record in place and returns normally with `replace`, and is a
+    `FileExistsError` without it.
+    `source` is only read. Its stat is taken before the read, so a file that
+    changes mid-conversion leaves a record that reads as stale.
+    """
+    stat = source.stat()
+    n, renames = load_source_network(source, display_name=display_name)
+    stamp = ConversionStamp(
+        name=n.name or Path(display_name).stem,
+        origin=origin,
+        source_path=source_path,
+        source_size=stat.st_size,
+        source_mtime_ns=stat.st_mtime_ns,
+        run_id=str(run_id) if run_id else None,
+        rename_note=rename_note(renames),
+    )
+    token = uuid.uuid4().hex
+    staged = staging_root / token
+    aside = staging_root / f"{token}.old"
+    staging_root.mkdir(parents=True, exist_ok=True)
+    try:
+        write_network_record(n, staged)
+        _stamp_manifest(staged, stamp)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with _publish_lock:
+            if dest.exists():
+                if not replace:
+                    raise FileExistsError(dest)
+                # Another process may have moved dest first: nothing to set aside.
+                with contextlib.suppress(FileNotFoundError):
+                    dest.rename(aside)
+            try:
+                staged.rename(dest)
+            except OSError:
+                if dest.exists():
+                    if not replace:
+                        # The caller picked a free name that was taken meanwhile.
+                        raise FileExistsError(dest) from None
+                    # Another process published between the check and the rename.
+                    # Its record stands, and `aside` is dropped below.
+                    return stamp
+                if aside.exists():
+                    aside.rename(dest)
+                raise
+    finally:
+        # datarecord's own sibling staging dir survives a failed write.
+        for leftover in (staged, aside, staging_root / f"{token}.staging"):
+            shutil.rmtree(leftover, ignore_errors=True)
+    return stamp
+
+
+def _has_network_attribute(path: Path) -> bool:
+    with _source_load_lock, netCDF4.Dataset(path) as ds:
+        return any(name.startswith("network_") for name in ds.ncattrs())
+
+
+def _has_network_node(path: Path) -> bool:
+    with _source_load_lock, tables.open_file(str(path), "r") as store:
+        return "/network" in store
+
+
+def _has_network_sheet(path: Path) -> bool:
+    book = openpyxl.load_workbook(path, read_only=True)
+    try:
+        return "network" in book.sheetnames
+    finally:
+        book.close()
+
+
+_SNIFFERS = {
+    ".nc": _has_network_attribute,
+    ".h5": _has_network_node,
+    ".xlsx": _has_network_sheet,
+}
+
+
+def is_network_source(path: Path) -> bool:
+    """Whether `path` looks like a PyPSA network, from its header alone.
+
+    Never raises: a file whose header cannot be read is not a network. The
+    suffix picks the check (netCDF `network_*` global attribute, HDF5 root
+    `network` node, `network` sheet), so a weather cutout is refused before
+    anything loads it.
+    """
+    sniff = _SNIFFERS.get(path.suffix.lower())
+    if sniff is None:
+        return False
+    try:
+        return sniff(path)
+    except Exception:
+        logger.debug("header of %s is not readable", path.name, exc_info=True)
+        return False
 
 
 def open_record(path: Path) -> OpenRecord:

@@ -79,9 +79,11 @@ run settles.
 ## Post-oracle
 
 Results flow. The resume message carries a line starting "Bundle verdict".
-On pass, append the run id to specs.yaml's runs key, promote the run's
-solved output with `promote_network` (passing the run id, so the network
-records which run produced it), then put a finding into Findings for each
+On pass, append the run id to specs.yaml's runs key, write the run's solved
+output network's record path into specs.yaml's solved_network key, then call
+`close_study` with the run id. Find it by run_id in `list_networks`; while
+it shows converting, list again (listing queues the conversion), and write
+the path only from the ready entry. Then put a finding into Findings for each
 figure worth keeping, together covering the study's extraction numbers,
 drawn from that network; `create_chart`'s own networks=[...] argument is
 what records a chart's source network. Lead the results findings with one
