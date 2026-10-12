@@ -32,7 +32,6 @@ from pypsa_app.backend.kernel.record import (
     read_stamp,
     record_version,
 )
-from pypsa_app.backend.kernel.record_views import record_info
 from pypsa_app.backend.kernel.workdir import (
     ScannedRecord,
     ScannedSource,
@@ -40,6 +39,7 @@ from pypsa_app.backend.kernel.workdir import (
     set_source_verdict,
 )
 from pypsa_app.backend.schemas.network import NetworkDetail, NetworkEntry
+from pypsa_app.backend.services.networks.info import record_info
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from pypsa_app.backend.utils.validation import validate_external_url

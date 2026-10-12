@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from agent_contract.statistics import StatisticsFilters
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
@@ -14,12 +13,13 @@ from pypsa_app.backend.services.statistics.service import (
     MAX_ROWS,
     StatisticsResultTooLargeError,
 )
+from recordstats.vocabulary import StatisticsFilters
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from agent_contract.statistics import Metric, SnapshotWindow
+    from recordstats.vocabulary import Metric, SnapshotWindow
 
 _STRUCTURAL = ("period", "scenario")
 

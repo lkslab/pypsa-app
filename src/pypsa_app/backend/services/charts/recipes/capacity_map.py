@@ -11,12 +11,12 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.kernel.record import ComponentNotFoundError
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, BusPie, geo_pies
 from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
+from recordstats.errors import ComponentNotFoundError
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

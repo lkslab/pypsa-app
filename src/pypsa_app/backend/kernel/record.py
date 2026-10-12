@@ -1,14 +1,11 @@
-"""The app's only door to `datarecord`.
+"""The app's write-side door to `datarecord`.
 
 Networks are stored as datarecord parquet directories in the format PyPSA
 itself owns (`Network.to_datarecord` / `Network.from_datarecord`). Converting an
-uploaded source file into a record, opening a record for lazy per-attribute
-reads, materialising a `pypsa.Network` back out of it and sizing it on disk all
-go through here, so no other module imports `datarecord` (the
-`only-record-imports-datarecord` import-linter contract) and the storage format
-stays swappable from one file.
-
-The SQL views over an opened record live in `kernel.record_views`.
+uploaded source file into a record, materialising a `pypsa.Network` back out of
+it and sizing it on disk go through here. Opening a record for reads lives in
+`recordstats.record`, and the record-doors import-linter contract keeps every
+other app module off `datarecord`.
 
 A record the app converted carries a `ConversionStamp` under the manifest's
 `meta.pypsa_app` key, which is how a source file's record is told to be current
@@ -16,16 +13,12 @@ and where its provenance lives. `convert_to_record` writes one atomically, into
 staging first and published by rename, so a scan never finds a half-written
 record.
 
-Failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
+Write-side failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
 narwhals happened to raise underneath. Callers refuse a bad file on one
 exception type instead of guessing at a library's exception tree. Their
 messages are written for the user and name no path the app chose, since a
 `ValueError` reaches the client verbatim (`utils.errors.sanitize_task_error`).
 The underlying error stays chained, for the logs.
-
-Each call opens its own in-memory DuckDB connection. Connections are cheap,
-carry the record root they were opened against, and a shared one would need a
-lock the read path does not otherwise want.
 """
 
 from __future__ import annotations
@@ -42,18 +35,18 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-import duckdb
 import netCDF4
 import openpyxl
 import pypsa
 import tables
-from datarecord import Record, connect, write_record
+from datarecord import connect, write_record
 from pydantic import BaseModel, ValidationError
 from pypsa.network.io.datarecord import (
     DatarecordExportError,
 )
 
 from pypsa_app.backend.errors import DomainError
+from recordstats.record import open_record
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -61,26 +54,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# What `open_record` returns, for callers that hold one without importing
-# datarecord themselves.
-type OpenRecord = Record
-
 # Ingest formats accepted anywhere in the app. Compared against a lowercased
 # suffix, so matching stays case-insensitive.
 SUPPORTED_SOURCE_SUFFIXES: frozenset[str] = frozenset({".nc", ".h5", ".xlsx"})
-
-# Columns of every long input/output frame a record holds, one row per
-# attribute value that differs from its default.
-LONG_COLUMNS = (
-    "name",
-    "bus",
-    "snapshot",
-    "period",
-    "scenario",
-    "attribute",
-    "breakpoint",
-    "value",
-)
 
 # Listed in error messages, so the user is told what the app does accept.
 ACCEPTED_SOURCE_SUFFIXES = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
@@ -120,39 +96,6 @@ class RecordWriteError(RecordError):
 
 class RecordBuildError(RecordError):
     """A record could not be materialised back into a network."""
-
-
-class StaleRecordError(RecordError):
-    """The record was written by an older record format and must be re-imported."""
-
-    status_code = 409
-
-    def __init__(self) -> None:
-        super().__init__("the network was stored by an older app version; re-import it")
-
-
-class CorruptRecordError(RecordError):
-    """A stored record is malformed, so part of it cannot be read."""
-
-
-@contextmanager
-def corrupt(fact: str) -> Iterator[None]:
-    """Translate a DuckDB failure on a malformed record into `CorruptRecordError`.
-
-    `fact` names the record fact that could not be read; the DuckDB message
-    stays on the cause chain, since it can carry file paths.
-    """
-    try:
-        yield
-    except duckdb.Error as exc:
-        msg = f"the stored record is malformed: {fact} could not be read"
-        raise CorruptRecordError(msg) from exc
-
-
-class ComponentNotFoundError(DomainError):
-    """The record holds no such component type."""
-
-    status_code = 404
 
 
 def load_source_network(
@@ -426,27 +369,6 @@ def is_network_source(path: Path) -> bool:
         return False
 
 
-def open_record(path: Path) -> OpenRecord:
-    """The record at `path`. No file is scanned until a frame is looked up.
-
-    Raises `StaleRecordError` for a record without PyPSA's `meta.pypsa`
-    attributes. The raw manifest is read first, since an older one may not
-    validate under the current schema.
-    """
-    manifest = path / "manifest.json"
-    if manifest.is_file():
-        try:
-            meta = json.loads(manifest.read_text()).get("meta") or {}
-        except (ValueError, AttributeError) as exc:
-            msg = "the stored record is malformed: its manifest could not be read"
-            raise CorruptRecordError(msg) from exc
-        if "attributes" not in (meta.get("pypsa") or {}):
-            raise StaleRecordError
-    with warnings.catch_warnings():
-        _quiet_experimental()
-        return Record.at(str(path), connect())
-
-
 def build_network(path: Path) -> pypsa.Network:
     """Materialise the whole record at `path` as a `pypsa.Network`."""
     record = open_record(path)
@@ -462,10 +384,3 @@ def build_network(path: Path) -> pypsa.Network:
 def record_size(path: Path) -> int:
     """Bytes on disk of the record directory at `path`."""
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
-
-
-# The member name is the table's index rather than a column of it.
-NAME_COLUMN = "name"
-
-# How a record files a row, not attributes of the component.
-BOOKKEEPING_COLUMNS = frozenset({"scenario", "order_key"})

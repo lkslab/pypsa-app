@@ -19,13 +19,25 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`, `pypsa_app.backend.runtime_settings`
 - Forbidden: `fastapi`, `pypsa_app.backend.api`
 
-### only-record-imports-datarecord
+### record-doors
 
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent`, `agent_contract`, `runner`
 - Forbidden: `datarecord`
 - Ignored imports:
   - `pypsa_app.backend.kernel.record -> datarecord`
+
+### agent-stays-light
+
+- Type: `forbidden`
+- Source: `agent`, `agent_contract`
+- Forbidden: `pypsa`, `pandas`, `duckdb`, `datarecord`
+
+### recordstats-standalone
+
+- Type: `forbidden`
+- Source: `recordstats`
+- Forbidden: `pypsa_app`, `agent`, `agent_contract`, `runner`, `fastapi`, `sqlalchemy`, `prefect`, `httpx`, `pydantic_ai`
 
 ### only-runner-imports-microsandbox
 
@@ -197,8 +209,7 @@ The kernel layer below the service domains: workdir paths, layout, record.
 
 - `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `layout.py`: The workflow's declared layout: a root ``pypsa-app.yaml`` with ``pull`` and ``keep``.
-- `record.py`: The app's only door to `datarecord`.
-- `record_views.py`: The SQL views over an opened record, for every consumer that writes SQL.
+- `record.py`: The app's write-side door to `datarecord`.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
 
 ### src/pypsa_app/backend/observability
@@ -351,8 +362,10 @@ The map lens: what is lens-specific and nothing shared.
 Network import, loading, promotion and the read-only query door.
 
 - `export.py`: Exporting a network record back to a netCDF file on demand.
+- `info.py`: A network record's headline facts: axes, component counts, `n.meta` and facets.
 - `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `store.py`: A project's networks, as the records its workdir holds.
+- `tables.py`: Paged reads of a component's static table, for the network component route.
 
 ### src/pypsa_app/backend/services/projects
 
@@ -498,7 +511,6 @@ The wire contract shared by the backend and the agent service.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `skills.py`: The skill names both sides agree on.
-- `statistics.py`: The statistics parameters the agent tool and chart recipes share.
 
 ## src/runner
 
@@ -549,6 +561,17 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 
 - `microvm.py`: Transport that runs each job's wrapper as a named, detached microVM.
 - `process.py`: Transport that runs commands and touches files on the local machine.
+
+## src/recordstats
+
+### src/recordstats
+
+Statistics over stored network records, free of the app, the agent and any web stack.
+
+- `errors.py`: The exceptions `recordstats` raises, plain exceptions with no HTTP status.
+- `record.py`: Opening a stored network record for lazy reads.
+- `views.py`: The SQL views over an opened record, for every consumer that writes SQL.
+- `vocabulary.py`: The statistics vocabulary the agent tool, chart recipes and engine share.
 
 ## frontend/app/src/features
 

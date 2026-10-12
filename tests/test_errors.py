@@ -9,6 +9,7 @@ from pypsa_app.backend.errors import DomainError, ErrorCode
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.validation import InvalidPathError
+from recordstats.errors import StatisticsQueryError
 
 router = APIRouter()
 
@@ -112,3 +113,7 @@ def test_a_coded_domain_error_renders_its_code_beside_the_detail(
 
     assert response.status_code == 409
     assert response.json() == {"detail": "not yet", "code": "workflow_not_ready"}
+
+
+def test_sanitize_task_error_returns_the_statistics_query_error_detail() -> None:
+    assert sanitize_task_error(StatisticsQueryError("bad grouper")) == "bad grouper"

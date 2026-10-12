@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.statistics import capacity, costs, market, operation
 from pypsa_app.backend.services.statistics.assets import Computation, prepare
 from pypsa_app.backend.services.statistics.query import (
@@ -21,12 +20,13 @@ from pypsa_app.backend.services.statistics.query import (
     StatisticsFrame,
     StatisticsQuery,
 )
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    from pypsa_app.backend.kernel.record_views import RecordSQL
+    from recordstats.views import RecordSQL
 
 __all__ = ["METRICS", "MetricSpec", "compute_on_record", "compute_statistics"]
 

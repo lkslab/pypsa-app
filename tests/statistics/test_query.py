@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 
-from agent_contract.statistics import StatisticsParams
 from pypsa_app.backend.services.statistics.groupers import known_groupers
 from pypsa_app.backend.services.statistics.query import (
     COMPONENTS,
@@ -15,6 +14,7 @@ from pypsa_app.backend.services.statistics.query import (
     StatisticsQueryError,
     parse_query,
 )
+from recordstats.vocabulary import StatisticsParams
 
 NET = "00000000-0000-0000-0000-000000000001"
 

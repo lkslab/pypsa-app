@@ -20,14 +20,14 @@ from typing import TYPE_CHECKING, Literal, TypedDict
 
 import pandas as pd
 
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.statistics.support import require_flat_record
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.kernel.record_views import RecordSQL
+    from recordstats.views import RecordSQL
 
 __all__ = [
     "MapFrameSteps",

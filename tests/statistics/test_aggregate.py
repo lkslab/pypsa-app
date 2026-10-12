@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 
 from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.statistics.aggregate import (
     group_ports,
     weight_time,
@@ -19,6 +18,7 @@ from pypsa_app.backend.services.statistics.query import (
     SnapshotWindow,
     StatisticsQuery,
 )
+from recordstats.views import record_sql
 from tests.helpers.networks import dispatch_network, solved, with_weightings
 
 if TYPE_CHECKING:

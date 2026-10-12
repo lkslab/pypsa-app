@@ -14,7 +14,9 @@ from uuid import UUID  # noqa: TC003 - pydantic resolves it at runtime
 
 from pydantic import Field, ValidationError, model_validator
 
-from agent_contract.statistics import (
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.services.statistics.groupers import known_groupers
+from recordstats.vocabulary import (
     MAX_NETWORKS,
     CostType,
     Metric,
@@ -22,8 +24,6 @@ from agent_contract.statistics import (
     StatisticsFilters,
     StatisticsParams,
 )
-from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.statistics.groupers import known_groupers
 
 if TYPE_CHECKING:
     import pandas as pd

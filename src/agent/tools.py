@@ -74,7 +74,7 @@ from agent.subagents import (
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import ArmedMonitor, BackendInfo, MonitorContext
 from agent_contract.skills import LOAD_TOOL_NAME
-from agent_contract.statistics import StatisticsParams
+from recordstats.vocabulary import StatisticsParams
 
 logger = logging.getLogger(__name__)
 

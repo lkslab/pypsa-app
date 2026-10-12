@@ -268,8 +268,11 @@ Placement rules the inventory doesn't carry: new agent-facing services go in `se
 agent need goes on the public API as a route marked `SCOPED_CREDENTIAL_ROUTE` (`backend/auth/credentials.py`),
 and a private module under `routes/agent/backchannel/` (taking `get_turn_context`, `api/backchannel_deps.py`)
 only with a row in the `docs/threat-model.md` inventory, a gate `tests/test_backchannel_inventory.py` enforces; the
-agent's credential, the sandbox boundary and the convergence rule are documented there; `backend/kernel/record.py` is the only module allowed to import
-datarecord (`only-record-imports-datarecord`), and `kernel/record_views.py` builds the SQL views over an opened record; `backend/kernel/workdir.py` is the only module allowed to touch workdir paths. Agent
+agent's credential, the sandbox boundary and the convergence rule are documented there; `src/recordstats` (standalone, like `runner`) owns read-side record opening (`recordstats.record`),
+the SQL views over an opened record (`recordstats.views`), the statistics vocabulary the agent imports
+(`recordstats.vocabulary`) and the read errors the backend maps to statuses (`RECORDSTATS_STATUS`);
+`backend/kernel/record.py` is the write-side door (conversion, stamps), and no other app module imports
+datarecord directly (`record-doors`; ruff `TID251` bans `pypsa.network.io.datarecord` outside those two); `backend/kernel/workdir.py` is the only module allowed to touch workdir paths. Agent
 tools never write a project path with host Python: writes go through the executor seam
 (`Executor.write_text`, or `stage` for a command's inputs), so under the `microvm` runtime
 the VM mount table stays the one write policy.

@@ -22,8 +22,8 @@ from shapely.geometry import LineString, MultiLineString
 from shapely.ops import linemerge
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.kernel.record_views import connection_table, static_table
 from pypsa_app.backend.utils.serializers import clean_float
+from recordstats.views import connection_table, static_table
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

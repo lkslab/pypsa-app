@@ -28,9 +28,9 @@ from pypsa_app.backend.services.statistics.assets import (
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.kernel.record_views import RecordSQL
     from pypsa_app.backend.services.statistics.assets import Computation
     from pypsa_app.backend.services.statistics.query import StatisticsQuery
+    from recordstats.views import RecordSQL
 
 __all__ = [
     "NOMINAL_ATTRS",

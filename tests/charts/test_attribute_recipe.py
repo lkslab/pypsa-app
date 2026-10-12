@@ -16,11 +16,12 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import DomainError, recordstats_status
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts.recipes.attribute import _zero_noise
 from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
 from pypsa_app.backend.services.charts.spec import ChartRenderError
+from recordstats.errors import RecordStatsError
 from tests.helpers.networks import (
     dispatch_network,
     drop_record_rows,
@@ -468,9 +469,13 @@ def test_an_unknown_component_or_attribute_is_a_domain_error(
 ) -> None:
     path = record(dispatch_network(), tmp_path)
 
-    with pytest.raises(DomainError) as err:
+    with pytest.raises((DomainError, RecordStatsError)) as err:
         render(path, component=component, attribute=attribute)
-    assert err.value.status_code == 404
+    exc = err.value
+    status = (
+        exc.status_code if isinstance(exc, DomainError) else recordstats_status(exc)
+    )
+    assert status == 404
 
 
 def test_an_output_attribute_of_an_unsolved_record_is_refused(tmp_path: Path) -> None:

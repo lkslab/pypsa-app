@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import get_args
 
-from agent_contract.statistics import MAX_NETWORKS
 from pypsa_app.backend.services.charts.recipes.statistics import Kind
 from pypsa_app.backend.services.charts.registry import RECIPES
+from recordstats.vocabulary import MAX_NETWORKS
 from tests.benchmarks import (
     test_chart_render,
     test_export,

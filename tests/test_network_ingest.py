@@ -32,7 +32,6 @@ from pypsa_app.backend.errors import (
     UnsupportedSourceError,
 )
 from pypsa_app.backend.kernel import workdir as workdir_mod
-from pypsa_app.backend.kernel.record_views import component_page
 from pypsa_app.backend.kernel.workdir import (
     dir_holds_only_app_dir,
     list_staged_uploads,
@@ -42,6 +41,7 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import Project, ProjectRole, RunStatus
 from pypsa_app.backend.services.networks import store
+from pypsa_app.backend.services.networks.tables import component_page
 from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import conversions

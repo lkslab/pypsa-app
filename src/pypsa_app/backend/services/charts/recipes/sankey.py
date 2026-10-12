@@ -12,15 +12,15 @@ from typing import TYPE_CHECKING, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_contract.statistics import (
-    SnapshotWindow,  # noqa: TC001 pydantic resolves the annotation
-)
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
 from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
 from pypsa_app.backend.services.statistics.query import COMPONENTS
+from recordstats.views import record_sql
+from recordstats.vocabulary import (
+    SnapshotWindow,  # noqa: TC001 pydantic resolves the annotation
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

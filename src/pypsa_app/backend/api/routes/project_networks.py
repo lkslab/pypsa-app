@@ -16,7 +16,6 @@ from starlette.concurrency import run_in_threadpool
 from pypsa_app.backend.api.deps import Authorized, get_db, require_project
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
 from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
-from pypsa_app.backend.kernel.record_views import component_page
 from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.pagination import PaginationParams
 from pypsa_app.backend.ratelimit import rate_limit_expensive
@@ -51,6 +50,7 @@ from pypsa_app.backend.services.networks.store import (
     stage_upload_file,
     stage_upload_url,
 )
+from pypsa_app.backend.services.networks.tables import component_page
 from pypsa_app.backend.services.statistics.geo import network_map
 from pypsa_app.backend.services.statistics.time import Step, network_map_snapshots
 from pypsa_app.backend.settings import settings
