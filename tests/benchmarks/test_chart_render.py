@@ -147,8 +147,19 @@ def test_redis_hit(
     monkeypatch.setattr(settings, "redis_url", os.environ["TEST_REDIS_URL"])
     service = CacheService()
     monkeypatch.setattr(chart_cache, "get_cache_service", lambda: service)
+    written: list[str] = []
+    real_set = service.set
+
+    def spy_set(key: str, value: Any, ttl: int) -> bool:
+        written.append(key)
+        return real_set(key, value, ttl)
+
+    monkeypatch.setattr(service, "set", spy_set)
     chart_cache._get_lru.cache_clear()
     _render(_MULTI, path)
+    # A swallowed Redis write would leave every timed render a full compute.
+    assert written
+    assert all(service.get(k) is not None for k in written)
     check_budget(
         measure(
             f"cache.redis_hit.{scale}",

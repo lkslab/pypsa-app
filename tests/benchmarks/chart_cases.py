@@ -22,7 +22,10 @@ _BALANCE: dict[str, Any] = {
     "metric": "energy_balance",
     "groupby": ["carrier"],
     # The scale record has 30 balance carriers, over the 24 series a chart draws.
-    "filters": {"bus_carrier": "AC", "carrier": ["wind", "solar"]},
+    "filters": {
+        "bus_carrier": "AC",
+        "carrier": ["onwind", "offwind-ac", "solar", "CCGT"],
+    },
     "step": "D",
 }
 
@@ -33,8 +36,9 @@ BENCH_CASES: tuple[BenchCase, ...] = (
         "statistics",
         {
             "metric": "optimal_capacity",
-            "groupby": ["bus_carrier", "carrier"],
-            "filters": {"bus_carrier": "AC"},
+            # Stacks 3 series on the scale record; the small one only has AC.
+            "groupby": ["carrier", "bus_carrier"],
+            "filters": {"bus_carrier": ["AC", "low voltage", "H2"]},
             "kind": "stacked_bar",
         },
     ),
