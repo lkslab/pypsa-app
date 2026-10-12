@@ -2,16 +2,16 @@
 
 The consultant keeps only the workflow tools (materialize the checkout,
 read a file) and the two that hand a run's outputs to the app (promote a
-network, attach a figure); the diagnostician runs the shell, the editors
-and the dry run from here. One module so both agents call the same code
-and the executor seam is crossed in one place.
+network, attach a figure); the results analyst runs its scripts and writes
+its charts from here. The workflow checkout is read-only to every tool:
+commands run with it mounted read-only and the one write tool lands under
+the app dir, so a run's inputs change only through the bundle.
 """
 
 import logging
-import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -27,9 +27,7 @@ from agent.back_channel import (
 )
 from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
-from agent.exec_tools import live_run_refusal
 from agent.project_dir import live_run_or_error
-from agent.project_dir import safe_write_path as _safe_write_path
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
 from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
@@ -92,10 +90,11 @@ async def _run_exec(
 ) -> dict[str, Any]:
     """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
 
-    `timeout` defaults to the tool-call timeout. The dry-run job class passes
-    its own (`exec_config.dryrun_timeout`) instead.
+    `timeout` defaults to the tool-call timeout. The checkout is mounted
+    read-only for every call, live run or not.
     """
-    # Mode is fixed at queue time, a run dispatched during the wait does not flip it.
+    # A live-run lookup failure still stops the call: the app could not say
+    # whether the workdir is busy.
     live = await live_run_or_error(deps)
     if isinstance(live, dict):
         return live
@@ -107,7 +106,7 @@ async def _run_exec(
             exec_config.output_cap,
             job=job,
             stage=stage,
-            workdir_readonly=live is not None,
+            workdir_readonly=True,
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -209,56 +208,6 @@ async def read_session_file_impl(deps: TurnDeps, path: str) -> str:
     return str(json_dict(response).get("content", ""))
 
 
-async def snakemake_impl(
-    deps: TurnDeps,
-    targets: list[str] | None = None,
-    configfile: str | None = None,
-    extra_args: list[str] | None = None,
-    *,
-    execute: bool = False,
-) -> dict[str, Any]:
-    """Dry-run snakemake locally, or dispatch a real run through the app."""
-    if not execute:
-        exec_config, root = _require_project_dir(deps)
-        # -n is owned by the tool and prepended, so a bare no-dry-run call is
-        # impossible. The "--" keeps targets out of a preceding nargs flag
-        # such as --configfile. Run through pixi so the dry-run resolves
-        # the project's own pixi.lock environment.
-        argv = (
-            ["pixi", "run", "snakemake", "-n"]
-            + (["--configfile", configfile] if configfile else [])
-            + (extra_args or [])
-            + (["--", *targets] if targets else [])
-        )
-        return await _run_exec(
-            deps,
-            exec_config,
-            argv,
-            root,
-            timeout=exec_config.dryrun_timeout,
-            job="dryrun",
-        )
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/runs",
-            headers=_headers(deps),
-            json={
-                "configfile": configfile,
-                "targets": targets,
-                "snakemake_args": extra_args,
-                "backend": None,
-            },
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not dispatch the run: {e}"}
-    if response.is_success:
-        body = json_dict(response)
-        if body.get("monitor_id") is not None:
-            halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
-        return body
-    return {"error": _back_channel_error(response)}
-
-
 # A run past one of these never moves again, so a monitor watching it has
 # either already fired or never will.
 _TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
@@ -355,44 +304,6 @@ async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
     )
 
 
-# split on whitespace and shell separators so snakemake matches as a whole token
-_SHELL_TOKENS = re.compile(r"[\s;&|()<>]+")
-_DRY_RUN_FLAGS = frozenset(
-    {
-        "-n",
-        "--dry-run",
-        "--dryrun",
-        "--lint",
-        "--dag",
-        "--unlock",
-        "--version",
-        "--help",
-    }
-)
-
-
-def _is_foreground_snakemake(command: str) -> bool:
-    """True when the command runs snakemake without a dry-run-class flag."""
-    tokens = _SHELL_TOKENS.split(command)
-    # Match on the token's filename so a path-qualified snakemake is caught too.
-    if not any(PurePosixPath(t).name == "snakemake" for t in tokens):
-        return False
-    return not any(
-        token in _DRY_RUN_FLAGS or token.startswith("--list") for token in tokens
-    )
-
-
-async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
-    """Run a shell command with the project dir as working directory."""
-    exec_config, root = _require_project_dir(deps)
-    if _is_foreground_snakemake(command):
-        return {
-            "error": "Refusing to run a full snakemake workflow in the shell. Use the "
-            "snakemake tool (execute=True to dispatch, or execute=False for a dry-run)."
-        }
-    return await _run_exec(deps, exec_config, ["/bin/sh", "-c", command], root)
-
-
 def _check_scope(
     target: Path, root: Path, scope: tuple[str, ...], *, kind: Literal["read", "write"]
 ) -> None:
@@ -437,100 +348,33 @@ async def read_file_impl(
     return data.decode(errors="replace")
 
 
-def _write_target(root: Path, path: str, app_prefix: str | None) -> Path:
-    """The resolved write target: a visible path (`safe_write_path` refuses
-    dot-prefixed segments and never writes through a link), or, for the one
-    caller that owns an app-state directory, a path under `app_prefix`."""
-    if app_prefix is not None and path.startswith(app_prefix):
-        target = _safe_path(root, path)
-        if target.is_relative_to((root / app_prefix).resolve()):
-            return target
-    return _safe_write_path(root, path)
-
-
-async def _write_through_executor(
-    deps: TurnDeps, root: Path, target: Path, content: str
-) -> None:
-    """The one write path both write tools share, handing the resolved target
-    to the executor, which owns where (and whether) it lands.
-
-    Under the microVM runtime this means through the VM and its mount table.
-    A refusal comes back as a `ModelRetry` naming the path, so the model
-    picks a different path instead of retrying blindly.
-    """
-    rel = target.relative_to(root.resolve()).as_posix()  # noqa: ASYNC240 single cheap local-FS resolve
-    try:
-        await deps.executor.write_text(rel, content, root)
-    except ExecutorError as e:
-        raise ModelRetry(e.detail) from e
-
-
 async def write_file_impl(
-    deps: TurnDeps,
-    path: str,
-    content: str,
-    *,
-    scope: tuple[str, ...] = (),
-    app_prefix: str | None = None,
+    deps: TurnDeps, path: str, content: str, *, app_prefix: str
 ) -> dict[str, Any]:
-    """Write a project-dir file, creating parent directories inside it.
+    """Write a file under `app_prefix`, the one app-state directory the
+    calling agent owns (the results analyst's `.pypsa-app/charts/`), creating
+    parent directories inside it.
 
-    `scope` restricts the path to a set of prefixes (a subagent grant).
-    Empty means unrestricted. Dot-prefixed paths are refused, except under
-    `app_prefix` (the results analyst's `.pypsa-app/charts/`).
+    Any other path is refused: the workflow checkout is read-only to every
+    tool, and a run's inputs change only through bundle.yaml.
     """
     _, root = _require_project_dir(deps)
-    target = _write_target(root, path, app_prefix)
-    _check_scope(target, root, scope, kind="write")
+    target = _safe_path(root, path)
+    if not path.startswith(app_prefix) or not target.is_relative_to(
+        (root / app_prefix).resolve()
+    ):
+        msg = (
+            f"Path {path!r} is not under {app_prefix}: the workflow checkout is "
+            "read-only for tools, a run's inputs change through bundle.yaml"
+        )
+        raise ModelRetry(msg)
     data = content.encode()
-    if app_prefix is not None and path.startswith(app_prefix):
-        # ponytail: bridge, the app-state dir is a throwaway shadow in a microVM,
-        # so this one caller still writes on the host. See the dev merge's open
-        # design conflicts.
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-    else:
-        if refusal := await live_run_refusal(deps):
-            return refusal
-        await _write_through_executor(deps, root, target, content)
+    # ponytail: bridge, the app-state dir is a throwaway shadow in a microVM,
+    # so this one caller still writes on the host. See the dev merge's open
+    # design conflicts.
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
     return {"path": path, "bytes_written": len(data)}
-
-
-async def edit_file_impl(
-    deps: TurnDeps,
-    path: str,
-    old_string: str,
-    new_string: str,
-    *,
-    scope: tuple[str, ...] = (),
-) -> dict[str, Any]:
-    """Replace the single occurrence of old_string in a project-dir file.
-
-    `scope` restricts the path to a set of prefixes (a subagent grant).
-    Empty means unrestricted. Dot-prefixed paths are refused.
-    """
-    _, root = _require_project_dir(deps)
-    target = _safe_write_path(root, path)
-    _check_scope(target, root, scope, kind="write")
-    if refusal := await live_run_refusal(deps):
-        return refusal
-    try:
-        with open_verified(target) as handle:
-            content = handle.read().decode()
-    except OSError as e:
-        msg = f"Could not read {path!r}: {e}"
-        raise ModelRetry(msg) from e
-    count = content.count(old_string)
-    if count == 0:
-        msg = f"old_string not found in {path}"
-        raise ModelRetry(msg)
-    if count > 1:
-        msg = f"old_string is not unique in {path} ({count} matches), add more context"
-        raise ModelRetry(msg)
-    await _write_through_executor(
-        deps, root, target, content.replace(old_string, new_string)
-    )
-    return {"path": path, "replacements": 1}
 
 
 async def promote_network_impl(

@@ -26,12 +26,12 @@ from runner.percall.executor import (
     ExecResult,
     LocalExecutor,
     VmBusyError,
-    WriteRefusedError,
 )
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+CHARTS = ".pypsa-app/charts/"
 PROMOTE_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/promote"
 NOTE = "1 clashing name was suffixed with its component type: Load 1."
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
@@ -171,25 +171,35 @@ async def test_run_python_output_cap_truncates(deps: TurnDeps) -> None:
 async def test_run_shell_runs_in_the_project(deps: TurnDeps) -> None:
     (_project_path(deps) / "config.yaml").write_text("co2: 0.1\n")
 
-    result = await workdir.run_shell_impl(deps, "ls")
+    result = await exec_tools.run_shell_impl(deps, "ls")
 
     assert result["exit_code"] == 0
     assert "config.yaml" in result["stdout"]
 
 
+def _plant(deps: TurnDeps, rel: str, content: str) -> None:
+    target = _project_path(deps) / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content)
+
+
+async def _write_chart(deps: TurnDeps, rel: str, content: str) -> dict:
+    return await workdir.write_file_impl(deps, rel, content, app_prefix=CHARTS)
+
+
 async def test_file_round_trip_and_parent_dirs(deps: TurnDeps) -> None:
     path = _project_path(deps)
 
-    written = await workdir.write_file_impl(deps, "sub/dir/note.txt", "hello")
+    written = await _write_chart(deps, f"{CHARTS}sub/dir/note.json", "hello")
 
     assert written["bytes_written"] == 5
-    assert (path / "sub/dir/note.txt").read_text() == "hello"
-    assert await workdir.read_file_impl(deps, "sub/dir/note.txt") == "hello"
+    assert (path / CHARTS / "sub/dir/note.json").read_text() == "hello"
+    assert await workdir.read_file_impl(deps, f"{CHARTS}sub/dir/note.json") == "hello"
 
 
 async def test_read_file_caps_content(deps: TurnDeps) -> None:
     deps.exec_config.output_cap = 10
-    await workdir.write_file_impl(deps, "big.txt", "y" * 100)
+    (_project_path(deps) / "big.txt").write_text("y" * 100)
 
     content = await workdir.read_file_impl(deps, "big.txt")
 
@@ -202,7 +212,7 @@ async def test_file_tools_reject_escapes(deps: TurnDeps, bad_path: str) -> None:
     with pytest.raises(ModelRetry):
         await workdir.read_file_impl(deps, bad_path)
     with pytest.raises(ModelRetry):
-        await workdir.write_file_impl(deps, bad_path, "x")
+        await _write_chart(deps, bad_path, "x")
 
 
 async def test_file_tools_reject_symlink_escape(deps: TurnDeps, tmp_path: Path) -> None:
@@ -214,61 +224,74 @@ async def test_file_tools_reject_symlink_escape(deps: TurnDeps, tmp_path: Path) 
     with pytest.raises(ModelRetry):
         await workdir.read_file_impl(deps, "link.txt")
     with pytest.raises(ModelRetry):
-        await workdir.write_file_impl(deps, "link.txt", "overwritten")
+        await _write_chart(deps, "link.txt", "overwritten")
     assert outside.read_text() == "secret"
 
 
 @pytest.mark.parametrize(
-    "dot_path", [".git/config", ".pypsa-app/project.json", "config/.hidden"]
+    "rel",
+    [
+        "config/config.default.yaml",
+        "Snakefile",
+        "rules/solve.smk",
+        ".git/config",
+        ".pypsa-app/project.json",
+        ".pypsa-app/sessions/s/runs/1/config.yaml",
+        "config/.hidden",
+    ],
 )
-async def test_write_tools_refuse_dot_prefixed_paths(
-    deps: TurnDeps, dot_path: str
+async def test_write_file_refuses_every_path_outside_the_charts_dir(
+    deps: TurnDeps, rel: str
 ) -> None:
-    target = _project_path(deps) / dot_path
+    """The checkout is read-only to the tools: config, rules and the app's own
+    state alike. A run's inputs change through bundle.yaml."""
+    target = _project_path(deps) / rel
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("original")
 
-    with pytest.raises(ModelRetry, match="dot-prefixed"):
-        await workdir.write_file_impl(deps, dot_path, "planted")
-    with pytest.raises(ModelRetry, match="dot-prefixed"):
-        await workdir.edit_file_impl(deps, dot_path, "original", "planted")
+    with pytest.raises(ModelRetry, match="read-only"):
+        await _write_chart(deps, rel, "planted")
     assert target.read_text() == "original"
 
 
-async def test_write_tools_refuse_a_symlink_into_git(deps: TurnDeps) -> None:
+async def test_write_file_refuses_a_symlink_out_of_the_charts_dir(
+    deps: TurnDeps,
+) -> None:
     path = _project_path(deps)
     git_config = path / ".git" / "config"
     git_config.parent.mkdir()
     git_config.write_text("[core]\n")
-    (path / "settings.yaml").symlink_to(git_config)
-    (path / "cfg").symlink_to(path / ".git")
+    (path / CHARTS).mkdir(parents=True)
+    (path / CHARTS / "settings.json").symlink_to(git_config)
+    (path / CHARTS / "cfg").symlink_to(path / ".git")
 
-    for link_path in ("settings.yaml", "cfg/config"):
-        with pytest.raises(ModelRetry, match="dot-prefixed"):
-            await workdir.write_file_impl(deps, link_path, "planted")
-        with pytest.raises(ModelRetry, match="dot-prefixed"):
-            await workdir.edit_file_impl(deps, link_path, "[core]", "planted")
+    for link_path in (f"{CHARTS}settings.json", f"{CHARTS}cfg/config"):
+        with pytest.raises(ModelRetry, match="read-only"):
+            await _write_chart(deps, link_path, "planted")
     assert git_config.read_text() == "[core]\n"
 
 
-async def test_write_tools_follow_a_visible_symlink_to_its_target(
+async def test_write_file_accepts_a_dotdot_that_stays_in_the_charts_dir(
     deps: TurnDeps,
 ) -> None:
-    path = _project_path(deps)
-    (path / "real.yaml").write_text("original")
-    (path / "alias.yaml").symlink_to(path / "real.yaml")
+    await _write_chart(deps, f"{CHARTS}sub/../note.json", "ok")
 
-    await workdir.write_file_impl(deps, "alias.yaml", "new value")
-    await workdir.edit_file_impl(deps, "alias.yaml", "new", "edited")
-
-    assert (path / "alias.yaml").is_symlink()
-    assert (path / "real.yaml").read_text() == "edited value"
+    assert (_project_path(deps) / CHARTS / "note.json").read_text() == "ok"
 
 
-async def test_write_file_accepts_a_dotdot_that_stays_visible(deps: TurnDeps) -> None:
-    await workdir.write_file_impl(deps, "config/../note.txt", "ok")
+async def test_write_file_under_the_charts_dir_lands_on_the_host(
+    deps: TurnDeps,
+) -> None:
+    """The charts dir is app state the analyst owns, written on the host even
+    under the microVM (whose app-dir shadow is thrown away)."""
+    recorder = RecordingExecutor()
+    deps.executor = recorder
 
-    assert (_project_path(deps) / "note.txt").read_text() == "ok"
+    result = await _write_chart(deps, f"{CHARTS}fig.json", "{}")
+
+    assert result == {"path": f"{CHARTS}fig.json", "bytes_written": 2}
+    assert (_project_path(deps) / CHARTS / "fig.json").read_text() == "{}"
+    assert recorder.calls == []
 
 
 async def test_write_file_nests_and_read_file_still_reads_dot_paths(
@@ -280,9 +303,9 @@ async def test_write_file_nests_and_read_file_still_reads_dot_paths(
     (path / ".pypsa-app").mkdir()
     (path / ".pypsa-app" / "project.json").write_text('{"id": "p"}')
 
-    await workdir.write_file_impl(deps, "config/sub/file.yaml", "a: 1")
+    await _write_chart(deps, f"{CHARTS}sub/file.json", "{}")
 
-    assert (path / "config/sub/file.yaml").read_text() == "a: 1"
+    assert (path / CHARTS / "sub/file.json").read_text() == "{}"
     assert (
         await workdir.read_file_impl(deps, ".pypsa-app/project.json") == '{"id": "p"}'
     )
@@ -363,13 +386,16 @@ class BusyExecutor:
         raise VmBusyError("no VM slot available, try again shortly")
 
 
-async def test_run_shell_idle_passes_a_writable_workdir(deps: TurnDeps) -> None:
+async def test_run_shell_idle_still_passes_a_read_only_workdir(
+    deps: TurnDeps,
+) -> None:
+    """The checkout is never writable from a tool call, live run or not."""
     recorder = RecordingExecutor()
     deps.executor = recorder
 
     await exec_tools.run_shell_impl(deps, "ls")
 
-    assert recorder.calls[0]["workdir_readonly"] is False
+    assert recorder.calls[0]["workdir_readonly"] is True
 
 
 async def test_run_shell_while_live_passes_a_read_only_workdir(
@@ -425,7 +451,7 @@ async def test_run_python_reports_executor_error_as_error_dict(
 async def test_run_shell_reports_executor_error_as_error_dict(deps: TurnDeps) -> None:
     deps.executor = BusyExecutor()
 
-    result = await workdir.run_shell_impl(deps, "ls")
+    result = await exec_tools.run_shell_impl(deps, "ls")
 
     assert result == {"error": "no VM slot available, try again shortly"}
 
@@ -435,7 +461,7 @@ async def test_snakemake_dry_run_reports_executor_error_as_error_dict(
 ) -> None:
     deps.executor = BusyExecutor()
 
-    result = await workdir.snakemake_impl(deps, configfile="config.yaml")
+    result = await exec_tools.snakemake_impl(deps, configfile="config.yaml")
 
     assert result == {"error": "no VM slot available, try again shortly"}
 
@@ -444,7 +470,7 @@ async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> Non
     rec = RecordingExecutor()
     deps.executor = rec
 
-    result = await workdir.snakemake_impl(
+    result = await exec_tools.snakemake_impl(
         deps, targets=["all"], configfile="config.yaml", extra_args=["-p"]
     )
 
@@ -470,7 +496,7 @@ async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
     rec = RecordingExecutor()
     deps.executor = rec
 
-    await workdir.snakemake_impl(deps, extra_args=["--forceall", "--cores", "8"])
+    await exec_tools.snakemake_impl(deps, extra_args=["--forceall", "--cores", "8"])
 
     argv = rec.calls[0]["argv"]
     assert argv[:4] == ["pixi", "run", "snakemake", "-n"]
@@ -548,7 +574,7 @@ async def test_snakemake_dry_run_uses_dryrun_timeout_and_job_class(
     deps.exec_config.timeout = 42
     deps.exec_config.dryrun_timeout = 99
 
-    await workdir.snakemake_impl(deps)
+    await exec_tools.snakemake_impl(deps)
 
     assert rec.calls[0]["timeout"] == 99
     assert rec.calls[0]["job"] == "dryrun"
@@ -572,7 +598,7 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
         )
     )
 
-    result = await workdir.snakemake_impl(
+    result = await exec_tools.snakemake_impl(
         deps,
         targets=["all"],
         configfile="config.yaml",
@@ -607,7 +633,9 @@ async def test_snakemake_execute_surfaces_409_as_readable_error(
         )
     )
 
-    result = await workdir.snakemake_impl(deps, configfile="config.yaml", execute=True)
+    result = await exec_tools.snakemake_impl(
+        deps, configfile="config.yaml", execute=True
+    )
 
     assert "error" in result
     assert "no project" in result["error"]
@@ -618,7 +646,9 @@ async def test_snakemake_execute_surfaces_409_as_readable_error(
 async def test_snakemake_execute_surfaces_transport_error(deps: TurnDeps) -> None:
     respx.post(RUNS_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
 
-    result = await workdir.snakemake_impl(deps, configfile="config.yaml", execute=True)
+    result = await exec_tools.snakemake_impl(
+        deps, configfile="config.yaml", execute=True
+    )
 
     assert "error" in result
 
@@ -1343,43 +1373,8 @@ async def test_query_network_422_returns_the_detail_as_an_error(
     assert "only SELECT" in result["error"]
 
 
-async def test_edit_file_replaces_unique_match(deps: TurnDeps) -> None:
-    path = _project_path(deps)
-    await workdir.write_file_impl(deps, "note.txt", "alpha beta gamma")
-
-    result = await workdir.edit_file_impl(deps, "note.txt", "beta", "delta")
-
-    assert result == {"path": "note.txt", "replacements": 1}
-    assert (path / "note.txt").read_text() == "alpha delta gamma"
-
-
-async def test_edit_file_zero_matches_is_retryable(deps: TurnDeps) -> None:
-    await workdir.write_file_impl(deps, "note.txt", "alpha beta")
-
-    with pytest.raises(ModelRetry, match="not found"):
-        await workdir.edit_file_impl(deps, "note.txt", "missing", "x")
-
-
-async def test_edit_file_multiple_matches_is_retryable(deps: TurnDeps) -> None:
-    await workdir.write_file_impl(deps, "note.txt", "beta beta")
-
-    with pytest.raises(ModelRetry, match="not unique"):
-        await workdir.edit_file_impl(deps, "note.txt", "beta", "x")
-
-
-@pytest.mark.parametrize("bad_path", ["../escape.txt", "/etc/passwd"])
-async def test_edit_file_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
-    with pytest.raises(ModelRetry):
-        await workdir.edit_file_impl(deps, bad_path, "a", "b")
-
-
-async def test_edit_file_unreadable_is_retryable(deps: TurnDeps) -> None:
-    with pytest.raises(ModelRetry, match="Could not read"):
-        await workdir.edit_file_impl(deps, "absent.txt", "a", "b")
-
-
 async def test_read_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
-    await workdir.write_file_impl(deps, "results/output.txt", "ok")
+    _plant(deps, "results/output.txt", "ok")
 
     content = await workdir.read_file_impl(
         deps, "results/output.txt", scope=("results",)
@@ -1389,7 +1384,7 @@ async def test_read_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None
 
 
 async def test_read_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
-    await workdir.write_file_impl(deps, "config/base.yaml", "co2: 0.1")
+    _plant(deps, "config/base.yaml", "co2: 0.1")
 
     with pytest.raises(
         ModelRetry,
@@ -1401,58 +1396,11 @@ async def test_read_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> No
         await workdir.read_file_impl(deps, "config/base.yaml", scope=("results",))
 
 
-async def test_write_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
-    path = _project_path(deps)
-
-    result = await workdir.write_file_impl(
-        deps, "results/out.txt", "hi", scope=("results",)
-    )
-
-    assert result == {"path": "results/out.txt", "bytes_written": 2}
-    assert (path / "results/out.txt").read_text() == "hi"
-
-
-async def test_write_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
-    with pytest.raises(
-        ModelRetry,
-        match=re.escape(
-            "Path 'config/base.yaml' is outside this subagent's write scope "
-            "(granted: results/)."
-        ),
-    ):
-        await workdir.write_file_impl(deps, "config/base.yaml", "x", scope=("results",))
-
-
-async def test_edit_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
-    await workdir.write_file_impl(deps, "results/note.txt", "alpha beta")
-
-    result = await workdir.edit_file_impl(
-        deps, "results/note.txt", "beta", "delta", scope=("results",)
-    )
-
-    assert result == {"path": "results/note.txt", "replacements": 1}
-
-
-async def test_edit_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
-    await workdir.write_file_impl(deps, "config/base.yaml", "alpha beta")
-
-    with pytest.raises(
-        ModelRetry,
-        match=re.escape(
-            "Path 'config/base.yaml' is outside this subagent's write scope "
-            "(granted: results/)."
-        ),
-    ):
-        await workdir.edit_file_impl(
-            deps, "config/base.yaml", "beta", "delta", scope=("results",)
-        )
-
-
 async def test_file_tools_scope_prefix_equal_to_path_is_inside(
     deps: TurnDeps,
 ) -> None:
     """A path equal to the granted prefix itself (a file, not a dir) is inside."""
-    await workdir.write_file_impl(deps, "notes", "content")
+    _plant(deps, "notes", "content")
 
     content = await workdir.read_file_impl(deps, "notes", scope=("notes",))
 
@@ -1473,7 +1421,7 @@ async def test_read_file_scope_allows_trailing_slash_grant(deps: TurnDeps) -> No
     """The trailing-slash form a subagent grant actually uses (e.g. the
     fixture config's `("results/",)`) grants the same access as the bare
     `"results"` prefix."""
-    await workdir.write_file_impl(deps, "results/output.txt", "ok")
+    _plant(deps, "results/output.txt", "ok")
 
     content = await workdir.read_file_impl(
         deps, "results/output.txt", scope=("results/",)
@@ -1485,7 +1433,7 @@ async def test_read_file_scope_allows_trailing_slash_grant(deps: TurnDeps) -> No
 async def test_read_file_scope_refuses_sibling_near_miss(deps: TurnDeps) -> None:
     """A path sharing the prefix as a string but not as a path segment
     (`results-old/` against a `results` grant) stays refused."""
-    await workdir.write_file_impl(deps, "results-old/output.txt", "ok")
+    _plant(deps, "results-old/output.txt", "ok")
 
     with pytest.raises(ModelRetry, match="outside this subagent's read scope"):
         await workdir.read_file_impl(deps, "results-old/output.txt", scope=("results",))
@@ -1522,7 +1470,7 @@ async def test_run_shell_tripwire_rejects_full_snakemake(
     rec = RecordingExecutor()
     deps.executor = rec
 
-    result = await workdir.run_shell_impl(deps, command)
+    result = await exec_tools.run_shell_impl(deps, command)
 
     assert "error" in result
     assert "snakemake tool" in result["error"]
@@ -1543,7 +1491,7 @@ async def test_run_shell_tripwire_allows(deps: TurnDeps, command: str) -> None:
     rec = RecordingExecutor()
     deps.executor = rec
 
-    result = await workdir.run_shell_impl(deps, command)
+    result = await exec_tools.run_shell_impl(deps, command)
 
     assert "error" not in result
     assert len(rec.calls) == 1
@@ -1626,7 +1574,7 @@ async def test_instructions_mention_the_project(deps: TurnDeps) -> None:
 
     instructions = result.all_messages()[0].instructions or ""
     assert str(_project_path(deps)) in instructions
-    assert "git status" in instructions
+    assert "read-only to every tool" in instructions
     # create_workspace was replaced by clone_workflow; the wording must
     # never regress to naming the tool that no longer exists.
     assert "create_workspace" not in instructions
@@ -1655,9 +1603,9 @@ async def test_tools_require_a_project(deps: TurnDeps) -> None:
     deps.project = None
     for call in (
         workdir.run_python_impl(deps, "print(1)"),
-        workdir.run_shell_impl(deps, "ls"),
+        exec_tools.run_shell_impl(deps, "ls"),
         workdir.read_file_impl(deps, "a.txt"),
-        workdir.write_file_impl(deps, "a.txt", "x"),
+        _write_chart(deps, f"{CHARTS}a.json", "x"),
     ):
         with pytest.raises(ModelRetry, match="no project"):
             await call
@@ -1742,62 +1690,6 @@ async def test_instructions_carry_the_failed_clone_reason(deps: TurnDeps) -> Non
     assert "fatal: could not read Username" in instructions
 
 
-class WriteRecordingExecutor:
-    """Records write_text calls and writes nothing anywhere."""
-
-    def __init__(self) -> None:
-        self.writes: list[tuple[str, str, Path]] = []
-
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
-        self.writes.append((path, content, cwd))
-
-
-class RefusingWriteExecutor:
-    """Refuses every write, the shape a read-only VM mount produces."""
-
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
-        msg = f"The write to {path!r} was refused inside the VM"
-        raise WriteRefusedError(msg)
-
-
-async def test_write_file_hands_the_write_to_the_executor(deps: TurnDeps) -> None:
-    """The tool never opens the host path itself. What lands on disk is the
-    executor backing's business (under the microVM, the mount table's)."""
-    recorder = WriteRecordingExecutor()
-    deps.executor = recorder
-
-    result = await workdir.write_file_impl(deps, "sub/note.txt", "héllo")
-
-    root = _project_path(deps)
-    assert recorder.writes == [("sub/note.txt", "héllo", root)]
-    assert not (root / "sub").exists()
-    assert result == {"path": "sub/note.txt", "bytes_written": len("héllo".encode())}
-
-
-async def test_edit_file_reads_in_process_and_writes_through_the_executor(
-    deps: TurnDeps,
-) -> None:
-    root = _project_path(deps)
-    (root / "note.txt").write_text("alpha beta gamma")
-    recorder = WriteRecordingExecutor()
-    deps.executor = recorder
-
-    result = await workdir.edit_file_impl(deps, "note.txt", "beta", "delta")
-
-    assert result == {"path": "note.txt", "replacements": 1}
-    assert recorder.writes == [("note.txt", "alpha delta gamma", root)]
-    assert (root / "note.txt").read_text() == "alpha beta gamma"
-
-
-async def test_write_refused_by_the_vm_surfaces_as_model_retry(
-    deps: TurnDeps,
-) -> None:
-    deps.executor = RefusingWriteExecutor()
-
-    with pytest.raises(ModelRetry, match=r"'results/a\.txt'"):
-        await workdir.write_file_impl(deps, "results/a.txt", "x")
-
-
 async def test_read_file_refuses_a_symlink_planted_at_the_resolved_path(
     deps: TurnDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1866,72 +1758,3 @@ def _live(*, cancellable: bool) -> httpx.Response:
         "cancellable": cancellable,
     }
     return httpx.Response(200, json=body)
-
-
-@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
-async def test_file_writes_refuse_while_a_run_is_live(
-    deps: TurnDeps, live_route, tool: str
-) -> None:
-    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
-    (_project_path(deps) / "a.txt").write_text("old")
-    executor = RecordingWriteExecutor()
-    deps.executor = executor
-
-    if tool == "write_file":
-        result = await exec_tools.write_file_impl(deps, "a.txt", "new")
-    else:
-        result = await exec_tools.edit_file_impl(deps, "a.txt", "old", "new")
-
-    assert LIVE_ID in result["error"]
-    assert "RUNNING" in result["error"]
-    assert f"cancel_run({LIVE_ID})" in result["error"]
-    assert executor.writes == []
-    assert (_project_path(deps) / "a.txt").read_text() == "old"
-
-
-async def test_live_run_refusal_differs_when_not_cancellable(
-    deps: TurnDeps, live_route
-) -> None:
-    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=False))
-
-    result = await exec_tools.write_file_impl(deps, "a.txt", "new")
-
-    assert LIVE_ID in result["error"]
-    assert "cancel_run" not in result["error"]
-    assert "cannot cancel it" in result["error"]
-
-
-async def test_idle_writes_go_through(deps: TurnDeps) -> None:
-    result = await exec_tools.write_file_impl(deps, "a.txt", "new")
-
-    assert result["bytes_written"] == 3
-    assert (_project_path(deps) / "a.txt").read_text() == "new"
-
-
-@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
-async def test_a_live_run_5xx_fails_the_write(
-    deps: TurnDeps, live_route, tool: str
-) -> None:
-    live_route.get(LIVE_RUN_BACKCHANNEL).mock(
-        return_value=httpx.Response(500, json={"detail": "boom"})
-    )
-    (_project_path(deps) / "a.txt").write_text("old")
-
-    call = (
-        exec_tools.write_file_impl(deps, "a.txt", "new")
-        if tool == "write_file"
-        else exec_tools.edit_file_impl(deps, "a.txt", "old", "new")
-    )
-    result = await call
-    assert "error" in result
-    assert (_project_path(deps) / "a.txt").read_text() == "old"
-
-
-class RecordingWriteExecutor:
-    """Records write_text calls without touching disk."""
-
-    def __init__(self) -> None:
-        self.writes: list[tuple[str, str]] = []
-
-    async def write_text(self, rel: str, content: str, root: Path) -> None:
-        self.writes.append((rel, content))

@@ -316,7 +316,7 @@ def _prompt(
     if fix is not None:
         lines.append(
             f"Fix from the diagnostician (run {source_run_id or 'unknown'}): "
-            f"file={fix.file} key={fix.key} old={fix.old_value!r} "
+            f"key={fix.key} old={fix.old_value!r} "
             f"new={fix.new_value!r}; why: {fix.why}"
         )
     return "\n".join(lines)

@@ -1,6 +1,10 @@
 """The exec tools' implementations, shared by the assistant and its subagents.
 
 They live apart from `agent.tools` so a subagent can call them without a cycle.
+None of them writes the workflow checkout: every command runs with the
+workdir mounted read-only, a dry run takes its config changes as an overlay
+file staged beside the command, and a run's inputs change only through the
+bundle.
 """
 
 import re
@@ -9,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+import yaml
 from pydantic_ai import ModelRetry
 
 from agent.back_channel import BackChannelError, error_result, send
@@ -16,11 +21,10 @@ from agent.deps import TurnDeps, halt_turn, json_dict
 from agent.project_dir import live_run_or_error
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_read_path as _safe_read_path
-from agent.project_dir import safe_write_path as _safe_write_path
 from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
 from runner.percall.files import open_verified as _open_verified
 from runner.percall.models import ExecConfig
-from runner.snakemake_args import SnakemakeArgsError, parse_client_args, render
+from runner.snakemake_args import SnakemakeArgsError, parse, parse_client_args, render
 
 
 def _exec_result(result: ExecResult) -> dict[str, Any]:
@@ -39,10 +43,13 @@ async def _run_exec(
 ) -> dict[str, Any]:
     """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
 
-    `timeout` defaults to the tool-call timeout.
+    `timeout` defaults to the tool-call timeout. The checkout is mounted
+    read-only for every call, live run or not: a tool never changes a run's
+    inputs, the bundle does.
     """
     readonly_paths = deps.project.record_paths() if deps.project is not None else []
-    # Mode is fixed at queue time, a run dispatched during the wait does not flip it.
+    # A live-run lookup failure still stops the call: the app could not say
+    # whether the workdir is busy.
     live = await live_run_or_error(deps)
     if isinstance(live, dict):
         return live
@@ -55,7 +62,7 @@ async def _run_exec(
             job=job,
             readonly_paths=readonly_paths,
             stage=stage,
-            workdir_readonly=live is not None,
+            workdir_readonly=True,
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -89,7 +96,32 @@ async def _dispatch_run(
     return body
 
 
-async def snakemake_impl(
+def _nest(overrides: Mapping[str, Any]) -> dict[Any, Any]:
+    """`{"a.b.2050": 1}` as `{"a": {"b": {2050: 1}}}`; digit-only segments
+    become ints, the way pypsa-eur keys its per-year maps."""
+    nested: dict[Any, Any] = {}
+    for dotted, value in overrides.items():
+        node = nested
+        *parents, leaf = (
+            int(part) if part.isdigit() else part for part in dotted.split(".")
+        )
+        for part in parents:
+            node = node.setdefault(part, {})
+            if not isinstance(node, dict):
+                msg = f"override {dotted!r} descends into a non-mapping value"
+                raise ModelRetry(msg)
+        node[leaf] = value
+    return nested
+
+
+def config_overlay(overrides: Mapping[str, Any]) -> str:
+    """The YAML a dry run reads after the run's own configfile, carrying
+    `overrides` (dotted keys to values) with their types intact: snakemake's
+    `--config` would stringify a nested value, a later `--configfile` does not."""
+    return yaml.safe_dump(_nest(overrides), sort_keys=False)
+
+
+async def snakemake_impl(  # noqa: PLR0913 one tool, every snakemake surface
     deps: TurnDeps,
     targets: list[str] | None = None,
     configfile: str | None = None,
@@ -97,25 +129,40 @@ async def snakemake_impl(
     *,
     execute: bool = False,
     backend: str | None = None,
+    overrides: Mapping[str, Any] | None = None,
+    trusted: bool = False,
+    stage: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Dry-run snakemake locally, or dispatch a real run through the app.
 
-    A dry run always executes locally, so it ignores ``backend``.
+    A dry run always executes locally, so it ignores ``backend``. With
+    ``overrides`` it stages a config overlay and passes it as a second
+    ``--configfile`` after the run's own, so a config fix is validated
+    without the checkout changing. ``stage`` adds more staged files (a
+    submission's own, when the executor shadows the app dir).
 
-    ``extra_args`` is validated on both paths, but only a dry run renders it.
+    ``extra_args`` is validated on both paths, but only a dry run renders it;
+    ``trusted`` skips the client-arg refusals for args the app itself composed
+    (a submission's profile flags).
     """
     try:
-        parsed = parse_client_args(extra_args)
+        parsed = (parse if trusted else parse_client_args)(extra_args)
     except SnakemakeArgsError as e:
         return {"error": str(e)}
     if not execute:
         exec_config, root = await _require_project_dir(deps)
+        staged: dict[str, str] = dict(stage or {})
+        configfiles = [configfile] if configfile else []
+        if overrides:
+            overlay = stage_path(".yaml")
+            staged[overlay] = config_overlay(overrides)
+            configfiles.append(overlay)
         # -n is prepended so a dry-run call can never become a real run. Targets
         # join the positionals in one "--" group, clear of any preceding nargs flag.
         parsed = replace(parsed, positionals=(*parsed.positionals, *(targets or ())))
         argv = (
             ["pixi", "run", "snakemake", "-n"]
-            + (["--configfile", configfile] if configfile else [])
+            + (["--configfile", *configfiles] if configfiles else [])
             + render(parsed)
         )
         return await _run_exec(
@@ -125,6 +172,7 @@ async def snakemake_impl(
             root,
             timeout=exec_config.dryrun_timeout,
             job="dryrun",
+            stage=staged or None,
         )
     return await _dispatch_run(
         deps,
@@ -266,73 +314,3 @@ async def read_file_impl(deps: TurnDeps, path: str) -> str:
     if len(data) > cap:
         return data[:cap].decode(errors="replace") + "...[truncated]"
     return data.decode(errors="replace")
-
-
-async def _write_through_executor(
-    deps: TurnDeps, root: Path, target: Path, content: str
-) -> None:
-    """The one write path both write tools share, through the executor.
-
-    A refusal comes back as a `ModelRetry` so the model picks a different path.
-    """
-    rel = target.relative_to(root.resolve()).as_posix()  # noqa: ASYNC240 single cheap local-FS resolve
-    try:
-        await deps.executor.write_text(rel, content, root)
-    except ExecutorError as e:
-        raise ModelRetry(e.detail) from e
-
-
-async def live_run_refusal(deps: TurnDeps) -> dict[str, Any] | None:
-    """An error result when a run is live, since a write would race it."""
-    run = await live_run_or_error(deps)
-    if isinstance(run, dict):
-        return run
-    if run is None:
-        return None
-    label = f"{run.name} ({run.run_id})" if run.name else run.run_id
-    head = f"Run {label} is {run.status}, so project files cannot be changed now: "
-    if run.cancellable:
-        tail = f"call cancel_run({run.run_id}) first or wait for it to finish."
-    else:
-        tail = (
-            "the assistant cannot cancel it; ask the user to cancel it from "
-            "the run page or wait."
-        )
-    return {"error": head + tail}
-
-
-async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
-    """Write a project-dir file, creating parent directories inside it."""
-    _, root = await _require_project_dir(deps)
-    target = _safe_write_path(root, path)
-    if refusal := await live_run_refusal(deps):
-        return refusal
-    await _write_through_executor(deps, root, target, content)
-    return {"path": path, "bytes_written": len(content.encode())}
-
-
-async def edit_file_impl(
-    deps: TurnDeps, path: str, old_string: str, new_string: str
-) -> dict[str, Any]:
-    """Replace the single occurrence of old_string in a project-dir file."""
-    _, root = await _require_project_dir(deps)
-    target = _safe_write_path(root, path)
-    if refusal := await live_run_refusal(deps):
-        return refusal
-    try:
-        with _open_verified(target) as handle:
-            content = handle.read().decode()
-    except OSError as e:
-        msg = f"Could not read {path!r}: {e}"
-        raise ModelRetry(msg) from e
-    count = content.count(old_string)
-    if count == 0:
-        msg = f"old_string not found in {path}"
-        raise ModelRetry(msg)
-    if count > 1:
-        msg = f"old_string is not unique in {path} ({count} matches), add more context"
-        raise ModelRetry(msg)
-    await _write_through_executor(
-        deps, root, target, content.replace(old_string, new_string)
-    )
-    return {"path": path, "replacements": 1}

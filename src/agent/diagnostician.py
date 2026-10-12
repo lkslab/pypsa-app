@@ -8,7 +8,6 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.context import TREE
 from agent.exec_tools import (
-    edit_file_impl,
     get_run_status_impl,
     read_file_impl,
     run_shell_impl,
@@ -24,9 +23,8 @@ class RunInput(BaseModel):
 
 
 class Fix(BaseModel):
-    """A config change the diagnostician applied."""
+    """A config change the diagnostician validated by dry run."""
 
-    file: str
     key: str
     old_value: str = ""
     new_value: str
@@ -69,25 +67,18 @@ async def run_shell(
 
 
 @diagnostician_toolset.tool
-async def edit_file(
-    ctx: RunContext[SubagentDeps[RunInput]],
-    path: str,
-    old_string: str,
-    new_string: str,
-) -> dict[str, Any]:
-    """Replace the single occurrence of old_string in a project-dir file."""
-    return await edit_file_impl(ctx.deps.turn, path, old_string, new_string)
-
-
-@diagnostician_toolset.tool
 async def dry_run(
     ctx: RunContext[SubagentDeps[RunInput]],
     targets: list[str] | None = None,
     configfile: str | None = None,
+    overrides: dict[str, Any] | None = None,
     extra_args: list[str] | None = None,
 ) -> dict[str, Any]:
     """Dry-run snakemake in the project dir to validate a config change.
 
+    overrides are the change itself, dotted config keys to their new values
+    (`{"solving.solver_options.default.TimeLimit": 7200}`), applied over the
+    run's own configfile as a staged overlay; the checkout is never written.
     extra_args are extra snakemake CLI args. Repeated --set-resources,
     --set-threads, --set-scatter, --set-resource-scopes and --config merge
     per key, the last value per key wins. Destructive or state-faking flags
@@ -97,7 +88,12 @@ async def dry_run(
     too; pass a config file through configfile.
     """
     return await snakemake_impl(
-        ctx.deps.turn, targets, configfile, extra_args, execute=False
+        ctx.deps.turn,
+        targets,
+        configfile,
+        extra_args,
+        execute=False,
+        overrides=overrides,
     )
 
 

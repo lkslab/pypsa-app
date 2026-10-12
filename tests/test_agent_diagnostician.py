@@ -38,11 +38,10 @@ FAILED_RUN = {
 
 
 class RecordingExecutor:
-    """Records every exec and writes files to disk, like the local backing."""
+    """Records every exec call with its job class and staged files."""
 
     def __init__(self) -> None:
-        self.runs: list[tuple[list[str], str]] = []
-        self.writes: list[tuple[str, str]] = []
+        self.runs: list[tuple[list[str], str, dict[str, str]]] = []
 
     async def run(
         self,
@@ -53,7 +52,7 @@ class RecordingExecutor:
         **kw: Any,
     ) -> ExecResult:
         del cwd, timeout, output_cap
-        self.runs.append((argv, kw.get("job", "tool")))
+        self.runs.append((argv, kw.get("job", "tool"), dict(kw.get("stage") or {})))
         return ExecResult(
             stdout="Job stats: all fine",
             stderr="",
@@ -61,10 +60,6 @@ class RecordingExecutor:
             truncated=False,
             timed_out=False,
         )
-
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
-        self.writes.append((path, content))
-        (cwd / path).write_text(content, encoding="utf-8")
 
 
 def seen_configfile(messages: list[ModelMessage]) -> str:
@@ -118,20 +113,16 @@ async def _model(
             yield {0: DeltaToolCall(name="get_run_status", json_args="{}")}
         elif returns == 1:
             args = {
-                "path": "config/config.yaml",
-                "old_string": "time_limit: 10",
-                "new_string": "time_limit: 100",
+                "configfile": seen_configfile(messages),
+                "overrides": {"time_limit": 100},
             }
-            yield {0: DeltaToolCall(name="edit_file", json_args=json.dumps(args))}
-        elif returns == 2:
-            args = {"configfile": seen_configfile(messages)}
             yield {0: DeltaToolCall(name="dry_run", json_args=json.dumps(args))}
         else:
             diagnosis = {
                 "run_id": RUN_ID,
                 "cause": CAUSE,
                 "evidence": [],
-                "fix": {"file": "c.yaml", "key": "t", "new_value": "1", "why": "w"},
+                "fix": {"key": "time_limit", "new_value": "100", "why": "w"},
                 "dry_run_ok": True,
                 "dry_run_tail": "all fine",
                 "plain_summary": "The solver ran out of time.",
@@ -243,12 +234,21 @@ async def test_child_get_run_status_result_carries_failed_jobs(workdir: Path) ->
 
 
 @respx.mock
-async def test_edit_file_writes_through_the_executor(workdir: Path) -> None:
+async def test_the_fix_is_a_staged_overlay_and_the_checkout_stays(
+    workdir: Path,
+) -> None:
+    """The change the diagnostician validates never lands in the checkout: it
+    is a config file staged for the dry run and read after the run's own."""
     executor = RecordingExecutor()
     await _run(workdir, executor)
 
-    assert executor.writes == [("config/config.yaml", "time_limit: 100\n")]
-    assert (workdir / "config" / "config.yaml").read_text() == "time_limit: 100\n"
+    ((argv, _job, staged),) = executor.runs
+    ((overlay, content),) = staged.items()
+    assert overlay.startswith(".pypsa-app/")
+    assert content == "time_limit: 100\n"
+    assert argv[4:] == ["--configfile", "config/run.yaml", overlay]
+    assert (workdir / "config" / "config.yaml").read_text() == "time_limit: 10\n"
+    assert not any(workdir.rglob("*.yaml.*"))  # noqa: ASYNC240 a test tmp dir
 
 
 @respx.mock
@@ -256,9 +256,9 @@ async def test_dry_run_is_a_dryrun_job_of_snakemake_n(workdir: Path) -> None:
     executor = RecordingExecutor()
     await _run(workdir, executor)
 
-    ((argv, job),) = executor.runs
+    ((argv, job, _staged),) = executor.runs
     assert argv[:4] == ["pixi", "run", "snakemake", "-n"]
-    assert argv[4:] == ["--configfile", "config/run.yaml"]
+    assert argv[4:6] == ["--configfile", "config/run.yaml"]
     assert job == "dryrun"
 
 
@@ -276,7 +276,7 @@ async def test_child_events_are_tagged_under_the_diagnose_run_call(
         for n, d in events
         if n in {"tool-call", "tool-result"} and d.get("agent") == "diagnostician"
     ]
-    assert {d["name"] for d in child} == {"get_run_status", "edit_file", "dry_run"}
+    assert {d["name"] for d in child} == {"get_run_status", "dry_run"}
     assert all(d["parent_id"] == call["id"] for d in child)
 
 

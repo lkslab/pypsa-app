@@ -419,7 +419,6 @@ async def test_the_preview_surfaces_a_transport_error(deps: TurnDeps) -> None:
 async def test_a_fix_iteration_appends_a_result_observation(deps: TurnDeps) -> None:
     routes = _stub_backchannel(bundle=BUNDLE_ONE)
     fix = Fix(
-        file=".pypsa-app/sessions/s/runs/1/config.yaml",
         key="renewable.onwind.capacity_per_sqkm",
         old_value="6",
         new_value="4",

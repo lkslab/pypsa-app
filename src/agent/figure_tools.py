@@ -154,7 +154,7 @@ async def create_figure_impl(
             exec_config=exec_config,
             project=deps.project,
             readonly_paths=_knowledge_paths(deps),
-            workdir_readonly=live is not None,
+            workdir_readonly=True,
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -207,7 +207,7 @@ async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, An
             exec_config=exec_config,
             project=deps.project,
             readonly_paths=_knowledge_paths(deps),
-            workdir_readonly=live is not None,
+            workdir_readonly=True,
         )
     except ExecutorError as e:
         return {"error": e.detail}
