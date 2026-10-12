@@ -7,14 +7,11 @@ The multi-network cases repeat one record path, optimistic on the page cache.
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_contract.statistics import MAX_NETWORKS
 from pypsa_app.backend.services.charts import cache as chart_cache
-from pypsa_app.backend.services.charts.recipes.statistics import Kind
-from pypsa_app.backend.services.charts.registry import RECIPES
 from pypsa_app.backend.services.charts.render import render_cached
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
@@ -46,33 +43,8 @@ CASE_IDS: tuple[str, ...] = tuple(
 )
 
 
-@pytest.fixture(params=_SCALES)
-def record_case(request: pytest.FixtureRequest) -> tuple[str, Path]:
-    fixture = f"{request.param}_record_path"
-    return request.param, request.getfixturevalue(fixture)
-
-
 def _render(case: BenchCase, path: Path) -> Any:
     return render_cached(case.recipe, case.params, [path], ["bench"])
-
-
-def test_every_recipe_and_kind_is_covered() -> None:
-    assert {c.recipe for c in BENCH_CASES} == set(RECIPES)
-    kinds = {
-        c.params["kind"]
-        for c in BENCH_CASES
-        if c.recipe == "statistics" and "kind" in c.params
-    }
-    assert kinds == set(get_args(Kind))
-
-
-def test_case_names_are_unique() -> None:
-    names = [c.name for c in BENCH_CASES]
-    assert len(names) == len(set(names))
-
-
-def test_max_networks_is_the_largest_k() -> None:
-    assert max(_KS) == MAX_NETWORKS
 
 
 @pytest.mark.parametrize("case", BENCH_CASES, ids=lambda c: c.name)

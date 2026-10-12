@@ -38,7 +38,7 @@ measure k times the CPU work and not k times the disk reads, which is
 optimistic for k distinct networks.
 
 Run everything serially with `make bench` (`uv run pytest -m benchmark
-tests/benchmarks -v -p no:randomly`). Never add `-n`: parallel workers skew the
+tests/benchmarks -v`). Never add `-n`: parallel workers skew the
 timings. A full run takes 70 to 90 minutes, almost all of it export at scale.
 The per-case table prints at the end of the run, and `results.json` lands in
 `.pytest_cache/d/benchmarks/`. A run covering only some modules writes only

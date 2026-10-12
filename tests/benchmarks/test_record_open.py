@@ -24,14 +24,6 @@ CASE_IDS: tuple[str, ...] = tuple(
 )
 
 
-@pytest.fixture(params=["scale", "small"])
-def record_case(
-    request: pytest.FixtureRequest,
-) -> tuple[str, Path]:
-    fixture = f"{request.param}_record_path"
-    return request.param, request.getfixturevalue(fixture)
-
-
 def test_open_record(record_case: tuple[str, Path]) -> None:
     scale, path = record_case
     held = []

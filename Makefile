@@ -94,7 +94,7 @@ check:
 
 # Read-path benchmarks, serial on purpose (never `-n`), parallel workers would skew the timings.
 bench:
-	uv run pytest -m benchmark tests/benchmarks -v -p no:randomly
+	uv run pytest -m benchmark tests/benchmarks -v
 
 # Renders every gallery case (tests/charts/gallery_cases.py) to light and dark SVGs
 # plus an index.html under data/chart-gallery/ (gitignored). Not part of `check`.

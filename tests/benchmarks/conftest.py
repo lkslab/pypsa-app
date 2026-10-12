@@ -31,6 +31,12 @@ def small_record_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return dest
 
 
+@pytest.fixture(params=["scale", "small"])
+def record_case(request: pytest.FixtureRequest) -> tuple[str, Path]:
+    """`(scale, record path)` for each record size."""
+    return request.param, request.getfixturevalue(f"{request.param}_record_path")
+
+
 def pytest_terminal_summary(
     terminalreporter: pytest.TerminalReporter, config: pytest.Config
 ) -> None:

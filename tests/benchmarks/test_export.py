@@ -18,11 +18,6 @@ REPEATS = {"scale": 3, "small": 10}
 CASE_IDS: tuple[str, ...] = tuple(f"export.nc.{scale}" for scale in REPEATS)
 
 
-@pytest.fixture(params=list(REPEATS))
-def record_case(request: pytest.FixtureRequest) -> tuple[str, Path]:
-    return request.param, request.getfixturevalue(f"{request.param}_record_path")
-
-
 def test_export_nc(record_case: tuple[str, Path]) -> None:
     scale, path = record_case
     written: list[Path] = []
