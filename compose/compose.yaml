@@ -182,7 +182,7 @@ services:
       start_period: 30s
 
   # Assistant + execution host: serves the assistant (/turns, /titles, /decisions) and
-  # hosts runner's per-call execution (/figures/run, /cells/run) for backend features,
+  # hosts runner's per-call execution (/figures/run, /cell-runs) for backend features,
   # since this container holds /dev/kvm. Reached by the API through the service name (AGENT_SERVICE_URL
   # above), with no published port, unauthenticated /turns has no business being
   # reachable off-stack. Egress from this container deliberately reaches the app, the

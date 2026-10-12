@@ -1,14 +1,10 @@
-"""Detached turn jobs: a turn runs on the agent, not on the request that began it.
-
-`TurnJobs.start` launches one job per message id and returns at once. The job
-runs `turn_events`, pushes every event through a `Pusher`, and settles the turn
-with a final batch. Nothing about the starting connection stops it: only the
-api's cancel ack, the turn timeout, a refusal from the api, or a drain does.
-"""
+"""Detached jobs: a turn or cell run executes on the agent, not on its request."""
 
 import asyncio
 import contextlib
 import logging
+from collections.abc import Coroutine
+from typing import Any, Literal
 
 from agent.loop import turn_events
 from agent.push import Outcome, Pusher, PushSink
@@ -75,14 +71,11 @@ async def _title(request: TurnRequest, run: _Run, pusher: Pusher) -> None:
         pusher.put("title", proposals)
 
 
-async def _run_job(
-    request: TurnRequest, executor: Executor | None, sink: PushSink
-) -> None:
-    loop = asyncio.get_running_loop()
-    pusher = Pusher(sink, deadline=loop.time() + request.timeout + DEADLINE_SLACK)
-    run = _Run()
-    pusher.start()
-    child = asyncio.create_task(_forward(request, executor, pusher, run))
+Wait = Literal["gone", "cancelled", "finished"]
+
+
+async def wait_for_child(child: asyncio.Task[None], pusher: Pusher) -> Wait:
+    """Wait for `child` to end, or for the pusher to report it gone or cancelled."""
     stoppers = [
         asyncio.create_task(pusher.cancelled.wait()),
         asyncio.create_task(pusher.gone.wait()),
@@ -90,11 +83,50 @@ async def _run_job(
     try:
         await asyncio.wait({child, *stoppers}, return_when=asyncio.FIRST_COMPLETED)
         if pusher.gone.is_set():
-            return
+            return "gone"
         if pusher.cancelled.is_set() and not child.done():
             child.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await child
+            # gather, not a bare await: it still raises when this task itself
+            # is cancelled meanwhile, where suppressing would swallow that.
+            await asyncio.gather(child, return_exceptions=True)
+            return "cancelled"
+    except asyncio.CancelledError:
+        # The job itself was cancelled (replaced or drained): stop pushing
+        # before the child's teardown, which must not speak for the old run.
+        await pusher.aclose()
+        raise
+    else:
+        return "finished"
+    finally:
+        for task in (child, *stoppers):
+            task.cancel()
+        await asyncio.gather(child, *stoppers, return_exceptions=True)
+
+
+async def close_job(pusher: Pusher, sink: PushSink) -> None:
+    """Stop the flush loop and close the sink, whatever the job's ending."""
+    try:
+        await pusher.aclose()
+    finally:
+        aclose = getattr(sink, "aclose", None)
+        if aclose is not None:
+            await aclose()
+
+
+async def run_turn_job(
+    request: TurnRequest, executor: Executor | None, sink: PushSink
+) -> None:
+    """Run one turn and push its events, settling it with a final batch."""
+    loop = asyncio.get_running_loop()
+    pusher = Pusher(sink, deadline=loop.time() + request.timeout + DEADLINE_SLACK)
+    run = _Run()
+    pusher.start()
+    child = asyncio.create_task(_forward(request, executor, pusher, run))
+    try:
+        waited = await wait_for_child(child, pusher)
+        if waited == "gone":
+            return
+        if waited == "cancelled":
             run.outcome = "cancelled"
             pusher.put("error", {"kind": "cancelled", "message": "Turn cancelled"})
         else:
@@ -114,44 +146,70 @@ async def _run_job(
                 extra={"message_id": request.message_id},
             )
     finally:
-        for task in (child, *stoppers):
-            task.cancel()
-        await asyncio.gather(child, *stoppers, return_exceptions=True)
-        try:
-            await pusher.aclose()
-        finally:
-            aclose = getattr(sink, "aclose", None)
-            if aclose is not None:
-                await aclose()
+        await close_job(pusher, sink)
 
 
-class TurnJobs:
-    """The detached turn jobs running on this agent, one per message id."""
+class Jobs:
+    """The detached jobs running on this agent, one per key."""
 
     def __init__(self) -> None:
         self._jobs: dict[str, asyncio.Task[None]] = {}
+        self._orders: dict[str, float] = {}
+        # Cancelled jobs still tearing down, so drain can wait for them.
+        self._retiring: set[asyncio.Task[None]] = set()
         self.draining = False
 
-    def __contains__(self, message_id: object) -> bool:
-        return message_id in self._jobs
+    def __contains__(self, key: object) -> bool:
+        return key in self._jobs
 
-    def start(
-        self, request: TurnRequest, executor: Executor | None, sink: PushSink
-    ) -> bool:
-        """Launch the turn, False when its message id is already running."""
-        if request.message_id in self._jobs:
+    def start(self, key: str, job: Coroutine[Any, Any, None]) -> bool:
+        """Launch `job`, False (and `job` discarded) when `key` is already running."""
+        if key in self._jobs:
+            job.close()
             return False
-        task = asyncio.create_task(_run_job(request, executor, sink))
-        self._jobs[request.message_id] = task
-        task.add_done_callback(lambda _t: self._jobs.pop(request.message_id, None))
+        self._launch(key, job)
         return True
 
+    def replace(
+        self, key: str, job: Coroutine[Any, Any, None], *, order: float
+    ) -> bool:
+        """Cancel the job under `key` without awaiting it, then launch `job`.
+
+        A live job with a newer `order` stays, and `job` is discarded (False):
+        the incoming one was superseded while its hand-over was in flight.
+        """
+        old = self._jobs.get(key)
+        if old is not None:
+            if self._orders.get(key, order) > order:
+                job.close()
+                return False
+            old.cancel()
+            self._retiring.add(old)
+            old.add_done_callback(self._retiring.discard)
+        self._launch(key, job, order)
+        return True
+
+    def _launch(
+        self, key: str, job: Coroutine[Any, Any, None], order: float | None = None
+    ) -> None:
+        task = asyncio.create_task(job)
+        self._jobs[key] = task
+        if order is None:
+            self._orders.pop(key, None)
+        else:
+            self._orders[key] = order
+
+        def _forget(done: asyncio.Task[None]) -> None:
+            if self._jobs.get(key) is done:
+                del self._jobs[key]
+                self._orders.pop(key, None)
+
+        task.add_done_callback(_forget)
+
     async def drain(self, grace: float) -> None:
-        """Stop accepting turns, wait up to `grace` seconds for the running
-        ones, then cancel the rest with no terminal push. The api's reaper
-        marks those interrupted."""
+        """Stop accepting jobs, wait up to `grace` seconds, then cancel the rest."""
         self.draining = True
-        tasks = list(self._jobs.values())
+        tasks = [*self._jobs.values(), *self._retiring]
         if not tasks:
             return
         _done, pending = await asyncio.wait(tasks, timeout=grace)
@@ -160,4 +218,11 @@ class TurnJobs:
         await asyncio.gather(*pending, return_exceptions=True)
 
 
-__all__ = ["TITLE_TIMEOUT", "TurnJobs"]
+__all__ = [
+    "DEADLINE_SLACK",
+    "TITLE_TIMEOUT",
+    "Jobs",
+    "close_job",
+    "run_turn_job",
+    "wait_for_child",
+]

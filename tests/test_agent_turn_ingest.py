@@ -609,7 +609,7 @@ def test_the_push_route_acks_with_the_turns_own_credential(
 ) -> None:
     client = TestClient(app)
     t = _Turn(db)
-    token = mint_scoped_credential(t.user.id, t.project.id, t.id)
+    token = mint_scoped_credential(t.user.id, t.project.id, t.id, kind="turn")
 
     response = _post(client, t.id, token)
 
@@ -620,7 +620,7 @@ def test_the_push_route_acks_with_the_turns_own_credential(
 def test_a_credential_for_another_turn_is_refused(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
     t = _Turn(db)
-    token = mint_scoped_credential(t.user.id, t.project.id, uuid.uuid4())
+    token = mint_scoped_credential(t.user.id, t.project.id, uuid.uuid4(), kind="turn")
 
     assert _post(client, t.id, token).status_code == 403
     assert t.row().acked_seq == 0
@@ -636,7 +636,7 @@ def test_a_cookie_caller_is_refused(app: FastAPI, db: Session) -> None:
 def test_a_deleted_turn_answers_410(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
     t = _Turn(db)
-    token = mint_scoped_credential(t.user.id, t.project.id, t.id)
+    token = mint_scoped_credential(t.user.id, t.project.id, t.id, kind="turn")
     db.delete(db.get(AgentMessage, t.id))
     db.commit()
 
@@ -646,7 +646,7 @@ def test_a_deleted_turn_answers_410(app: FastAPI, db: Session) -> None:
 def test_a_non_contiguous_batch_is_rejected(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
     t = _Turn(db)
-    token = mint_scoped_credential(t.user.id, t.project.id, t.id)
+    token = mint_scoped_credential(t.user.id, t.project.id, t.id, kind="turn")
 
     response = client.post(
         PUSH.format(t.id),

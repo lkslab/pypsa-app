@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 import agent.jobs as jobs_module
-from agent.jobs import TurnJobs
+from agent.jobs import Jobs, run_turn_job
 from agent.main import create_app
 from agent.push import PushSink
 from agent_contract.schemas import PushAck, PushBatch, TitlePlan, TurnRequest
@@ -54,7 +54,11 @@ def _script(
     monkeypatch.setattr(jobs_module, "turn_events", fake)
 
 
-async def _settled(jobs: TurnJobs) -> None:
+def _start(jobs: Jobs, request: TurnRequest, sink: PushSink) -> bool:
+    return jobs.start(request.message_id, run_turn_job(request, None, sink))
+
+
+async def _settled(jobs: Jobs) -> None:
     while jobs._jobs:  # noqa: ASYNC110 polling a plain list
         await asyncio.sleep(0.005)
 
@@ -78,9 +82,9 @@ async def test_a_job_pushes_numbered_events_ending_in_one_final_batch(
 ) -> None:
     _script(monkeypatch, _RUN)
     sink = FakeSink()
-    jobs = TurnJobs()
+    jobs = Jobs()
 
-    assert jobs.start(_request(), None, sink) is True
+    assert _start(jobs, _request(), sink) is True
     await _settled(jobs)
 
     assert sink.events == [
@@ -99,8 +103,8 @@ async def test_events_flow_to_the_sink_while_the_run_is_still_going(
     hold = asyncio.Event()
     _script(monkeypatch, _RUN, hold=hold)
     sink = FakeSink()
-    jobs = TurnJobs()
-    jobs.start(_request(), None, sink)
+    jobs = Jobs()
+    _start(jobs, _request(), sink)
 
     # Only the pusher's started flush loop delivers before the final batch.
     await _wait_for(lambda: len(sink.events) == 3)
@@ -115,13 +119,13 @@ async def test_the_same_message_id_is_refused_while_running(
 ) -> None:
     hold = asyncio.Event()
     _script(monkeypatch, _RUN, hold=hold)
-    jobs = TurnJobs()
+    jobs = Jobs()
 
-    assert jobs.start(_request(), None, FakeSink()) is True
-    assert jobs.start(_request(), None, FakeSink()) is False
+    assert _start(jobs, _request(), FakeSink()) is True
+    assert _start(jobs, _request(), FakeSink()) is False
     hold.set()
     await _settled(jobs)
-    assert jobs.start(_request(), None, FakeSink()) is True
+    assert _start(jobs, _request(), FakeSink()) is True
     await _settled(jobs)
 
 
@@ -130,8 +134,8 @@ async def test_an_error_event_makes_the_outcome_error(
 ) -> None:
     _script(monkeypatch, [("error", {"kind": "provider", "message": "boom"})])
     sink = FakeSink()
-    jobs = TurnJobs()
-    jobs.start(_request(), None, sink)
+    jobs = Jobs()
+    _start(jobs, _request(), sink)
     await _settled(jobs)
 
     assert sink.final == "error"
@@ -148,8 +152,8 @@ async def test_a_cancel_ack_stops_the_run_with_a_cancelled_error(
         return PushAck(acked_seq=top, cancel=bool(batch.events))
 
     sink = FakeSink(behavior)
-    jobs = TurnJobs()
-    jobs.start(_request(), None, sink)
+    jobs = Jobs()
+    _start(jobs, _request(), sink)
     await asyncio.wait_for(_settled(jobs), 5)
 
     assert sink.final == "cancelled"
@@ -164,8 +168,8 @@ async def test_the_timeout_pushes_a_timeout_error(
 ) -> None:
     _script(monkeypatch, _RUN, hold=asyncio.Event())
     sink = FakeSink()
-    jobs = TurnJobs()
-    jobs.start(_request(timeout=0.1), None, sink)
+    jobs = Jobs()
+    _start(jobs, _request(timeout=0.1), sink)
     await asyncio.wait_for(_settled(jobs), 5)
 
     assert sink.final == "error"
@@ -179,8 +183,8 @@ async def test_push_gone_ends_the_job_without_retries(
 ) -> None:
     _script(monkeypatch, _RUN, hold=asyncio.Event())
     sink = FakeSink(gone)
-    jobs = TurnJobs()
-    jobs.start(_request(), None, sink)
+    jobs = Jobs()
+    _start(jobs, _request(), sink)
     await asyncio.wait_for(_settled(jobs), 5)
 
     assert len(sink.batches) == 1
@@ -193,8 +197,8 @@ async def test_a_failing_sink_is_retried_and_the_final_batch_lands(
     monkeypatch.setattr("agent.push.BACKOFF_START", 0.01)
     _script(monkeypatch, _RUN)
     sink = FakeSink(failing(3))
-    jobs = TurnJobs()
-    jobs.start(_request(), None, sink)
+    jobs = Jobs()
+    _start(jobs, _request(), sink)
     await asyncio.wait_for(_settled(jobs), 5)
 
     assert sink.final == "complete"
@@ -215,9 +219,9 @@ async def test_a_completed_turn_pushes_the_proposed_title_before_the_final_batch
 
     monkeypatch.setattr(jobs_module, "title_turn", fake_title)
     sink = FakeSink()
-    jobs = TurnJobs()
+    jobs = Jobs()
     plan = {"kind": "first", "user_text": "hi"}
-    jobs.start(_request(title=plan), None, sink)
+    _start(jobs, _request(title=plan), sink)
     await _settled(jobs)
 
     assert seen[0][1] == "Good day"
@@ -236,8 +240,8 @@ async def test_titling_is_bounded_and_never_blocks_the_final_batch(
 
     monkeypatch.setattr(jobs_module, "title_turn", hang)
     sink = FakeSink()
-    jobs = TurnJobs()
-    jobs.start(_request(title={"kind": "first", "user_text": "hi"}), None, sink)
+    jobs = Jobs()
+    _start(jobs, _request(title={"kind": "first", "user_text": "hi"}), sink)
     await asyncio.wait_for(_settled(jobs), 5)
 
     assert sink.final == "complete"
@@ -254,8 +258,8 @@ async def test_a_turn_without_text_is_not_titled(
 
     monkeypatch.setattr(jobs_module, "title_turn", fail)
     sink = FakeSink()
-    jobs = TurnJobs()
-    jobs.start(_request(title={"kind": "first", "user_text": "hi"}), None, sink)
+    jobs = Jobs()
+    _start(jobs, _request(title={"kind": "first", "user_text": "hi"}), sink)
     await _settled(jobs)
 
     assert sink.final == "complete"
@@ -275,9 +279,9 @@ async def test_draining_awaits_inflight_jobs_then_cancels_past_the_grace(
 
     monkeypatch.setattr(jobs_module, "turn_events", fake)
     sinks = {"m-quick": FakeSink(), "m-stuck": FakeSink()}
-    jobs = TurnJobs()
+    jobs = Jobs()
     for message_id, sink in sinks.items():
-        jobs.start(_request(message_id), None, sink)
+        _start(jobs, _request(message_id), sink)
     await _wait_for(lambda: all(s.batches for s in sinks.values()))
 
     drain = asyncio.create_task(jobs.drain(0.3))
@@ -291,7 +295,7 @@ async def test_draining_awaits_inflight_jobs_then_cancels_past_the_grace(
 
 
 async def _served(sink: PushSink) -> tuple[Any, httpx.AsyncClient]:
-    app = create_app(runtime=ProcessRuntime(), sink_factory=lambda request: sink)
+    app = create_app(runtime=ProcessRuntime(), sink_factory=lambda url, token: sink)
     client = httpx.AsyncClient(
         transport=StreamingASGITransport(app), base_url="http://agent"
     )

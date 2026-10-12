@@ -355,8 +355,6 @@ class Report(Base):
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255))
-    # Instance ids carry no FK, so deletes can be in any order.
-    run_owner_instance_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -368,6 +366,54 @@ class Report(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class ReportRunStatus(enum.StrEnum):
+    """A report cell run's lifecycle, stored as a native enum."""
+
+    RUNNING = "running"
+    DONE = "done"
+    ERROR = "error"
+    TIMEOUT = "timeout"
+    STOPPED = "stopped"
+    SUPERSEDED = "superseded"
+
+
+class ReportCellRun(Base):
+    """One run of a report's python cells, executed by a detached agent job."""
+
+    __tablename__ = "report_runs"
+    __table_args__ = (
+        # At most one running row per report, so two starts can never both win.
+        Index(
+            "uq_report_runs_one_running",
+            "report_id",
+            unique=True,
+            sqlite_where=text("status = 'running'"),
+            postgresql_where=text("status = 'running'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    status: Mapped[ReportRunStatus] = mapped_column(
+        str_enum(ReportRunStatus, "report_run_status"), nullable=False
+    )
+    reason: Mapped[str | None] = mapped_column(String(500))
+    total: Mapped[int] = mapped_column(nullable=False)
+    cell_index: Mapped[int] = mapped_column(default=0, nullable=False)
+    # The cell the driver last reported starting, None during boot and setup.
+    current: Mapped[int | None] = mapped_column()
+    acked_seq: Mapped[int] = mapped_column(
+        default=0, server_default="0", nullable=False
+    )
+    heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
 DEFAULT_SESSION_NAME = "New session"
