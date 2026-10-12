@@ -43,6 +43,8 @@ from tests.helpers.prompts import (
 class _RecordingExecutor:
     """Records every run call and returns a canned success result."""
 
+    shadows_app_dir = False
+
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
 
@@ -830,8 +832,42 @@ def _submitted(run_id: str, scenario: str) -> dict:
 
 
 @respx.mock
-async def test_submit_bundle_emits_no_run_created() -> None:
+async def test_submit_bundle_emits_no_run_created(tmp_path: Path) -> None:
+    """submit_bundle stages, dry-runs through the turn's executor, then
+    dispatches; the created run reaches the model, never a run-created event."""
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.get(
+        "http://app:8000/api/v1/projects/dead0000-0000-0000-0000-000000000000/workflow"
+    ).mock(return_value=httpx.Response(200, json={"status": "ready"}))
+    respx.get("http://app:8000/api/v1/agent/workdir/live-run").mock(
+        return_value=httpx.Response(
+            200,
+            json={"run_id": None, "status": None, "name": None, "cancellable": False},
+        )
+    )
+    respx.post("http://app:8000/api/v1/agent/bundle/stage").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "submission": 1,
+                "model": "pypsa-eur",
+                "configfile": ".pypsa-app/sessions/s1/runs/1/config.yaml",
+                "scenarios_file": ".pypsa-app/sessions/s1/runs/1/scenarios.yaml",
+                "run_names": ["study"],
+                "targets": ["results/x.nc"],
+                "snakemake_args": ["--workflow-profile", "none", "results/x.nc"],
+                "shared_resources": {
+                    "policy": "base",
+                    "exclude": [],
+                    "reason": "",
+                    "unshared_keys": [],
+                },
+                "manifest_path": "runs/1/manifest.json",
+                "staged_files": [],
+                "bundle_sha256": "ab" * 32,
+            },
+        )
+    )
     respx.post("http://app:8000/api/v1/agent/bundle/submit").mock(
         return_value=httpx.Response(
             201,
@@ -852,13 +888,22 @@ async def test_submit_bundle_emits_no_run_created() -> None:
         else:
             yield "Bundle dispatched."
 
+    executor = _RecordingExecutor()
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request(skills=["study"]))]
+        events = [
+            e
+            async for e in turn_events(
+                _exec_request(project=_diagnose_project(tmp_path), skills=["study"]),
+                executor=executor,
+            )
+        ]
 
     result = next(d for n, d in events if n == "tool-result")
     assert run_id in result["summary"]
     names = [n for n, _ in events]
     assert "run-created" not in names
+    (dry_run,) = executor.calls
+    assert dry_run[:4] == ["pixi", "run", "snakemake", "-n"]
 
 
 def _diagnose_project(tmp_path: Path) -> ProjectDirInfo:
