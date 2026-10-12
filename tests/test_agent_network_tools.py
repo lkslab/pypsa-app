@@ -61,7 +61,7 @@ async def test_plot_network_returns_the_brief_as_a_dict(deps: TurnDeps) -> None:
                 ToolCallPart(
                     tool_name=tool,
                     args={
-                        "network_ids": ["n1"],
+                        "network_paths": ["n1"],
                         "names": ["mine"],
                         "solved": False,
                         "plain_summary": "A small network.",
@@ -74,6 +74,6 @@ async def test_plot_network_returns_the_brief_as_a_dict(deps: TurnDeps) -> None:
     with network_agent.override(model=FunctionModel(analyst)):
         result = await plot_network(_Ctx(deps), ["n1"], request="the cost split")  # type: ignore[arg-type]
 
-    assert result["network_ids"] == ["n1"]
+    assert result["network_paths"] == ["n1"]
     assert result["plain_summary"] == "A small network."
     assert result["figures"] == []

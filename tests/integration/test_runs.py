@@ -93,6 +93,37 @@ def test_successful_run_produces_logs_and_outputs(
     assert write_output_jobs[0]["status"] == "COMPLETED", write_output_jobs[0]
 
 
+def test_run_output_network_is_converted_and_stamped_with_the_run(
+    api: httpx.Client, project: dict[str, Any], local_backend_id: str
+) -> None:
+    """`config/network.yaml` makes the run write `results/network.nc`, which
+    finalize converts into `results/network.record` stamped with the run id.
+    """
+    ensure_workflow(api, project)
+    run = submit_run(api, project, local_backend_id, "config/network.yaml")
+    assert poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT) == "COMPLETED"
+
+    # Conversion happens inside finalize, before the terminal write, so the
+    # record is normally there already. The poll only absorbs a listing that
+    # races the workdir pull.
+    deadline = time.monotonic() + 60
+    entry: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        listing = api.get(f"/api/v1/projects/{project['id']}/networks")
+        assert listing.status_code == 200, listing.text
+        networks = listing.json()["data"]
+        entry = next(
+            (e for e in networks if e["path"] == "results/network.record"), None
+        )
+        if entry is not None and entry["state"] in {"ready", "failed"}:
+            break
+        time.sleep(1)
+    assert entry is not None, "results/network.record never listed"
+    assert entry["state"] == "ready", entry.get("error") or entry
+    assert entry["run_id"] == run["id"], entry
+    assert entry["source_path"] == "results/network.nc", entry
+
+
 def test_failing_run_reaches_a_failed_status(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
 ) -> None:

@@ -24,10 +24,13 @@ import { useQuery } from "@tanstack/react-query"
 import { errorMessage, type PlotRender } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries/keys"
 import { MAX_BATCH_SPECS, renderPlot, renderPlotBatch } from "@/lib/api/queries/plots"
+import { isNetworkPath } from "@/lib/network-path"
 
 export interface PlotSpecInput {
   kind: string
-  networkId: string
+  projectId: string
+  /** The network's project-relative record path. */
+  network: string
   params: Record<string, string>
 }
 
@@ -45,23 +48,21 @@ interface QueuedSpec {
 
 export type BatchPlot = (spec: PlotSpecInput) => Promise<PlotRender>
 
-// Loose on purpose, any UUID version, case-insensitive, this only needs to
-// keep a plainly-not-a-UUID value (a hand-typed network name, a stray label)
-// out of the batch, not validate one the way the backend's own pydantic
-// field does.
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 function toRenderRequest(spec: PlotSpecInput) {
-  return { kind: spec.kind, network_id: spec.networkId, params: spec.params }
+  return { kind: spec.kind, project_id: spec.projectId, network: spec.network, params: spec.params }
 }
 
 export function createBatcher(): BatchPlot {
   let queue: QueuedSpec[] = []
 
-  async function send(batch: QueuedSpec[]) {
+  async function send(projectId: string, batch: QueuedSpec[]) {
     try {
       const response = await renderPlotBatch(
-        batch.map((entry, i) => ({ key: String(i), ...toRenderRequest(entry.spec) })),
+        projectId,
+        batch.map((entry, i) => {
+          const { kind, network, params } = entry.spec
+          return { key: String(i), kind, network, params }
+        }),
       )
       batch.forEach((entry, i) => {
         const item = response.results[String(i)]
@@ -77,8 +78,17 @@ export function createBatcher(): BatchPlot {
   function flush() {
     const pending = queue
     queue = []
-    for (let i = 0; i < pending.length; i += MAX_BATCH_SPECS) {
-      void send(pending.slice(i, i + MAX_BATCH_SPECS))
+    // A batch request names one project, so specs split by project first.
+    const byProject = new Map<string, QueuedSpec[]>()
+    for (const entry of pending) {
+      const group = byProject.get(entry.spec.projectId)
+      if (group) group.push(entry)
+      else byProject.set(entry.spec.projectId, [entry])
+    }
+    for (const [projectId, entries] of byProject) {
+      for (let i = 0; i < entries.length; i += MAX_BATCH_SPECS) {
+        void send(projectId, entries.slice(i, i + MAX_BATCH_SPECS))
+      }
     }
   }
 
@@ -124,12 +134,8 @@ export const PlotBatchContext = createContext<BatchPlot | null>(null)
  * provider's batch and any later one (this instance re-rendering with a
  * different spec) calls `renderPlot` directly.
  *
- * A spec missing `kind` or `networkId`, or carrying a `networkId` that isn't
- * even shaped like one (a directive still being authored, or one hand-edited
- * into something invalid), never reaches the network at all,
- * `PlotBatchSpec.network_id` is a pydantic `UUID` field, so a bad value 422s
- * the whole request body, not just this one spec, erroring every other chart
- * sharing that tick's batch along with it. The query stays disabled and a
+ * A spec missing `kind`, `network` or `projectId` (a directive still being
+ * authored) never reaches the network at all. The query stays disabled and a
  * directed message comes back synchronously instead.
  */
 export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
@@ -140,12 +146,12 @@ export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
 
   const resolvedOnce = useRef(false)
   const missingKind = !spec.kind
-  const missingNetwork = !spec.networkId
-  const invalidNetwork = !missingNetwork && !UUID_PATTERN.test(spec.networkId)
-  const valid = !missingKind && !missingNetwork && !invalidNetwork
+  const missingNetwork = !spec.network || !spec.projectId
+  const badPath = !missingNetwork && !isNetworkPath(spec.network)
+  const valid = !missingKind && !missingNetwork && !badPath
 
   const query = useQuery({
-    queryKey: keys.plot(spec.kind, spec.networkId, spec.params),
+    queryKey: keys.plot(spec.kind, spec.projectId, spec.network, spec.params),
     enabled: valid,
     queryFn: () => {
       const throughBatch = !resolvedOnce.current
@@ -161,9 +167,9 @@ export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
     // sensible, a kind alone cannot).
     const error = missingKind
       ? "This plot names no kind"
-      : missingNetwork
-        ? "This plot names no network"
-        : "This plot's network is not a network id"
+      : badPath
+        ? "This plot's network path is invalid"
+        : "This plot names no network"
     return { status: "error", error }
   }
   if (query.isError) return { status: "error", error: errorMessage(query.error) }

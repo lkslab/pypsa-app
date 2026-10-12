@@ -138,46 +138,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/networks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List All Networks
-         * @description List every network (admin only), regardless of project membership.
-         */
-        get: operations["list_all_networks_api_v1_admin_networks_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/networks/{network_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete Network Admin
-         * @description Delete any network (admin only)
-         */
-        delete: operations["delete_network_admin_api_v1_admin_networks__network_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/permissions": {
         parameters: {
             query?: never;
@@ -783,6 +743,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/networks/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Query Agent Network
+         * @description Run a read-only SQL query against a network's record.
+         *
+         *     404, same message either way, when the path is no network record in the
+         *     session's project.
+         */
+        post: operations["query_agent_network_api_v1_agent_networks_query_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/networks/statistics": {
         parameters: {
             query?: never;
@@ -803,7 +786,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/networks/{network_id}/figures": {
+    "/api/v1/agent/networks/{network_path}/figures": {
         parameters: {
             query?: never;
             header?: never;
@@ -816,31 +799,7 @@ export interface paths {
          * Draw Agent Network Figure
          * @description One of the app's standard network figures, drawn from the record.
          */
-        post: operations["draw_agent_network_figure_api_v1_agent_networks__network_id__figures_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/networks/{network_id}/query": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Query Agent Network
-         * @description Run a read-only SQL query against a network's record.
-         *
-         *     404, same message either way, when the network is not in the session's
-         *     project or its record has gone from disk - a listing mismatch should not
-         *     let the model tell "not mine" apart from "record gone".
-         */
-        post: operations["query_agent_network_api_v1_agent_networks__network_id__query_post"];
+        post: operations["draw_agent_network_figure_api_v1_agent_networks__network_path__figures_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1430,8 +1389,9 @@ export interface paths {
          * Agent Statistics
          * @description The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.
          *
-         *     404, same message either way, when a network is not in the session's
-         *     project or its record has gone from disk, as in `query_agent_network`.
+         *     `query.networks` are record paths in the session's project, whose id the
+         *     credential already carries. 404, same message either way, when one is no
+         *     network record there, as in `query_agent_network`.
          */
         post: operations["agent_statistics_api_v1_agent_statistics_post"];
         delete?: never;
@@ -1665,289 +1625,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/networks/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Networks
-         * @description List networks with pagination and optional filtering.
-         */
-        get: operations["list_networks_api_v1_networks__get"];
-        put?: never;
-        /**
-         * Upload Network
-         * @description Accept a network file upload and enqueue import as a background task.
-         *
-         *     ``project_id`` must name a project the caller can edit.
-         */
-        post: operations["upload_network_api_v1_networks__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/networks/from-url": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Network From Url
-         * @description Enqueue a task to download ``url`` and import it as a network.
-         *
-         *     ``project_id`` must name a project the caller can edit.
-         */
-        post: operations["create_network_from_url_api_v1_networks_from_url_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/networks/register": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Register Network
-         * @description Adopt a network file on this machine, reading it where it lies.
-         *
-         *     Registering a path already known re-reads the file onto its existing row,
-         *     so the same call both adds a network and picks up an edit to one.
-         *     ``project_id`` must name a project the caller can edit. ``name`` labels
-         *     the network; absent, the file's own name or its filename's stem does.
-         */
-        post: operations["register_network_api_v1_networks_register_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/networks/{network_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network
-         * @description Get network by ID with owner info
-         */
-        get: operations["get_network_api_v1_networks__network_id__get"];
-        put?: never;
-        post?: never;
-        /**
-         * Delete Network
-         * @description Delete a network and its record.
-         */
-        delete: operations["delete_network_api_v1_networks__network_id__delete"];
-        options?: never;
-        head?: never;
-        /**
-         * Update Network
-         * @description Update network properties. Demands EDITOR on the network's project.
-         */
-        patch: operations["update_network_api_v1_networks__network_id__patch"];
-        trace?: never;
-    };
-    "/api/v1/networks/{network_id}/components/{component_name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Component Data
-         * @description One page of a component's static table, read straight from the record.
-         *
-         *     No network is built for this. The record answers the page out of parquet.
-         */
-        get: operations["get_component_data_api_v1_networks__network_id__components__component_name__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/networks/{network_id}/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Export Network
-         * @description Build the network on demand and hand it back as netCDF.
-         *
-         *     `load_network` builds fresh on every call - records are immutable, so
-         *     there is nothing to invalidate, and the route sits behind the expensive
-         *     rate limit. Generated into a temp file per request and unlinked once the
-         *     response has streamed; nothing netcdf is stored.
-         */
-        get: operations["export_network_api_v1_networks__network_id__export_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/networks/{network_id}/map": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Map
-         * @description One bus carrier's locations and branches, read straight from the record.
-         *
-         *     No network is built for this either, and nothing here is cached server-side.
-         */
-        get: operations["get_network_map_api_v1_networks__network_id__map_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/networks/{network_id}/map/frames": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Map Frames
-         * @description One bus carrier's time-varying energy balance and flow, per step.
-         *
-         *     Read straight from the record, no network built and nothing cached
-         *     server-side. `start`/`end` window the snapshots, inclusive/exclusive.
-         */
-        get: operations["get_network_map_frames_api_v1_networks__network_id__map_frames_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/networks/{network_id}/map/metrics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Map Metrics
-         * @description One bus carrier's capacity statistics, read straight from the record.
-         *
-         *     No network is built for this either, and nothing here is cached server-side.
-         */
-        get: operations["get_network_map_metrics_api_v1_networks__network_id__map_metrics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/networks/{network_id}/map/snapshots": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Map Snapshots
-         * @description The whole snapshot axis, raw values ascending, plus its horizon.
-         *
-         *     Read straight from the record, no network built and nothing cached
-         *     server-side.
-         */
-        get: operations["get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/networks/{network_id}/map/sources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Map Sources
-         * @description The map source catalog, read straight from the record.
-         *
-         *     No network is built for this either, and nothing here is cached server-side.
-         */
-        get: operations["get_network_map_sources_api_v1_networks__network_id__map_sources_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/networks/{network_id}/map/values": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Map Values
-         * @description One source's per-member (and, if time-varying, per-step) data.
-         *
-         *     Read straight from the record, no network built and nothing cached
-         *     server-side. `start`/`end` window the snapshots, inclusive/exclusive.
-         */
-        get: operations["get_network_map_values_api_v1_networks__network_id__map_values_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/plots/batch": {
         parameters: {
             query?: never;
@@ -2001,11 +1678,9 @@ export interface paths {
          * Post Plot Render
          * @description Render one chart for one network, computed fresh from its record.
          *
-         *     Deliberately does not pre-check `network.record_missing` the way the
-         *     other network routes do: that stat would run on every call, including a
-         *     cache hit, defeating the cache's own guarantee that a hit never touches
-         *     the record. `render_plot`'s compute closure checks it instead, so the
-         *     check only happens on a miss - see `RecordMissingError`.
+         *     Reads only the record's manifest for its version before the cache lookup,
+         *     so a cache hit never opens the record's SQL door; a missing record fails
+         *     there - see `RecordMissingError`.
          */
         post: operations["post_plot_render_api_v1_plots_render_post"];
         delete?: never;
@@ -2060,6 +1735,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/open-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Project File
+         * @description Open one network file from disk as a new project holding it, converted
+         *     into its `networks/` folder. Synchronous, and the file is never written to.
+         */
+        post: operations["open_project_file_api_v1_projects_open_file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/register": {
         parameters: {
             query?: never;
@@ -2073,7 +1769,8 @@ export interface paths {
          * Register Project
          * @description Adopt a local directory as a project. Synchronous, the directory must
          *     already be a checkout. The caller ends up an owner, so the response's
-         *     access can be a plain OWNER role.
+         *     access can be a plain OWNER role. The directory's network files are
+         *     converted in the background once the response is sent.
          */
         post: operations["register_project_api_v1_projects_register_post"];
         delete?: never;
@@ -2111,6 +1808,26 @@ export interface paths {
          * @description Update project properties. Owner (or admin) only.
          */
         patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/close-study": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Project Study
+         * @description End a completed bundle run's study once its specs settle `solved_network`.
+         */
+        post: operations["close_project_study_api_v1_projects__project_id__close_study_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/projects/{project_id}/contents": {
@@ -2296,7 +2013,224 @@ export interface paths {
         patch: operations["update_project_member_role_api_v1_projects__project_id__members__user_id__patch"];
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/promote": {
+    "/api/v1/projects/{project_id}/networks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Networks
+         * @description List the project's networks, converting any new or changed network file.
+         */
+        get: operations["list_project_networks_api_v1_projects__project_id__networks_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Project Network
+         * @description Delete an uploaded network's record. A converted or workflow one is 409.
+         */
+        delete: operations["delete_project_network_api_v1_projects__project_id__networks_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/components/{component_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Component Data
+         * @description One page of a component's static table, read straight from the record.
+         *
+         *     No network is built for this. The record answers the page out of parquet.
+         */
+        get: operations["get_component_data_api_v1_projects__project_id__networks_components__component_name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Network
+         * @description One network's entry with the headline facts its record carries.
+         */
+        get: operations["get_project_network_api_v1_projects__project_id__networks_detail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Network
+         * @description Build the network on demand and hand it back as netCDF.
+         *
+         *     Nothing is cached, so a reconverted record is never served stale, and the
+         *     route sits behind the expensive rate limit. Generated into a temp file per
+         *     request and unlinked once the response has streamed; nothing netcdf is
+         *     stored.
+         */
+        get: operations["export_network_api_v1_projects__project_id__networks_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map
+         * @description One bus carrier's locations and branches, read straight from the record.
+         *
+         *     No network is built for this either, and nothing here is cached server-side.
+         */
+        get: operations["get_network_map_api_v1_projects__project_id__networks_map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/map/frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Frames
+         * @description One bus carrier's time-varying energy balance and flow, per step.
+         *
+         *     `start`/`end` window the snapshots, inclusive/exclusive.
+         */
+        get: operations["get_network_map_frames_api_v1_projects__project_id__networks_map_frames_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/map/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Metrics
+         * @description One bus carrier's capacity statistics, read straight from the record.
+         */
+        get: operations["get_network_map_metrics_api_v1_projects__project_id__networks_map_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/map/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Snapshots
+         * @description The whole snapshot axis, raw values ascending, plus its horizon.
+         */
+        get: operations["get_network_map_snapshots_api_v1_projects__project_id__networks_map_snapshots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/map/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Sources
+         * @description The map source catalog, read straight from the record.
+         */
+        get: operations["get_network_map_sources_api_v1_projects__project_id__networks_map_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/map/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Values
+         * @description One source's per-member (and, if time-varying, per-step) data.
+         *
+         *     `start`/`end` window the snapshots, inclusive/exclusive.
+         */
+        get: operations["get_network_map_values_api_v1_projects__project_id__networks_map_values_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/upload": {
         parameters: {
             query?: never;
             header?: never;
@@ -2306,10 +2240,32 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Promote Project Network
-         * @description Promote a produced network file into a project network, linking its run.
+         * Upload Network
+         * @description Accept a network file (`.nc`, `.h5`, `.xlsx`) and convert it into a record
+         *     in the project's `networks/` folder in the background.
          */
-        post: operations["promote_project_network_api_v1_projects__project_id__promote_post"];
+        post: operations["upload_network_api_v1_projects__project_id__networks_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/networks/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Network From Url
+         * @description Download a network file from a URL and convert it into a record in the
+         *     project's `networks/` folder in the background.
+         */
+        post: operations["upload_network_from_url_api_v1_projects__project_id__networks_upload_url_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2819,8 +2775,8 @@ export interface paths {
          * Post Statistics
          * @description A statistic computed fresh from the networks' records.
          *
-         *     404 for an unknown network, one the caller may not view, or one whose
-         *     record has gone from disk.
+         *     404 for an unknown project, one the caller may not view, or a network path
+         *     that is no record in it.
          */
         post: operations["post_statistics_api_v1_statistics_post"];
         delete?: never;
@@ -2983,8 +2939,6 @@ export interface components {
             member_count: number;
             /** Name */
             name: string;
-            /** Network Count */
-            network_count: number;
             /** Owners */
             owners: components["schemas"]["UserPublicResponse"][];
             /** Report Count */
@@ -3250,13 +3204,10 @@ export interface components {
          * @description One network of a comparison, with the label its bars carry.
          */
         AgentComparedNetwork: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
             /** Label */
             label: string;
+            /** Path */
+            path: string;
             /** Solved */
             solved: boolean;
         };
@@ -3622,8 +3573,8 @@ export interface components {
             kind: "capacity_compare" | "cost_compare";
             /** Name */
             name: string;
-            /** Network Ids */
-            network_ids: string[];
+            /** Paths */
+            paths: string[];
             /**
              * Quantity
              * @default installed
@@ -3756,32 +3707,22 @@ export interface components {
             bus_carriers?: string[];
             /** Countries */
             countries?: string[];
-            /** Created At */
-            created_at?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
             /** Name */
             name: string;
-            /**
-             * Record Missing
-             * @default false
-             */
-            record_missing: boolean;
-            /** Record Path */
-            record_path?: string | null;
+            /** Path */
+            path: string;
             /** Ref */
             readonly ref: string;
+            /** Run Id */
+            run_id?: string | null;
             snapshots?: components["schemas"]["AgentNetworkSnapshots"] | null;
             /** Solved */
             solved: boolean;
-            /** Source Run Id */
-            source_run_id?: string | null;
         };
         /** AgentNetworkQuery */
         AgentNetworkQuery: {
+            /** Path */
+            path: string;
             /** Sql */
             sql: string;
         };
@@ -3811,8 +3752,8 @@ export interface components {
         };
         /** AgentNetworkStatisticsRequest */
         AgentNetworkStatisticsRequest: {
-            /** Network Ids */
-            network_ids: string[];
+            /** Paths */
+            paths: string[];
             /** Specs */
             specs: components["schemas"]["AgentStatisticSpec"][];
         };
@@ -4381,19 +4322,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** Body_create_network_from_url_api_v1_networks_from_url_post */
-        Body_create_network_from_url_api_v1_networks_from_url_post: {
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /**
-             * Url
-             * Format: uri
-             */
-            url: string;
-        };
         /** Body_create_project_figure_bundle_api_v1_agent_project_figures_post */
         Body_create_project_figure_bundle_api_v1_agent_project_figures_post: {
             /** File */
@@ -4411,15 +4339,10 @@ export interface components {
             /** File */
             file: string;
         };
-        /** Body_upload_network_api_v1_networks__post */
-        Body_upload_network_api_v1_networks__post: {
+        /** Body_upload_network_api_v1_projects__project_id__networks_upload_post */
+        Body_upload_network_api_v1_projects__project_id__networks_upload_post: {
             /** File */
             file: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
         };
         /** Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post */
         Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post: {
@@ -4468,6 +4391,17 @@ export interface components {
             deleted_keys: number;
             /** Message */
             message: string;
+        };
+        /**
+         * CloseStudyRequest
+         * @description The bundle run whose study to close.
+         */
+        CloseStudyRequest: {
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
         };
         /** ComponentDataResponse */
         ComponentDataResponse: {
@@ -4730,7 +4664,7 @@ export interface components {
             /** Kind */
             kind?: string | null;
             /** Networks */
-            networks: string[] | "custom";
+            networks: components["schemas"]["FigureNetworkRef"][] | "custom";
             /**
              * Regenerable
              * @default true
@@ -4767,7 +4701,7 @@ export interface components {
             /** Kind */
             kind?: string | null;
             /** Networks */
-            networks: string[] | "custom";
+            networks: components["schemas"]["FigureNetworkRef"][] | "custom";
             /**
              * Regenerable
              * @default true
@@ -4786,6 +4720,16 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /**
+         * FigureNetworkRef
+         * @description A network a figure cites by record path, `missing` once its record is gone.
+         */
+        FigureNetworkRef: {
+            /** Missing */
+            missing: boolean;
+            /** Path */
+            path: string;
         };
         /**
          * FigurePart
@@ -5169,106 +5113,94 @@ export interface components {
             subject_id: string;
         };
         /**
-         * NetworkListMeta
-         * @description Extended pagination meta with network-specific fields
+         * NetworkDetail
+         * @description A ready network's listing entry plus what its record says about itself.
          */
-        NetworkListMeta: {
-            /** Count */
-            count: number;
-            /** Limit */
-            limit: number;
-            /** Offset */
-            offset: number;
-            /** Total */
-            total: number;
-        };
-        /** NetworkListResponse */
-        NetworkListResponse: {
-            /** Data */
-            data: components["schemas"]["NetworkResponse"][];
-            meta: components["schemas"]["NetworkListMeta"];
-        };
-        /**
-         * NetworkRegisterRequest
-         * @description A network file on this machine to adopt by path. Local mode only.
-         */
-        NetworkRegisterRequest: {
-            /** Name */
-            name?: string | null;
-            /** Path */
-            path: string;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-        };
-        /**
-         * NetworkResponse
-         * @description Network API response
-         */
-        NetworkResponse: {
+        NetworkDetail: {
             /** Components Count */
             components_count?: {
                 [key: string]: number;
             } | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
             dimensions?: components["schemas"]["DimensionsInfo"] | null;
             effective_role: components["schemas"]["ProjectRole"];
+            /** Error */
+            error?: string | null;
             /** Facets */
             facets?: {
                 [key: string]: unknown;
             } | null;
-            /** Filename */
-            filename: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
             /** Meta */
             meta?: {
                 [key: string]: unknown;
             } | null;
             /** Name */
-            name?: string | null;
+            name: string;
             /**
-             * Project Id
-             * Format: uuid
+             * Origin
+             * @enum {string}
              */
-            project_id: string;
-            /**
-             * Record Missing
-             * @default false
-             */
-            record_missing: boolean;
-            /** Record Path */
-            record_path?: string | null;
-            /** Record Size */
-            record_size?: number | null;
+            origin: "converted" | "upload" | "workflow";
+            /** Path */
+            path: string;
             /** Rename Note */
             rename_note?: string | null;
-            /** Source Run Id */
-            source_run_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Source Path */
+            source_path?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "converting" | "failed";
             /** Tags */
             tags?: (string | {
                 [key: string]: unknown;
             })[] | null;
-            /** Update History */
-            update_history?: unknown[] | null;
+            /** Version */
+            version?: string | null;
         };
         /**
-         * NetworkUpdate
-         * @description The one field an editor can change directly. A network's project is
-         *     fixed at creation, so moving it between projects is not exposed here.
+         * NetworkEntry
+         * @description One network in a project's listing.
+         *
+         *     `path` is the record path, or the source file's path while the network is
+         *     converting or failed and has no record yet.
          */
-        NetworkUpdate: {
+        NetworkEntry: {
+            /** Error */
+            error?: string | null;
             /** Name */
-            name?: string | null;
+            name: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "converted" | "upload" | "workflow";
+            /** Path */
+            path: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Source Path */
+            source_path?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "converting" | "failed";
+            /** Version */
+            version?: string | null;
+        };
+        /**
+         * NetworkUploadUrlRequest
+         * @description Add the network file at `url` to the project's `networks/` folder.
+         */
+        NetworkUploadUrlRequest: {
+            /**
+             * Url
+             * Format: uri
+             */
+            url: string;
         };
         /**
          * PasswordChangeRequest
@@ -5314,6 +5246,11 @@ export interface components {
         };
         /** PlotBatchRequest */
         PlotBatchRequest: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Specs */
             specs: components["schemas"]["PlotBatchSpec"][];
         };
@@ -5330,11 +5267,8 @@ export interface components {
             key: string;
             /** Kind */
             kind: string;
-            /**
-             * Network Id
-             * Format: uuid
-             */
-            network_id: string;
+            /** Network */
+            network: string;
             /** Params */
             params?: {
                 [key: string]: unknown;
@@ -5417,11 +5351,8 @@ export interface components {
             directive: string;
             /** Kind */
             kind: string;
-            /**
-             * Network Id
-             * Format: uuid
-             */
-            network_id: string;
+            /** Network */
+            network: string;
             /** Params */
             params?: {
                 [key: string]: unknown;
@@ -5446,11 +5377,8 @@ export interface components {
             frame_defaults: components["schemas"]["PlotFrameDefaults"];
             /** Kind */
             kind: string;
-            /**
-             * Network Id
-             * Format: uuid
-             */
-            network_id: string;
+            /** Network */
+            network: string;
             /** Option */
             option: {
                 [key: string]: unknown;
@@ -5464,15 +5392,17 @@ export interface components {
         PlotRenderRequest: {
             /** Kind */
             kind: string;
-            /**
-             * Network Id
-             * Format: uuid
-             */
-            network_id: string;
+            /** Network */
+            network: string;
             /** Params */
             params?: {
                 [key: string]: unknown;
             };
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
         };
         /**
          * PlotRenderResponse
@@ -5491,11 +5421,8 @@ export interface components {
             frame_defaults: components["schemas"]["PlotFrameDefaults"];
             /** Kind */
             kind: string;
-            /**
-             * Network Id
-             * Format: uuid
-             */
-            network_id: string;
+            /** Network */
+            network: string;
             /** Option */
             option: {
                 [key: string]: unknown;
@@ -5510,8 +5437,6 @@ export interface components {
          * @description Everything a project holds, the blast radius a delete would take.
          */
         ProjectContentsResponse: {
-            /** Networks */
-            networks: components["schemas"]["ProjectNetworkRef"][];
             /** Reports */
             reports: components["schemas"]["ProjectReportRef"][];
             /** Runs */
@@ -5587,19 +5512,19 @@ export interface components {
         ProjectMemberRoleUpdate: {
             role: components["schemas"]["ProjectRole"];
         };
-        /** ProjectNetworkRef */
-        ProjectNetworkRef: {
-            /** Created At */
-            created_at?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name?: string | null;
-            /** Source Run Id */
-            source_run_id?: string | null;
+        /** ProjectNetworkListResponse */
+        ProjectNetworkListResponse: {
+            /** Data */
+            data: components["schemas"]["NetworkEntry"][];
+        };
+        /**
+         * ProjectOpenFileRequest
+         * @description Open the network file at ``path`` as a new project. Synchronous, the
+         *     file must be an existing `.nc`, `.h5` or `.xlsx`.
+         */
+        ProjectOpenFileRequest: {
+            /** Path */
+            path: string;
         };
         /**
          * ProjectRegisterRequest
@@ -5624,8 +5549,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
-            /** Network Ids */
-            network_ids: string[];
+            /** Network Paths */
+            network_paths: string[];
             /**
              * Updated At
              * Format: date-time
@@ -5739,16 +5664,6 @@ export interface components {
             instance_visible?: boolean | null;
             /** Name */
             name?: string | null;
-        };
-        /**
-         * PromoteRequest
-         * @description Promote a produced workdir file into a project-owned network.
-         */
-        PromoteRequest: {
-            /** Path */
-            path: string;
-            /** Run Id */
-            run_id?: string | null;
         };
         /**
          * PushAck
@@ -6181,23 +6096,6 @@ export interface components {
             data: components["schemas"]["RunSummary"][];
             meta: components["schemas"]["RunListMeta"];
         };
-        /**
-         * RunNetworkSummary
-         * @description Lightweight summary of a network imported by a run.
-         */
-        RunNetworkSummary: {
-            /** Filename */
-            filename: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name?: string | null;
-            /** Source Path */
-            source_path?: string | null;
-        };
         /** RunRefPart */
         RunRefPart: {
             /** Name */
@@ -6270,11 +6168,6 @@ export interface components {
              * @default false
              */
             monitored: boolean;
-            /**
-             * Networks
-             * @default []
-             */
-            networks: components["schemas"]["RunNetworkSummary"][];
             /**
              * Project Id
              * Format: uuid
@@ -6545,6 +6438,53 @@ export interface components {
             metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
             /** Networks */
             networks: string[];
+            /** Step */
+            step?: ("M" | "W" | "D" | "snapshot") | null;
+            /**
+             * Storage
+             * @default false
+             */
+            storage: boolean;
+            /**
+             * Weighting
+             * @default load
+             * @enum {string}
+             */
+            weighting: "load" | "time";
+            window?: components["schemas"]["SnapshotWindow"] | null;
+        };
+        /**
+         * StatisticsRequest
+         * @description `StatisticsQuery` as the HTTP surfaces take it: `networks` are record
+         *     paths inside the workdir of `project_id`.
+         */
+        StatisticsRequest: {
+            /** Cost Types */
+            cost_types?: ("marginal_cost" | "marginal_cost_quadratic" | "marginal_cost_storage" | "spill_cost" | "start_up_cost" | "shut_down_cost" | "stand_by_cost")[] | null;
+            /** Direction */
+            direction?: ("supply" | "withdrawal" | "both" | "input" | "output") | null;
+            /**
+             * Drop Zero
+             * @default true
+             */
+            drop_zero: boolean;
+            filters?: components["schemas"]["StatisticsFilters"];
+            /** Groupby */
+            groupby?: string[] | false | null;
+            /** Groupby Time */
+            groupby_time?: ("sum" | "mean" | "none") | null;
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
+            /** Networks */
+            networks: string[];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Step */
             step?: ("M" | "W" | "D" | "snapshot") | null;
             /**
@@ -7177,73 +7117,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeedbackListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_all_networks_api_v1_admin_networks_get: {
-        parameters: {
-            query?: {
-                offset?: number;
-                limit?: number;
-                sort_by?: string | null;
-                sort_dir?: ("asc" | "desc") | null;
-                /** @description JSON-encoded FilterAst (see backend.filters). */
-                filter_q?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NetworkListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_network_admin_api_v1_admin_networks__network_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8251,6 +8124,39 @@ export interface operations {
             };
         };
     };
+    query_agent_network_api_v1_agent_networks_query_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentNetworkQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentNetworkQueryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     agent_network_statistics_route_api_v1_agent_networks_statistics_post: {
         parameters: {
             query?: never;
@@ -8284,12 +8190,12 @@ export interface operations {
             };
         };
     };
-    draw_agent_network_figure_api_v1_agent_networks__network_id__figures_post: {
+    draw_agent_network_figure_api_v1_agent_networks__network_path__figures_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                network_id: string;
+                network_path: string;
             };
             cookie?: never;
         };
@@ -8306,41 +8212,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentNetworkFigureResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    query_agent_network_api_v1_agent_networks__network_id__query_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentNetworkQuery"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentNetworkQueryResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9718,520 +9589,6 @@ export interface operations {
             };
         };
     };
-    list_networks_api_v1_networks__get: {
-        parameters: {
-            query?: {
-                offset?: number;
-                limit?: number;
-                sort_by?: string | null;
-                sort_dir?: ("asc" | "desc") | null;
-                /** @description JSON-encoded FilterAst (see backend.filters). */
-                filter_q?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NetworkListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    upload_network_api_v1_networks__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_upload_network_api_v1_networks__post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_network_from_url_api_v1_networks_from_url_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Body_create_network_from_url_api_v1_networks_from_url_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    register_network_api_v1_networks_register_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NetworkRegisterRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NetworkResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_network_api_v1_networks__network_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NetworkResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_network_api_v1_networks__network_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_network_api_v1_networks__network_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NetworkUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NetworkResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_component_data_api_v1_networks__network_id__components__component_name__get: {
-        parameters: {
-            query?: {
-                search?: string | null;
-                name_eq?: string | null;
-                offset?: number;
-                limit?: number;
-                sort_by?: string | null;
-                sort_dir?: ("asc" | "desc") | null;
-            };
-            header?: never;
-            path: {
-                component_name: string;
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ComponentDataResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    export_network_api_v1_networks__network_id__export_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_network_map_api_v1_networks__network_id__map_get: {
-        parameters: {
-            query?: {
-                carrier?: string | null;
-            };
-            header?: never;
-            path: {
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapGeoResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_network_map_frames_api_v1_networks__network_id__map_frames_get: {
-        parameters: {
-            query?: {
-                carrier?: string | null;
-                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
-                start?: string | null;
-                end?: string | null;
-            };
-            header?: never;
-            path: {
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapFramesResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_network_map_metrics_api_v1_networks__network_id__map_metrics_get: {
-        parameters: {
-            query?: {
-                carrier?: string | null;
-            };
-            header?: never;
-            path: {
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapMetricsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapSnapshotsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_network_map_sources_api_v1_networks__network_id__map_sources_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MapSourcesResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_network_map_values_api_v1_networks__network_id__map_values_get: {
-        parameters: {
-            query: {
-                component: string;
-                source: string;
-                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
-                start?: string | null;
-                end?: string | null;
-            };
-            header?: never;
-            path: {
-                /** @description Network UUID */
-                network_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SourceValuesResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     post_plot_batch_api_v1_plots_batch_post: {
         parameters: {
             query?: never;
@@ -10419,6 +9776,39 @@ export interface operations {
             };
         };
     };
+    open_project_file_api_v1_projects_open_file_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectOpenFileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     register_project_api_v1_projects_register_post: {
         parameters: {
             query?: never;
@@ -10540,6 +9930,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProjectResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_project_study_api_v1_projects__project_id__close_study_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseStudyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -10885,7 +10309,407 @@ export interface operations {
             };
         };
     };
-    promote_project_network_api_v1_projects__project_id__promote_post: {
+    list_project_networks_api_v1_projects__project_id__networks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectNetworkListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_project_network_api_v1_projects__project_id__networks_delete: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_component_data_api_v1_projects__project_id__networks_components__component_name__get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+                search?: string | null;
+                name_eq?: string | null;
+                offset?: number;
+                limit?: number;
+                sort_by?: string | null;
+                sort_dir?: ("asc" | "desc") | null;
+            };
+            header?: never;
+            path: {
+                component_name: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentDataResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_network_api_v1_projects__project_id__networks_detail_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_network_api_v1_projects__project_id__networks_export_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_api_v1_projects__project_id__networks_map_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+                carrier?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapGeoResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_frames_api_v1_projects__project_id__networks_map_frames_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+                carrier?: string | null;
+                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapFramesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_metrics_api_v1_projects__project_id__networks_map_metrics_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+                carrier?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapMetricsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_snapshots_api_v1_projects__project_id__networks_map_snapshots_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSnapshotsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_sources_api_v1_projects__project_id__networks_map_sources_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSourcesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_values_api_v1_projects__project_id__networks_map_values_get: {
+        parameters: {
+            query: {
+                /** @description The network record's path inside the project's workdir */
+                path: string;
+                component: string;
+                source: string;
+                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceValuesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_network_api_v1_projects__project_id__networks_upload_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -10897,17 +10721,53 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PromoteRequest"];
+                "multipart/form-data": components["schemas"]["Body_upload_network_api_v1_projects__project_id__networks_upload_post"];
             };
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NetworkResponse"];
+                    "application/json": components["schemas"]["TaskQueuedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_network_from_url_api_v1_projects__project_id__networks_upload_url_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkUploadUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskQueuedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -11942,7 +11802,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StatisticsQuery"];
+                "application/json": components["schemas"]["StatisticsRequest"];
             };
         };
         responses: {

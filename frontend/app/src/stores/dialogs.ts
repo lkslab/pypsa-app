@@ -13,10 +13,7 @@ export type DialogRequest =
    * Omitted otherwise, the dialog creates a project of its own to import into.
    */
   | { kind: "uploadNetwork"; file?: File; projectId?: string }
-  /** The id and current name are all a sidebar row holds; the dialog reads the rest by id. */
-  | { kind: "renameNetwork"; id: string; name: string | null }
-  /** `admin` picks the /admin endpoint and cache, for the same dialog. */
-  | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
+  | { kind: "deleteNetwork"; projectId: string; path: string; label: string }
   | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
   | { kind: "cancelRun"; id: string; label: string }
   | { kind: "deleteReport"; id: string; label: string }

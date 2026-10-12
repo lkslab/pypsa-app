@@ -206,7 +206,21 @@ async def test_start_agent_turn_local_runs_through_the_asgi_agent(
     and the push, and the pushed events end in a final batch."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     networks = respx.get("http://app/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "path": "networks/a.record",
+                    "name": "scenario-a",
+                    "solved": False,
+                    "run_id": None,
+                    "snapshots": None,
+                    "bus_carriers": [],
+                    "countries": [],
+                    "ref": ':network{id="networks/a.record"}',
+                }
+            ],
+        )
     )
     batches: list[dict[str, Any]] = []
     finished = asyncio.Event()
@@ -243,6 +257,11 @@ async def test_start_agent_turn_local_runs_through_the_asgi_agent(
             "prompt": "who are you",
             "roles": {"chat": {"model": "m", "api_key": "k", "base_url": "http://llm"}},
             "app": {"base_url": "http://app", "turn_token": "tok-123"},
+            "project": {
+                "project_id": "p1",
+                "workflow_url": "http://repo",
+                "workdir": "/data/projects/p1",
+            },
         }
     )
     with agent.override(model=FunctionModel(stream_function=stream_model)):

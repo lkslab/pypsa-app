@@ -14,7 +14,6 @@ from collections import Counter, defaultdict
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import Network
 from pypsa_app.backend.schemas.statistics import MAX_AGENT_STATISTICS_NETWORKS
 from pypsa_app.backend.services.agent.network_charts import sector_of
 from pypsa_app.backend.services.networks.load import NetworkService
@@ -22,12 +21,10 @@ from pypsa_app.backend.services.networks.statistics import (
     BatchSpec,
     get_statistics_batch,
 )
+from pypsa_app.backend.services.networks.store import require_network
 
 if TYPE_CHECKING:
-    import uuid
-
     import pypsa
-    from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
 
@@ -35,24 +32,6 @@ if TYPE_CHECKING:
 # is told to resample or group coarser instead.
 MAX_STATISTIC_COLUMNS = 4000
 MAX_STATISTIC_ROWS = 400
-
-
-class NetworkNotFoundError(DomainError):
-    """Unknown id, or a network of another project: one message for both."""
-
-    status_code = 404
-
-
-def project_network(db: Session, project: Project, network_id: uuid.UUID) -> Network:
-    """The project's network with this id, with a record on disk."""
-    network = db.get(Network, network_id)
-    if network is None or network.project_id != project.id:
-        msg = "Network not found"
-        raise NetworkNotFoundError(msg)
-    if network.record_missing:
-        msg = "Network record not found"
-        raise NetworkNotFoundError(msg)
-    return network
 
 
 def _too_large(frame: dict[str, Any]) -> str | None:
@@ -271,38 +250,36 @@ def _profile(
 
 
 def agent_network_statistics(
-    db: Session,
     project: Project,
-    network_ids: list[uuid.UUID],
+    paths: list[str],
     specs: list[dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
     """`get_statistics_batch` over the project's networks, capped per key.
 
-    Every id must name a network of `project`; a foreign or unknown one is a
-    404 for the whole request, so nothing leaks about other projects. At
-    most `MAX_AGENT_STATISTICS_NETWORKS` (the schema enforces it too). An
-    answer is `{"ok": frame, "profile": {...}, "notes": [...]}`: the frame,
-    facts about it (size, top rows by share, flat rows, the use each carrier
-    serves, the model's colour of each carrier) and what `drop`/`groups` did
-    to it; a refused key is `{"error": what to change}`.
+    Every path must name a network record of `project`; a foreign or unknown
+    one is a 404 for the whole request, so nothing leaks about other
+    projects. At most `MAX_AGENT_STATISTICS_NETWORKS` (the schema enforces it
+    too). An answer is `{"ok": frame, "profile": {...}, "notes": [...]}`: the
+    frame, facts about it (size, top rows by share, flat rows, the use each
+    carrier serves, the model's colour of each carrier) and what
+    `drop`/`groups` did to it; a refused key is `{"error": what to change}`.
     """
-    if len(network_ids) > MAX_AGENT_STATISTICS_NETWORKS:
+    if len(paths) > MAX_AGENT_STATISTICS_NETWORKS:
         msg = f"at most {MAX_AGENT_STATISTICS_NETWORKS} networks per call"
-        raise NetworkNotFoundError(msg, status_code=422)
-    networks = [project_network(db, project, network_id) for network_id in network_ids]
-    paths = [n.record_path for n in networks]
+        raise DomainError(msg, status_code=422)
+    record_paths = [str(require_network(project, path)) for path in paths]
     resolved: list[BatchSpec] = []
     prelude: dict[str, tuple[list[str], dict[str, str]]] = {}
     refused: dict[str, dict[str, Any]] = {}
     for spec in specs:
         try:
-            ready, notes, uses = _resolve_groups(spec, paths)
+            ready, notes, uses = _resolve_groups(spec, record_paths)
         except DomainError as exc:
             refused[spec["key"]] = {"error": exc.detail}
             continue
         resolved.append(ready)
         prelude[spec["key"]] = (notes, uses)
-    results = get_statistics_batch(paths, resolved) if resolved else {}
+    results = get_statistics_batch(record_paths, resolved) if resolved else {}
     answers: dict[str, dict[str, Any]] = dict(refused)
     for key, result in results.items():
         ok = result.get("ok")
@@ -315,7 +292,7 @@ def agent_network_statistics(
             answers[key] = {"error": problem}
             continue
         notes, uses = prelude[key]
-        colours = carrier_colours(paths, frame.get("carriers") or [])
+        colours = carrier_colours(record_paths, frame.get("carriers") or [])
         answers[key] = {
             "ok": frame,
             "profile": _profile(frame, uses, colours),

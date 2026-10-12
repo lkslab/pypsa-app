@@ -28,8 +28,8 @@ Every write an agent tool makes goes through `Executor.write_text`, or `stage` f
 a command's inputs (which writes VM-shadowed scratch). That is the single write
 policy. Under `microvm` the VM mount table enforces it, so a path the policy
 refuses is also a path the VM cannot write. Agent tools never write a project path
-with host Python. The backchannel routes and the marked public routes (e.g. promote) are the
-app-side writers (reports, artifacts, figures, bundles, networks), acting for the
+with host Python. The backchannel routes and the marked public routes (e.g. close-study) are the
+app-side writers (reports, artifacts, figures, bundles, study closing), acting for the
 agent with the credential's scope.
 
 ## Agent credential
@@ -111,8 +111,8 @@ nothing equivalent.
 | `POST` | `/api/v1/agent/figures` | - | Session-bound: figures live in the session directory |
 | `GET` | `/api/v1/agent/workdir/live-run` | - | Session-bound: reports whether the session can cancel the blocking run |
 | `POST` | `/api/v1/agent/bundle/submit` | - | Session-bound: gates the session's bundle and dispatches it as the session's run |
-| `GET` | `/api/v1/agent/networks` | `GET /api/v1/networks/` | Agent-only data: lists `record_path`, which the public API hides |
-| `POST` | `/api/v1/agent/networks/{network_id}/query` | - | Agent-only data: SQL over a network record |
+| `GET` | `/api/v1/agent/networks` | - | Agent-only data: the landing summary of the project's ready records (solved flag, axes, facets) |
+| `POST` | `/api/v1/agent/networks/query` | - | Agent-only data: SQL over a network record |
 | `GET` | `/api/v1/agent/workflow-configs` | - | Agent-only data: the workflow's config files |
 | `GET` | `/api/v1/agent/artifacts/check` | `GET /api/v1/agent/sessions/{session_id}/artifacts/check` | Convergence blocked: the public twin is unmarked and cookie-only, so the credential cannot reach it; merging it is a follow-up |
 | `GET` | `/api/v1/agent/artifacts/{name}` | `GET /api/v1/agent/sessions/{session_id}/artifacts/{name}` | Shape drift: creates `specs.yaml` on first read, where the public twin only peeks |
@@ -134,4 +134,4 @@ nothing equivalent.
 | `POST` | `/api/v1/agent/project-figures/draw` | - | Agent-only data: stores an app-drawn chart as a scriptless project figure bundle |
 | `POST` | `/api/v1/agent/networks/statistics` | - | Agent-only data: batch `n.statistics` off the record with an app-side resample and row cap |
 | `POST` | `/api/v1/agent/networks/figures/compare` | - | Agent-only data: draws a comparison figure over several project networks |
-| `POST` | `/api/v1/agent/networks/{network_id}/figures` | - | Agent-only data: draws a network's standard figures off its record |
+| `POST` | `/api/v1/agent/networks/{network_path:path}/figures` | - | Agent-only data: draws a network's standard figures off its record |

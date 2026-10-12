@@ -55,7 +55,7 @@ export function ChatChart({ part }: { part: PlotPart | CustomFigurePart }) {
       {part.type === "plot" ? (
         <PlotChart
           kind={part.kind}
-          networkId={part.network_id}
+          network={part.network}
           // The registry's own directive attrs are always string-valued (the
           // same values a report's ::plot directive would parse them as), but
           // the schema types this generically since a bundle can carry any JSON.

@@ -176,14 +176,20 @@ async def test_expression_cell_yields_execute_result(tmp_path: Path) -> None:
     assert execute_results[0]["data"]["text/plain"] == "2"
 
 
-async def test_networks_are_available_in_user_namespace(tmp_path: Path) -> None:
+async def test_networks_are_available_in_user_namespace_keyed_by_path(
+    tmp_path: Path,
+) -> None:
     project = _project(
         tmp_path,
         networks=[
-            ProjectNetworkInfo(id="n1", name="base", record_path="/data/base.nc")
+            ProjectNetworkInfo(
+                path="results/base.record",
+                name="base",
+                record_path="/data/base.nc",
+            )
         ],
     )
-    cells = [_cell(0, "print(networks['base'])")]
+    cells = [_cell(0, "print(networks['results/base.record'])")]
 
     events = await _collect(LocalExecutor(), cells=cells, project=project)
 

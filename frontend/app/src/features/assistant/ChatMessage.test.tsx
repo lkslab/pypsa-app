@@ -5,7 +5,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { MessagePart, NetworkResponse, ReportResponse } from "@/lib/api/client"
+import type { MessagePart, ReportResponse } from "@/lib/api/client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
 import { LIST_META, RUN, stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
@@ -185,7 +185,7 @@ describe("ChatMessage parts", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
   })
 
-  const NETWORK_ID = "44444444-4444-4444-4444-444444444444"
+  const NETWORK_PATH = "results/networks/base.record"
 
   it("renders a plot part as a chart from the batch response and copies its directive", async () => {
     const fetch = stubFetch()
@@ -194,7 +194,7 @@ describe("ChatMessage parts", () => {
         "0": {
           ok: {
             kind: "capacity",
-            network_id: NETWORK_ID,
+            network: NETWORK_PATH,
             chart: "bar",
             params: {},
             option: { series: [{ type: "bar", name: "Gas", data: [1] }] },
@@ -204,16 +204,10 @@ describe("ChatMessage parts", () => {
         },
       },
     })
-    fetch.route(`/api/v1/networks/${NETWORK_ID}`, {
-      id: NETWORK_ID,
-      filename: "base.nc",
-      name: "Base case",
-      created_at: "2026-01-01T00:00:00Z",
-      project_id: "p1",
-      effective_role: "editor",
-      record_missing: false,
+    fetch.route("/api/v1/projects/p1/networks", {
+      data: [{ path: NETWORK_PATH, name: "Base case", state: "ready", origin: "workflow" }],
     })
-    fetch.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, {
+    fetch.route("/api/v1/projects/p1/networks/components/Carrier", {
       columns: [],
       component: "Carrier",
       data: [],
@@ -229,7 +223,7 @@ describe("ChatMessage parts", () => {
         {
           type: "plot",
           kind: "capacity",
-          network_id: NETWORK_ID,
+          network: NETWORK_PATH,
           params: {},
           directive: "::plot{kind=capacity network=base}",
         },
@@ -258,6 +252,7 @@ describe("ChatMessage parts", () => {
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
     })
+    fetch.route("/api/v1/projects/p1/networks", { data: [] })
     renderTurn(
       assistantTurn([
         {
@@ -587,19 +582,8 @@ describe("tool entries", () => {
 })
 
 describe("inline reference chips in text", () => {
-  const NETWORK_ID = "55555555-5555-5555-5555-555555555555"
+  const NETWORK_PATH = "results/networks/base.record"
   const REPORT_ID = "66666666-6666-6666-6666-666666666666"
-
-  const NETWORK: NetworkResponse = {
-    id: NETWORK_ID,
-    filename: "base.nc",
-    name: "Base network",
-    project_id: "p1",
-    effective_role: "editor",
-    created_at: "2026-01-01T00:00:00Z",
-    record_missing: false,
-    record_size: 2_400_000,
-  }
 
   const REPORT: ReportResponse = {
     id: REPORT_ID,
@@ -630,11 +614,13 @@ describe("inline reference chips in text", () => {
 
   it("renders :network and :report directives inline with their names", async () => {
     const fetch = stubFetch()
-    fetch.route(`/api/v1/networks/${NETWORK_ID}`, NETWORK)
+    fetch.route("/api/v1/projects/p1/networks", {
+      data: [{ path: NETWORK_PATH, name: "Base network", state: "ready", origin: "workflow" }],
+    })
     fetch.route(`/api/v1/reports/${REPORT_ID}`, REPORT)
     renderTurn(
       assistantTurn([
-        { type: "text", text: `See :network{id="${NETWORK_ID}"} and :report{id="${REPORT_ID}"}.` },
+        { type: "text", text: `See :network{id="${NETWORK_PATH}"} and :report{id="${REPORT_ID}"}.` },
       ]),
     )
 

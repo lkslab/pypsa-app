@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -23,11 +22,10 @@ from pypsa.statistics.expressions import (
     get_transmission_carriers,
 )
 
-from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.api.routes.project_networks import router as networks_router
 from pypsa_app.backend.kernel.record_views import record_sql
-from pypsa_app.backend.models import Network
 from tests.helpers.networks import (
+    RecordedNetwork,
     dispatch_network,
     example_network,
     solved,
@@ -37,7 +35,7 @@ from tests.helpers.networks import (
 )
 
 if TYPE_CHECKING:
-    import uuid
+    from pathlib import Path
 
     import httpx
     from fastapi import FastAPI
@@ -45,17 +43,16 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/networks"))
+    return app_factory((networks_router, "/projects"))
 
 
 @dataclass(frozen=True)
 class FramesClient:
     client: TestClient
-    network_id: uuid.UUID
+    record: RecordedNetwork
 
     def get(self, **params: Any) -> httpx.Response:
-        path = f"/networks/{self.network_id}/map/frames"
-        return self.client.get(path, params=params)
+        return self.record.get(self.client, "map/frames", **params)
 
     def fetch(self, **params: Any) -> dict[str, Any]:
         res = self.get(**params)
@@ -154,14 +151,12 @@ def test_an_unknown_carrier_is_a_404(dispatched: Dispatched) -> None:
 
 
 def test_a_missing_record_reads_as_gone(dispatched: Dispatched) -> None:
-    with new_session() as db:
-        row = db.get(Network, dispatched.solved.network_id)
-        shutil.rmtree(row.record_path)
+    shutil.rmtree(dispatched.solved.record.record_dir)
 
     res = dispatched.solved.get()
 
     assert res.status_code == 404, res.text
-    assert res.json()["detail"] == "Network record not found"
+    assert res.json()["detail"] == "Network not found"
 
 
 def test_reading_frames_never_builds_the_network(
@@ -325,8 +320,8 @@ def test_a_monthly_step_sums_energy_and_averages_flow(
         snapshots=pd.date_range("2024-01-31 22:00", periods=6, freq="h")
     )
     solved_network = solved(shifted)
-    network_id = write_record_network(solved_network, tmp_path)
-    client = FramesClient(TestClient(app), network_id)
+    record = write_record_network(solved_network, tmp_path)
+    client = FramesClient(TestClient(app), record)
 
     body = client.fetch(carrier="AC", step="M")
     assert body["steps"]["start"] == ["2024-01-01T00:00:00", "2024-02-01T00:00:00"]
@@ -366,8 +361,8 @@ def test_a_daily_step_sums_energy_and_averages_flow(
         snapshots=pd.date_range("2024-01-01 22:00", periods=6, freq="h")
     )
     solved_network = solved(shifted)
-    network_id = write_record_network(solved_network, tmp_path)
-    client = FramesClient(TestClient(app), network_id)
+    record = write_record_network(solved_network, tmp_path)
+    client = FramesClient(TestClient(app), record)
 
     body = client.fetch(carrier="AC", step="D")
     assert body["steps"]["weight"] == [2.0, 4.0]
@@ -440,8 +435,8 @@ def test_the_unit_is_taken_when_the_buses_share_one(
     n = dispatch_network()
     n.buses.loc[["a0", "a1", "a2"], "unit"] = "MW_th"
     solved_network = solved(n)
-    network_id = write_record_network(solved_network, tmp_path)
-    client = FramesClient(TestClient(app), network_id)
+    record = write_record_network(solved_network, tmp_path)
+    client = FramesClient(TestClient(app), record)
 
     body = client.fetch(carrier="AC")
     assert body["units"]["energy_balance"] == "MW_th"
@@ -454,9 +449,9 @@ def test_an_integer_snapshot_axis_is_not_datetime_and_labels_by_index_value(
     app: FastAPI, tmp_path: Path
 ) -> None:
     solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
-    network_id = write_record_network(solved_network, tmp_path)
+    record = write_record_network(solved_network, tmp_path)
 
-    client = FramesClient(TestClient(app), network_id)
+    client = FramesClient(TestClient(app), record)
     body = client.fetch(carrier="AC", step="D")
 
     assert body["datetime"] is False
@@ -469,9 +464,9 @@ def test_an_integer_snapshot_axis_with_step_all_stays_all(
     app: FastAPI, tmp_path: Path
 ) -> None:
     solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
-    network_id = write_record_network(solved_network, tmp_path)
+    record = write_record_network(solved_network, tmp_path)
 
-    client = FramesClient(TestClient(app), network_id)
+    client = FramesClient(TestClient(app), record)
     body = client.fetch(carrier="AC", step="all")
 
     assert body["datetime"] is False
@@ -487,8 +482,8 @@ def test_a_record_with_no_buses_returns_the_empty_payload(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = pypsa.Network()
-    network_id = write_record_network(n, tmp_path)
-    client = FramesClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    client = FramesClient(TestClient(app), record)
 
     body = client.fetch()
 
@@ -505,10 +500,10 @@ def test_a_record_with_no_buses_returns_the_empty_payload(
 def weighted(app: FastAPI, tmp_path: Path) -> Dispatched:
     """The dispatch network solved under objective/generators/stores that differ."""
     network = solved(with_weightings(dispatch_network()))
-    network_id = write_record_network(network, tmp_path)
+    record = write_record_network(network, tmp_path)
     return Dispatched(
-        solved=FramesClient(TestClient(app), network_id),
-        unsolved=FramesClient(TestClient(app), network_id),
+        solved=FramesClient(TestClient(app), record),
+        unsolved=FramesClient(TestClient(app), record),
         network=network,
     )
 
@@ -634,8 +629,8 @@ def unsupported(request: pytest.FixtureRequest, app: FastAPI, tmp_path: Path):
         if request.param == "multi-period"
         else example_network("stochastic_network")
     )
-    network_id = write_record_network(network, tmp_path)
-    return request.param, TestClient(app), network_id
+    record = write_record_network(network, tmp_path)
+    return request.param, TestClient(app), record
 
 
 @pytest.mark.parametrize(
@@ -650,9 +645,9 @@ def unsupported(request: pytest.FixtureRequest, app: FastAPI, tmp_path: Path):
 def test_statistics_routes_refuse_a_record_with_a_second_axis(
     unsupported, path: str, params: dict[str, str]
 ) -> None:
-    _shape, client, network_id = unsupported
+    _shape, client, record = unsupported
 
-    res = client.get(f"/networks/{network_id}/{path}", params=params)
+    res = record.get(client, path, **params)
 
     assert res.status_code == 422, res.text
     assert res.json()["detail"] == _REFUSAL
@@ -661,13 +656,11 @@ def test_statistics_routes_refuse_a_record_with_a_second_axis(
 def test_a_record_with_a_second_axis_still_serves_geometry_tables_and_sql(
     unsupported,
 ) -> None:
-    _shape, client, network_id = unsupported
+    _shape, client, record = unsupported
 
-    assert client.get(f"/networks/{network_id}/map").status_code == 200
-    assert client.get(f"/networks/{network_id}/map/sources").status_code == 200
-    assert client.get(f"/networks/{network_id}/components/Bus").status_code == 200
-    with new_session() as db:
-        path = db.get(Network, network_id).record_path
-    with record_sql(Path(path)) as sql:
+    assert record.get(client, "map").status_code == 200
+    assert record.get(client, "map/sources").status_code == 200
+    assert record.get(client, "components/Bus").status_code == 200
+    with record_sql(record.record_dir) as sql:
         count = sql.query(f"SELECT count(*) AS n FROM {sql.static('Bus')}")
     assert int(count["n"].iloc[0]) > 0

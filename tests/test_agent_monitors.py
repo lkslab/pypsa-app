@@ -59,7 +59,7 @@ from tests.helpers.agent import capture_turn_specs
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.flows import new_flow_run
-from tests.helpers.networks import add_network as _add_network_row
+from tests.helpers.networks import add_network as _add_network
 from tests.helpers.users import add_project, add_user
 
 
@@ -92,8 +92,8 @@ def add_message(
     return message
 
 
-def add_network(db: Session, *, project: Project, run: Run, name: str):
-    return _add_network_row(db, project, name=name, source_run_id=run.id)
+def add_network(*, project: Project, run: Run, name: str) -> str:
+    return _add_network(project, name=name, source_run_id=run.id)
 
 
 def _capture_start_turn(
@@ -1407,7 +1407,7 @@ def test_run_outcome_text_includes_networks_bundle_and_log_tail(
         kind="bundle",
         configfile="bundle.yaml",
     )
-    net = add_network(db, project=project, run=run, name="base")
+    net = add_network(project=project, run=run, name="base")
     storage.append_console(run.id, "line one\nboom: it failed\n")
 
     settled = SettledBundleRun(
@@ -1441,8 +1441,8 @@ def test_run_outcome_text_includes_networks_bundle_and_log_tail(
 
     text = monitors_module.outcome_text(db, monitor)
 
-    assert net.name in text
-    assert f':network{{id="{net.id}"}}' in text
+    assert "Networks from this run:" in text
+    assert f':network{{id="{net}"}} (base)' in text
     assert "Bundle verdict: pass" in text
     assert "Study complete: the network base is now in the project." in text
     assert handover_calls == [run.id]

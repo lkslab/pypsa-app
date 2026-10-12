@@ -12,15 +12,34 @@ from pathlib import Path
 import pypsa
 
 from pypsa_app.backend.cache import get_network_cache
-from pypsa_app.backend.kernel.record import build_network, record_size
-from pypsa_app.backend.services.networks.info import (
-    NetworkDbInfo,
-    extract_network_info,
-    sanitize_carriers_inplace,
-)
+from pypsa_app.backend.kernel.record import build_network
 from pypsa_app.backend.utils.validation import validate_path
 
 logger = logging.getLogger(__name__)
+
+_MATPLOTLIB_COLOR_SHORTHANDS = {
+    "b": "blue",
+    "g": "green",
+    "r": "red",
+    "c": "cyan",
+    "m": "magenta",
+    "y": "yellow",
+    "k": "black",
+    "w": "white",
+}
+
+
+def sanitize_carriers_inplace(n: pypsa.Network) -> None:
+    """Add missing carriers, assign colors, and spell the colors for Plotly.
+
+    Plotly.js does not accept matplotlib's single-character shorthands.
+    """
+    n.c.carriers.add_missing_carriers()
+    n.c.carriers.assign_colors()
+    # TODO-framework should be moved to obj.sanitize
+    carriers = n.c.carriers.static
+    if "color" in carriers.columns:
+        carriers["color"] = carriers["color"].replace(_MATPLOTLIB_COLOR_SHORTHANDS)
 
 
 def load_network(record_path: Path, *, use_cache: bool = True) -> pypsa.Network:
@@ -47,11 +66,7 @@ class NetworkService:
     """Service for PyPSA network operations (handles single networks)"""
 
     def __init__(self, record_path: Path | str, *, use_cache: bool = True) -> None:
-        """Build the network stored in the record directory at ``record_path``.
-
-        A path, never an already-loaded network, so record_path is always set
-        and get_record_size cannot fail depending on how the service was built.
-        """
+        """Build the network stored in the record directory at ``record_path``."""
         self.record_path = validate_path(Path(record_path), must_exist=True)
         self.n = load_network(self.record_path, use_cache=use_cache)
 
@@ -63,14 +78,6 @@ class NetworkService:
         is a write, hence the name.
         """
         sanitize_carriers_inplace(self.n)
-
-    def extract_database_info(self) -> NetworkDbInfo:
-        """Extract network metadata for database storage."""
-        return extract_network_info(self.n)
-
-    def get_record_size(self) -> int:
-        """Bytes the record directory occupies on disk."""
-        return record_size(self.record_path)
 
 
 class NetworkCollectionService:

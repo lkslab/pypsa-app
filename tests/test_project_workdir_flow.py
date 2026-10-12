@@ -34,6 +34,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs import limits as limits_module
+from pypsa_app.backend.tasks import run_flow
 from runner.models import JobStatusResponse
 from tests.helpers.compute import (
     FakeComputeBackend,
@@ -201,16 +202,22 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
 
 
 @pytest.fixture
-def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
+def local_app(tmp_path, nc_file, monkeypatch: pytest.MonkeyPatch):
     """A local-mode app whose runs execute the real run flow.
 
     A trivial always-succeeds pixi shim goes on PATH, so a submitted run
-    reaches COMPLETED without needing pixi or snakemake installed.
+    reaches COMPLETED without needing pixi or snakemake installed. Like a
+    workflow it leaves a network file behind in the workdir.
     """
     bindir = tmp_path / "bin"
     bindir.mkdir()
     shim = bindir / "pixi"
-    shim.write_text("#!/bin/bash\nexit 0\n")
+    shim.write_text(
+        # The pause keeps the file's mtime after the run's `started_at`, which
+        # is stamped once `create` returns, so the record credits the run.
+        "#!/bin/bash\nsleep 0.5\nmkdir -p results/networks\n"
+        f"cp '{nc_file}' results/networks/solved.nc\n"
+    )
     shim.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
 
@@ -281,6 +288,36 @@ def test_run_completes_and_records_git_state(local_app: TestClient) -> None:
     assert detail["project_id"] == project_id
 
 
+def test_a_settled_run_already_holds_its_networks(local_app: TestClient) -> None:
+    project_id = create_project_full(local_app)
+    run_id = _submit(local_app, project_id)
+
+    _poll(local_app, run_id, "COMPLETED")
+
+    record = provisioned_dir(project_id) / "results" / "networks" / "solved.record"
+    assert record.is_dir()
+    listing = local_app.get(f"{API}/projects/{project_id}/networks", headers=JSON)
+    entry = {e["path"]: e for e in listing.json()["data"]}[
+        "results/networks/solved.record"
+    ]
+    assert entry["state"] == "ready"
+    assert entry["run_id"] == run_id
+
+
+def test_a_failing_conversion_never_fails_the_run(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*_args: object, **_kwargs: object) -> None:
+        msg = "conversion exploded"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(run_flow, "convert_due", boom)
+    project_id = create_project_full(local_app)
+    run_id = _submit(local_app, project_id)
+
+    assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
+
+
 def test_second_run_on_the_same_project_queues_then_completes(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -318,7 +355,7 @@ def test_run_deletion_leaves_workdir_files_on_disk(local_app: TestClient) -> Non
     assert sentinel.read_text() == "kept"
 
 
-# --- browse, download, upload, promote over HTTP --------------------------
+# --- browse, download, upload over HTTP --------------------------
 
 
 def _write_workdir_file(project_id: str, rel: str, data: bytes) -> None:
@@ -512,24 +549,6 @@ def test_a_run_on_another_project_does_not_block_upload(
     assert _upload(local_app, project_id).status_code == 201
 
 
-def test_promote_is_refused_while_a_run_is_live(
-    local_app: TestClient, nc_file: Path
-) -> None:
-    project_id = create_project_full(local_app)
-    _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
-    run_id = _add_live_run(project_id, RunStatus.RUNNING)
-
-    res = local_app.post(
-        f"{API}/projects/{project_id}/promote",
-        headers=JSON,
-        json={"path": "results/net.nc"},
-    )
-
-    assert res.status_code == 409, res.text
-    assert res.json()["code"] == ErrorCode.RUN_IN_PROGRESS
-    assert res.json()["run_id"] == str(run_id)
-
-
 def test_listing_and_reads_work_while_a_run_is_live(local_app: TestClient) -> None:
     project_id = create_project_full(local_app)
     _write_workdir_file(project_id, "results/output.csv", b"a,b\n")
@@ -561,83 +580,6 @@ def test_traversal_rejected_on_read_and_write(local_app: TestClient) -> None:
         files={"file": ("evil.txt", b"x", "text/plain")},
     )
     assert write.status_code == 403
-
-
-def test_promote_creates_network_with_provenance(
-    local_app: TestClient, nc_file: Path
-) -> None:
-    project_id = create_project_full(local_app)
-    run_id = _submit(local_app, project_id)
-    _poll(local_app, run_id, "COMPLETED")
-    _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
-
-    res = local_app.post(
-        f"{API}/projects/{project_id}/promote",
-        headers=JSON,
-        json={"path": "results/net.nc", "run_id": run_id},
-    )
-    assert res.status_code == 201, res.text
-    net = res.json()
-    assert net["source_run_id"] == run_id
-    assert net["project_id"] == project_id
-
-    # The promoted record lives under the app-owned dir, out of the checkout.
-    networks_dir = provisioned_dir(project_id) / ".pypsa-app" / "networks"
-    assert [child for child in networks_dir.iterdir() if child.is_dir()]
-
-    # The promoted network's component data is queryable through network routes.
-    comp = local_app.get(f"{API}/networks/{net['id']}/components/Bus", headers=JSON)
-    assert comp.status_code == 200, comp.text
-    assert comp.json()["total"] == 1
-
-
-def test_promoting_the_same_output_twice_makes_two_networks(
-    local_app: TestClient, nc_file: Path
-) -> None:
-    project_id = create_project_full(local_app)
-    _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
-    first = local_app.post(
-        f"{API}/projects/{project_id}/promote",
-        headers=JSON,
-        json={"path": "results/net.nc"},
-    )
-    assert first.status_code == 201, first.text
-
-    # The same bytes under a different name are their own network, not a dedup.
-    _write_workdir_file(project_id, "results/copy.nc", nc_file.read_bytes())
-    second = local_app.post(
-        f"{API}/projects/{project_id}/promote",
-        headers=JSON,
-        json={"path": "results/copy.nc"},
-    )
-    assert second.status_code == 201, second.text
-    assert second.json()["id"] != first.json()["id"]
-
-
-def test_promote_of_an_unsupported_file_is_422(local_app: TestClient) -> None:
-    project_id = create_project_full(local_app)
-    _write_workdir_file(project_id, "results/output.csv", b"x")
-    res = local_app.post(
-        f"{API}/projects/{project_id}/promote",
-        headers=JSON,
-        json={"path": "results/output.csv"},
-    )
-    assert res.status_code == 422
-
-
-def test_promote_with_foreign_run_is_422(local_app: TestClient, nc_file: Path) -> None:
-    project_id = create_project_full(local_app)
-    other_id = create_project_full(local_app)
-    other_run = _submit(local_app, other_id)
-    _poll(local_app, other_run, "COMPLETED")
-    _write_workdir_file(project_id, "results/net.nc", nc_file.read_bytes())
-
-    res = local_app.post(
-        f"{API}/projects/{project_id}/promote",
-        headers=JSON,
-        json={"path": "results/net.nc", "run_id": other_run},
-    )
-    assert res.status_code == 422
 
 
 def test_run_output_download_serves_a_workdir_file(local_app: TestClient) -> None:

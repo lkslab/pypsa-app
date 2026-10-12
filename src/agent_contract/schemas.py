@@ -74,18 +74,16 @@ class ProjectNetwork(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    id: str
+    # The project-relative record path, the key every network tool takes.
+    path: str
     name: str = ""
     # Optimisation results in the record (optimised capacities or flows).
     solved: bool = False
     # The study run that produced it, None for a network the user brought.
-    source_run_id: str | None = None
+    run_id: str | None = None
     snapshots: SnapshotInfo | None = None
     bus_carriers: list[str] = Field(default_factory=list)
     countries: list[str] = Field(default_factory=list)
-    created_at: str | None = None
-    # The record has gone from disk: listed, never readable.
-    record_missing: bool = False
     # The record's host path, the one deliberate path exposure in the payload:
     # the VM mounts it read-only for figure scripts (`runner.percall.vm`).
     record_path: str | None = None

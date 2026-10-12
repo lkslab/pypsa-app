@@ -80,7 +80,7 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         instructions=NETWORK_INSTRUCTIONS,
         source="src/agent/context/agents/network_analyst.md",
         tools_source="src/agent/network_analyst.py",
-        stub_deps=lambda deps: NetworkDeps(turn=deps, network_ids=[], request=None),
+        stub_deps=lambda deps: NetworkDeps(turn=deps, network_paths=[], request=None),
     ),
     "runner": SubagentSpec(
         name="runner",

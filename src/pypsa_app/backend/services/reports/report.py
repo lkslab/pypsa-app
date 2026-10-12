@@ -10,7 +10,6 @@ dependency/response wiring.
 from __future__ import annotations
 
 import logging
-import uuid
 from datetime import UTC
 from typing import TYPE_CHECKING, Any
 
@@ -37,6 +36,7 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.refs import parse_entity_ref_offsets
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Callable, Sequence
     from datetime import datetime
 
@@ -150,34 +150,31 @@ def report_response(report: Report, access: Access) -> ReportResponse:
     )
 
 
-def _uuid_or_none(raw: str) -> uuid.UUID | None:
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        return None
+def report_network_paths(
+    project: Project, reports: Sequence[Report]
+) -> dict[uuid.UUID, list[str]]:
+    """Per report id, the network paths it cites, in order of appearance.
 
-
-def report_network_ids(
-    project: Project, reports: Sequence[Report], network_ids: set[uuid.UUID]
-) -> dict[uuid.UUID, list[uuid.UUID]]:
-    """Per report id, the project networks it draws on, in order of appearance."""
+    A path whose record is gone stays listed: the reference is the report's own.
+    """
     bodies = {r.id: read_report_file(project, r.id) for r in reports}
     directives = {rid: parse_figure_directives(body) for rid, body in bodies.items()}
     figure_ids = {fid for ds in directives.values() for _, fid in ds}
     metas = read_bundle_metas(project, figure_ids)
-    result: dict[uuid.UUID, list[uuid.UUID]] = {}
+    result: dict[uuid.UUID, list[str]] = {}
     for report_id, body in bodies.items():
-        found: list[tuple[int, uuid.UUID]] = []
+        found: list[tuple[int, str]] = []
         for offset, figure_id in directives[report_id]:
             meta = metas.get(figure_id)
             if meta is not None and meta.networks != "custom":
-                found.extend((offset, nid) for nid in meta.networks)
-        for offset, (kind, raw) in parse_entity_ref_offsets(body):
-            if kind == "network" and (parsed := _uuid_or_none(raw)) is not None:
-                found.append((offset, parsed))
+                found.extend((offset, path) for path in meta.networks)
+        found.extend(
+            (offset, ref)
+            for offset, (kind, ref) in parse_entity_ref_offsets(body)
+            if kind == "network"
+        )
         found.sort(key=lambda pair: pair[0])
-        ordered = dict.fromkeys(nid for _, nid in found)
-        result[report_id] = [nid for nid in ordered if nid in network_ids]
+        result[report_id] = list(dict.fromkeys(path for _, path in found))
     return result
 
 

@@ -16,11 +16,15 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from pypsa_app.backend.api.routes.project_networks import (
+    router as project_networks_router,
+)
 from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.models import AgentSession, Project, User
 from pypsa_app.backend.services.projects.registry import register_project_dir
 from tests.helpers.git import git
+from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -33,7 +37,11 @@ pytestmark = pytest.mark.prefect
 def app(app_factory) -> FastAPI:
     # Local router first, matching main._include_routers, so /browse isn't
     # swallowed by GET /{project_id}.
-    return app_factory((local_router, "/projects"), (projects_router, "/projects"))
+    return app_factory(
+        (local_router, "/projects"),
+        (projects_router, "/projects"),
+        (project_networks_router, "/projects"),
+    )
 
 
 def make_repo(path: Path, origin: str | None = None) -> Path:
@@ -61,6 +69,67 @@ def system_user(db: Session) -> User:
 
 
 # --- registering a directory ---------------------------------------------
+
+
+def networks_of(client: TestClient, project_id: str) -> dict[str, dict]:
+    res = client.get(f"/projects/{project_id}/networks")
+    assert res.status_code == 200, res.text
+    return {entry["path"]: entry for entry in res.json()["data"]}
+
+
+def test_register_surfaces_the_directorys_networks(
+    app: FastAPI, tmp_path: Path, nc_file: Path
+) -> None:
+    repo = make_repo(tmp_path / "my-study")
+    (repo / "results").mkdir()
+    shutil.copy(nc_file, repo / "results" / "net.nc")
+    client = TestClient(app)
+
+    res = client.post("/projects/register", json={"path": str(repo)})
+
+    assert res.status_code == 201, res.text
+    project_id = res.json()["id"]
+
+    def converted() -> dict | None:
+        entry = networks_of(client, project_id).get("results/net.record")
+        return entry if entry and entry["state"] == "ready" else None
+
+    entry = wait_for(
+        converted, timeout=60, interval=0.3, message="network never converted"
+    )
+    assert entry["origin"] == "converted"
+    assert (repo / "results" / "net.nc").read_bytes() == nc_file.read_bytes()
+    # The record stays out of the user's git status.
+    assert ".record" not in git("status", "--porcelain", cwd=repo)
+
+
+def test_unregistering_leaves_the_records_on_disk(
+    app: FastAPI, tmp_path: Path, nc_file: Path
+) -> None:
+    repo = make_repo(tmp_path / "my-study")
+    shutil.copy(nc_file, repo / "net.nc")
+    client = TestClient(app)
+    project_id = client.post("/projects/register", json={"path": str(repo)}).json()[
+        "id"
+    ]
+    wait_for(
+        lambda: (
+            (
+                networks_of(client, project_id).get("net.record", {}).get("state")
+                == "ready"
+            )
+            or None
+        ),
+        timeout=60,
+        interval=0.3,
+        message="network never converted",
+    )
+
+    res = client.delete(f"/projects/{project_id}")
+
+    assert res.status_code == 200, res.text
+    assert (repo / "net.record").is_dir()
+    assert (repo / "net.nc").exists()
 
 
 def test_register_adopts_the_directory_as_a_project(

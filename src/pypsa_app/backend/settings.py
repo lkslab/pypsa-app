@@ -115,11 +115,6 @@ class Settings(BaseSettings):
         return Path(self.data_dir).resolve()
 
     @property
-    def networks_path(self) -> Path:
-        """Computed path to networks directory"""
-        return self.data_dir_path / "networks"
-
-    @property
     def projects_path(self) -> Path:
         """Project workdirs root, explicit value or a directory under data_dir."""
         if self.projects_root:

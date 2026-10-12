@@ -8,7 +8,8 @@ import type { FigureSpec } from "@/components/chart"
 import type { FigurePart } from "@/lib/api/client"
 import { useFigureSpec, useReportFigureRenderFailure } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
-import { useFocusedNetworkId } from "@/stores/tabs"
+import { useParams } from "react-router"
+import { useFocusedNetworkPath } from "@/stores/tabs"
 import { FigureCardView } from "./FigureCardView"
 import { markFailureReported, wasFailureReported } from "./figure-render-failures"
 
@@ -18,8 +19,9 @@ const RENDER_FAILURE_MAX_LENGTH = 2000
 export function FigureCard({ sessionId, part }: { sessionId: string; part: FigurePart }) {
   const { data, isLoading, error: loadError } = useFigureSpec(sessionId, part.figure_id)
   const spec = data as FigureSpec | undefined
-  const networkId = useFocusedNetworkId()
-  const { colorFor, nameFor } = useCarrierColors(networkId)
+  const { projectId } = useParams()
+  const networkPath = useFocusedNetworkPath()
+  const { colorFor, nameFor } = useCarrierColors(projectId, networkPath)
   const style = useMemo(() => ({ colorFor, nameFor }), [colorFor, nameFor])
   const { mutate: report } = useReportFigureRenderFailure(sessionId)
 

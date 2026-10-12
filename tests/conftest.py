@@ -42,7 +42,7 @@ from runner.settings import VmSettings
 from runner.vmhost import kvm_available
 from tests.helpers import reaper
 
-# Shared workdir-store fixtures (workdir and promotion tests).
+# Shared workdir-store fixtures (workdir tests).
 pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
 
 # Repo root, used to resolve the default guest test image path below.
@@ -546,12 +546,21 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     }
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-flow")
 
-    async def _submit_in_thread(name, parameters=None, tags=None, **_):
+    by_key: dict[str, object] = {}
+
+    async def _submit_in_thread(
+        name, parameters=None, tags=None, idempotency_key=None, **_
+    ):
         flow = flows_by_path[str(name)]
         async with get_client() as client:
+            if idempotency_key in by_key:
+                # Prefect hands back the first submission's run, in its current state.
+                return await client.read_flow_run(by_key[idempotency_key])
             flow_run = await client.create_flow_run(
                 flow, parameters=parameters, tags=tags
             )
+        if idempotency_key is not None:
+            by_key[idempotency_key] = flow_run.id
         # The flow engine must see the harness's settings context, which
         # plain threads do not inherit.
         ctx = contextvars.copy_context()

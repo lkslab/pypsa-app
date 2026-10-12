@@ -163,8 +163,9 @@ const PROJECT = {
   updated_at: "2026-01-01T00:00:00Z",
 } satisfies components["schemas"]["ProjectResponse"]
 
-/** A local-mode app with a browsable home directory holding one checkout. */
-const localSetup = (): FetchStub => {
+/** A local-mode app with a browsable home directory holding one checkout,
+ *  plus base.nc and any `extraFiles` named. */
+const localSetup = (extraFiles: string[] = []): FetchStub => {
   const http = stubFetch()
   http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
   http.route("/api/v1/projects/browse", (request) => {
@@ -177,6 +178,12 @@ const localSetup = (): FetchStub => {
           ? [
               { name: "wf", path: `${HOME}/wf`, kind: "dir", is_git_repo: true },
               { name: "base.nc", path: `${HOME}/base.nc`, kind: "file", is_git_repo: false },
+              ...extraFiles.map((name) => ({
+                name,
+                path: `${HOME}/${name}`,
+                kind: "file" as const,
+                is_git_repo: false,
+              })),
             ]
           : [],
     }
@@ -194,8 +201,8 @@ const manyDirs = (n: number) =>
 const registerPost = (http: FetchStub) =>
   http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/register")
 
-const registerNetworkPost = (http: FetchStub) =>
-  http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/networks/register")
+const openFilePosts = (http: FetchStub) =>
+  http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/open-file")
 
 describe("OpenLocalDialog", () => {
   it("registers a picked folder as a project and closes", async () => {
@@ -205,31 +212,43 @@ describe("OpenLocalDialog", () => {
     renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
     await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
-    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
 
     await waitFor(() => expect(registerPost(http)?.body).toEqual({ path: `${HOME}/wf` }))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
-  it("greys a .nc file, which the Import network dialog takes instead", async () => {
+  it("opens a picked network file as a new project and closes, creating nothing by hand", async () => {
     const http = localSetup()
-    renderDialog(<OpenLocalDialog open onOpenChange={vi.fn()} />)
+    const onOpenChange = vi.fn()
+    http.route("/api/v1/projects/open-file", { ...PROJECT, id: "p9", name: "base" }, 201)
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
-    const ncRow = await screen.findByRole("option", { name: /base\.nc/ })
-    expect(ncRow).toHaveClass("opacity-50")
-    await userEvent.click(ncRow)
-    await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
+    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
 
-    expect(registerNetworkPost(http)).toBeUndefined()
-    // With nothing highlighted, Open registers the folder being browsed.
-    await waitFor(() => expect(registerPost(http)?.body).toEqual({ path: HOME }))
+    await waitFor(() => expect(openFilePosts(http)[0]?.body).toEqual({ path: `${HOME}/base.nc` }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(registerPost(http)).toBeUndefined()
+    expect(http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/")).toBe(false)
   })
 
-  it("tells the user a network file goes through Import network", async () => {
-    localSetup()
-    renderDialog(<OpenLocalDialog open onOpenChange={vi.fn()} />)
+  it("stays open after a failed open and succeeds on retry", async () => {
+    const http = localSetup()
+    const onOpenChange = vi.fn()
+    http.route("/api/v1/projects/open-file", { detail: "boom" }, 500)
+    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
 
-    expect(await screen.findByText(/import network/i)).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
+    await waitFor(() => expect(openFilePosts(http)).toHaveLength(1))
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    http.route("/api/v1/projects/open-file", { ...PROJECT, id: "p9", name: "base" }, 201)
+    await userEvent.click(screen.getByRole("button", { name: /^import$/i }))
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(openFilePosts(http)).toHaveLength(2)
   })
 
   it("closes via Cancel without registering anything", async () => {
@@ -241,7 +260,7 @@ describe("OpenLocalDialog", () => {
 
     expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything())
     expect(registerPost(http)).toBeUndefined()
-    expect(registerNetworkPost(http)).toBeUndefined()
+    expect(openFilePosts(http)).toEqual([])
   })
 })
 
@@ -276,11 +295,11 @@ describe("DeleteProjectDialog on a registered project", () => {
     http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
     http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, path, path_missing: false })
     http.route(`/api/v1/projects/${PROJECT_ID}/contents`, {
-      networks: [],
       runs: [],
       reports: [],
       sessions: [],
     })
+    http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
     onDeleteOpenChange = vi.fn<(open: boolean) => void>()
     renderDialog(<DeleteProjectDialog projectId={PROJECT_ID} onOpenChange={onDeleteOpenChange} />)
     return within(await screen.findByRole("alertdialog"))

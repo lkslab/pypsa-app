@@ -3,20 +3,10 @@
  * listing, fetched by a query that mounts only while the directory is expanded,
  * so a live mount polls exactly what is on screen. Expansion is local state
  * held by the mounted tree, so two mounted trees never share it and neither
- * survives unmount. Every file offers a download, and a produced `.nc`
- * file offers to be promoted into a project-owned network. Mounted on a run
- * page it passes the run id along, so the network records where it came from.
+ * survives unmount. Every file offers a download.
  */
 import { useEffect, useMemo, useState } from "react"
-import {
-  ChevronRight,
-  Download,
-  FileCode2,
-  FileText,
-  Folder,
-  MoreHorizontal,
-  Sparkles,
-} from "lucide-react"
+import { ChevronRight, Download, FileText, Folder, MoreHorizontal } from "lucide-react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   DropdownMenu,
@@ -30,7 +20,7 @@ import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { encodeUrlPath } from "@/lib/url-path"
-import { usePromoteNetwork, useWorkdirDir, useWorkflowStatus } from "@/lib/api/queries"
+import { useWorkdirDir, useWorkflowStatus } from "@/lib/api/queries"
 
 interface WorkdirEntry {
   name: string
@@ -39,31 +29,16 @@ interface WorkdirEntry {
   size?: number | null
 }
 
-/** The per-file actions the tree threads down to its rows. */
-interface TreeActions {
-  promote: ReturnType<typeof usePromoteNetwork>
-  /** Open a file read-only in the editor. */
-  openFile?: (path: string) => void
-  /** A viewer's promote call only 403s, so the action hides rather than firing it. */
-  canPromote: boolean
-}
-
 const downloadHref = (projectId: string, path: string) =>
   `/api/v1/projects/${projectId}/workdir/${encodeUrlPath(path)}`
 
 function FileRow({
   file,
   projectId,
-  runId,
-  actions,
 }: {
   file: WorkdirEntry
   projectId: string
-  runId?: string
-  actions: TreeActions
 }) {
-  const isNetwork = /\.(nc|h5|xlsx)$/i.test(file.path)
-  const { promote, openFile, canPromote } = actions
   return (
     <Row
       icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
@@ -79,21 +54,6 @@ function FileRow({
               <MoreHorizontal className="size-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {openFile && (
-                <DropdownMenuItem onClick={() => openFile(file.path)}>
-                  <FileCode2 className="size-4" />
-                  Open
-                </DropdownMenuItem>
-              )}
-              {isNetwork && canPromote && (
-                <DropdownMenuItem
-                  disabled={promote.isPending}
-                  onClick={() => promote.mutate({ path: file.path, ...(runId ? { run_id: runId } : {}) })}
-                >
-                  <Sparkles className="size-4" />
-                  Promote to network
-                </DropdownMenuItem>
-              )}
               <DropdownMenuItem render={<a href={downloadHref(projectId, file.path)} download />}>
                 <Download className="size-4" />
                 Download
@@ -116,15 +76,11 @@ function DirBranch({
   dir,
   projectId,
   live,
-  runId,
-  actions,
   expansion,
 }: {
   dir: WorkdirEntry
   projectId: string
   live: boolean
-  runId?: string
-  actions: TreeActions
   expansion: Expansion
 }) {
   const open = expansion.openPaths.includes(dir.path)
@@ -138,7 +94,7 @@ function DirBranch({
       <CollapsibleContent className="pl-3">
         {/* Mounted only while open, so a closed directory's query never polls. */}
         {open && (
-          <DirNode projectId={projectId} path={dir.path} live={live} runId={runId} actions={actions} expansion={expansion} />
+          <DirNode projectId={projectId} path={dir.path} live={live} expansion={expansion} />
         )}
       </CollapsibleContent>
     </Collapsible>
@@ -149,15 +105,11 @@ function DirNode({
   projectId,
   path,
   live,
-  runId,
-  actions,
   expansion,
 }: {
   projectId: string
   path: string
   live: boolean
-  runId?: string
-  actions: TreeActions
   expansion: Expansion
 }) {
   const { data, isLoading, error, refetch } = useWorkdirDir(projectId, path, live)
@@ -180,12 +132,10 @@ function DirNode({
             dir={entry}
             projectId={projectId}
             live={live}
-            runId={runId}
-            actions={actions}
             expansion={expansion}
           />
         ) : (
-          <FileRow key={entry.path} file={entry} projectId={projectId} runId={runId} actions={actions} />
+          <FileRow key={entry.path} file={entry} projectId={projectId} />
         ),
       )}
     </>
@@ -225,23 +175,10 @@ function WorkflowEmpty({ projectId, onReady }: { projectId: string; onReady: () 
 export function WorkdirTree({
   projectId,
   live = false,
-  runId,
-  openFile,
-  canPromote = true,
 }: {
   projectId: string | undefined
   live?: boolean
-  runId?: string
-  /** When set, files offer to open in a read-only editor tab. Wired from the workspace. */
-  openFile?: (path: string) => void
-  /** Defaults to shown, since only the two mount points that can see a viewer's project pass false. */
-  canPromote?: boolean
 }) {
-  const promote = usePromoteNetwork(projectId ?? "")
-  const actions = useMemo<TreeActions>(
-    () => ({ promote, openFile, canPromote }),
-    [promote, openFile, canPromote],
-  )
   const [openPaths, setOpenPaths] = useState<string[]>([])
   const expansion = useMemo<Expansion>(
     () => ({
@@ -256,7 +193,7 @@ export function WorkdirTree({
 
   return (
     <div className="flex flex-col">
-      <DirNode projectId={projectId} path="" live={live} runId={runId} actions={actions} expansion={expansion} />
+      <DirNode projectId={projectId} path="" live={live} expansion={expansion} />
     </div>
   )
 }

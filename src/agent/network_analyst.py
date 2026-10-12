@@ -2,8 +2,8 @@
 a set of them side by side.
 
 The main agent (Bob, `agents/bob.md`) never reads a network or draws a chart itself.
-It hands the analyst network ids, and the analyst reads their summaries
-through the app, has the app draw the standard figures from the records
+It hands the analyst network record paths, and the analyst reads their
+summaries through the app, has the app draw the standard figures from the records
 (`draw_network_figure` for one network, `draw_comparison` across the set:
 the app computes the numbers and lays the chart out, the analyst names the
 kind, orders the set and captions it) and returns a brief with the figures,
@@ -68,8 +68,8 @@ class NetworkFigure(BaseModel):
 class NetworkBrief(BaseModel):
     """The charts and numbers of one network or a set, for the main agent to relay."""
 
-    # The charted networks in order, the first the reference.
-    network_ids: list[str]
+    # The charted networks' record paths in order, the first the reference.
+    network_paths: list[str]
     names: list[str] = Field(default_factory=list)
     # Every charted network holds optimisation results.
     solved: bool
@@ -88,10 +88,10 @@ class NetworkFailure(BaseModel):
 class NetworkInfo(BaseModel):
     """The network as `get_network` reports it."""
 
-    id: str
+    path: str
     name: str = ""
     solved: bool = False
-    source_run_id: str | None = None
+    run_id: str | None = None
     snapshots: dict[str, Any] | None = None
     bus_carriers: list[str] = Field(default_factory=list)
     countries: list[str] = Field(default_factory=list)
@@ -101,17 +101,17 @@ class NetworkInfo(BaseModel):
 class NetworkDeps:
     turn: TurnDeps
     # In the given order; the first is the reference.
-    network_ids: list[str]
+    network_paths: list[str]
     request: str | None
-    # Filled by get_network, one per id in order.
+    # Filled by get_network, one per path in order.
     networks: list[NetworkInfo] = field(default_factory=list)
 
     @property
-    def reference_id(self) -> str:
-        return self.network_ids[0]
+    def reference_path(self) -> str:
+        return self.network_paths[0]
 
-    def known(self, network_id: str) -> NetworkInfo | None:
-        return next((n for n in self.networks if n.id == network_id), None)
+    def known(self, path: str) -> NetworkInfo | None:
+        return next((n for n in self.networks if n.path == path), None)
 
 
 network_agent: Agent[NetworkDeps, NetworkBrief | NetworkFailure] = Agent(
@@ -134,13 +134,13 @@ async def get_network(ctx: RunContext[NetworkDeps]) -> dict[str, Any]:
         listed = await list_networks_impl(deps.turn)
     except Exception as e:  # noqa: BLE001 reported to the model, which decides
         return {"error": f"Could not list the project's networks: {e}"}
-    by_id = {str(raw.get("id")): raw for raw in listed}
-    missing = [i for i in deps.network_ids if i not in by_id]
+    by_path = {str(raw.get("path")): raw for raw in listed}
+    missing = [p for p in deps.network_paths if p not in by_path]
     if missing:
         return {"error": f"network {', '.join(missing)} is not in this project"}
-    deps.networks = [NetworkInfo.model_validate(by_id[i]) for i in deps.network_ids]
+    deps.networks = [NetworkInfo.model_validate(by_path[p]) for p in deps.network_paths]
     return {
-        "reference": deps.reference_id,
+        "reference": deps.reference_path,
         "networks": [n.model_dump() for n in deps.networks],
         "all_solved": all(n.solved for n in deps.networks),
     }
@@ -157,7 +157,7 @@ async def draw_network_figure(  # noqa: PLR0913, PLR0917 the model passes keywor
     quantity: str = "installed",
     resample: str | None = None,
     figure_id: str | None = None,
-    network_id: str | None = None,
+    network_path: str | None = None,
 ) -> dict[str, Any]:
     """Have the app draw one of its standard network figures and store it.
 
@@ -167,14 +167,14 @@ async def draw_network_figure(  # noqa: PLR0913, PLR0917 the model passes keywor
     kinds; `bus_carrier` the bus carrier a capacity chart or the dispatch
     reads, or the one energy_flows scopes to; `resample` a pandas rule for
     the dispatch's time axis. Pass the `figure_id` of a
-    prior draw to replace it in place; `network_id` one of the set other
+    prior draw to replace it in place; `network_path` one of the set other
     than the reference. Returns the figure's id, its `::figure` directive
     and the summary the chart was drawn from.
     """
     deps = ctx.deps
     if not deps.networks:
         return {"error": _CALL_GET_NETWORK}
-    target = network_id or deps.reference_id
+    target = network_path or deps.reference_path
     network = deps.known(target)
     if network is None:
         return {"error": f"network {target} is not among the ones to chart"}
@@ -229,7 +229,7 @@ async def draw_comparison(  # noqa: PLR0913, PLR0917 the model passes keywords
     if kind not in COMPARISON_KINDS:
         kinds = ", ".join(sorted(COMPARISON_KINDS))
         return {"error": f"{kind} is not a comparison kind; one of {kinds}"}
-    unsolved = [n.name or n.id for n in deps.networks if not n.solved]
+    unsolved = [n.name or n.path for n in deps.networks if not n.solved]
     if unsolved and (kind == "cost_compare" or quantity == "optimal"):
         what = (
             "the cost comparison" if kind == "cost_compare" else "the optimal capacity"
@@ -237,7 +237,7 @@ async def draw_comparison(  # noqa: PLR0913, PLR0917 the model passes keywords
         return {"error": f"{', '.join(unsolved)} not solved, so {what} does not apply"}
     result = await draw_network_comparison_impl(
         deps.turn,
-        deps.network_ids,
+        deps.network_paths,
         kind=kind,
         name=name,
         title=title,
@@ -259,7 +259,7 @@ _STATISTICS_NETWORKS = 4
 async def network_statistics(
     ctx: RunContext[NetworkDeps],
     specs: list[dict[str, Any]],
-    network_ids: list[str] | None = None,
+    network_paths: list[str] | None = None,
 ) -> dict[str, Any]:
     """Compute pypsa statistics over the networks for a chart the app has no kind for.
 
@@ -275,7 +275,7 @@ async def network_statistics(
     carrier into named groups, {"Power": ["CCGT", "OCGT"], ...}, or as
     "use_sector" into the sector each carrier serves on the queried
     bus_carrier (the fuel's own transport, storage and supply dropped).
-    `network_ids` narrows the set; absent, the whole set up to four
+    `network_paths` narrows the set; absent, the whole set up to four
     networks, else the reference alone. Answers per key with {"ok": the
     frame as {"index", "columns", "data", "carriers"} (rows by index, values
     in MW, MWh or EUR), "profile": {"rows", "columns", "top_rows" by share,
@@ -287,12 +287,12 @@ async def network_statistics(
     deps = ctx.deps
     if not deps.networks:
         return {"error": _CALL_GET_NETWORK}
-    ids = network_ids or (
-        deps.network_ids
-        if len(deps.network_ids) <= _STATISTICS_NETWORKS
-        else [deps.reference_id]
+    paths = network_paths or (
+        deps.network_paths
+        if len(deps.network_paths) <= _STATISTICS_NETWORKS
+        else [deps.reference_path]
     )
-    return await network_statistics_impl(deps.turn, ids, specs)
+    return await network_statistics_impl(deps.turn, paths, specs)
 
 
 @network_agent.tool(retries=2)
@@ -336,20 +336,20 @@ async def draw_figure(
 async def run_network_analyst(
     deps: TurnDeps,
     *,
-    network_ids: list[str],
+    network_paths: list[str],
     request: str | None = None,
     usage: RunUsage,
     parent_id: str | None = None,
 ) -> NetworkBrief | NetworkFailure:
     """Chart the project networks, the first the reference, returning the
     brief or why not."""
-    ids = [i for i in network_ids if i]
-    if not ids:
-        return NetworkFailure(error="no network id given")
-    if len(ids) == 1:
-        lines = [f"Network: {ids[0]}"]
+    paths = [p for p in network_paths if p]
+    if not paths:
+        return NetworkFailure(error="no network path given")
+    if len(paths) == 1:
+        lines = [f"Network: {paths[0]}"]
     else:
-        lines = [f"Networks: {', '.join(ids)}", f"Reference: {ids[0]}"]
+        lines = [f"Networks: {', '.join(paths)}", f"Reference: {paths[0]}"]
     if request:
         lines.append(f"Request: {request.strip()}")
     specs = await read_specs(deps, reader="network analyst")
@@ -360,7 +360,7 @@ async def run_network_analyst(
         network_agent,
         "\n".join(lines),
         deps=deps,
-        nested_deps=NetworkDeps(turn=deps, network_ids=ids, request=request),
+        nested_deps=NetworkDeps(turn=deps, network_paths=paths, request=request),
         usage=usage,
         name="network_analyst",
         parent_id=parent_id,

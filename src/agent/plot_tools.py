@@ -27,11 +27,17 @@ async def render_plot_impl(
     params: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Render one chart for a network through the app's back channel."""
+    project_id = deps.project.project_id if deps.project is not None else None
     return await back_channel(
         deps,
         "POST",
         "/plots/render",
-        json={"kind": kind, "network_id": network, "params": params or {}},
+        json={
+            "kind": kind,
+            "project_id": project_id,
+            "network": network,
+            "params": params or {},
+        },
     )
 
 
@@ -54,6 +60,8 @@ async def render_plot(
 ) -> dict[str, Any]:
     """Render one deterministic chart for a network, the same chart the
     report page draws from this same registry.
+
+    network is the record path from list_networks.
 
     Call query_network first for any number you plan to quote in prose --
     this tool's own frame backs the chart, it is not a source to quote from

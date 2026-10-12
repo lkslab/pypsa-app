@@ -24,7 +24,8 @@ import { useMobileView } from "./mobile-view"
  * (`specs.yaml`, `bundle.yaml`), which lives outside the listed workdir.
  */
 export type TabDescriptor =
-  | { kind: "network"; networkId: string }
+  /** `path` is the project-relative record path, the network's whole identity. */
+  | { kind: "network"; path: string }
   | { kind: "report"; reportId: string }
   /** The gallery of every chart the assistant can draw. One tab per project. */
   | { kind: "figures" }
@@ -86,7 +87,7 @@ export interface ProjectTabs {
 }
 
 export const tabKey = (d: TabDescriptor): string => {
-  if (d.kind === "network") return `network:${d.networkId}`
+  if (d.kind === "network") return `network:${d.path}`
   if (d.kind === "report") return `report:${d.reportId}`
   if (d.kind === "run") return `run:${d.runId}`
   if (d.kind === "file") return `file:${d.sessionId ?? ""}:${d.path}`
@@ -127,7 +128,8 @@ const isEntry = (e: unknown): e is TabEntry =>
   !!e &&
   typeof e === "object" &&
   typeof (e as TabEntry).key === "string" &&
-  KINDS.has((e as TabEntry).desc?.kind)
+  KINDS.has((e as TabEntry).desc?.kind) &&
+  ((e as TabEntry).desc.kind !== "network" || typeof (e as { desc: { path?: unknown } }).desc.path === "string")
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null)
 
@@ -212,7 +214,8 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   if (scale && scale !== "1") params.set("scale", scale)
   if (t) params.set("t", t)
   const query = params.toString()
-  return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
+  const address = `${base}/networks/${encodeUrlPath(desc.path)}`
+  return query ? `${address}?${query}` : address
 }
 
 export interface ResolvedTab {
@@ -221,6 +224,15 @@ export interface ResolvedTab {
   desc: TabDescriptor
   /** URL-carried state merged into the tab entry on every sync. */
   addressable: Partial<Record<AddressableField, string | null>>
+}
+
+/** Percent-decoding that leaves a malformed escape as typed rather than throwing on a hand-edited URL. */
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
 }
 
 /** Resolve a location to the tab it addresses, or null for a route no tab speaks for. */
@@ -277,11 +289,11 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       addressable: {},
     }
   }
-  const network = matchPath("/projects/:projectId/networks/:id", pathname)
-  if (network?.params.projectId && network.params.id) {
+  const network = matchPath("/projects/:projectId/networks/*", pathname)
+  if (network?.params.projectId && network.params["*"]) {
     return {
       projectId: network.params.projectId,
-      desc: { kind: "network", networkId: network.params.id },
+      desc: { kind: "network", path: safeDecode(network.params["*"]) },
       addressable: {
         component: q.get("component"),
         row: q.get("row"),
@@ -494,6 +506,27 @@ function sendToOtherGroup(s: ProjectTabs, groupId: string, key: string, copy: bo
     })
   }
   return landInGroup(s, source, other, sent, afterActiveIndex(other))
+}
+
+/** Strip every network entry from a persisted payload, whatever shape the rest has. */
+function dropNetworkEntries(persisted: unknown): unknown {
+  const p = (persisted ?? {}) as { projects?: unknown }
+  if (!p.projects || typeof p.projects !== "object") return persisted
+  const projects: Record<string, unknown> = {}
+  for (const [id, slice] of Object.entries(p.projects as Record<string, unknown>)) {
+    const groups = (slice as { groups?: unknown } | null)?.groups
+    projects[id] = Array.isArray(groups)
+      ? {
+          ...(slice as object),
+          groups: groups.map((g) =>
+            g && typeof g === "object" && Array.isArray((g as TabGroup).entries)
+              ? { ...g, entries: (g as TabGroup).entries.filter((e) => e?.desc?.kind !== "network") }
+              : g,
+          ),
+        }
+      : slice
+  }
+  return { ...p, projects }
 }
 
 /**
@@ -763,20 +796,24 @@ export const useTabStore = create<TabStore>()(
     }),
     {
       name: "pypsa-editor-tabs",
+      // v1: network tabs moved from a row id to a record path, so a stored
+      // network entry names nothing the new build can open.
+      version: 1,
+      migrate: (persisted, version) => (version < 1 ? dropNetworkEntries(persisted) : persisted),
       partialize: ({ projects }) => ({ projects }),
       merge: (persisted, current) => ({ ...current, ...mergePersistedProjects(persisted) }),
     },
   ),
 )
 
-/** The focused network, or undefined when the focused tab is not a network. */
-export function useFocusedNetworkId(): string | undefined {
-  return useTabStore((s) => networkIdOf(activeEntry(focusedGroup(s))?.desc))
+/** The focused network's record path, or undefined when the focused tab is not a network. */
+export function useFocusedNetworkPath(): string | undefined {
+  return useTabStore((s) => networkPathOf(activeEntry(focusedGroup(s))?.desc))
 }
 
-/** Narrow a descriptor to its network id. The one place that knows the payload shape. */
-export const networkIdOf = (d: TabDescriptor | undefined): string | undefined =>
-  d?.kind === "network" ? d.networkId : undefined
+/** Narrow a descriptor to its record path. The one place that knows the payload shape. */
+export const networkPathOf = (d: TabDescriptor | undefined): string | undefined =>
+  d?.kind === "network" ? d.path : undefined
 
 /** The focused report, or undefined when the focused tab is not a report. */
 export function useFocusedReportId(): string | undefined {

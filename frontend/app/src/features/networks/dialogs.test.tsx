@@ -42,7 +42,7 @@ const setup = () => {
   return { onOpenChange }
 }
 
-const importButton = () => screen.getByRole("button", { name: "Import network" })
+const importButton = () => screen.getByRole("button", { name: "Upload network" })
 const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!
 
 function LocationProbe() {
@@ -69,20 +69,27 @@ const stemProject = (name: string) =>
   }) satisfies components["schemas"]["ProjectResponse"]
 
 describe("UploadNetworkDialog", () => {
-  it("closes as soon as a URL import starts, rather than waiting it out", async () => {
-    const { onOpenChange } = setup()
-    await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
-    await userEvent.click(importButton())
+  it.each(["grid.nc", "grid.h5", "grid.xlsx"])(
+    "closes as soon as a URL import of %s starts, rather than waiting it out",
+    async (name) => {
+      const { onOpenChange } = setup()
+      const url = `https://example.org/${name}`
+      await userEvent.type(screen.getByLabelText(/url to network file/i), url)
+      await userEvent.click(importButton())
 
-    // Asserted without waiting: the close cannot be contingent on the import
-    // finishing, which is the whole point of the change.
-    expect(onOpenChange).toHaveBeenCalledWith(false)
-    await waitFor(() =>
-      expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/from-url"),
-      ).toBe(true),
-    )
-  })
+      // Asserted without waiting: the close must not depend on the import finishing.
+      expect(onOpenChange).toHaveBeenCalledWith(false)
+      await waitFor(() =>
+        expect(
+          http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload-url"),
+        ).toBe(true),
+      )
+      const post = http.requests.find(
+        (r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload-url",
+      )
+      expect(post?.body).toEqual({ url })
+    },
+  )
 
   it("sends a .nc file upload and closes at once", async () => {
     const { onOpenChange } = setup()
@@ -96,7 +103,7 @@ describe("UploadNetworkDialog", () => {
     // Method and path only: the fetch stub cannot read a FormData body.
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
   })
@@ -112,7 +119,7 @@ describe("UploadNetworkDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
   })
@@ -128,7 +135,7 @@ describe("UploadNetworkDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false)
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
   })
@@ -149,7 +156,7 @@ describe("UploadNetworkDialog", () => {
     expect(screen.queryByRole("tab", { name: /local file/i })).not.toBeInTheDocument()
   })
 
-  it("keeps Import disabled until a source is chosen", async () => {
+  it("keeps Upload disabled until a source is chosen", async () => {
     setup()
     expect(importButton()).toBeDisabled()
     await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
@@ -167,7 +174,7 @@ describe("UploadNetworkDialog", () => {
 
 /**
  * With no `projectId` prop (e.g. reached from the palette with no active
- * project), Import stays enabled. The dialog creates a project of its own,
+ * project), Upload stays enabled. The dialog creates a project of its own,
  * named after whatever names the source, and imports into that instead.
  */
 describe("UploadNetworkDialog with no project", () => {
@@ -200,13 +207,13 @@ describe("UploadNetworkDialog with no project", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload"),
       ).toBe(true),
     )
     // The project is created, and only then imported into, never the other
     // way around, which would have nothing to import into yet.
     const projectIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-    const importIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/networks/")
+    const importIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload")
     expect(importIdx).toBeGreaterThan(projectIdx)
   })
 
@@ -227,17 +234,17 @@ describe("UploadNetworkDialog with no project", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/from-url"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload-url"),
       ).toBe(true),
     )
     // Filed under the project the dialog just created for it, and only after
     // that project existed to be filed under.
     const projectIdx = http.requests.findIndex((r) => r.method === "POST" && r.path === "/api/v1/projects/")
     const importIdx = http.requests.findIndex(
-      (r) => r.method === "POST" && r.path === "/api/v1/networks/from-url",
+      (r) => r.method === "POST" && r.path === "/api/v1/projects/p9/networks/upload-url",
     )
     expect(importIdx).toBeGreaterThan(projectIdx)
-    expect(http.requests[importIdx]?.body).toMatchObject({ project_id: "p9" })
+    expect(http.requests[importIdx]?.body).toEqual({ url: "https://example.org/data/grid.nc" })
   })
 
   it("leaves the project unnamed when a URL reduces to nothing but slashes", async () => {
@@ -283,203 +290,37 @@ describe("UploadNetworkDialog with no project", () => {
   })
 })
 
-const HOME = "/home/ada"
-
-/**
- * Local mode has no upload: a file on this machine is registered in place
- * through the filesystem picker, and the URL form is the second tab.
- */
+/** Local mode uploads like a server; Open from disk is the in-place alternative. */
 describe("UploadNetworkDialog in local mode", () => {
-  const setupLocal = (projectId: string | null = "p1") => {
+  const setupLocal = () => {
     http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
-    http.route("/api/v1/projects/browse", (request) => {
-      const asked = new URL(request.url).searchParams.get("path") ?? HOME
-      return {
-        path: asked,
-        parent: asked === HOME ? "/home" : HOME,
-        entries:
-          asked === HOME
-            ? [
-                { name: "wf", path: `${HOME}/wf`, kind: "dir", is_git_repo: true },
-                { name: "base.nc", path: `${HOME}/base.nc`, kind: "file", is_git_repo: false },
-                { name: "grid.h5", path: `${HOME}/grid.h5`, kind: "file", is_git_repo: false },
-              ]
-            : [],
-      }
-    })
     const onOpenChange = vi.fn()
     const Wrapper = wrapper(testQueryClient())
     render(
       <Wrapper>
         <AuthProvider>
-          <UploadNetworkDialog open onOpenChange={onOpenChange} projectId={projectId ?? undefined} />
-          <LocationProbe />
+          <UploadNetworkDialog open onOpenChange={onOpenChange} projectId={PROJECT_ID} />
         </AuthProvider>
       </Wrapper>,
     )
     return { onOpenChange }
   }
 
-  const registerPosts = () =>
-    http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/networks/register")
-  const continueButton = () => screen.getByRole("button", { name: "Continue" })
-  const importAll = () => screen.getByRole("button", { name: /^import \d+ networks?$/i })
-  const nameFor = (file: string) => screen.getByRole("textbox", { name: `Name for ${file}` })
-
-  /** Ticks the given files and moves on to the naming step. */
-  const stage = async (...files: string[]) => {
-    for (const file of files) {
-      await userEvent.click(await screen.findByRole("option", { name: new RegExp(file.replace(".", "\\.")) }))
-    }
-    await userEvent.click(continueButton())
-  }
-
-  it("opens on the disk picker, with no upload tab since nothing is copied", async () => {
+  it("posts a picked file to the project upload route", async () => {
     setupLocal()
-    expect(await screen.findByRole("option", { name: /base\.nc/ })).toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: /from disk/i })).toHaveAttribute("aria-selected", "true")
-    expect(screen.queryByRole("tab", { name: /upload file/i })).not.toBeInTheDocument()
-  })
-
-  it("registers the picked file under the given project with its stem as the name, then closes", async () => {
-    http.route("/api/v1/networks/register", { id: "n1" }, 201)
-    const { onOpenChange } = setupLocal("p1")
-
-    await stage("base.nc")
-    expect(nameFor("base.nc")).toHaveValue("base")
-    await userEvent.click(importAll())
-
-    await waitFor(() =>
-      expect(registerPosts().map((r) => r.body)).toEqual([
-        { path: `${HOME}/base.nc`, project_id: "p1", name: "base" },
-      ]),
-    )
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(toast.success).toHaveBeenCalledTimes(1)
-  })
-
-  it("never registers a folder: Continue stays disabled with one highlighted", async () => {
-    setupLocal()
-    await userEvent.click(await screen.findByRole("option", { name: /wf/ }))
-    expect(continueButton()).toBeDisabled()
-    expect(registerPosts()).toEqual([])
-  })
-
-  it("names every file after its stem and shows where it comes from", async () => {
-    setupLocal()
-    await stage("base.nc", "grid.h5")
-
-    expect(nameFor("base.nc")).toHaveValue("base")
-    expect(nameFor("grid.h5")).toHaveValue("grid")
-    expect(screen.getByText(`${HOME}/base.nc`)).toBeInTheDocument()
-    expect(screen.getByText(`${HOME}/grid.h5`)).toBeInTheDocument()
-  })
-
-  it("imports the chosen files one request after another, each with its name", async () => {
-    http.route("/api/v1/networks/register", { id: "n1" }, 201)
-    const { onOpenChange } = setupLocal("p1")
-    await stage("base.nc", "grid.h5")
-    await userEvent.click(importAll())
-
-    await waitFor(() =>
-      expect(registerPosts().map((r) => r.body)).toEqual([
-        { path: `${HOME}/base.nc`, project_id: "p1", name: "base" },
-        { path: `${HOME}/grid.h5`, project_id: "p1", name: "grid" },
-      ]),
-    )
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(toast.success).toHaveBeenCalledWith("2 networks imported", { description: undefined })
-  })
-
-  it("sends an edited name, and a blank one blocks the import", async () => {
-    http.route("/api/v1/networks/register", { id: "n1" }, 201)
-    setupLocal()
-    await stage("base.nc")
-
-    await userEvent.clear(nameFor("base.nc"))
-    expect(importAll()).toBeDisabled()
-
-    await userEvent.type(nameFor("base.nc"), "Scenario A")
-    await userEvent.click(importAll())
-    await waitFor(() => expect(registerPosts()[0]?.body).toMatchObject({ name: "Scenario A" }))
-  })
-
-  it("Remove drops a file from the batch", async () => {
-    http.route("/api/v1/networks/register", { id: "n1" }, 201)
-    setupLocal()
-    await stage("base.nc", "grid.h5")
-
-    await userEvent.click(screen.getByRole("button", { name: "Remove grid.h5" }))
-    expect(screen.getByRole("button", { name: "Import 1 network" })).toBeInTheDocument()
-
-    await userEvent.click(importAll())
-    await waitFor(() => expect(registerPosts()).toHaveLength(1))
-    expect(registerPosts()[0]?.body).toMatchObject({ path: `${HOME}/base.nc` })
-  })
-
-  it("a file that fails stays listed with its reason while the rest land, and can be retried alone", async () => {
-    const { onOpenChange } = setupLocal()
-    await stage("base.nc", "grid.h5")
-    http.reply({ id: "n1" }, 201)
-    http.reply({ detail: "grid.h5: not a network" }, 422)
-    await userEvent.click(importAll())
-
-    await screen.findByText("grid.h5: not a network")
-    expect(registerPosts()).toHaveLength(2)
-    expect(onOpenChange).not.toHaveBeenCalledWith(false)
-    expect(toast.error).toHaveBeenCalledWith("1 of 2 networks failed to import")
-
-    http.reply({ id: "n2" }, 201)
-    await userEvent.click(screen.getByRole("button", { name: "Retry 1 failed" }))
-    await waitFor(() => expect(registerPosts()).toHaveLength(3))
-    expect(registerPosts()[2]?.body).toMatchObject({ path: `${HOME}/grid.h5`, name: "grid" })
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-  })
-
-  it("with no project, creates one named after the first file, registers into it and navigates there", async () => {
-    http.route("/api/v1/projects/", stemProject("base"), 201)
-    http.route("/api/v1/networks/register", { id: "n1" }, 201)
-    const { onOpenChange } = setupLocal(null)
-    await stage("base.nc")
-    await userEvent.click(importAll())
-
-    await waitFor(() => {
-      const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-      expect(post?.body).toEqual({ name: "base" })
-    })
-    await waitFor(() =>
-      expect(registerPosts().map((r) => r.body)).toEqual([
-        { path: `${HOME}/base.nc`, project_id: "p9", name: "base" },
-      ]),
-    )
-    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/projects/p9"))
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-  })
-
-  it("Back returns to the picker", async () => {
-    setupLocal()
-    await stage("base.nc")
-    await userEvent.click(screen.getByRole("button", { name: "Back" }))
-    expect(await screen.findByRole("option", { name: /base\.nc/ })).toBeInTheDocument()
-  })
-
-  it("still imports from a URL on the second tab", async () => {
-    const { onOpenChange } = setupLocal()
-    await userEvent.click(await screen.findByRole("tab", { name: /from url/i }))
-    await userEvent.type(screen.getByLabelText(/url to network file/i), "https://example.org/grid.nc")
+    await screen.findByText(/to work on a file in place use open/i)
+    fireEvent.change(fileInput(), { target: { files: [new File(["x"], "grid.nc")] } })
+    await waitFor(() => expect(importButton()).toBeEnabled())
     await userEvent.click(importButton())
-
-    expect(onOpenChange).toHaveBeenCalledWith(false)
     await waitFor(() =>
       expect(
-        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/networks/from-url"),
+        http.requests.some((r) => r.method === "POST" && r.path === "/api/v1/projects/p1/networks/upload"),
       ).toBe(true),
     )
   })
 
   it("says nothing about sharing, which local mode has no concept of", async () => {
     setupLocal()
-    await userEvent.click(await screen.findByRole("tab", { name: /from url/i }))
     await userEvent.type(await screen.findByLabelText(/url to network file/i), "x")
     expect(screen.queryByText(/share/i)).not.toBeInTheDocument()
   })

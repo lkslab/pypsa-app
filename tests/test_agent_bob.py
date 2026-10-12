@@ -61,10 +61,10 @@ def _project(**overrides: object) -> ProjectDirInfo:
 
 def _network(**overrides: object) -> ProjectNetwork:
     fields: dict[str, object] = {
-        "id": "n1",
+        "path": "n1",
         "name": "study",
         "solved": True,
-        "source_run_id": None,
+        "run_id": None,
         "snapshots": {"count": 8760},
         "bus_carriers": ["AC", "H2"],
         "countries": ["DE"],
@@ -77,7 +77,7 @@ def _network(**overrides: object) -> ProjectNetwork:
 
 
 def test_landing_text_reads_a_studys_results() -> None:
-    project = _project(networks=[_network(source_run_id="r1")], specs=SPECS)
+    project = _project(networks=[_network(run_id="r1")], specs=SPECS)
 
     text = landing_text(project)
 
@@ -105,7 +105,7 @@ def test_landing_text_reads_the_users_own_network() -> None:
 
 def test_landing_text_marks_a_network_added_since_the_last_reply() -> None:
     project = _project(
-        networks=[_network(), _network(id="n2", name="fresh", new_since_reply=True)],
+        networks=[_network(), _network(path="n2", name="fresh", new_since_reply=True)],
         specs=specs_scaffold(),
     )
 

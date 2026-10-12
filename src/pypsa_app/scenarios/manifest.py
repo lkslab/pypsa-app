@@ -5,7 +5,9 @@ scenarios/<name>/
   scenario.yaml   ScenarioMeta: title, description, the URL to open, provenance
   rows.json       ScenarioRows: the project's rows as JSON-safe column dicts
   app_dir/        the project's `.pypsa-app/` tree minus run control files
-  networks/<id>/  the datarecord dir of each uploaded network
+  records/<rel>/  every network record dir the workdir held, each at its own
+                  path relative to the workdir root (an upload under
+                  `networks/`, or a workflow output anywhere else)
 ```
 
 Rows are dumped column by column from the ORM (`dump_row`) and read back the
@@ -13,8 +15,9 @@ same way (`load_row`), ids and timestamps verbatim, so every file keyed by an
 id (a report's markdown, a session dir, a figure bundle) still resolves after
 restore. A column the current build no longer has fails the load by name:
 the scenario predates a schema change and wants re-recording or a hand edit.
-Path columns are stored scenario-relative (`record_path`, see `RecordRef`),
-never absolute, which is what makes a scenario portable between data dirs.
+A network carries no row or path column at all: its record dir is copied
+under `records/` at the same path it holds in the workdir, so a restore needs
+no rebasing to make the scenario portable between data dirs.
 """
 
 from __future__ import annotations
@@ -42,7 +45,8 @@ VERIFY_FILE = "verify.yaml"
 APP_DIR_NAME = "app_dir"
 # Private scenarios beside the committed ones, gitignored.
 LOCAL_DIR_NAME = "local"
-NETWORKS_DIR_NAME = "networks"
+# Every record dir the workdir held, mirrored at its own workdir-relative path.
+RECORDS_DIR_NAME = "records"
 ALL = "all"
 
 # The scenarios shipped with a source checkout; `SCENARIOS_DIR` overrides.
@@ -50,10 +54,6 @@ DEFAULT_SCENARIOS_ROOT = Path(__file__).resolve().parents[3] / "scenarios"
 
 # A recorded scenario larger than this is unlikely to belong in the repo.
 SIZE_WARNING_BYTES = 20 * 1024 * 1024
-
-# Where a network's record lives, as a scenario-relative prefix.
-UPLOAD_PREFIX = f"{NETWORKS_DIR_NAME}/"
-APP_DIR_PREFIX = f"{APP_DIR_NAME}/"
 
 
 class ScenarioError(Exception):
@@ -105,10 +105,15 @@ class SessionRows(BaseModel):
 
 
 class ScenarioRows(BaseModel):
-    """The project's rows, `rows.json`, in insertion order."""
+    """The project's rows, `rows.json`, in insertion order.
+
+    No `networks` row anymore: a network is a record dir discovered by
+    scanning the workdir, not an ORM row, so it travels as a file under
+    `RECORDS_DIR_NAME` instead. Pydantic ignores unknown fields by default, so
+    a pre-existing recording's `networks` key is simply skipped on load.
+    """
 
     project: dict[str, Any]
-    networks: list[dict[str, Any]] = Field(default_factory=list)
     reports: list[dict[str, Any]] = Field(default_factory=list)
     sessions: list[SessionRows] = Field(default_factory=list)
 

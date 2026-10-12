@@ -22,7 +22,7 @@ import {
   type FigureSpec,
   type FigureStyle,
 } from "@/components/chart"
-import { useNetwork, useProjectFigure, useProjectFigureMeta } from "@/lib/api/queries"
+import { useProjectFigure, useProjectFigureMeta, useProjectNetwork } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { cn } from "@/lib/utils"
 import { CHART_ASPECT_CLASSES, chartHeight, type WidthClass } from "./chart-heights"
@@ -96,12 +96,13 @@ export function FigureChart({
   const spec = query.data as FigureSpec | undefined
   const notFound = query.isError && query.error instanceof ApiError && query.error.status === 404
 
-  // A bundle names either a list of network ids or the literal "custom", only the former has a
+  // A bundle names either a list of network records or the literal "custom", only the former has a
   // network whose own name the source line and carrier colours can fall back to.
-  const firstNetworkId = Array.isArray(meta?.networks) ? meta.networks[0] : undefined
-  const { colorFor } = useCarrierColors(firstNetworkId)
-  const { data: network } = useNetwork(firstNetworkId)
-  const networkName = network?.name || network?.filename
+  const firstNetwork = Array.isArray(meta?.networks) ? meta.networks[0] : undefined
+  const firstNetworkPath = firstNetwork && !firstNetwork.missing ? firstNetwork.path : undefined
+  const { colorFor } = useCarrierColors(projectId, firstNetworkPath)
+  const network = useProjectNetwork(projectId, firstNetworkPath)
+  const networkName = network?.name
 
   // `figure.json` is served verbatim, unvalidated until phase 3 writes (and validates) the
   // bundle for real. `bindFigure` can throw on a shape it doesn't recognize (an unresolvable
@@ -152,7 +153,9 @@ export function FigureChart({
     caption: meta?.caption ?? null,
     // "custom" only once the bundle itself says so, never a placeholder for a network name
     // that just hasn't loaded yet (or 404ed). ChartFrame renders nothing for a null source.
-    source: meta?.source ?? (meta?.networks === "custom" ? "custom" : (networkName ?? null)),
+    source:
+      meta?.source ??
+      (meta?.networks === "custom" ? "custom" : firstNetwork?.missing ? "network missing" : (networkName ?? null)),
   }
 
   useEffect(() => {

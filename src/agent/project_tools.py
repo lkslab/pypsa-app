@@ -7,8 +7,8 @@ queue an app-owned Prefect clone or read a listing over it, so they need a
 project but no exec config; `read_file` reads the checkout and waits for
 both. Nothing here is held back by the study's stage: materializing the
 checkout and reading its files are needed from the first scoping turn on.
-The study skill brings its own tools (`promote_network`, `attach_figure`,
-`show_assumptions`) beside this floor; the report tools
+The study skill brings its own tools (`attach_figure`, `show_assumptions`)
+beside this floor; the report tools
 (the `core` toolset in `agent.tools`) sit next to it. `add_backend`
 (local mode only, no project needed) also lives here so a cluster can be
 registered before any study is loaded.
@@ -64,10 +64,10 @@ async def workspace_enabled(
 async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
     """List the project's energy system networks.
 
-    Each entry carries the network's id and name, whether it is solved (holds
-    optimisation results), the run that produced it when a study run did,
-    its snapshots (count, start, end, frequency), its bus carriers and the
-    countries it covers.
+    Each entry carries the network's record path and name, whether it is
+    solved (holds optimisation results), the run that produced it when a
+    study run did, its snapshots (count, start, end, frequency), its bus
+    carriers and the countries it covers.
     """
     return await list_networks_impl(ctx.deps)
 
@@ -132,7 +132,7 @@ async def monitor(
 
 @project_toolset.tool(prepare=project_present)
 async def query_network(
-    ctx: RunContext[TurnDeps], network: str, sql: str
+    ctx: RunContext[TurnDeps], path: str, sql: str
 ) -> dict[str, Any]:
     """Run a read-only SQL SELECT against a network's record.
 
@@ -144,9 +144,9 @@ async def query_network(
     network_metadata holds the network's n.meta, one row per top-level key
     with the value as JSON; filter by key and drill in with json_extract
     rather than selecting every row, since one value can run to tens of KB.
-    network is the network's id from list_networks.
+    path is the network's record path from list_networks.
     """
-    return await query_network_impl(ctx.deps, network, sql)
+    return await query_network_impl(ctx.deps, path, sql)
 
 
 # Rows of a statistics table the model sees; the back channel sends no more
@@ -230,7 +230,7 @@ async def statistics(  # noqa: PLR0913 - one parameter per query option
 
     The same engine as pypsa's n.statistics, with snapshot and period
     weightings applied, so quote it instead of summing by hand. networks are
-    ids from list_networks (all in this project). Returns metric, unit,
+    record paths from list_networks (all in this project). Returns metric, unit,
     columns, rows (the first 200), total_rows and truncated; narrow with
     groupby or filters when truncated is true.
 

@@ -22,7 +22,6 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import (
     AgentSession,
-    Network,
     Project,
     ProjectMember,
     ProjectRole,
@@ -45,7 +44,6 @@ from pypsa_app.backend.schemas.project import (
     ProjectContentsResponse,
     ProjectListMeta,
     ProjectListResponse,
-    ProjectNetworkRef,
     ProjectReportRef,
     ProjectResponse,
     ProjectRunRef,
@@ -53,9 +51,8 @@ from pypsa_app.backend.schemas.project import (
     ProjectUpdate,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
-from pypsa_app.backend.services.networks.queries import delete_network_and_record
 from pypsa_app.backend.services.reports.cell_runs import fence_report
-from pypsa_app.backend.services.reports.report import report_network_ids
+from pypsa_app.backend.services.reports.report import report_network_paths
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.settings import settings
 
@@ -75,7 +72,6 @@ logger = logging.getLogger(__name__)
 class ProjectContents:
     """The rows a project holds, in delete order except that runs go last."""
 
-    networks: list[Network]
     runs: list[Run]
     reports: list[Report]
     sessions: list[AgentSession]
@@ -86,17 +82,9 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
 
     The contents endpoint reports it and the cascade deletes it, so both read
     the same definition of what belongs to a project. Runs and reports come
-    back newest first, like networks already do, so the caller's newest-N
-    caps need no re-sorting.
+    back newest first, so the caller's newest-N caps need no re-sorting.
     """
     return ProjectContents(
-        networks=list(
-            db.scalars(
-                select(Network)
-                .where(Network.project_id == project.id)
-                .order_by(Network.created_at.desc())
-            ).all()
-        ),
         runs=list(
             db.scalars(
                 select(Run)
@@ -122,11 +110,8 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
 def project_contents_response(db: Session, project: Project) -> ProjectContentsResponse:
     """`project_contents` as the API reports it, with report network links."""
     contents = project_contents(db, project)
-    linked = report_network_ids(
-        project, contents.reports, {n.id for n in contents.networks}
-    )
+    linked = report_network_paths(project, contents.reports)
     return ProjectContentsResponse(
-        networks=[ProjectNetworkRef.model_validate(n) for n in contents.networks],
         runs=[ProjectRunRef.model_validate(r) for r in contents.runs],
         reports=[
             ProjectReportRef(
@@ -134,7 +119,7 @@ def project_contents_response(db: Session, project: Project) -> ProjectContentsR
                 name=r.name,
                 created_at=r.created_at,
                 updated_at=r.updated_at,
-                network_ids=linked[r.id],
+                network_paths=linked[r.id],
             )
             for r in contents.reports
         ],
@@ -148,7 +133,7 @@ def _delete_project_contents_sync(
     registry: BackendRegistry,
     contents: ProjectContents,
 ) -> None:
-    """The cascade's synchronous remainder: every network, then each report's
+    """The cascade's synchronous remainder: each report's
     file and row, then sessions and runs, then the workdir tree and the
     project row itself.
 
@@ -158,12 +143,8 @@ def _delete_project_contents_sync(
     (`runs.control._cancel_prefect_run_blocking`), launcher HTTP round trips,
     and a multi-GB `shutil.rmtree` of a provisioned project's workdir, any of
     which would otherwise freeze the whole API process for the request's
-    duration. Runs go last
-    because deleting one talks to the backend, and a network's source_run_id
-    is SET NULL anyway, so nothing here depends on the order.
+    duration. Runs go last because deleting one talks to the backend.
     """
-    for network in contents.networks:
-        delete_network_and_record(network, db)
     for report in contents.reports:
         fence_report(db, report.id)
         # Explicitly: SQLite does not enforce the FK cascade.
@@ -197,7 +178,7 @@ async def delete_project_cascade(
 ) -> None:
     """Delete a project and everything attached to it.
 
-    Every network, report row/file, session and run delete, the Prefect cancel
+    Every report row/file, session and run delete, the Prefect cancel
     a run's own delete can block on, launcher HTTP calls, and the workdir's
     `shutil.rmtree` runs off the event loop, in one `run_in_threadpool` call
     (`_delete_project_contents_sync`), so a single project delete can never
@@ -283,7 +264,7 @@ def list_projects_page(
 
 
 def _count_subquery(
-    model: type[Network | Run | Report | AgentSession | ProjectMember],
+    model: type[Run | Report | AgentSession | ProjectMember],
     project_id_col: InstrumentedAttribute[uuid.UUID],
 ) -> ScalarSelect[int]:
     """A correlated ``COUNT(*)`` of ``model`` rows belonging to the outer project.
@@ -335,10 +316,9 @@ def list_all_projects_page(
     reported raw, the stored value rather than the sharing-aware one a member
     would see.
     """
-    query: Select[tuple[Project, int, int, int, int, int]] = select(
+    query: Select[tuple[Project, int, int, int, int]] = select(
         Project,
         _count_subquery(ProjectMember, ProjectMember.project_id).label("member_count"),
-        _count_subquery(Network, Network.project_id).label("network_count"),
         _count_subquery(Run, Run.project_id).label("run_count"),
         _count_subquery(Report, Report.project_id).label("report_count"),
         _count_subquery(AgentSession, AgentSession.project_id).label("session_count"),
@@ -372,14 +352,13 @@ def list_all_projects_page(
                 for u in owners_by_project.get(project.id, [])
             ],
             member_count=members,
-            network_count=networks,
             run_count=runs,
             report_count=reports,
             session_count=sessions,
             created_at=project.created_at,
             updated_at=project.updated_at,
         )
-        for project, members, networks, runs, reports, sessions in rows
+        for project, members, runs, reports, sessions in rows
     ]
 
     return AdminProjectListResponse(

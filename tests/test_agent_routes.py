@@ -29,7 +29,6 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import get_engine, new_session
-from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
@@ -45,7 +44,6 @@ from pypsa_app.backend.models import (
     ComputeBackendRow,
     MonitorKind,
     MonitorState,
-    Network,
     Project,
     ProjectMember,
     ProjectRole,
@@ -94,7 +92,7 @@ from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import mark_checkout
-from tests.helpers.networks import add_network
+from tests.helpers.networks import add_network, add_record_network, stamp_record
 from tests.helpers.prompts import LANDING_HEADING, STATE_EMPTY
 from tests.helpers.users import add_member, authenticate_as
 
@@ -691,27 +689,6 @@ def test_backchannel_editor_token_creates_a_report_in_the_sessions_project(
     assert report.project_id == project.id
 
 
-def _add_network(
-    db: Session, owner: User, name: str, project: "Project", tmp_path: Path
-) -> Network:
-    """A `Network` row in `project`, backed by a real (empty) record on disk.
-
-    The agent-facing listing omits a network whose record has gone missing,
-    so a caller wanting to be found in that listing needs a real record.
-    """
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    write_network_record(pypsa.Network(), record_path)
-    network = Network(
-        project_id=project.id,
-        name=name,
-        filename=f"{name}.nc",
-        record_path=str(record_path),
-    )
-    db.add(network)
-    db.commit()
-    return network
-
-
 def _mint_turn(db: Session, user: User, project: "Project") -> str:
     """A session in ``project`` with one turn for the user, and the turn's token.
 
@@ -737,13 +714,13 @@ def _network_names(client: TestClient, token: str) -> set[str]:
 
 
 def test_backchannel_lists_only_the_sessions_project(
-    agent_client: TestClient, db: Session, tmp_path: Path
+    agent_client: TestClient, db: Session
 ) -> None:
     test_user = add_user(db)
     project = _add_project(db, test_user)
-    _add_network(db, test_user, "inside", project, tmp_path)
-    _add_network(db, test_user, "outside", _add_project(db, test_user), tmp_path)
-    _add_network(db, test_user, "other-project", _add_project(db, test_user), tmp_path)
+    add_network(project, name="inside")
+    add_network(_add_project(db, test_user), name="outside")
+    add_network(_add_project(db, test_user), name="other-project")
 
     names = _network_names(agent_client, _mint_turn(db, test_user, project))
 
@@ -3215,7 +3192,7 @@ def test_agent_run_status_requires_a_token(agent_client: TestClient) -> None:
     assert r.status_code == 401
 
 
-# --- back-channel promote --------------------------------------------------
+# --- back-channel live run --------------------------------------------------
 
 
 def _live_run_get(client: TestClient, token: str) -> httpx.Response:
@@ -3947,21 +3924,22 @@ def test_agent_run_status_carries_status_reason_error_and_failed_job(
 
 
 def _network_in(
-    db: Session, project: Project, make_record, tmp_path: Path, name: str = "raw"
-) -> Network:
-    """A network of `project` with a real record on disk."""
-    return add_network(
-        db, project, name=name, record_path=str(make_record(tmp_path / f"{name}-rec"))
-    )
+    project: Project, sample_network: pypsa.Network, name: str = "raw"
+) -> str:
+    """A ready, app-stamped record of `project` holding `sample_network`, at
+    its own unique path so two networks of the same name stay distinct."""
+    rel = f"networks/{uuid.uuid4().hex[:8]}-{name}.record"
+    add_record_network(project, rel, sample_network)
+    stamp_record(project, rel, name=name)
+    return rel
 
 
 def test_agent_networks_list_the_landing_summary(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, project = _mint_turn_with_project(db, user)
-    network = _network_in(db, project, make_record, tmp_path)
-    add_network(db, project, name="gone")
+    network = _network_in(project, sample_network)
 
     r = agent_client.get(
         f"{AGENT_PREFIX}/networks", headers={"Authorization": f"Bearer {token}"}
@@ -3969,24 +3947,22 @@ def test_agent_networks_list_the_landing_summary(
 
     assert r.status_code == 200, r.text
     by_name = {row["name"]: row for row in r.json()}
-    assert by_name["raw"]["id"] == str(network.id)
+    assert by_name["raw"]["path"] == network
     assert by_name["raw"]["solved"] is False
-    assert by_name["raw"]["source_run_id"] is None
-    assert by_name["raw"]["record_missing"] is False
-    assert by_name["gone"]["record_missing"] is True
+    assert by_name["raw"]["run_id"] is None
 
 
 def test_agent_network_statistics_answer_per_key_and_refuse_a_resample_without_time(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, project = _mint_turn_with_project(db, user)
-    network = _network_in(db, project, make_record, tmp_path)
+    network = _network_in(project, sample_network)
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/networks/statistics",
         json={
-            "network_ids": [str(network.id)],
+            "paths": [network],
             "specs": [
                 {"key": "cap", "statistic": "installed_capacity"},
                 {"key": "bad", "statistic": "installed_capacity", "resample": "3h"},
@@ -4003,17 +3979,17 @@ def test_agent_network_statistics_answer_per_key_and_refuse_a_resample_without_t
 
 
 def test_agent_network_statistics_of_another_projects_network_is_404(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, _project = _mint_turn_with_project(db, user)
     other = _add_project(db, user)
-    foreign = _network_in(db, other, make_record, tmp_path, name="theirs")
+    foreign = _network_in(other, sample_network, name="theirs")
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/networks/statistics",
         json={
-            "network_ids": [str(foreign.id)],
+            "paths": [foreign],
             "specs": [{"key": "cap", "statistic": "installed_capacity"}],
         },
         headers={"Authorization": f"Bearer {token}"},
@@ -4023,14 +3999,14 @@ def test_agent_network_statistics_of_another_projects_network_is_404(
 
 
 def test_agent_network_figure_is_drawn_from_the_record(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
-    network = _network_in(db, project, make_record, tmp_path)
+    network = _network_in(project, sample_network)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/{network.id}/figures",
+        f"{AGENT_PREFIX}/networks/{network}/figures",
         json={
             "kind": "capacity_bars",
             "name": "net-capacity",
@@ -4055,20 +4031,20 @@ def test_agent_network_figure_is_drawn_from_the_record(
     assert bundle.meta.regenerable is False
     assert bundle.meta.anchor == "net-capacity"
     assert bundle.meta.kind == "capacity_bars"
-    assert bundle.meta.networks == [network.id]
+    assert bundle.meta.networks == [network]
     assert bundle.meta.session_id == session.id
     assert (project_figure_dir(project, body["figure_id"]) / "figure.json").is_file()
 
 
 def test_agent_network_figure_needing_results_is_refused_unsolved(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, project = _mint_turn_with_project(db, user)
-    network = _network_in(db, project, make_record, tmp_path)
+    network = _network_in(project, sample_network)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/{network.id}/figures",
+        f"{AGENT_PREFIX}/networks/{network}/figures",
         json={"kind": "energy_flows", "name": "net-energy-flows", "title": "Flows"},
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -4078,21 +4054,21 @@ def test_agent_network_figure_needing_results_is_refused_unsolved(
 
 
 def test_agent_network_figure_refuses_a_parameter_the_kind_does_not_read(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, project = _mint_turn_with_project(db, user)
-    network = _network_in(db, project, make_record, tmp_path)
+    network = _network_in(project, sample_network)
     headers = {"Authorization": f"Bearer {token}"}
     base = {"kind": "conversion_graph", "name": "net-structure", "title": "Graph"}
 
     scoped = agent_client.post(
-        f"{AGENT_PREFIX}/networks/{network.id}/figures",
+        f"{AGENT_PREFIX}/networks/{network}/figures",
         json={**base, "bus_carrier": "gas"},
         headers=headers,
     )
     resampled = agent_client.post(
-        f"{AGENT_PREFIX}/networks/{network.id}/figures",
+        f"{AGENT_PREFIX}/networks/{network}/figures",
         json={**base, "resample": "D"},
         headers=headers,
     )
@@ -4115,7 +4091,7 @@ def test_agent_network_figure_of_an_unknown_network_is_404(
     token, _session, _project = _mint_turn_with_project(db, user)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/{uuid.uuid4()}/figures",
+        f"{AGENT_PREFIX}/networks/networks/gone.record/figures",
         json={"kind": "conversion_graph", "name": "net-structure", "title": "S"},
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -4124,12 +4100,12 @@ def test_agent_network_figure_of_an_unknown_network_is_404(
 
 
 def _compare(
-    agent_client: TestClient, token: str, ids: list[str], **body: object
+    agent_client: TestClient, token: str, paths: list[str], **body: object
 ) -> httpx.Response:
     return agent_client.post(
         f"{AGENT_PREFIX}/networks/figures/compare",
         json={
-            "network_ids": ids,
+            "paths": paths,
             "kind": "capacity_compare",
             "name": "net-capacity",
             "title": "Capacity by network",
@@ -4140,16 +4116,14 @@ def _compare(
 
 
 def test_agent_network_comparison_lines_up_two_networks(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
-    base = _network_in(db, project, make_record, tmp_path)
-    other = _network_in(db, project, make_record, tmp_path, name="other")
+    base = _network_in(project, sample_network)
+    other = _network_in(project, sample_network, name="other")
 
-    r = _compare(
-        agent_client, token, [str(base.id), str(other.id)], caption="raw vs other"
-    )
+    r = _compare(agent_client, token, [base, other], caption="raw vs other")
 
     assert r.status_code == 201, r.text
     body = r.json()
@@ -4160,69 +4134,65 @@ def test_agent_network_comparison_lines_up_two_networks(
     assert body["summary"]["reference"] == "raw"
     assert body["summary"]["totals_gw"] == {"raw": 0.005, "other": 0.005}
     bundle = read_bundle(project, body["figure_id"])
-    assert bundle.meta.networks == [base.id, other.id]
+    assert bundle.meta.networks == [base, other]
     assert bundle.meta.session_id == session.id
 
 
 def test_agent_network_comparison_tells_two_networks_of_one_name_apart(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, project = _mint_turn_with_project(db, user)
-    base = _network_in(db, project, make_record, tmp_path)
-    twin = _network_in(db, project, make_record, tmp_path / "twin")
+    base = _network_in(project, sample_network)
+    twin = _network_in(project, sample_network)
 
-    r = _compare(agent_client, token, [str(base.id), str(twin.id)])
+    r = _compare(agent_client, token, [base, twin])
 
     assert r.status_code == 201, r.text
     assert [n["label"] for n in r.json()["networks"]] == [
-        f"raw ({str(base.id)[:8]})",
-        f"raw ({str(twin.id)[:8]})",
+        f"raw ({base})",
+        f"raw ({twin})",
     ]
 
 
 def test_agent_network_cost_comparison_names_the_unsolved_member(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, project = _mint_turn_with_project(db, user)
-    base = _network_in(db, project, make_record, tmp_path)
-    other = _network_in(db, project, make_record, tmp_path, name="other")
+    base = _network_in(project, sample_network)
+    other = _network_in(project, sample_network, name="other")
 
-    r = _compare(
-        agent_client, token, [str(base.id), str(other.id)], kind="cost_compare"
-    )
+    r = _compare(agent_client, token, [base, other], kind="cost_compare")
 
     assert r.status_code == 422
     assert "raw, other not solved" in r.json()["detail"]
 
 
 def test_agent_network_comparison_of_a_foreign_network_is_404(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, project = _mint_turn_with_project(db, user)
     _other_token, _other_session, other_project = _mint_turn_with_project(db, user)
-    mine = _network_in(db, project, make_record, tmp_path)
-    theirs = _network_in(db, other_project, make_record, tmp_path, name="theirs")
+    mine = _network_in(project, sample_network)
+    theirs = _network_in(other_project, sample_network, name="theirs")
 
-    r = _compare(agent_client, token, [str(mine.id), str(theirs.id)])
+    r = _compare(agent_client, token, [mine, theirs])
 
     assert r.status_code == 404
 
 
 def test_agent_network_comparison_needs_two_to_eight_distinct_networks(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, project = _mint_turn_with_project(db, user)
-    mine = _network_in(db, project, make_record, tmp_path)
+    mine = _network_in(project, sample_network)
 
-    assert _compare(agent_client, token, [str(mine.id)]).status_code == 422
-    assert (
-        _compare(agent_client, token, [str(mine.id), str(mine.id)]).status_code == 422
-    )
-    nine = [str(uuid.uuid4()) for _ in range(9)]
+    assert _compare(agent_client, token, [mine]).status_code == 422
+    assert _compare(agent_client, token, [mine, mine]).status_code == 422
+    nine = [f"networks/n{i}.record" for i in range(9)]
     assert _compare(agent_client, token, nine).status_code == 422
 
 
@@ -4532,16 +4502,16 @@ def test_agent_run_cancel_of_a_terminal_run_is_a_no_op(
 
 
 def test_agent_network_statistics_carry_a_profile_and_sum_groups(
-    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+    agent_client: TestClient, db: Session, sample_network: pypsa.Network
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _session, project = _mint_turn_with_project(db, user)
-    network = _network_in(db, project, make_record, tmp_path)
+    network = _network_in(project, sample_network)
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/networks/statistics",
         json={
-            "network_ids": [str(network.id)],
+            "paths": [network],
             "specs": [
                 {
                     "key": "cap",

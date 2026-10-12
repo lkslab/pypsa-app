@@ -125,7 +125,7 @@ def project_instructions_text(
 def _network_line(network: ProjectNetwork) -> str:
     parts = [
         "solved" if network.solved else "not solved",
-        f"from run {network.source_run_id}" if network.source_run_id else "brought in",
+        f"from run {network.run_id}" if network.run_id else "brought in",
     ]
     if network.new_since_reply:
         parts.append("new since your last reply")
@@ -136,7 +136,7 @@ def _network_line(network: ProjectNetwork) -> str:
     if network.countries:
         parts.append("countries: " + ", ".join(network.countries))
     name = network.name or "unnamed"
-    return f"- {name} ({network.id}): " + "; ".join(parts)
+    return f"- {name} ({network.path}): " + "; ".join(parts)
 
 
 def landing_text(project: ProjectDirInfo) -> str:
@@ -150,7 +150,7 @@ def landing_text(project: ProjectDirInfo) -> str:
         if project.specs is not None
         else "specs.yaml not readable"
     )
-    runs = sorted({n.source_run_id for n in project.networks if n.source_run_id})
+    runs = sorted({n.run_id for n in project.networks if n.run_id})
     if runs:
         lines.append(TREE.render("state-study", runs=", ".join(runs)))
     elif project.networks:

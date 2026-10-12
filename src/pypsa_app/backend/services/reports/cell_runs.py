@@ -350,6 +350,7 @@ def _begin_run(
                 ]
             },
         )
+        networks = project_networks_payload(project)
         request = CellRunRequest(
             user_id=str(user_id),
             cells=[CellSpec.model_validate(c) for c in cells[:total]],
@@ -357,10 +358,7 @@ def _begin_run(
             project=ExecProject(
                 project_id=str(project.id),
                 workdir=str(project_dir(project)),
-                networks=[
-                    ProjectNetworkInfo.model_validate(n)
-                    for n in project_networks_payload(db, project.id)
-                ],
+                networks=[ProjectNetworkInfo.model_validate(n) for n in networks],
                 live_run_id=live_run_id(db, project.id),
             ),
         )

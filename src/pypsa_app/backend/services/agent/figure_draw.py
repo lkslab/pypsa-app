@@ -74,7 +74,7 @@ def store_drawn_figure(  # noqa: PLR0913
     caption: str,
     anchor: str,
     kind: str,
-    networks: list[uuid.UUID] | None,
+    networks: list[str] | None,
     figure_id: str | None,
 ) -> tuple[str, FigureMeta]:
     """Store validated chart bytes as a scriptless bundle, or replace one.
@@ -109,7 +109,7 @@ def draw_and_store(  # noqa: PLR0913
     anchor: str,
     figure_id: str | None,
     regions_file: str | None,
-    networks: list[uuid.UUID] | None = None,
+    networks: list[str] | None = None,
     kind_label: str | None = None,
 ) -> tuple[str, FigureMeta, list[str]]:
     """The template's figure, validated, stored as a bundle: its id, meta and

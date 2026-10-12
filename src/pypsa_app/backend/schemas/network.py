@@ -4,10 +4,10 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel
 
 from pypsa_app.backend.models import ProjectRole
-from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.utils.validation import ExternalHttpUrl
 
 
 class DimensionInfo(BaseModel):
@@ -21,70 +21,6 @@ class DimensionsInfo(BaseModel):
     timesteps: DimensionInfo
     periods: DimensionInfo
     scenarios: DimensionInfo
-
-
-class NetworkResponse(BaseModel):
-    """Network API response"""
-
-    id: UUID
-    created_at: datetime
-    update_history: list[Any] | None = None
-    filename: str
-    record_size: int | None = None
-    record_path: str | None = None
-    record_missing: bool = False
-
-    # PyPSA Network metadata
-    name: str | None = None
-    dimensions: DimensionsInfo | None = None
-    components_count: dict[str, int] | None = None
-    meta: dict[str, Any] | None = None
-    facets: dict[str, Any] | None = None
-    # Per-type counts of the clashing names pypsa suffixed, null when nothing clashed.
-    rename_note: str | None = None
-
-    # Provenance
-    source_run_id: UUID | None = None
-    project_id: UUID
-    # The caller's role on the network's project, stamped by the route/service
-    # that resolved it rather than recomputed from a raw project_id.
-    effective_role: ProjectRole
-
-    # Model properties
-    tags: list[str | dict[str, Any]] | None = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-    @model_validator(mode="after")
-    def _hide_internal_record_path(self) -> "NetworkResponse":
-        self.record_path = None
-        return self
-
-
-class NetworkListMeta(ListMeta):
-    """Extended pagination meta with network-specific fields"""
-
-
-class NetworkListResponse(BaseModel):
-    data: list[NetworkResponse]
-    meta: NetworkListMeta
-
-
-class NetworkUpdate(BaseModel):
-    """The one field an editor can change directly. A network's project is
-    fixed at creation, so moving it between projects is not exposed here."""
-
-    name: str | None = None
-
-
-class NetworkRegisterRequest(BaseModel):
-    """A network file on this machine to adopt by path. Local mode only."""
-
-    path: str
-    project_id: UUID
-    # The row's display name. Absent: the file's own name, else the filename's
-    # stem; on a re-registration the row keeps the name it has.
-    name: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class ComponentDataResponse(BaseModel):
@@ -281,3 +217,42 @@ class SourceValuesResponse(BaseModel):
     steps: MapFrameSteps | None
     name: list[str]
     values: list[list[float | str | None]]
+
+
+class NetworkEntry(BaseModel):
+    """One network in a project's listing.
+
+    `path` is the record path, or the source file's path while the network is
+    converting or failed and has no record yet.
+    """
+
+    path: str
+    state: Literal["ready", "converting", "failed"]
+    name: str
+    error: str | None = None
+    run_id: UUID | None = None
+    source_path: str | None = None
+    version: str | None = None
+    origin: Literal["converted", "upload", "workflow"]
+
+
+class ProjectNetworkListResponse(BaseModel):
+    data: list[NetworkEntry]
+
+
+class NetworkDetail(NetworkEntry):
+    """A ready network's listing entry plus what its record says about itself."""
+
+    rename_note: str | None = None
+    dimensions: DimensionsInfo | None = None
+    components_count: dict[str, int] | None = None
+    meta: dict[str, Any] | None = None
+    facets: dict[str, Any] | None = None
+    tags: list[str | dict[str, Any]] | None = None
+    effective_role: ProjectRole
+
+
+class NetworkUploadUrlRequest(BaseModel):
+    """Add the network file at `url` to the project's `networks/` folder."""
+
+    url: ExternalHttpUrl

@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 
 import httpx
+import pypsa
 import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
@@ -23,7 +24,6 @@ from pypsa_app.backend.models import (
     AgentSession,
     BackendType,
     ComputeBackendRow,
-    Network,
     Project,
     ProjectMember,
     ProjectRole,
@@ -42,6 +42,7 @@ from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from tests.helpers.agent import make_turn_spec
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.networks import add_network
 from tests.helpers.users import add_project, admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -296,44 +297,30 @@ def test_build_turn_request_project_maps_fields(
     }
 
 
-def test_build_turn_request_networks_lists_every_record_and_flags_missing(
-    db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_build_turn_request_networks_lists_ready_records_keyed_by_path(
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     project = Project(name="p")
     db.add(project)
-    db.flush()
-    present_dir = tmp_path / "present"
-    present_dir.mkdir()
-    present = Network(
-        project_id=project.id,
-        filename="a.nc",
-        record_path=str(present_dir),
-        name="Present",
-    )
-    missing = Network(
-        project_id=project.id,
-        filename="b.nc",
-        record_path=str(tmp_path / "missing"),
-        name="Missing",
-    )
-    db.add_all([present, missing])
     db.commit()
+    path = add_network(project, name="Present")
+    # A source file whose record does not exist yet is converting, so unlisted.
+    pending = pypsa.Network()
+    pending.add("Bus", "b")
+    pending.export_to_netcdf(project_dir(project) / "pending.nc")
     _ready_model(db, monkeypatch)
 
     spec = make_turn_spec(project_id=project.id)
     request = build_turn_request(db, spec)
 
-    # The landing summary lists every network, the present one with its record
-    # path (a sandbox mounts it read-only), the missing one flagged with none.
+    # The landing summary lists only the ready record, keyed by its path; a
+    # source file still converting (no record yet) stays unlisted.
     by_name = {n.name: n for n in request.project.networks}
-    assert set(by_name) == {"Present", "Missing"}
-    assert by_name["Present"].id == str(present.id)
-    assert by_name["Present"].record_path == str(present_dir)
-    assert by_name["Present"].record_missing is False
+    assert set(by_name) == {"Present"}
+    assert by_name["Present"].path == path
+    assert by_name["Present"].record_path == str(project_dir(project) / path)
     assert by_name["Present"].new_since_reply is False
-    assert by_name["Missing"].record_path is None
-    assert by_name["Missing"].record_missing is True
 
 
 def _add_backend_row(

@@ -2,10 +2,11 @@
 
 The inverse of `record`, run after this build's migrations so the rows land
 in the schema they are typed against. Ids and timestamps are kept verbatim
-(files are keyed by them), the project is owned by the restoring user, a
-network's record is copied to where this data dir keeps records and its
-path re-based, and the recorded data dir's prefix is replaced in the stored
-chat parts and model history so the model's memory names paths that exist.
+(files are keyed by them), the project is owned by the restoring user, every
+recorded record dir is copied back into the restored workdir at the same
+path it held there, and the recorded data dir's prefix is replaced in the
+stored chat parts and model history so the model's memory names paths that
+exist.
 A project with the scenario's id already present is deleted first through
 the same cascade the delete route uses, so restoring is also resetting.
 """
@@ -17,31 +18,33 @@ import shutil
 import sqlite3
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from sqlalchemy import delete
 
+from pypsa_app.backend import runtime_settings
+from pypsa_app.backend.kernel.workdir import (
+    app_dir,
+    ensure_app_dir,
+    project_dir,
+    scan_networks,
+)
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentModel,
     AgentMonitor,
     AgentSession,
-    Network,
     Project,
     ProjectMember,
     ProjectRole,
     Report,
 )
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.services.projects.project import delete_project_cascade_sync
-from pypsa_app.backend.kernel.workdir import app_dir, ensure_app_dir
 from pypsa_app.backend.services.projects.workflow import clone_workflow
-from pypsa_app.backend.kernel.record import record_size
 from pypsa_app.backend.settings import settings
 from pypsa_app.scenarios.manifest import (
     APP_DIR_NAME,
-    APP_DIR_PREFIX,
-    NETWORKS_DIR_NAME,
-    UPLOAD_PREFIX,
+    RECORDS_DIR_NAME,
     ScenarioError,
     ScenarioMeta,
     load_row,
@@ -81,7 +84,7 @@ def restore_scenario(
     `registry` is what the delete cascade needs when a previous restore of
     the same scenario is replaced. With `provision`, the workflow is cloned
     at the recorded ref before returning. Raises `ScenarioError` on an
-    unknown column or a record the scenario does not carry.
+    unknown column.
     """
     meta = read_meta(path)
     rows = read_rows(path)
@@ -106,17 +109,12 @@ def restore_scenario(
         shutil.copytree(source_app_dir, target_app_dir, dirs_exist_ok=True)
     ensure_app_dir(project)
 
-    replacements = {
-        meta.recorded_from.data_dir: str(settings.data_dir_path),
-        f"{NETWORKS_DIR_NAME}/{meta.recorded_from.user_id}": (
-            f"{NETWORKS_DIR_NAME}/{owner.id}"
-        ),
-    }
+    source_records = path / RECORDS_DIR_NAME
+    if source_records.is_dir():
+        shutil.copytree(source_records, project_dir(project), dirs_exist_ok=True)
 
-    networks = [
-        Network(**_network_data(row, path, target_app_dir, owner))
-        for row in rows.networks
-    ]
+    replacements = {meta.recorded_from.data_dir: str(settings.data_dir_path)}
+
     reports = [Report(**load_row(Report, row)) for row in rows.reports]
     sessions = []
     for bundle in rows.sessions:
@@ -135,7 +133,6 @@ def restore_scenario(
         )
         sessions.append(session)
 
-    db.add_all(networks)
     db.add_all(reports)
     db.flush()
     db.add_all(sessions)
@@ -150,35 +147,8 @@ def restore_scenario(
     return RestoredScenario(
         meta=meta,
         project_id=project.id,
-        open_path=_open_path(meta, project, networks, reports, sessions),
+        open_path=_open_path(meta, project, reports, sessions),
     )
-
-
-def _network_data(
-    row: dict[str, Any], path: Path, target_app_dir: Path, owner: User
-) -> dict[str, Any]:
-    data = load_row(Network, row)
-    ref = str(data.get("record_path") or "")
-    if ref.startswith(UPLOAD_PREFIX):
-        rel = ref.removeprefix(UPLOAD_PREFIX)
-        source = path / NETWORKS_DIR_NAME / rel
-        target = settings.networks_path / str(owner.id) / rel
-        if not source.is_dir():
-            msg = f"scenario {path.name!r} carries no record for network {rel}"
-            raise ScenarioError(msg)
-        shutil.copytree(source, target, dirs_exist_ok=True)
-    elif ref.startswith(APP_DIR_PREFIX):
-        target = target_app_dir / ref.removeprefix(APP_DIR_PREFIX)
-    else:
-        msg = (
-            f"network record path {ref!r} is not scenario-relative; expected a "
-            f"{UPLOAD_PREFIX!r} or {APP_DIR_PREFIX!r} prefix"
-        )
-        raise ScenarioError(msg)
-    data["record_path"] = str(target)
-    data["record_size"] = record_size(target) if target.is_dir() else None
-    data["source_run_id"] = None
-    return data
 
 
 def _rewrite(value: Any, replacements: dict[str, str]) -> Any:
@@ -200,13 +170,15 @@ class _Ids(dict[str, str]):
 def _open_path(
     meta: ScenarioMeta,
     project: Project,
-    networks: list[Network],
     reports: list[Report],
     sessions: list[AgentSession],
 ) -> str:
     ids = _Ids(project=str(project.id))
-    if networks:
-        ids["network"] = str(networks[0].id)
+    records = scan_networks(project).records
+    if records:
+        # A network is addressed by its workdir-relative record path, each
+        # segment encoded the way the frontend's router expects it.
+        ids["network"] = "/".join(quote(part) for part in records[0].path.split("/"))
     if reports:
         ids["report"] = str(max(reports, key=lambda r: r.updated_at).id)
     if sessions:
@@ -314,7 +286,6 @@ def restore_into_current_data_dir(
         msg = "scenarios are a local-mode tool; the server owns its projects"
         raise ScenarioError(msg)
     paths = resolve_scenarios(specs)
-    settings.networks_path.mkdir(parents=True, exist_ok=True)
     run_migrations()
     verify_schema(get_engine())
     restored: list[RestoredScenario] = []

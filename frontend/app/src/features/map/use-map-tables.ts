@@ -64,14 +64,15 @@ export interface MapTables {
 }
 
 export function useMapTables(args: {
-  networkId: string
+  projectId: string
+  path: string
   carrier: string
   geo: MapGeoResponse | undefined
   metrics: MapMetricsResponse | undefined
   encoding: Pick<MapEncoding, "resolutions" | "framesEnabled">
   time: Pick<MapTime, "request" | "current" | "axis">
 }): MapTables {
-  const { networkId, carrier, geo, metrics, encoding, time } = args
+  const { projectId, path, carrier, geo, metrics, encoding, time } = args
   const { resolutions, framesEnabled } = encoding
   const { request, current, axis } = time
 
@@ -80,7 +81,7 @@ export function useMapTables(args: {
   const widthAttribute = attributeRefOf(resolutions.width)
   const branchcolorAttribute = attributeRefOf(resolutions.branchcolor)
 
-  const { data: frames, error: framesError } = useMapFrames(networkId, carrier, request.step, request.window, framesEnabled)
+  const { data: frames, error: framesError } = useMapFrames(projectId, path, carrier, request.step, request.window, framesEnabled)
 
   // Four fixed hooks, one per picker channel, always run since
   // hooks can't be conditional, gating instead through the `enabled`
@@ -90,7 +91,8 @@ export function useMapTables(args: {
   const sizeValuesStep = attributeTimeVarying(resolutions.size) ? request.step : undefined
   const sizeValuesWindow = attributeTimeVarying(resolutions.size) ? request.window : null
   const { data: sizeValuesData, error: sizeValuesError } = useMapValues(
-    networkId,
+    projectId,
+    path,
     sizeAttribute?.component,
     sizeAttribute?.name,
     sizeValuesStep,
@@ -100,7 +102,8 @@ export function useMapTables(args: {
   const buscolorValuesStep = attributeTimeVarying(resolutions.buscolor) ? request.step : undefined
   const buscolorValuesWindow = attributeTimeVarying(resolutions.buscolor) ? request.window : null
   const { data: buscolorValuesData, error: buscolorValuesError } = useMapValues(
-    networkId,
+    projectId,
+    path,
     buscolorAttribute?.component,
     buscolorAttribute?.name,
     buscolorValuesStep,
@@ -110,7 +113,8 @@ export function useMapTables(args: {
   const widthValuesStep = attributeTimeVarying(resolutions.width) ? request.step : undefined
   const widthValuesWindow = attributeTimeVarying(resolutions.width) ? request.window : null
   const { data: widthValuesData, error: widthValuesError } = useMapValues(
-    networkId,
+    projectId,
+    path,
     widthAttribute?.component,
     widthAttribute?.name,
     widthValuesStep,
@@ -120,7 +124,8 @@ export function useMapTables(args: {
   const branchcolorValuesStep = attributeTimeVarying(resolutions.branchcolor) ? request.step : undefined
   const branchcolorValuesWindow = attributeTimeVarying(resolutions.branchcolor) ? request.window : null
   const { data: branchcolorValuesData, error: branchcolorValuesError } = useMapValues(
-    networkId,
+    projectId,
+    path,
     branchcolorAttribute?.component,
     branchcolorAttribute?.name,
     branchcolorValuesStep,

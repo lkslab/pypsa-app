@@ -25,12 +25,13 @@ type ChooserBase = {
 /**
  * "dir": only folders are a pick, network file rows greyed, and confirming with
  * nothing highlighted picks the open folder. "file": only network files are a
- * pick, folders stay navigable but never a pick. "files": any number of network
- * files, ticked one by one and kept across folders, handed over together on
- * confirm in the order they were ticked.
+ * pick, folders stay navigable but never a pick. "any": a folder or a network
+ * file, and confirming with nothing highlighted picks the open folder.
+ * "files": any number of network files, ticked one by one and kept across
+ * folders, handed over together on confirm in the order they were ticked.
  */
 export type FileChooserProps =
-  | (ChooserBase & { select: "dir" | "file"; onConfirm: (pick: ChooserPick) => void })
+  | (ChooserBase & { select: "dir" | "file" | "any"; onConfirm: (pick: ChooserPick) => void })
   | (ChooserBase & { select: "files"; onConfirm: (picks: ChooserPick[]) => void })
 
 // Memoized so typing in a host dialog's other inputs does not re-render every
@@ -127,8 +128,8 @@ export const FileChooser = memo(function FileChooser(props: FileChooserProps) {
     }
   }
 
-  // A folder is a pick only in dir mode, where no highlight means the open folder itself.
-  const dirIsAPick = select === "dir"
+  // A folder is a pick in dir and any mode, where no highlight means the open folder itself.
+  const dirIsAPick = select === "dir" || select === "any"
   const canConfirm = many
     ? chosen.size > 0
     : highlight

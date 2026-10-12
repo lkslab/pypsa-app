@@ -18,7 +18,6 @@ const project = {
   instance_visible: false,
   owners: [{ id: "u1", username: "maggie" }],
   member_count: 3,
-  network_count: 2,
   run_count: 5,
   report_count: 1,
   session_count: 4,
@@ -62,7 +61,7 @@ describe("ProjectsTab", () => {
     expect(await screen.findByText("Nordics 2040")).toBeInTheDocument()
     expect(screen.getByText("maggie")).toBeInTheDocument()
     expect(screen.getByText("3")).toBeInTheDocument()
-    expect(screen.getByText("2 networks · 5 runs · 1 reports · 4 chats")).toBeInTheDocument()
+    expect(screen.getByText("5 runs · 1 reports · 4 chats")).toBeInTheDocument()
   })
 
   it("joins multiple owners with a comma", async () => {

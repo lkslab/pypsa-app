@@ -266,6 +266,21 @@ def test_a_project_without_a_workflow_needs_the_default_profiles_keys(
     assert session_stage(db, session) == "scoping"
 
 
+def test_a_turn_without_a_project_has_no_stage() -> None:
+    request = TurnRequest.model_validate(
+        {
+            "session_id": "s",
+            "message_id": "m",
+            "user_id": "u",
+            "prompt": "hi",
+            "history": [],
+            "roles": {"chat": {"model": "x", "api_key": "k", "base_url": "http://m"}},
+            "app": {"base_url": "http://a", "turn_token": "t"},
+        }
+    )
+    assert request.project is None
+
+
 def _turn_for(
     db: Session, monkeypatch: pytest.MonkeyPatch, workflow_url: str | None
 ) -> TurnRequest:

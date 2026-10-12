@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { projectFilterQ, useNetwork, useNetworks } from "@/lib/api/queries"
+import { useProjectNetworks } from "@/lib/api/queries"
 
 export function SwapNetworkDialog({
   projectId,
@@ -37,21 +37,17 @@ export function SwapNetworkDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { data: networksList } = useNetworks({ filter_q: projectFilterQ(projectId), limit: 100 })
-  const projectNetworks = useMemo(() => networksList?.data ?? [], [networksList])
-  const nameById = useMemo(
-    () => new Map(projectNetworks.map((n) => [n.id, n.name || n.filename])),
-    [projectNetworks],
+  const { data: networksList } = useProjectNetworks(projectId)
+  const projectNetworks = useMemo(
+    () => (networksList?.data ?? []).filter((n) => n.state === "ready"),
+    [networksList],
   )
+  const nameById = useMemo(() => new Map(projectNetworks.map((n) => [n.path, n.name])), [projectNetworks])
 
   const soleFrom = referenced.length === 1 ? referenced[0] : undefined
-  // The project's own network list resolves almost every reference. A
-  // network the report points at but that list doesn't carry (deleted,
-  // foreign) gets one direct-by-id attempt before falling back to the raw id.
-  const unresolvedSole = soleFrom && !nameById.has(soleFrom) ? soleFrom : undefined
-  const { data: resolvedSole } = useNetwork(unresolvedSole)
-  const labelFor = (id: string) =>
-    nameById.get(id) ?? (id === unresolvedSole ? (resolvedSole?.name || resolvedSole?.filename) : undefined) ?? id
+  // A network the report points at but the listing doesn't carry (deleted)
+  // falls back to its raw path.
+  const labelFor = (id: string) => nameById.get(id) ?? id
 
   const [from, setFrom] = useState("")
   const [to, setTo] = useState("")
@@ -132,8 +128,8 @@ export function SwapNetworkDialog({
                 </SelectTrigger>
                 <SelectContent>
                   {projectNetworks.map((n) => (
-                    <SelectItem key={n.id} value={n.id} disabled={n.id === from}>
-                      {n.name || n.filename}
+                    <SelectItem key={n.path} value={n.path} disabled={n.path === from}>
+                      {n.name}
                     </SelectItem>
                   ))}
                 </SelectContent>

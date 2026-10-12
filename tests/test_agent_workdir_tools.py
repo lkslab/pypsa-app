@@ -10,7 +10,7 @@ import respx
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
-from agent import exec_tools, tools, workdir
+from agent import exec_tools, project_tools, tools, workdir
 from agent.back_channel import workflow_not_ready
 from agent.figure_tools import attach_figure_impl
 from agent.prompt import compose, project_instructions_text
@@ -28,12 +28,12 @@ from runner.percall.executor import (
     VmBusyError,
     WriteRefusedError,
 )
-from tests.helpers.agent import tool_names
+from tests.helpers.agent import run_context, tool_names
 from tests.helpers.back_channel import refusal
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
-PROMOTE_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/promote"
-NOTE = "1 clashing name was suffixed with its component type: Load 1."
+QUERY_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/query"
+NETWORKS_BACKCHANNEL = "http://app:8000/api/v1/agent/networks"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKFLOW_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow"
 WORKFLOW_STATUS_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/workflow"
@@ -624,27 +624,41 @@ async def test_snakemake_execute_surfaces_transport_error(deps: TurnDeps) -> Non
 
 
 @respx.mock
-async def test_promote_network_dispatches_and_returns_reference(
+async def test_list_networks_returns_the_back_channels_listing_verbatim(
     deps: TurnDeps,
 ) -> None:
-    network_id = "22222222-3333-4444-5555-666666666666"
-    route = respx.post(PROMOTE_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            201, json={"id": network_id, "name": "net", "rename_note": NOTE}
-        )
+    """The tool is a thin passthrough: the app's `AgentNetworkListed` rows,
+    `ref` already computed server-side, travel unchanged."""
+    payload = [
+        {
+            "path": "results/base.record",
+            "name": "base",
+            "solved": True,
+            "run_id": "r1",
+            "snapshots": None,
+            "bus_carriers": [],
+            "countries": [],
+            "ref": ':network{id="results/base.record"}',
+        },
+        {
+            "path": 'weird "x"%.record',
+            "name": "weird",
+            "solved": False,
+            "run_id": None,
+            "snapshots": None,
+            "bus_carriers": [],
+            "countries": [],
+            "ref": ':network{id="weird %22x%22%25.record"}',
+        },
+    ]
+    route = respx.get(NETWORKS_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json=payload)
     )
 
-    result = await workdir.promote_network_impl(deps, "data/net.nc", run_id="r1")
+    result = await project_tools.list_networks(run_context(deps))
 
     assert route.called
-    body = json.loads(route.calls[0].request.content)
-    assert body == {"path": "data/net.nc", "run_id": "r1"}
-    assert result == {
-        "network_id": network_id,
-        "ref": f':network{{id="{network_id}"}}',
-        "name": "net",
-        "rename_note": NOTE,
-    }
+    assert result == payload
 
 
 async def test_project_scoped_tools_without_a_project_return_an_error(
@@ -652,24 +666,9 @@ async def test_project_scoped_tools_without_a_project_return_an_error(
 ) -> None:
     deps.project = None
 
-    promoted = await tools.promote_network_impl(deps, "data/net.nc")
     not_ready = await workflow_not_ready(deps)
 
-    assert "no project on this turn" in promoted["error"]
     assert "no project on this turn" in not_ready["error"]
-
-
-@respx.mock
-async def test_promote_network_422_returns_the_detail_as_an_error(
-    deps: TurnDeps,
-) -> None:
-    respx.post(PROMOTE_BACKCHANNEL).mock(
-        return_value=refusal(422, "Only .h5, .nc, .xlsx files are accepted")
-    )
-
-    result = await workdir.promote_network_impl(deps, "data/foo.txt")
-
-    assert result == {"error": "Only .h5, .nc, .xlsx files are accepted"}
 
 
 @respx.mock
@@ -1289,10 +1288,8 @@ async def test_list_workflow_configs_visible_without_exec_config(
 
 @respx.mock
 async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
-    network_id = "22222222-3333-4444-5555-666666666666"
-    route = respx.post(
-        f"http://app:8000/api/v1/agent/networks/{network_id}/query"
-    ).mock(
+    path = "results/base.record"
+    route = respx.post(QUERY_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200,
             json={
@@ -1305,13 +1302,14 @@ async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
         )
     )
 
-    result = await workdir.query_network_impl(
-        deps, network_id, "SELECT carrier, p_nom FROM static_generators"
+    result = await project_tools.query_network(
+        run_context(deps), path, "SELECT carrier, p_nom FROM static_generators"
     )
 
     assert route.called
     assert json.loads(route.calls[0].request.content) == {
-        "sql": "SELECT carrier, p_nom FROM static_generators"
+        "path": path,
+        "sql": "SELECT carrier, p_nom FROM static_generators",
     }
     assert result["rows"] == [["wind", 10.0]]
 
@@ -1328,18 +1326,62 @@ async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> N
 
 
 @respx.mock
-async def test_query_network_422_returns_the_detail_as_an_error(
+async def test_query_network_422_is_retryable_naming_the_detail(
     deps: TurnDeps,
 ) -> None:
-    network_id = "22222222-3333-4444-5555-666666666666"
-    respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
+    path = "results/base.record"
+    respx.post(QUERY_BACKCHANNEL).mock(
         return_value=refusal(422, "only SELECT/WITH/DESCRIBE/SHOW statements allowed")
     )
 
     with pytest.raises(ModelRetry, match="only SELECT"):
-        await workdir.query_network_impl(
-            deps, network_id, "DELETE FROM static_generators"
+        await project_tools.query_network(
+            run_context(deps), path, "DELETE FROM static_generators"
         )
+
+
+@respx.mock
+async def test_query_network_404_is_retryable_naming_the_detail(
+    deps: TurnDeps,
+) -> None:
+    """A network outside the project or whose record has gone from disk is
+    retryable, not a turn-ending exception."""
+    path = "results/base.record"
+    respx.post(QUERY_BACKCHANNEL).mock(return_value=refusal(404, "Network not found"))
+
+    with pytest.raises(ModelRetry, match="Network not found"):
+        await project_tools.query_network(
+            run_context(deps), path, "SELECT 1 FROM static_generators"
+        )
+
+
+@respx.mock
+async def test_query_network_transport_error_is_retryable(deps: TurnDeps) -> None:
+    path = "results/base.record"
+    respx.post(QUERY_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
+
+    with pytest.raises(ModelRetry, match="Could not query the network"):
+        await project_tools.query_network(
+            run_context(deps), path, "SELECT 1 FROM static_generators"
+        )
+
+
+async def test_query_network_visible_with_project_regardless_of_exec(
+    deps: TurnDeps,
+) -> None:
+    deps.exec_config = None
+
+    names = await tool_names(deps)
+
+    assert "query_network" in names
+
+
+async def test_query_network_hidden_without_project(deps: TurnDeps) -> None:
+    deps.project = None
+
+    names = await tool_names(deps)
+
+    assert "query_network" not in names
 
 
 async def test_edit_file_replaces_unique_match(deps: TurnDeps) -> None:
@@ -1551,7 +1593,6 @@ async def test_run_shell_tripwire_allows(deps: TurnDeps, command: str) -> None:
 
 EXEC_TOOLS = {
     "read_file",
-    "promote_network",
     "attach_figure",
 }
 # The one that shows from the first scoping turn: the checkout must be

@@ -1,9 +1,9 @@
 import { useCallback } from "react"
 import { useNavigate } from "react-router"
-import { useNetwork, useProjectContents, useReport, useRun } from "@/lib/api/queries"
+import { useProjectContents, useReport, useRun } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
-import { openTab, type TabDescriptor } from "@/stores/tabs"
 import { encodeUrlPath } from "@/lib/url-path"
+import { openTab, type TabDescriptor } from "@/stores/tabs"
 
 /**
  * Artifact navigation and project-membership logic, built on queries, the
@@ -27,17 +27,18 @@ export type MemberCheck = (desc: TabDescriptor) => Membership
 export function memberOf(contents: ProjectContentsResponse | undefined, desc: TabDescriptor): boolean | undefined {
   // The context and figures views are the project's own, not artifacts it may
   // or may not hold; a file tab speaks for a path in the project's own workdir,
-  // a knowledge tab for a document one of its sessions read.
+  // a knowledge tab for a document one of its sessions read. A network is
+  // addressed inside its project by construction (its path is project-relative).
   if (
     desc.kind === "figures" ||
     desc.kind === "file" ||
     desc.kind === "context" ||
-    desc.kind === "knowledge"
+    desc.kind === "knowledge" ||
+    desc.kind === "network"
   ) {
     return true
   }
   if (!contents) return undefined
-  if (desc.kind === "network") return contents.networks.some((n) => n.id === desc.networkId)
   if (desc.kind === "run") return contents.runs.some((r) => r.id === desc.runId)
   return contents.reports.some((r) => r.id === desc.reportId)
 }
@@ -53,14 +54,12 @@ export interface ArtifactHome {
  * An artifact's own project, straight from the artifact's endpoint rather than
  * a project's contents, the seam UrlSync uses to redirect a mis-filed URL to
  * where the artifact actually lives, even when the route's project cannot say
- * whether it holds it. `null` names no artifact, so it yields an unknown,
- * non-missing home.
+ * whether it holds it. A network lives only at its path inside the route's
+ * project, and `null` names no artifact, so both yield an unknown, non-missing home.
  */
 export function useArtifactHome(desc: TabDescriptor | null): ArtifactHome {
-  const network = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
   const report = useReport(desc?.kind === "report" ? desc.reportId : undefined)
   const run = useRun(desc?.kind === "run" ? desc.runId : undefined)
-  if (desc?.kind === "network") return { projectId: network.data?.project_id, missing: network.isError }
   if (desc?.kind === "report") return { projectId: report.data?.project_id, missing: report.isError }
   if (desc?.kind === "run") return { projectId: run.data?.project_id, missing: run.isError }
   return { projectId: undefined, missing: false }
@@ -114,7 +113,7 @@ export function useOpenInProject(projectId: string | undefined) {
 /** The address an artifact opens at inside a project's workspace. */
 export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   const base = `/projects/${projectId}`
-  if (desc.kind === "network") return `${base}/networks/${desc.networkId}`
+  if (desc.kind === "network") return `${base}/networks/${encodeUrlPath(desc.path)}`
   if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
   if (desc.kind === "figures") return `${base}/figures`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`

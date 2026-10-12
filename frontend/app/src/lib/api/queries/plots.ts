@@ -26,8 +26,8 @@ import { keys } from "./keys"
 /** The backend's own cap on one `/plots/batch` request (`MAX_BATCH_SPECS`). */
 export const MAX_BATCH_SPECS = 30
 
-export async function renderPlotBatch(specs: PlotBatchSpec[]): Promise<PlotBatchResponse> {
-  return unwrap(await api.POST("/api/v1/plots/batch", { body: { specs } }))
+export async function renderPlotBatch(projectId: string, specs: PlotBatchSpec[]): Promise<PlotBatchResponse> {
+  return unwrap(await api.POST("/api/v1/plots/batch", { body: { project_id: projectId, specs } }))
 }
 
 export async function renderPlot(spec: PlotRenderRequest): Promise<PlotRenderResponse> {

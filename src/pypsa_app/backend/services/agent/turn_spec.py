@@ -30,7 +30,10 @@ from pypsa_app.backend.services.agent.llm import (
     resolve_connection,
 )
 from pypsa_app.backend.services.agent.retitle import title_plan
-from pypsa_app.backend.services.networks.queries import list_project_networks
+from pypsa_app.backend.services.networks.store import (
+    optional_network,
+    scan_project_networks,
+)
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings
@@ -151,18 +154,24 @@ def exec_payload() -> dict[str, Any] | None:
     }
 
 
-def project_networks_payload(
-    db: Session, project_id: uuid.UUID
-) -> list[dict[str, str]]:
-    """A project's present networks (record on disk), as the agent-facing list.
+def project_networks_payload(project: Project) -> list[dict[str, str]]:
+    """A project's ready networks keyed by record path, as the agent-facing list.
 
-    Shared with the figure-regeneration flow, which needs the same list to
-    hand a bundle's script its read-only record mounts.
+    Shared with the figure-regeneration flow and the report cell runs, which
+    need the same list for a script's read-only record mounts. A converting or
+    failed source has no record yet and is left out.
     """
-    return [
-        {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
-        for n in list_project_networks(db, project_id)
-    ]
+    payload: list[dict[str, str]] = []
+    for entry in scan_project_networks(project, live=True).entries:
+        if entry.state != "ready":
+            continue
+        # A record deleted since the scan drops its entry, not the payload.
+        record = optional_network(project, entry.path)
+        if record is not None:
+            payload.append(
+                {"path": entry.path, "name": entry.name, "record_path": str(record)}
+            )
+    return payload
 
 
 def _project_block(

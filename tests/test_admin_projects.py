@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.models import (
     AgentSession,
-    Network,
     Project,
     Report,
     Run,
@@ -33,18 +32,6 @@ from tests.helpers.users import (
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory((admin_router, "/admin"))
-
-
-def add_network(db: Session, project: Project, name: str = "net") -> Network:
-    network = Network(
-        project_id=project.id,
-        filename=f"{name}.nc",
-        record_path=f"/nonexistent/{uuid.uuid4()}",
-        name=name,
-    )
-    db.add(network)
-    db.commit()
-    return network
 
 
 def add_run(db: Session, project: Project, workflow: str = "wf") -> Run:
@@ -99,8 +86,6 @@ def test_row_carries_owners_member_count_and_content_counts(
     project = add_project(db, owner, name="counted")
     viewer = add_user(db)
     add_member(db, project, viewer)
-    add_network(db, project)
-    add_network(db, project)
     add_run(db, project)
     add_report(db, project)
     add_report(db, project)
@@ -113,7 +98,7 @@ def test_row_carries_owners_member_count_and_content_counts(
     [row] = [p for p in res.json()["data"] if p["id"] == str(project.id)]
     assert [o["username"] for o in row["owners"]] == [owner.username]
     assert row["member_count"] == 2  # owner + viewer
-    assert row["network_count"] == 2
+    assert "network_count" not in row
     assert row["run_count"] == 1
     assert row["report_count"] == 3
     assert row["session_count"] == 1

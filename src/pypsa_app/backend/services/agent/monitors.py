@@ -58,6 +58,7 @@ from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.agent.handover import complete_study
 from pypsa_app.backend.services.agent.monitor_subjects import clear_monitor, json_safe
+from pypsa_app.backend.services.networks.store import run_networks
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
 from pypsa_app.backend.services.runs.record import failed_jobs_of
@@ -764,10 +765,10 @@ def _run_fired_text(db: Session, run: Run) -> str:
     handover line, and for a failed run its failed jobs, closing on a pointer
     to the diagnose tool.
 
-    A bundle run settles, and may hand the study over, before the imported
-    networks are read: the handover promotes them, and ``run.networks`` is a
-    view over ``Network.source_run_id`` that reloads after its commit. The
-    console tail only shows when no failed job carries an exception.
+    A bundle run settles, and may hand the study over (close it), before the
+    run's networks are read off its records (``run_networks``), which finalize
+    already converted. The console tail only shows when no failed job carries
+    an exception.
     """
     bundle_lines: list[str] = []
     if run.kind == "bundle":
@@ -776,16 +777,16 @@ def _run_fired_text(db: Session, run: Run) -> str:
         handover = complete_study(db, run, settled)
         if handover is not None:
             bundle_lines.append(handover)
-    networks = run.networks
+    networks = run_networks(run.project, run.id)
     listed = (
-        ", ".join(f"{network_ref(n.id)} ({n.name})" for n in networks)
+        ", ".join(f"{network_ref(n.path)} ({n.name})" for n in networks)
         if networks
         else "none"
     )
     status_line = f"Run {run.id} finished with status {run.status.value}"
     if run.exit_code is not None:
         status_line += f" (exit code {run.exit_code})"
-    lines = [f"{status_line}.", f"Imported networks: {listed}", *bundle_lines]
+    lines = [f"{status_line}.", f"Networks from this run: {listed}", *bundle_lines]
     if run.status in FAILURE_STATUSES:
         failed = failed_jobs_of(run)
         block = failed_jobs_block(run.project, failed)

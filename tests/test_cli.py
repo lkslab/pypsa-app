@@ -18,8 +18,8 @@ from click.testing import CliRunner
 
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
-from pypsa_app.backend.services.projects.file_registration import (
-    register_single_file as real_register_single_file,
+from pypsa_app.backend.services.projects.open_file import (
+    open_network_file as real_open_network_file,
 )
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings, settings
 from pypsa_app.cli import main
@@ -58,7 +58,7 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "pypsa_app.backend.services.projects.registry.register_project_dir"
         ) as register_dir,
         patch(
-            "pypsa_app.backend.services.projects.file_registration.register_single_file"
+            "pypsa_app.backend.services.projects.open_file.open_network_file"
         ) as register_nc,
     ):
         register_dir.return_value = SimpleNamespace(name="proj")
@@ -211,7 +211,7 @@ def test_relative_directory_target_is_registered_absolute(cli, tmp_path: Path):
     assert registered == workdir.resolve()
 
 
-def test_nc_target_registers_a_network_then_serves(cli, tmp_path: Path):
+def test_nc_target_opens_a_project_then_serves(cli, tmp_path: Path):
     netcdf = tmp_path / "study.nc"
     netcdf.write_bytes(b"the service that reads this is stubbed out")
     calls = cli(netcdf, "--no-browser")
@@ -239,12 +239,12 @@ def test_nonexistent_target_exits_nonzero_without_serving(cli, tmp_path: Path):
 def test_nonexistent_nc_target_reports_the_services_refusal(cli, tmp_path: Path):
     """A missing `.nc` is the service's refusal to relay, not a usage error.
 
-    Uses the real `register_single_file`, whose path validation fires before it
+    Uses the real `open_network_file`, whose path validation fires before it
     touches the session, so the stubbed session stays untouched.
     """
     with patch(
-        "pypsa_app.backend.services.projects.file_registration.register_single_file",
-        real_register_single_file,
+        "pypsa_app.backend.services.projects.open_file.open_network_file",
+        real_open_network_file,
     ):
         calls = cli(tmp_path / "gone.nc", exit_code=1)
     assert "not found" in calls.result.output.lower()

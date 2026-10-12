@@ -27,35 +27,37 @@ const POLL_INTERVAL_MS = 1_000
 interface TaskStatus {
   state: string
   error?: string | null
-  result?: {
-    status: string
-    error?: string | null
-    data?: { network_id?: string } | null
-  } | null
+  result?: { status: string; error?: string | null } | null
+}
+
+/** The subset of a network listing entry this journey reads. */
+interface NetworkEntry {
+  path: string
+  state: string
+  name: string
+  error?: string | null
 }
 
 /**
- * Upload the fixture into `projectId` and wait for the import task, returning
- * the network's id.
+ * Upload the fixture into `projectId` under a unique file name and wait for it
+ * to be a ready record, returning its listing entry.
  *
- * `POST /api/v1/networks/` answers 202 with a task id. The file is on disk but
- * the row does not exist yet, so a browser sent to the list too early would find
- * nothing there. A network's project is fixed at creation, so the target
- * project rides along on the upload rather than a later move.
+ * The record lands at `networks/<stem>.record`, and the unique stem keeps re-runs
+ * on a shared stack apart.
  */
 async function importFixtureNetwork(
   request: APIRequestContext,
   projectId: string,
-): Promise<string> {
-  const upload = await request.post("/api/v1/networks/", {
+  stem: string,
+): Promise<NetworkEntry> {
+  const upload = await request.post(`/api/v1/projects/${projectId}/networks/upload`, {
     multipart: {
       // The route gates on the extension (.nc/.h5/.xlsx) before it reads a byte.
       file: {
-        name: "e2e-network.nc",
+        name: `${stem}.nc`,
         mimeType: "application/x-netcdf",
         buffer: readFileSync(FIXTURE),
       },
-      project_id: projectId,
     },
   })
   expect(upload.status(), await upload.text()).toBe(202)
@@ -83,14 +85,29 @@ async function importFixtureNetwork(
       { timeout: IMPORT_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
     )
     .toBe("SUCCESS")
-
-  // The task catches its own failures and still ends SUCCESS, so the envelope
-  // inside the result is what says whether the import worked.
-  const networkId = status?.result?.data?.network_id
-  if (status?.result?.status !== "success" || !networkId) {
-    throw new Error(`network import failed: ${status?.result?.error ?? "no reason given"}`)
+  if (status?.result && status.result.status !== "success") {
+    throw new Error(`network import failed: ${status.result.error ?? "no reason given"}`)
   }
-  return networkId
+
+  // Filtered on this run's own record path, never counted or tested for emptiness.
+  const recordPath = `networks/${stem}.record`
+  let entry: NetworkEntry | undefined
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get(`/api/v1/projects/${projectId}/networks`)
+        expect(response.status(), await response.text()).toBe(200)
+        const { data } = (await response.json()) as { data: NetworkEntry[] }
+        entry = data.find((e) => e.path === recordPath)
+        if (entry?.state === "failed") {
+          throw new Error(`network conversion failed: ${entry.error ?? "no reason given"}`)
+        }
+        return entry?.state
+      },
+      { timeout: IMPORT_TIMEOUT_MS, intervals: [POLL_INTERVAL_MS] },
+    )
+    .toBe("ready")
+  return entry as NetworkEntry
 }
 
 test("a network opens as a tab in its project", async ({ page, request }) => {
@@ -99,22 +116,16 @@ test("a network opens as a tab in its project", async ({ page, request }) => {
   // integration suite.
   const suffix = randomUUID().slice(0, 8)
   const projectName = `e2e-workspace-${suffix}`
-  const networkName = `e2e-network-${suffix}`
+  const networkStem = `e2e-network-${suffix}`
 
   const project = await request.post("/api/v1/projects/", { data: { name: projectName } })
   expect(project.status(), await project.text()).toBe(201)
   const { id: projectId } = (await project.json()) as { id: string }
 
-  const networkId = await importFixtureNetwork(request, projectId)
-
-  // The name every surface labels the network with. The rename also survives
-  // the importer's de-duplication (the same file uploaded twice folds into the
-  // first row, so the filename cannot identify this run's). The project is
-  // already the upload's, a network's project being fixed at creation.
-  const rename = await request.patch(`/api/v1/networks/${networkId}`, {
-    data: { name: networkName },
-  })
-  expect(rename.status(), await rename.text()).toBe(200)
+  // The listing's name is what every surface labels the network with. The
+  // unique upload stem makes it identify this run's record on a shared stack.
+  const network = await importFixtureNetwork(request, projectId, networkStem)
+  const networkName = network.name
 
   // No count or emptiness is asserted, other rows are expected.
   await page.goto("/projects")
@@ -148,7 +159,7 @@ test("a network opens as a tab in its project", async ({ page, request }) => {
 
   // The tab strip, the tab, and the network's name on it. The tab's own
   // section bar is a second tablist, so pick the strip by the tab it holds.
-  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/networks/${networkId}`))
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/networks/${network.path}`))
   const networkTab = page.getByRole("tab", { name: networkName })
   await expect(page.getByRole("tablist").filter({ has: networkTab })).toBeVisible()
   await expect(networkTab).toBeVisible()

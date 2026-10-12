@@ -146,7 +146,7 @@ def _insert_run(
     )
     db.add(run)
     db.commit()
-    db.refresh(run, ["backend", "networks", "agent_session"])
+    db.refresh(run, ["backend", "agent_session"])
     return run
 
 
