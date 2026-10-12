@@ -8,10 +8,12 @@ agent before you see it. So this stage means a scenario failed, or passed
 without a solved network, which you treat the same way.
 
 Dispatch `diagnose_run` with the run id. It reads the logs, inspects the
-checkout, applies the smallest config change a cited card supports and
-dry-runs it, and returns the cause, the fix and whether the dry run passed.
-Present the cause and the fix in plain words and wait for the user's
-confirmation; then dispatch `compile_bundle` with purpose fix, the fix, the
+checkout, validates the smallest config change a cited card supports by a
+dry run that writes nothing, and returns the cause, the fix and whether the
+dry run passed. A cause that names the frame itself (a cap no sink can
+meet) comes with no fix: put the choice to the user as a study decision,
+never as a repair. Present the cause and the fix in plain words and wait
+for the user's confirmation; then dispatch `compile_bundle` with purpose fix, the fix, the
 run id and a brief naming the scenario it belongs to. The Runner records it
 as a new bundle iteration and returns its brief; relay it and, when it holds
 just the confirmed fix, call `submit_bundle` in the same turn, which reruns

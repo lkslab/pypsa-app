@@ -18,9 +18,12 @@ asked. As a key comes up, bring in the brief's trade-off that bears on it:
 2. model: by geography, stated, never asked.
 3. countries: all unless the user narrows the study to a list.
 4. sectors: pypsa-eur's default couples every sector (heat, transport,
-   industry, biomass, shipping, aviation, agriculture); say so first, let the
-   user keep it (all), go electricity-only, or pick a subset. carriers,
-   emissions target and extraction follow from it; narrowing sectors never
+   industry, biomass, shipping, aviation, agriculture, fossil fuels); say so
+   first, let the user keep it (all), go electricity-only, or pick a subset.
+   Asked, never inferred: "all industrial sectors", a district or one
+   industry is the question's subject, not a narrowing, and an industry
+   study keeps biomass and fossil_fuels on (industry demand draws on both).
+   carriers, emissions target and extraction follow from it; narrowing sectors never
    re-dispatches, the brief's carriers and methods do not depend on it.
 5. carriers: the technology or demand the study hinges on. When the brief
    says carriers_needed, ask if a specific technology is of interest or
@@ -74,7 +77,9 @@ asked. As a key comes up, bring in the brief's trade-off that bears on it:
    the reference; null with a why when one case answers. A case the user
    adds later joins the list beside the settled ones; a case leaves the list
    only when the user drops it, so the set stays comparable in one
-   submission.
+   submission. Whether the system can carry a change (grid adequacy,
+   supply) is answered by a case that imposes it, listed here, never by
+   arithmetic on another case's results.
 14. policy: last. Ask which policy the study is about (a target, mandate,
    subsidy or phase-out; the CO2 cap counts when it is the point) and record
    it in their words, or null with a why when none drives it. Research none

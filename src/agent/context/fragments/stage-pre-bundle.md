@@ -32,5 +32,8 @@ only describes in prose) is a limit to state plainly, with the choice of
 dropping the method or simplifying. A BundleFailure names a specs key
 to settle first: settle it with the user and dispatch again. Call
 `submit_bundle` only once the user confirms the presented bundle; it
-submits one run for the whole set. End the turn right after submitting:
+submits one run for the whole set, after a dry run of the staged
+submission: a refusal carrying snakemake's lines goes to `compile_bundle`
+as a fix with those lines as the brief, and the submit is repeated once
+the user hears what changed. End the turn right after submitting:
 the session resumes on its own when the run settles, so never wait or poll.

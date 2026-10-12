@@ -63,6 +63,16 @@ data.*. Never write run.*: the harness owns it (run.name, run.scenarios,
 run.shared_resources). Every specs note becomes a cited change, or a
 notes_handled line saying why it needs none.
 
+A code, data or rule change builds an input the model lacks: a profile, a
+data file, a route the checkout has no key for. The specs' extraction
+entries are the analyst's: a derived number (a price, a dual, a break-even,
+a difference between cases, a peak) is read off the solved networks after
+the run and never becomes a rule, a script or an extra_target; a
+notes_handled line says it is read off the results. A staged rule never
+solves: a constraint on the optimisation is a hook file the bundle points
+at with a data change whose key is solving.options.custom_extra_functionality
+(the file defines a function named like its stem, taking n, snapshots and
+snakemake, and constrains n.model), citing the carrier ladder's L2.
 Beyond config, in the common changes only, when a note or the brief needs
 what no config key gives: a data change replaces one model input file
 wholesale (read the original with read_workdir_file, write the whole new
@@ -83,7 +93,9 @@ value at a code file by hand. Whole files always, never a diff, never a partial 
 never inside a scenario. A later code or rule revision of the same file
 supersedes the earlier change.
 
-Later iterations never edit an earlier one. A fix goes into the failed
+Later iterations never edit an earlier one. A brief carrying a failed dry
+run's snakemake lines names a staged rule or config error: fix that file or
+key in a new iteration. A fix goes into the failed
 scenario's changes when the cause is that case's alone, else into common
 changes with supersedes "<iteration>/<index>" of the change it replaces; a
 changed scenario redeclares the whole set. A refinement supersedes the

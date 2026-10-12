@@ -656,6 +656,10 @@ def test_the_runner_is_registered_for_the_context_tab() -> None:
     assert "run-key-reserved" in spec.instructions
     assert "preview_submission" in spec.instructions
     assert "Never write run.*" in RUNNER_INSTRUCTIONS
+    # A derived number is the analyst's; a staged rule never solves.
+    assert "never becomes a rule, a script or an extra_target" in RUNNER_INSTRUCTIONS
+    assert "A staged rule never\nsolves" in RUNNER_INSTRUCTIONS
+    assert "staged-rule-solves" in RUNNER_INSTRUCTIONS
 
 
 def test_bundle_brief_carries_staged_files_as_path_and_origin() -> None:

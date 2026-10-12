@@ -26,7 +26,7 @@ from agent_contract.schemas import (
     Stage,
     TurnRequest,
 )
-from tests.helpers.prompts import CHAT, STUDY, STUDY_CORE, STUDY_STAGES
+from tests.helpers.prompts import CHAT, STUDY, STUDY_CORE, STUDY_MANNER, STUDY_STAGES
 
 CONSULTANT = agent_text()
 
@@ -162,6 +162,21 @@ def test_the_consultant_carries_no_coverage_verdict() -> None:
     for phrase in ("coverage", "can_scope", "coverage verdict"):
         assert phrase not in text, phrase
     assert "limitations" in CONSULTANT
+
+
+def test_the_consultant_answers_with_cases_and_the_model_it_has() -> None:
+    """The industry-3 lessons: sectors are asked, never inferred from the
+    question's subject; a supply question gets a case, not arithmetic; a
+    mechanism the cards lack is said so, with the nearest solved number."""
+    scoping = STUDY_STAGES["scoping"]
+    assert "Asked, never inferred" in scoping
+    assert "never by\n   arithmetic" in scoping
+    assert "the model has none" in STUDY_MANNER
+    assert "never promise an extension" in STUDY_MANNER
+    assert "never computed by hand" in CONSULTANT
+    assert "writes nothing" in STUDY_STAGES["post-oracle"]
+    assert "never as a repair" in STUDY_STAGES["post-oracle"]
+    assert "dry run of the staged" in STUDY_STAGES["pre-bundle"]
 
 
 async def test_the_chat_block_names_no_tool_and_runs_nothing() -> None:
