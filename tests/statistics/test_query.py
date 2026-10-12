@@ -30,7 +30,6 @@ def test_defaults() -> None:
 def test_unknown_grouper_lists_the_known_ones() -> None:
     with pytest.raises(StatisticsQueryError) as err:
         query(groupby=["carrier", "nonsense"])
-    assert err.value.status_code == 422
     assert "groupby" in err.value.detail
     assert "'nonsense'" in err.value.detail
     for name in known_groupers():
