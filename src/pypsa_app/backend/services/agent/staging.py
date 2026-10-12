@@ -107,6 +107,15 @@ class Staging:
         """The referee's view: path to text."""
         return {path: file.content for path, file in self.files.items()}
 
+    def bundle_texts(self) -> dict[str, str]:
+        """The files the bundle's own changes staged (origin a bundle
+        address), without the method payloads the cards vetted."""
+        return {
+            path: file.content
+            for path, file in self.files.items()
+            if not file.origin.startswith("methods/") and file.origin != "session file"
+        }
+
     def digest(self) -> str:
         """One hash over every staged file, for the manifest."""
         digest = hashlib.sha256()

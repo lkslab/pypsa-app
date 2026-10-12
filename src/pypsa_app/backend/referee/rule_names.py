@@ -93,10 +93,11 @@ _FROM_IMPORT = re.compile(
     r"^\s*from\s+[\w.]+\s+import\s+(\([^)]*\)|[^\n]+)", re.MULTILINE
 )
 _RULE_HEADER = re.compile(r"^(?:rule|checkpoint)\b[^:]*:")
+_RULE_NAME = re.compile(r"^(?:rule|checkpoint)\s+([A-Za-z_]\w*)\s*:")
 _DIRECTIVE = re.compile(r"^([A-Za-z_]\w*)\s*:(.*)$")
 
 
-def _mask(text: str) -> str:
+def mask(text: str) -> str:
     """`text` with string literals and comments blanked, newlines kept, so
     line structure survives and nothing inside a string reads as a call."""
 
@@ -104,6 +105,36 @@ def _mask(text: str) -> str:
         return re.sub(r"[^\n]", " ", match.group(0))
 
     return _COMMENT.sub(blank, _STRING.sub(blank, text))
+
+
+def split_rules(text: str) -> list[tuple[str, dict[str, str]]]:
+    """Each rule or checkpoint of a Snakefile text as (name, {directive: body}),
+    the body being the directive's own line remainder and its indented lines.
+    An anonymous rule is named ''."""
+    rules: list[tuple[str, dict[str, str]]] = []
+    directives: dict[str, str] | None = None
+    directive: str | None = None
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        body = line.strip()
+        if indent == 0:
+            directives = directive = None
+            if _RULE_HEADER.match(body):
+                named = _RULE_NAME.match(body)
+                directives = {}
+                rules.append((named.group(1) if named else "", directives))
+            continue
+        if directives is None:
+            continue
+        match = _DIRECTIVE.match(body)
+        if match and indent <= 4:  # noqa: PLR2004 a directive's own indent
+            directive, rest = match.group(1), match.group(2).strip()
+            directives[directive] = rest
+        elif directive is not None:
+            directives[directive] = f"{directives[directive]}\n{body}".strip()
+    return rules
 
 
 def _split_names(text: str) -> set[str]:
@@ -124,7 +155,7 @@ def _outside_rules(masked: str) -> str:
 
 def defined_names(text: str) -> set[str]:
     """Names a Snakefile or Python text defines or imports outside its rules."""
-    masked = _outside_rules(_mask(text))
+    masked = _outside_rules(mask(text))
     names = set(_DEF.findall(masked))
     for match in _ASSIGN.findall(masked):
         names |= _split_names(match)
@@ -152,7 +183,7 @@ def parse_time_calls(text: str) -> list[tuple[int, str]]:
     in_def = False
     in_rule = False
     directive: str | None = None
-    for number, line in enumerate(_mask(text).splitlines(), start=1):
+    for number, line in enumerate(mask(text).splitlines(), start=1):
         if not line.strip():
             continue
         indent = len(line) - len(line.lstrip())

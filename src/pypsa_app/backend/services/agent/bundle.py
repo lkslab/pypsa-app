@@ -257,6 +257,7 @@ def _gate(
         project.workflow_sha,
         layers=staging.layers,
         consumers=staging.texts(),
+        bundle_files=staging.bundle_texts(),
     )
     verdict.merge(staging_verdict)
     if bundle is None:

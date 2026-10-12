@@ -102,6 +102,9 @@ the card's lever key), data-source-missing (write the session file first),
 diff-payload and rule-name-missing (whole file, defining the named rule),
 undefined-name (a staged rule calls a helper nothing defines: use the
 workflow's own, such as `resources(...)`, or define it in the staged file),
+staged-rule-solves (a staged rule runs the solve script, writes a solved
+network or takes the solve hook as an input: drop it; a constraint goes
+through the hook file, a derived number to the analyst, as above),
 data-key-missing (a data change names the config key pointing at the
 staged file), staged-path-refused (a plain relative path, never config.yaml,
 scenarios.yaml or manifest.json; a path already staged by another origin or

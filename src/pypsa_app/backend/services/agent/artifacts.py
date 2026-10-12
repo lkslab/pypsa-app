@@ -146,6 +146,7 @@ def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict
         project.workflow_sha,
         layers=staging.layers,
         consumers=staging.texts(),
+        bundle_files=staging.bundle_texts(),
     )
     if staging_verdict is not None:
         verdict.merge(staging_verdict)

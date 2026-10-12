@@ -495,6 +495,33 @@ def test_gate_bundle_code_change_stages_a_new_file(
     assert gated.staging.files["scripts/x.py"].origin == "1/7"
 
 
+def test_gate_bundle_refuses_a_rule_change_that_re_solves(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """The industry-3 steel runner's rule file: a copy of solve_network for a
+    modified network is refused at the gate, naming the rule."""
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    content = (
+        Path(__file__).parent / "fixtures/referee/steel_hbi_break_even.smk"
+    ).read_text()
+    rule = {
+        "kind": "rule",
+        "payload": {
+            "file": "rules/steel_hbi_break_even.smk",
+            "rule_name": "prepare_two_route_steel_network",
+            "content": content,
+        },
+        "justified_by": {"book": "generation_conversion", "card": "wind", "rung": "L4"},
+    }
+    _write_passing_session(sdir, _bundle_text(extra_changes=[rule]))
+
+    with pytest.raises(BundleError, match="staged-rule-solves") as exc:
+        gate_bundle(project, session.id)
+
+    assert "solve_two_route_steel_network" in str(exc.value.detail)
+
+
 def test_gate_bundle_frame_missing_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
@@ -927,6 +954,34 @@ def test_data_change_key_lands_in_the_folded_config(
     reldir = f".pypsa-app/sessions/{session.id}/runs/1"
     assert submission.config["solving"]["minmax"] == f"{reldir}/data/minmax.csv"
     assert submission.config["custom_rules"] == []
+
+
+def test_a_data_change_can_point_the_solve_hook_at_a_staged_file(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """The sanctioned channel for a constraint on the optimisation: a new hook
+    file staged by a data change whose key is the workflow's own
+    `solving.options.custom_extra_functionality`, never a staged solve rule."""
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    change = _data_change(
+        "hooks/no_gas_dri.py",
+        "no_gas_dri.py",
+        key="solving.options.custom_extra_functionality",
+    )
+    _write_passing_session(sdir, _bundle_text(extra_changes=[change]))
+    (sdir / "files").mkdir()
+    (sdir / "files" / "no_gas_dri.py").write_text(
+        "def no_gas_dri(n, snapshots, snakemake):\n    pass\n"
+    )
+
+    submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
+
+    reldir = f".pypsa-app/sessions/{session.id}/runs/1"
+    assert submission.config["solving"]["options"]["custom_extra_functionality"] == (
+        f"{reldir}/hooks/no_gas_dri.py"
+    )
+    assert submission.staging.files["hooks/no_gas_dri.py"].role == "data"
 
 
 def test_gate_bundle_keyless_data_change_needs_a_rule_reading_it(
