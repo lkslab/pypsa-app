@@ -63,7 +63,8 @@ Fixtures under `frontend/app/design-lint-fixtures/` lock the config via
 `scripts/design-lint-config.sh` (in `make check`). The gate runs through oxlint's JS-plugin host; a
 dedicated `@shadcn/lint`-under-ESLint pass is the documented fallback if that host ever stops
 honouring `settings.shadcn`/`contracts`. The same file's `no-restricted-imports` rule enforces the
-barrel rule, with overrides for tests and the files that legitimately lazy-import deep feature
+barrel rule (curated named re-exports, no `export *`; intra-feature imports stay relative; dynamic
+`import()` keeps deep paths for code splitting), with overrides for tests and the files that legitimately lazy-import deep feature
 paths.
 
 **API types.** Regenerate after backend route or schema changes with the two commands in the
