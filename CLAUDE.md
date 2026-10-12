@@ -240,6 +240,8 @@ with no container restart. `make test-stack-up` re-runs it, safely, once the sta
 Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
 assertions on list length or emptiness.
 
+The read-path benchmarks (`tests/benchmarks`, marker `benchmark`, outside `make check`) run serially through `make bench`; budgets, baseline and the record-handle-cache decision live in `docs/benchmarks.md`.
+
 Pre-commit is the lint gate repo-wide (`make check` and CI's Pre-commit + Mypy job both run
 `pre-commit run --all-files`; pyproject excludes still govern what ruff, one of its hooks, skips).
 `tests/` is ruff-clean, with `SLF001` (private-member access) exempted under the shared

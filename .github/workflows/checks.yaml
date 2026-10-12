@@ -239,7 +239,11 @@ jobs:
     # Writing the record peaks at ~5.3 GB RSS, more than the 2-vCPU runner holds.
     # The first run writes the 8760-snapshot record (minutes) before timing
     # anything; the metrics themselves have seconds of budget each.
-    timeout-minutes: 45
+    # Benchmarks pay budget-level worst case: sum of budget x (warmup + repeats)
+    # over every case is ~243 min (export at scale alone 4 x 2500 s = 167 min),
+    # plus ~15 min record write and ~10 min scale suite = ~268 min, so 270.
+    # The measuring host runs the whole suite in about 70 to 90 min.
+    timeout-minutes: 270
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -267,6 +271,19 @@ jobs:
     # marker selects nothing, so a collection bug fails this job.
     - name: Run scale-marked statistics tests
       run: uv run --no-sync pytest -m scale tests/statistics/test_scale.py -v --durations=0
+
+    # Serial on purpose (no `-n`): see docs/benchmarks.md. Budgets are in
+    # tests/benchmarks/budgets.py.
+    - name: Run benchmarks
+      run: uv run --no-sync pytest -m benchmark tests/benchmarks -v
+
+    - name: Upload benchmark results
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+      with:
+        name: benchmark-results
+        path: .pytest_cache/d/benchmarks/results.json
+        if-no-files-found: ignore
 
   kvm:
     name: Sandbox (KVM)
