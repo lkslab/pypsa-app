@@ -1,9 +1,8 @@
 """`POST /statistics` end to end: request validation, record lookup, compute, JSON.
 
-The k networks are one record hardlinked under k distinct paths (a request may
-list each path once), which is optimistic on the page cache: a real comparison
-reads k different files. A timed call is two requests, a capacity table and a
-daily energy balance, so both a static and a time-indexed metric are covered.
+The k networks are one record hardlinked under k paths (a request lists each
+path once), optimistic on the page cache. A timed call is a capacity table plus
+a daily energy balance request.
 """
 
 from __future__ import annotations

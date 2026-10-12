@@ -3,9 +3,7 @@
 A case absent here is measured and reported but never fails.
 
 Rule: `max(0.02, 3 x p95)` rounded up to two significant figures, p95 being the
-higher of two full passes of `make bench`. The factor of 3 covers the CI runner's
-slower cores against the measuring host, an Apple M1 Pro (8 cores, 16 GB, macOS 26).
-`docs/benchmarks.md` carries both passes' numbers.
+higher of two full `make bench` passes on an Apple M1 Pro. The 3 covers slower CI cores.
 """
 
 from __future__ import annotations

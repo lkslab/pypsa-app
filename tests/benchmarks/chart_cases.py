@@ -1,7 +1,6 @@
 """One param set per chart recipe form, shared by the render benchmarks.
 
-Every set must stay under `MAX_ROWS` on the 8760-snapshot scale record, so the
-time-axis cases bucket by day, and the duration curve follows one carrier.
+Every set stays under `MAX_ROWS` on the scale record, so time axes bucket by day.
 """
 
 from __future__ import annotations

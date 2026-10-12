@@ -113,8 +113,7 @@ def scale_record(cache_dir: Path) -> Path:
 def scale_record_fixture(request: pytest.FixtureRequest) -> Path:
     """The scale record in pytest's cache, shared by the scale gate and the benchmarks.
 
-    Both keep to the one `statistics-scale` cache directory, so a run builds
-    the record once and CI restores a single cache entry.
+    Both share the `statistics-scale` cache directory, so the record is built once.
     """
     cache = request.config.cache
     assert cache is not None

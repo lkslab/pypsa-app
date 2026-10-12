@@ -1,10 +1,7 @@
 """Rendering a chart: the warm miss, the multi-network fan-out and the cache hit.
 
-The unit suite runs local mode, so the shared cache is the no-op
-`DummyCacheService` and every `render_cached` call that misses the in-process
-LRU is a true render. The multi-network cases repeat one record path under
-distinct network ids, which is optimistic on the page cache: a real comparison
-reads k different files.
+Local mode uses the no-op `DummyCacheService`, so an LRU miss is a true render.
+The multi-network cases repeat one record path, optimistic on the page cache.
 """
 
 from __future__ import annotations

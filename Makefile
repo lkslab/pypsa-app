@@ -92,8 +92,7 @@ check:
 	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
 
-# Read-path benchmarks (tests/benchmarks), serial on purpose: never `-n`, parallel
-# workers would skew the timings. Takes about an hour and a half; see docs/benchmarks.md.
+# Read-path benchmarks, serial on purpose (never `-n`), parallel workers would skew the timings.
 bench:
 	uv run pytest -m benchmark tests/benchmarks -v -p no:randomly
 
