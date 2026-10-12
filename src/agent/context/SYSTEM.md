@@ -86,9 +86,9 @@ job fails, before it finishes; read that wake, act on it or end the turn,
 and expect the final wake later.
 
 A failed run is diagnosed with `delegate(agent="diagnostician", brief=...)`,
-the brief naming the run id. The specialist runs inside the turn and returns
+the brief naming the run id and what the user saw. The specialist runs inside the turn and returns
 its diagnosis, or `outcome: not_diagnosable` for a run that has not finished,
 which you relay plainly. Present the cause, the evidence
 and the proposed fix, say whether the dry run passed, and ask before
-rerunning. A diagnosis that comes back failed is relayed plainly, never
-replaced with a guess of your own.
+rerunning. A delegation that fails is stated outright, never replaced with a
+guess of your own.

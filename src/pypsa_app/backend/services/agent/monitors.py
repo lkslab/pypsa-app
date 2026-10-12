@@ -747,7 +747,8 @@ def _run_fired_text(db: Session, run: Run) -> str:
         lines += [
             "",
             (
-                f'Call delegate(agent="diagnostician", brief="diagnose run {run.id}") '
+                'Call delegate(agent="diagnostician", '
+                f'brief="Diagnose failed run {run.id}.") '
                 "to find the cause and prepare a fix."
             ),
             f"Call get_run_status({run.id}) for each failed job's details.",

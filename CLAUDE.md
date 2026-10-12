@@ -281,9 +281,9 @@ it; `runner-standalone` and `agent-standalone` keep runner and agent free of the
 `runner-toolkit` makes every runner module public except the execution internals the local
 `ComputeBackend` adapter alone reaches (a new runner module is public by default);
 `backend-never-imports-agent` keeps the backend off the agent with no exceptions (the contracts carry no agent ignores); the shared models, `ErrorCode`, knowledge card loader and skill names live in the standalone `src/agent_contract` package (`contract-standalone`) that both sides import, the only agent-side package the backend imports. `agent/subagents.py` holds the in-process subagent primitive (`define`,
-`register`, `delegate`, and the boot-time `verify_registry` check against the context tree).
-`agent/runs_tools.py`'s `diagnose_run` is the only model-facing wrapper over a subagent (the
-diagnostician).
+`register`, `run_subagent`, and the boot-time `verify_registry` check against the context tree).
+`run_subagent` is the primitive, and the core `delegate(agent, brief)` tool is the only
+model-facing entry, with no wrapper tools.
 
 The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at

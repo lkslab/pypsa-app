@@ -1461,7 +1461,7 @@ def test_run_outcome_text_leads_with_the_plugins_paired_exception(
     assert "harmless pypsa warning" not in text
     assert "Recent logs:" not in text
     assert (
-        f'Call delegate(agent="diagnostician", brief="diagnose run {run.id}") '
+        f'Call delegate(agent="diagnostician", brief="Diagnose failed run {run.id}.") '
         "to find the cause and prepare a fix."
     ) in text
     assert text.endswith(
