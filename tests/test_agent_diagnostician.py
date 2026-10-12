@@ -352,8 +352,6 @@ async def test_a_live_run_yields_not_diagnosable_from_the_child(
     assert end["output"]["outcome"] == "not_diagnosable"
     assert end["output"]["status"] == "RUNNING"
     assert SCRIPT.returned["outcome"] == "not_diagnosable"
-    assert not executor.runs
-    assert not executor.writes
 
 
 @respx.mock

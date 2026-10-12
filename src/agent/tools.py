@@ -131,7 +131,8 @@ _DELEGATE_DESCRIPTION = (
     "specialist needs (ids, paths, what you want back), because it sees nothing "
     "of this conversation. The result carries `partial: true` when the "
     "specialist's request budget cut it short, or "
-    '`{"status": "failed", "reason": ...}` on failure. Agents:\n'
+    '`{"status": "failed", "reason": ...}` on failure; an unknown agent name '
+    'returns `{"error": ...}` listing the known agents. Agents:\n'
     + "\n".join(f"- {spec.name}: {spec.description}" for spec in TREE.subagents())
 )
 core_toolset.add_function(
