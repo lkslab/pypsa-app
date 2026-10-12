@@ -569,6 +569,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/bundle/stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Agent Bundle Stage
+         * @description Gate the session's bundle.yaml and materialize its next submission
+         *     without dispatching it, so the agent can dry-run the fold; `submit` with
+         *     the returned index runs it.
+         */
+        post: operations["create_agent_bundle_stage_api_v1_agent_bundle_stage_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/bundle/submit": {
         parameters: {
             query?: never;
@@ -584,7 +606,9 @@ export interface paths {
          *
          *     The model, the frame and every scenario are read off the session's own
          *     artifacts, never handed in by the caller. The body names at most the
-         *     backend, one of the caller's own; omitted, the default one runs it.
+         *     backend, one of the caller's own (omitted, the default one runs it), and
+         *     the index of a submission `stage` materialized (omitted, one is staged
+         *     and dispatched in one step).
          */
         post: operations["create_agent_bundle_submit_api_v1_agent_bundle_submit_post"];
         delete?: never;
@@ -3165,12 +3189,46 @@ export interface components {
             };
         };
         /**
+         * AgentBundleStageResponse
+         * @description A submission materialized in its own dir, not yet dispatched: what the
+         *     agent dry-runs before `submit`.
+         */
+        AgentBundleStageResponse: {
+            /** Bundle Sha256 */
+            bundle_sha256: string;
+            /** Configfile */
+            configfile: string;
+            /** Manifest Path */
+            manifest_path: string;
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "pypsa-eur" | "pypsa-earth";
+            /** Run Names */
+            run_names: string[];
+            /** Scenarios File */
+            scenarios_file: string;
+            shared_resources: components["schemas"]["AgentSharedResources"];
+            /** Snakemake Args */
+            snakemake_args: string[];
+            /** Staged Files */
+            staged_files?: components["schemas"]["AgentStagedFile"][];
+            /** Submission */
+            submission: number;
+            /** Targets */
+            targets: string[];
+        };
+        /**
          * AgentBundleSubmitRequest
-         * @description Submit the session's bundle, optionally naming the backend.
+         * @description Submit the session's bundle, optionally naming the backend. With
+         *     `submission`, dispatch that staged submission instead of staging anew.
          */
         AgentBundleSubmitRequest: {
             /** Backend */
             backend?: string | null;
+            /** Submission */
+            submission?: number | null;
         };
         /**
          * AgentBundleSubmitResponse
@@ -7859,6 +7917,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentBundlePreviewResponse"];
+                };
+            };
+        };
+    };
+    create_agent_bundle_stage_api_v1_agent_bundle_stage_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AgentBundleSubmitRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBundleStageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

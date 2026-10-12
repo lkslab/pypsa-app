@@ -577,9 +577,13 @@ class Settings(BaseSettings):
         },
     )
     agent_dryrun_timeout: int = Field(
-        default=300,
+        default=900,
         ge=1,
-        description="Wall clock limit in seconds for one snakemake dry-run call.",
+        description=(
+            "Wall clock limit in seconds for one snakemake dry-run call (the "
+            "diagnostician's, or the submission check before a bundle runs); "
+            "the first on a fresh checkout also installs its pixi environment."
+        ),
         json_schema_extra={
             "server_only": True,
             "category": "Agent",

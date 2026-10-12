@@ -636,8 +636,86 @@
     "title": "AgentBundlePreviewResponse",
     "type": "object"
    },
+   "AgentBundleStageResponse": {
+    "description": "A submission materialized in its own dir, not yet dispatched: what the\nagent dry-runs before `submit`.",
+    "properties": {
+     "bundle_sha256": {
+      "title": "Bundle Sha256",
+      "type": "string"
+     },
+     "configfile": {
+      "title": "Configfile",
+      "type": "string"
+     },
+     "manifest_path": {
+      "title": "Manifest Path",
+      "type": "string"
+     },
+     "model": {
+      "enum": [
+       "pypsa-eur",
+       "pypsa-earth"
+      ],
+      "title": "Model",
+      "type": "string"
+     },
+     "run_names": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Run Names",
+      "type": "array"
+     },
+     "scenarios_file": {
+      "title": "Scenarios File",
+      "type": "string"
+     },
+     "shared_resources": {
+      "$ref": "#/components/schemas/AgentSharedResources"
+     },
+     "snakemake_args": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Snakemake Args",
+      "type": "array"
+     },
+     "staged_files": {
+      "items": {
+       "$ref": "#/components/schemas/AgentStagedFile"
+      },
+      "title": "Staged Files",
+      "type": "array"
+     },
+     "submission": {
+      "title": "Submission",
+      "type": "integer"
+     },
+     "targets": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Targets",
+      "type": "array"
+     }
+    },
+    "required": [
+     "submission",
+     "model",
+     "configfile",
+     "scenarios_file",
+     "run_names",
+     "targets",
+     "snakemake_args",
+     "shared_resources",
+     "manifest_path",
+     "bundle_sha256"
+    ],
+    "title": "AgentBundleStageResponse",
+    "type": "object"
+   },
    "AgentBundleSubmitRequest": {
-    "description": "Submit the session's bundle, optionally naming the backend.",
+    "description": "Submit the session's bundle, optionally naming the backend. With\n`submission`, dispatch that staged submission instead of staging anew.",
     "properties": {
      "backend": {
       "anyOf": [
@@ -649,6 +727,17 @@
        }
       ],
       "title": "Backend"
+     },
+     "submission": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Submission"
      }
     },
     "title": "AgentBundleSubmitRequest",
@@ -12204,9 +12293,58 @@
     ]
    }
   },
+  "/api/v1/agent/bundle/stage": {
+   "post": {
+    "description": "Gate the session's bundle.yaml and materialize its next submission\nwithout dispatching it, so the agent can dry-run the fold; `submit` with\nthe returned index runs it.",
+    "operationId": "create_agent_bundle_stage_api_v1_agent_bundle_stage_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/AgentBundleSubmitRequest"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentBundleStageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Agent Bundle Stage",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/bundle/submit": {
    "post": {
-    "description": "Gate the session's bundle.yaml and dispatch its one run.\n\nThe model, the frame and every scenario are read off the session's own\nartifacts, never handed in by the caller. The body names at most the\nbackend, one of the caller's own; omitted, the default one runs it.",
+    "description": "Gate the session's bundle.yaml and dispatch its one run.\n\nThe model, the frame and every scenario are read off the session's own\nartifacts, never handed in by the caller. The body names at most the\nbackend, one of the caller's own (omitted, the default one runs it), and\nthe index of a submission `stage` materialized (omitted, one is staged\nand dispatched in one step).",
     "operationId": "create_agent_bundle_submit_api_v1_agent_bundle_submit_post",
     "requestBody": {
      "content": {

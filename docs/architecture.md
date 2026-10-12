@@ -162,7 +162,7 @@ Endpoints the agent service calls with a scoped credential.
 
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
-- `bundle.py`: Agent bundle submission and its preview.
+- `bundle.py`: Agent bundle submission, its staging for a dry run, and its preview.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
 - `figure_bundles.py`: Project figure bundles over the back channel: a script's output uploaded as a bundle, a chart the app draws from the analyst's numbers, a session's own listing, and the detail and replace routes. Served by the project route (`api/routes/projects.py`) and here alike.
 - `figures.py`: Session figures: a static image a turn attaches, and the assumptions chart.

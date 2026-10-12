@@ -1,4 +1,4 @@
-"""Agent bundle submission and its preview."""
+"""Agent bundle submission, its staging for a dry run, and its preview."""
 
 import logging
 from typing import Annotated
@@ -15,6 +15,7 @@ from pypsa_app.backend.api.deps import get_backend_registry, get_db
 from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.schemas.agent import (
     AgentBundlePreviewResponse,
+    AgentBundleStageResponse,
     AgentBundleSubmitRequest,
     AgentBundleSubmitResponse,
     AgentSharedResources,
@@ -24,6 +25,7 @@ from pypsa_app.backend.schemas.agent import (
 from pypsa_app.backend.services.agent.bundle import (
     BundleSubmission,
     preview_submission,
+    stage_bundle,
     submit_bundle,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
@@ -49,6 +51,40 @@ def _shared_resources(submission: BundleSubmission) -> AgentSharedResources:
     )
 
 
+@router.post("/bundle/stage", status_code=201)
+def create_agent_bundle_stage(
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(require_editor)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
+    body: AgentBundleSubmitRequest | None = None,
+) -> AgentBundleStageResponse:
+    """Gate the session's bundle.yaml and materialize its next submission
+    without dispatching it, so the agent can dry-run the fold; `submit` with
+    the returned index runs it."""
+    staged = stage_bundle(
+        db,
+        user=context.user,
+        session=context.turn.session,
+        project=context.project,
+        registry=registry,
+        backend_name=body.backend if body else None,
+    )
+    submission = staged.submission
+    return AgentBundleStageResponse(
+        submission=submission.index,
+        model=submission.model,
+        configfile=submission.configfile,
+        scenarios_file=submission.scenarios_file,
+        run_names=[spec.name for spec in submission.scenarios],
+        targets=submission.targets,
+        snakemake_args=submission.snakemake_args,
+        shared_resources=_shared_resources(submission),
+        manifest_path=staged.manifest_path,
+        staged_files=_staged_files(submission),
+        bundle_sha256=staged.bundle_sha,
+    )
+
+
 @router.post("/bundle/submit", status_code=201)
 async def create_agent_bundle_submit(
     db: Annotated[Session, Depends(get_db)],
@@ -60,7 +96,9 @@ async def create_agent_bundle_submit(
 
     The model, the frame and every scenario are read off the session's own
     artifacts, never handed in by the caller. The body names at most the
-    backend, one of the caller's own; omitted, the default one runs it.
+    backend, one of the caller's own (omitted, the default one runs it), and
+    the index of a submission `stage` materialized (omitted, one is staged
+    and dispatched in one step).
     """
     user = context.user
     session = context.turn.session
@@ -73,6 +111,7 @@ async def create_agent_bundle_submit(
         project=project,
         registry=registry,
         backend_name=body.backend if body else None,
+        submission=body.submission if body else None,
     )
     run, submission = submitted.run, submitted.submission
     name = f"bundle-s{submission.index}"

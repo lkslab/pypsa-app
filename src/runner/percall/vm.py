@@ -442,6 +442,9 @@ async def _destroy_vm(
 class MicroVMExecutor:
     """One ephemeral libkrun microVM per `run` call, scoped to one user."""
 
+    # The guest mounts an empty scratch over `.pypsa-app` (`tool_volumes`).
+    shadows_app_dir = True
+
     def __init__(self, runtime: MicroVMRuntime, user_id: str) -> None:
         self._runtime = runtime
         self._user_id = user_id

@@ -865,9 +865,29 @@ class AgentArtifactCheckResponse(BaseModel):
 
 
 class AgentBundleSubmitRequest(BaseModel):
-    """Submit the session's bundle, optionally naming the backend."""
+    """Submit the session's bundle, optionally naming the backend. With
+    `submission`, dispatch that staged submission instead of staging anew."""
 
     backend: str | None = None
+    submission: int | None = None
+
+
+class AgentBundleStageResponse(BaseModel):
+    """A submission materialized in its own dir, not yet dispatched: what the
+    agent dry-runs before `submit`."""
+
+    submission: int
+    model: ModelName
+    configfile: str
+    scenarios_file: str
+    run_names: list[str]
+    targets: list[str]
+    # The profile's flags plus the targets, what the run hands snakemake.
+    snakemake_args: list[str]
+    shared_resources: AgentSharedResources
+    manifest_path: str
+    staged_files: list[AgentStagedFile] = Field(default_factory=list)
+    bundle_sha256: str
 
 
 class AgentBundleSubmitResponse(BaseModel):

@@ -88,6 +88,7 @@ nothing equivalent.
 | `POST` | `/api/v1/agent/figures` | - | Session-bound: figures live in the session directory |
 | `GET` | `/api/v1/agent/workdir/live-run` | - | Session-bound: reports whether the session can cancel the blocking run |
 | `POST` | `/api/v1/agent/bundle/submit` | - | Session-bound: gates the session's bundle and dispatches it as the session's run |
+| `POST` | `/api/v1/agent/bundle/stage` | - | Session-bound: materializes the session's next submission in its own dir for the agent's dry run; `submit` dispatches it by index |
 | `GET` | `/api/v1/agent/networks` | `GET /api/v1/networks/` | Agent-only data: lists `record_path`, which the public API hides |
 | `POST` | `/api/v1/agent/networks/{network_id}/query` | - | Agent-only data: SQL over a network record |
 | `GET` | `/api/v1/agent/workflow-configs` | - | Agent-only data: the workflow's config files |

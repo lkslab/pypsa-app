@@ -57,12 +57,14 @@ from pypsa_app.backend.services.agent.bundle import (
     build_submission,
     bundle_run_key,
     bundle_run_submission,
+    dispatch_staged,
     gate_bundle,
     latest_settled_submission,
     oracle_run_ids,
     preview_submission,
     read_manifest,
     settle_bundle_run,
+    stage_bundle,
     submit_bundle,
 )
 from pypsa_app.backend.services.agent.model_profile import PROFILES, sharing_decision
@@ -1176,6 +1178,151 @@ async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
     assert verify
     assert run.pull == ["logs/**", *dict.fromkeys(f"/{p}" for p in verify)]
     assert run.keep == ["/resources/"]
+
+
+def _stage(app: FastAPI, db: Session, user: User, session: AgentSession):
+    return stage_bundle(
+        db,
+        user=user,
+        session=session,
+        project=session.project,
+        registry=app.state.backend_registry,
+    )
+
+
+def test_stage_bundle_materializes_the_submission_without_a_run(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """The agent's first step: the fold lands in its own dir, the manifest
+    carries no run, and nothing is dispatched."""
+    user, project, session = _system_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    _add_backend(app, db)
+
+    staged = _stage(app, db, user, session)
+
+    assert staged.submission.index == 1
+    assert staged.manifest_path == "runs/1/manifest.json"
+    run_dir = submission_dir(project, session.id, 1)
+    assert (run_dir / "config.yaml").read_text() == staged.submission.config_text
+    assert (run_dir / "scenarios.yaml").is_file()
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["run_id"] is None
+    assert manifest["bundle_sha256"] == staged.bundle_sha
+    assert db.scalars(select(Run)).all() == []
+
+
+@pytest.mark.prefect
+async def test_dispatch_staged_runs_the_staged_submission(
+    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user, project, session = _system_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    _add_backend(app, db)
+    staged = _stage(app, db, user, session)
+
+    submitted = await submit_bundle(
+        db,
+        user=user,
+        session=session,
+        project=project,
+        registry=app.state.backend_registry,
+        submission=staged.submission.index,
+    )
+
+    assert submitted.submission.index == 1
+    assert submitted.run.configfile == staged.submission.configfile
+    assert read_manifest(project, session.id, 1)["run_id"] == str(submitted.run.id)
+    # The next one-step submit takes the next index, not the dispatched one.
+    assert bundle_run_key(submitted.run.configfile or "") == BundleRunKey(1)
+
+
+async def test_dispatch_staged_refuses_a_bundle_edited_since_staging(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user, project, session = _system_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    _add_backend(app, db)
+    staged = _stage(app, db, user, session)
+    (sdir / "bundle.yaml").write_text(
+        _bundle_text().replace("problem: test bundle", "problem: another question")
+    )
+
+    with pytest.raises(BundleError, match="stale-submission"):
+        await dispatch_staged(
+            db,
+            user=user,
+            session=session,
+            project=project,
+            registry=app.state.backend_registry,
+            submission=staged.submission.index,
+        )
+
+    assert db.scalars(select(Run)).all() == []
+
+
+async def test_dispatch_staged_refuses_an_unstaged_or_dispatched_index(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user, project, session = _system_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    _add_backend(app, db)
+
+    async def dispatch(index: int):
+        return await dispatch_staged(
+            db,
+            user=user,
+            session=session,
+            project=project,
+            registry=app.state.backend_registry,
+            submission=index,
+        )
+
+    with pytest.raises(BundleError, match="never staged"):
+        await dispatch(1)
+
+    _stage(app, db, user, session)
+    manifest = read_manifest(project, session.id, 1)
+    manifest["run_id"] = str(uuid.uuid4())
+    (submission_dir(project, session.id, 1) / "manifest.json").write_text(
+        json.dumps(manifest)
+    )
+    with pytest.raises(BundleError, match="already dispatched"):
+        await dispatch(1)
+
+
+def test_stage_route_returns_the_fold_and_no_run(
+    client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    token, session = _mint_turn(db, user, project)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text())
+    _add_backend(client.app, db)
+
+    r = client.post(
+        f"{AGENT_PREFIX}/bundle/stage",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["submission"] == 1
+    assert body["configfile"] == f".pypsa-app/sessions/{session.id}/runs/1/config.yaml"
+    assert body["snakemake_args"][: len(FLAGS)] == FLAGS
+    assert (
+        f"results/{_prefix(session)}/study/networks/solved_2040.nc" in body["targets"]
+    )
+    assert len(body["bundle_sha256"]) == 64
+    assert "run_id" not in body
+    assert read_manifest(project, session.id, 1)["run_id"] is None
 
 
 async def _submit(app: FastAPI, db: Session, user: User, session: AgentSession):

@@ -52,6 +52,8 @@ class ExecRuntime(Protocol):
 class DisabledExecutor:
     """The `disabled` runtime's executor: every call reports exec is off."""
 
+    shadows_app_dir = False
+
     async def run(  # noqa: PLR0913 Executor protocol surface
         self,
         argv: list[str],  # noqa: ARG002 Executor protocol, unused when disabled

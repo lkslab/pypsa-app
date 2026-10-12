@@ -133,7 +133,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import AgentSession, User
+    from pypsa_app.backend.models import AgentSession, ComputeBackendRow, User
     from pypsa_app.backend.referee.bundle import ModelName
 
 logger = logging.getLogger(__name__)
@@ -599,29 +599,26 @@ def _write_manifest(
     )
 
 
-async def submit_bundle(
+@dataclass(frozen=True)
+class StagedBundle:
+    """A submission materialized in its own dir, not yet dispatched."""
+
+    submission: BundleSubmission
+    bundle_sha: str
+    # Session-relative.
+    manifest_path: str
+
+
+def _resolve_place(
     db: Session,
     *,
     user: User,
-    session: AgentSession,
     project: Project,
     registry: BackendRegistry,
-    backend_id: uuid.UUID | None = None,
-    backend_name: str | None = None,
-) -> SubmittedBundle:
-    """Gate the session's bundle, materialize the submission's config,
-    scenarios file, staged files and manifest in its own dir, and dispatch
-    its one run.
-
-    The backend and workflow resolve like every other run
-    (`resolve_run_target`: a registered project runs in place, a provisioned
-    one runs its cloned workflow), and the fold starts from that backend's
-    own config and flags. The checkout is never written, so a registered
-    project submits like any other and a submission made while another run
-    is live waits QUEUED on the project's run lease. The files land before
-    the dispatch: pypsa-eur reads a missing scenarios file as "no scenarios"
-    without complaint, so a run row must never exist ahead of its files.
-    """
+    backend_id: uuid.UUID | None,
+    backend_name: str | None,
+) -> tuple[ComputeBackendRow, str, RunPlace]:
+    """The backend and workflow a submission runs on, and the fold's place."""
     backend, workflow = resolve_run_target(
         db,
         user=user,
@@ -634,26 +631,124 @@ async def submit_bundle(
         local=is_local_backend(backend),
         config=registry.require_backend(backend.id).study_config,
     )
+    return backend, workflow, place
 
-    index = next_submission_index(project, session.id)
+
+def _materialize(
+    project: Project,
+    session_id: uuid.UUID,
+    index: int,
+    place: RunPlace,
+    manifest: dict[str, Any] | None = None,
+) -> StagedBundle:
+    """Gate the bundle, fold it under `index`, and write the submission's
+    config, scenarios file, staged files and manifest. With `manifest`, the
+    submission was staged before: the bundle must still hash the same, and
+    that manifest is kept."""
     submission = build_submission(
-        project, session.id, settings.knowledge_path, index=index, place=place
+        project, session_id, settings.knowledge_path, index=index, place=place
     )
-    bundle_text = read_session_artifact(project, session.id, "bundle.yaml")
+    bundle_text = read_session_artifact(project, session_id, "bundle.yaml")
     bundle_sha = hashlib.sha256(bundle_text.encode()).hexdigest()
+    if manifest is not None and manifest.get("bundle_sha256") != bundle_sha:
+        msg = (
+            f"stale-submission: bundle.yaml changed since submission {index} was "
+            "staged; stage it again"
+        )
+        raise BundleError(msg)
 
-    run_dir = submission_dir(project, session.id, index)
+    run_dir = submission_dir(project, session_id, index)
     run_dir.joinpath(SUBMISSION_CONFIG).write_text(submission.config_text)
     run_dir.joinpath(SUBMISSION_SCENARIOS).write_text(submission.scenarios_text)
     for staged in submission.staging.files.values():
-        write_submission_file(project, session.id, index, staged.path, staged.content)
-    manifest = _new_manifest(submission, bundle_sha)
-    _write_manifest(project, session.id, index, manifest)
+        write_submission_file(project, session_id, index, staged.path, staged.content)
+    if manifest is None:
+        _write_manifest(
+            project, session_id, index, _new_manifest(submission, bundle_sha)
+        )
+    return StagedBundle(
+        submission=submission,
+        bundle_sha=bundle_sha,
+        manifest_path=manifest_relpath(index),
+    )
+
+
+def stage_bundle(
+    db: Session,
+    *,
+    user: User,
+    session: AgentSession,
+    project: Project,
+    registry: BackendRegistry,
+    backend_id: uuid.UUID | None = None,
+    backend_name: str | None = None,
+) -> StagedBundle:
+    """Gate the session's bundle and materialize the next submission in its
+    own dir without dispatching it, so the agent can dry-run the fold first.
+    `dispatch_staged` runs it; a bundle edited in between is refused there."""
+    _backend, _workflow, place = _resolve_place(
+        db,
+        user=user,
+        project=project,
+        registry=registry,
+        backend_id=backend_id,
+        backend_name=backend_name,
+    )
+    index = next_submission_index(project, session.id)
+    return _materialize(project, session.id, index, place)
+
+
+async def dispatch_staged(  # noqa: PLR0913 the run's whole address
+    db: Session,
+    *,
+    user: User,
+    session: AgentSession,
+    project: Project,
+    registry: BackendRegistry,
+    submission: int,
+    backend_id: uuid.UUID | None = None,
+    backend_name: str | None = None,
+) -> SubmittedBundle:
+    """Dispatch a submission `stage_bundle` materialized, as its one run.
+
+    The bundle is gated and folded again under the same index, so the files
+    the run reads are the gate's own and a bundle.yaml edited since staging
+    is refused (`stale-submission`); a submission already dispatched is
+    refused too. The backend and workflow resolve like every other run
+    (`resolve_run_target`: a registered project runs in place, a provisioned
+    one runs its cloned workflow), and the fold starts from that backend's
+    own config and flags. The checkout is never written, so a registered
+    project submits like any other and a submission made while another run
+    is live waits QUEUED on the project's run lease. The files land before
+    the dispatch: pypsa-eur reads a missing scenarios file as "no scenarios"
+    without complaint, so a run row must never exist ahead of its files.
+    """
+    try:
+        manifest = read_manifest(project, session.id, submission)
+    except OSError as exc:
+        msg = f"submission {submission} was never staged; call stage first"
+        raise BundleError(msg) from exc
+    if manifest.get("run_id") is not None:
+        msg = (
+            f"submission {submission} was already dispatched as run "
+            f"{manifest['run_id']}"
+        )
+        raise BundleError(msg)
+    backend, workflow, place = _resolve_place(
+        db,
+        user=user,
+        project=project,
+        registry=registry,
+        backend_id=backend_id,
+        backend_name=backend_name,
+    )
+    staged = _materialize(project, session.id, submission, place, manifest)
+    folded = staged.submission
 
     params = RunCreateParams(
         workflow=workflow,
-        configfile=submission.configfile,
-        snakemake_args=submission.snakemake_args,
+        configfile=folded.configfile,
+        snakemake_args=folded.snakemake_args,
         # Composed by the model profile, not a client: reserved flags
         # (--workflow-profile none) are the app's own here.
         trusted_args=True,
@@ -663,7 +758,7 @@ async def submit_bundle(
             _dedupe(
                 [
                     f"/{escape_pattern(path)}"
-                    for spec in submission.scenarios
+                    for spec in folded.scenarios
                     for _, path in spec.verify
                 ]
             )
@@ -680,9 +775,45 @@ async def submit_bundle(
         raise BundleError(msg) from exc
 
     manifest["run_id"] = str(run.id)
-    _write_manifest(project, session.id, index, manifest)
+    _write_manifest(project, session.id, submission, manifest)
     return SubmittedBundle(
-        run=run, submission=submission, manifest_path=manifest_relpath(index)
+        run=run, submission=folded, manifest_path=staged.manifest_path
+    )
+
+
+async def submit_bundle(  # noqa: PLR0913 the run's whole address
+    db: Session,
+    *,
+    user: User,
+    session: AgentSession,
+    project: Project,
+    registry: BackendRegistry,
+    backend_id: uuid.UUID | None = None,
+    backend_name: str | None = None,
+    submission: int | None = None,
+) -> SubmittedBundle:
+    """Stage and dispatch the session's bundle in one step, or, with
+    `submission`, dispatch one `stage_bundle` materialized (the agent's
+    path: stage, dry-run, submit)."""
+    if submission is None:
+        submission = stage_bundle(
+            db,
+            user=user,
+            session=session,
+            project=project,
+            registry=registry,
+            backend_id=backend_id,
+            backend_name=backend_name,
+        ).submission.index
+    return await dispatch_staged(
+        db,
+        user=user,
+        session=session,
+        project=project,
+        registry=registry,
+        submission=submission,
+        backend_id=backend_id,
+        backend_name=backend_name,
     )
 
 

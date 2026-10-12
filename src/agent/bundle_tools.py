@@ -4,8 +4,15 @@ The model, the study frame and every scenario the runs need come from the
 session's own `bundle.yaml` and `specs.yaml`; the only parameter is the
 compute backend. Visible to an agent whose context-tree config names the
 `bundle` toolset (the study skill), once the study has reached pre-bundle.
+
+A submit is three steps: the app stages the submission in its own dir
+(`POST /agent/bundle/stage`), the agent dry-runs that fold through its
+executor on the hub (snakemake parses the staged rules and plans the DAG,
+so a rule that would stop the run on the cluster stops here, with
+snakemake's own words), and only then does the app dispatch it by index.
 """
 
+from pathlib import Path
 from typing import Any
 
 from pydantic_ai import RunContext
@@ -13,21 +20,98 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, halt_turn, json_dict
+from agent.exec_tools import snakemake_impl
 from agent.project_dir import bundle_ready
 
 bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
+
+# How much of a failed dry run the model reads.
+TAIL_LINES = 40
+
+
+def _submission_files(deps: TurnDeps, staged: dict[str, Any]) -> dict[str, str]:
+    """The staged submission's files by workdir-relative path, read off the
+    host, for an executor whose guest cannot see the app dir."""
+    assert deps.project is not None  # noqa: S101 the caller checked
+    root = Path(deps.project.workdir)
+    run_dir = str(Path(staged["configfile"]).parent)
+    rels = [
+        staged["configfile"],
+        staged["scenarios_file"],
+        *(f"{run_dir}/{f['path']}" for f in staged.get("staged_files", [])),
+    ]
+    return {rel: (root / rel).read_text() for rel in rels}
+
+
+def _tail(result: dict[str, Any]) -> str:
+    text = "\n".join(
+        part for part in (result.get("stdout"), result.get("stderr")) if part
+    )
+    return "\n".join(text.splitlines()[-TAIL_LINES:])
+
+
+async def dry_run_submission(deps: TurnDeps, staged: dict[str, Any]) -> dict[str, Any]:
+    """Dry-run a staged submission as the run would start it: `-n` over the
+    folded config with the profile's own flags and every target. Returns
+    {"status": "passed" | "skipped" | "failed", ...}."""
+    if deps.exec_config is None or deps.project is None:
+        return {"status": "skipped", "reason": "no exec runtime in this deployment"}
+    try:
+        files = _submission_files(deps, staged) if deps.executor.shadows_app_dir else {}
+    except OSError as e:
+        return {"status": "failed", "tail": f"could not read the staged files: {e}"}
+    result = await snakemake_impl(
+        deps,
+        configfile=staged["configfile"],
+        extra_args=list(staged.get("snakemake_args") or []),
+        execute=False,
+        trusted=True,
+        stage=files or None,
+    )
+    if "error" in result:
+        return {"status": "failed", "tail": str(result["error"])}
+    if result.get("timed_out"):
+        return {"status": "failed", "tail": "the dry run timed out\n" + _tail(result)}
+    if result.get("exit_code") != 0:
+        return {"status": "failed", "tail": _tail(result)}
+    return {"status": "passed"}
 
 
 async def submit_bundle_impl(
     deps: TurnDeps, backend: str | None = None
 ) -> dict[str, Any]:
-    """POST the session's bundle for execution, returning the created runs."""
+    """Stage the session's bundle, dry-run the fold, then POST it for execution,
+    returning the created run."""
     try:
-        body = json_dict(
-            await send(deps, "POST", "/agent/bundle/submit", json={"backend": backend})
+        staged = json_dict(
+            await send(deps, "POST", "/agent/bundle/stage", json={"backend": backend})
         )
     except BackChannelError as e:
         return await error_result(deps, e)
+    index = staged["submission"]
+    dry_run = await dry_run_submission(deps, staged)
+    if dry_run["status"] == "failed":
+        return {
+            "error": (
+                f"the submission's dry run failed (submission {index}), so it was "
+                "not dispatched; snakemake's last lines follow. Fix the staged "
+                "rule or config through compile_bundle and submit again:\n"
+                f"{dry_run['tail']}"
+            ),
+            "submission": index,
+        }
+    try:
+        body = json_dict(
+            await send(
+                deps,
+                "POST",
+                "/agent/bundle/submit",
+                json={"backend": backend, "submission": index},
+            )
+        )
+    except BackChannelError as e:
+        return await error_result(deps, e)
+    body["dry_run"] = dry_run
     if body.get("monitor_id") is not None:
         halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
     return body
@@ -44,8 +128,11 @@ async def submit_bundle(
     out, the default one runs it. The bundle must already
     pass the specs and bundle checks, or this call fails. A 422 lists
     exactly what the referee still rejects, fix the named artifacts and call
-    again. On success, report the run and its scenarios to the user and end
-    the turn. The session resumes automatically when the run settles, with
-    every scenario's verdict already applied, so never poll it.
+    again. The staged submission is dry-run before it is dispatched: a
+    failure returns snakemake's last lines and nothing runs, so hand them
+    to compile_bundle as a fix and submit again. On success, report the run
+    and its scenarios to the user and end the turn. The session resumes
+    automatically when the run settles, with every scenario's verdict
+    already applied, so never poll it.
     """
     return await submit_bundle_impl(ctx.deps, backend)

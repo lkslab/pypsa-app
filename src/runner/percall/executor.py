@@ -47,6 +47,11 @@ class ExecResult(BaseModel):
 
 
 class Executor(Protocol):
+    # Whether a command sees the host's `<workdir>/.pypsa-app` (False) or a
+    # throwaway shadow of it (True), so a caller knows when an app-dir file
+    # the command must read has to be passed through `stage`.
+    shadows_app_dir: bool
+
     async def run(  # noqa: PLR0913 Executor protocol surface
         self,
         argv: list[str],
@@ -297,6 +302,8 @@ def _staged_files(cwd: Path, stage: Mapping[str, str] | None) -> Iterator[None]:
 
 class LocalExecutor:
     """Runs commands as host subprocesses, serialized per working directory."""
+
+    shadows_app_dir = False
 
     async def run(  # noqa: PLR0913 Executor protocol surface
         self,
