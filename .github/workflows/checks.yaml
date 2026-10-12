@@ -235,9 +235,9 @@ jobs:
 
   statistics-scale:
     name: Statistics scale
-    runs-on: blacksmith-8vcpu-ubuntu-2404
-    # Building the scale network for the export benchmark outgrows the 16 GB
-    # 4-vCPU runner (OOM-killed on the first build), so this job takes 32 GB.
+    runs-on: blacksmith-16vcpu-ubuntu-2404
+    # Building the scale network for the export benchmark peaks at ~46 GB
+    # (OOM-killed on the first build at 16 and 32 GB), so this job takes 64 GB.
     # Worst case is every budget spent: sum of budget x (warmup + repeats) is ~243 min,
     # plus ~15 min record write and ~10 min scale suite.
     timeout-minutes: 270

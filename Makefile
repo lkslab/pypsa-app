@@ -93,7 +93,7 @@ check:
 	cd frontend/app && npm run build
 
 # Read-path benchmarks, serial on purpose (never `-n`), parallel workers would skew the timings.
-# One process per module: the scale export peaks at ~9 GB on top of what earlier modules hold.
+# One process per module: the scale export peaks at ~46 GB on top of what earlier modules hold.
 bench:
 	rm -f .pytest_cache/d/benchmarks/results.json
 	rc=0; for m in tests/benchmarks/test_*.py; do uv run pytest -m benchmark "$$m" -v || rc=1; done; exit $$rc

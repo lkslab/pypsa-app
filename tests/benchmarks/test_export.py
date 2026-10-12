@@ -28,7 +28,7 @@ def test_export_nc(record_case: tuple[str, Path]) -> None:
 
     try:
         # A built network is a reference cycle: collect the last one before the
-        # next build, or two ~9 GB scale networks are alive at once.
+        # next build, or two ~10 GB scale networks are alive at once.
         timing = measure(
             f"export.nc.{scale}", export, setup=gc.collect, repeat=REPEATS[scale]
         )
