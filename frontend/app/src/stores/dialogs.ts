@@ -1,5 +1,4 @@
 import { create } from "zustand"
-import type { NetworkResponse } from "@/lib/api/client"
 import type { SettingsSectionId } from "@/lib/settings-sections"
 
 /**
@@ -14,9 +13,7 @@ export type DialogRequest =
    * Omitted otherwise, the dialog creates a project of its own to import into.
    */
   | { kind: "uploadNetwork"; file?: File; projectId?: string }
-  | { kind: "renameNetwork"; network: NetworkResponse }
-  /** `admin` picks the /admin endpoint and cache, for the same dialog. */
-  | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
+  | { kind: "deleteNetwork"; projectId: string; path: string; label: string }
   | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
   | { kind: "cancelRun"; id: string; label: string }
   | { kind: "deleteReport"; id: string; label: string }

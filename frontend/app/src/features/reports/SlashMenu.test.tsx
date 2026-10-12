@@ -13,7 +13,7 @@ import { EditorContent } from "@tiptap/react"
 import { NodeSelection } from "@tiptap/pm/state"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkResponse, PlotKindsResponse, PlotRender, ProjectContentsResponse } from "@/lib/api/client"
+import type { NetworkEntry, PlotKindsResponse, PlotRender, ProjectContentsResponse } from "@/lib/api/client"
 import { queryClient } from "@/lib/api/query-client"
 import { keys } from "@/lib/api/queries/keys"
 import { stubFetch, type FetchStub } from "@/test/query-harness"
@@ -68,33 +68,25 @@ const PLOT_KINDS: PlotKindsResponse = {
 }
 
 /** Seeds the caches the Chart item's `run` reads synchronously off `queryClient`, the same
- *  cache-first access `usePlotKinds`/`useProjectContents` give the node view once it mounts. */
-function seedCaches(contents: ProjectContentsResponse) {
+ *  cache-first access `usePlotKinds`/`useProjectNetworks` give the node view once it mounts. */
+function seedCaches(contents: ProjectContentsResponse, networks: NetworkEntry[] = []) {
   queryClient.setQueryData(keys.plotKinds(), PLOT_KINDS)
   queryClient.setQueryData(keys.projectContents(PROJECT_ID), contents)
+  queryClient.setQueryData(keys.projectNetworks(PROJECT_ID), { data: networks })
   useTabStore.setState({ activeProjectId: PROJECT_ID })
 }
 
-function network(id: string): NetworkResponse {
-  return {
-    id,
-    filename: `${id}.nc`,
-    name: id,
-    created_at: "2026-01-01T00:00:00Z",
-    project_id: PROJECT_ID,
-    effective_role: "editor",
-    record_missing: false,
-  }
+function networkEntry(path: string): NetworkEntry {
+  return { path, name: path, state: "ready", origin: "workflow" }
 }
 
-/** Everything a mounted `plotDirective` node view fetches for one network id, once inserted:
- *  the network itself, its (empty) carrier table, and a batch render result. Mirrors
- *  `PlotNodeView.test.tsx`'s own `routeNetwork`, the real routes a selected chart's own hooks
- *  hit once `usePlotKinds`/`useProjectContents` resolve past this test's synchronous seed. */
-function routeNetwork(http: FetchStub, id: string) {
-  http.route(`/api/v1/networks/${id}`, network(id), 200)
+/** Everything a mounted `plotDirective` node view fetches for one network path, once inserted:
+ *  its (empty) carrier table and a batch render result. Mirrors `PlotNodeView.test.tsx`'s own
+ *  `routeNetwork`, the real routes a selected chart's own hooks hit once
+ *  `usePlotKinds`/`useProjectNetworks` resolve past this test's synchronous seed. */
+function routeNetwork(http: FetchStub, path: string) {
   http.route(
-    `/api/v1/networks/${id}/components/Carrier`,
+    `/api/v1/projects/${PROJECT_ID}/networks/components/Carrier`,
     { columns: [], component: "Carrier", data: [], dtypes: {}, index: [], limit: 500, offset: 0, total: 0 },
     200,
   )
@@ -103,7 +95,7 @@ function routeNetwork(http: FetchStub, id: string) {
       "0": {
         ok: {
           kind: "installed_capacity",
-          network_id: id,
+          network: path,
           chart: "bar",
           params: {},
           option: { series: [] },
@@ -220,7 +212,7 @@ describe("SlashMenu", () => {
   })
 
   it("picking Chart inserts a plot node with the first cached kind and network, selected", async () => {
-    seedCaches({ networks: [{ id: "net-1" }, { id: "net-2" }], reports: [], runs: [], sessions: [] })
+    seedCaches({ reports: [], runs: [], sessions: [] }, [networkEntry("net-1"), networkEntry("net-2")])
     routeNetwork(http, "net-1")
     setup()
     await openMenu()
@@ -245,7 +237,7 @@ describe("SlashMenu", () => {
   })
 
   it("picking Chart with no promoted networks carries only kind", async () => {
-    seedCaches({ networks: [], reports: [], runs: [], sessions: [] })
+    seedCaches({ reports: [], runs: [], sessions: [] })
     setup()
     await openMenu()
     await userEvent.click(screen.getByRole("option", { name: "Chart" }))

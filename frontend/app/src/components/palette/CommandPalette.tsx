@@ -11,11 +11,11 @@ import {
 } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
 import { useAuth } from "@/stores/auth"
-import { useProjectContents, useProjectRuns, useProjects } from "@/lib/api/queries"
+import { useProjectContents, useProjectNetworks, useProjectRuns, useProjects } from "@/lib/api/queries"
 import { isMac, isTypingTarget } from "@/lib/keys"
 import { canEdit } from "@/lib/roles"
 import { usePaletteStore } from "@/stores/palette"
-import { useFocusedNetworkId, useTabStore } from "@/stores/tabs"
+import { useFocusedNetworkPath, useTabStore } from "@/stores/tabs"
 import {
   groupedCommands,
   networkCommands,
@@ -28,7 +28,7 @@ import {
 import { searchCommandGroups } from "./search"
 
 function PaletteBody({ onDone }: { onDone: () => void }) {
-  const networkId = useFocusedNetworkId()
+  const networkPath = useFocusedNetworkPath()
   const navigate = useNavigate()
   const pathname = useLocation().pathname
   const inWorkspace = pathname.startsWith("/projects/")
@@ -39,12 +39,13 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const activeProjectRole = projects?.data?.find((p) => p.id === activeProjectId)?.effective_role
   // Same params as the sidebar, so this shares its cache entry rather than adding one.
   const { data: contents } = useProjectContents(activeProjectId || undefined)
+  const { data: networks } = useProjectNetworks(activeProjectId || undefined)
   // Same params as the sidebar, so this shares its cache entry and every run it lists.
   const { data: runs } = useProjectRuns(activeProjectId || undefined, runsEnabled)
   const [query, setQuery] = useState("")
 
   const ctx: CommandCtx = {
-    networkId,
+    networkPath,
     runsEnabled,
     canAdminister,
     inWorkspace,
@@ -61,7 +62,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       ctx,
       activeProjectId
         ? [
-            ...networkCommands(contents?.networks ?? [], activeProjectId),
+            ...networkCommands(networks?.data ?? [], activeProjectId),
             ...reportCommands(contents?.reports ?? [], activeProjectId),
             ...runCommands(runs?.data ?? [], activeProjectId),
             ...sessionCommands(contents?.sessions ?? [], activeProjectId),

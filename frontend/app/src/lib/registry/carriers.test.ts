@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { buildCarrierMap, hashColor } from "./carriers"
-import type { ComponentDataResponse, NetworkResponse } from "@/lib/api/client"
+import type { ComponentDataResponse, NetworkDetail } from "@/lib/api/client"
 
 const network = (carriers: Record<string, { color?: string; nice_name?: string }>) =>
-  ({ facets: { carriers } }) as unknown as NetworkResponse
+  ({ facets: { carriers } }) as unknown as NetworkDetail
 
 const table = (columns: string[], index: string[], data: unknown[][]) =>
   ({ columns, index, data }) as unknown as ComponentDataResponse

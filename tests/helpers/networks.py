@@ -1,10 +1,11 @@
-"""Shared network-row and upload/import helpers for network tests."""
+"""Shared network-record and upload/import helpers for network tests."""
 
 from __future__ import annotations
 
 import os
 import tempfile
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.error import HTTPError
@@ -15,13 +16,21 @@ import pandas as pd
 import pypsa
 import pypsa.examples
 from pypsa.network.names import unchecked_names
+from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.models import Network, Project
+from pypsa_app.backend.kernel.record import (
+    ConversionStamp,
+    _stamp_manifest,
+    write_network_record,
+)
+from pypsa_app.backend.kernel.workdir import project_dir
+from pypsa_app.backend.models import Project, User
+from tests.helpers.users import add_project
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
+    import httpx
     from fastapi.testclient import TestClient
     from sqlalchemy.orm import Session
 
@@ -328,73 +337,96 @@ def solved(network: pypsa.Network) -> pypsa.Network:
 
 
 def add_network(
-    db: Session,
     project: Project,
     *,
     name: str = "net",
-    record_path: str | None = None,
+    rel: str | None = None,
     source_run_id: uuid.UUID | None = None,
-    rename_note: str | None = None,
-) -> Network:
-    """A committed network row in ``project``.
+) -> str:
+    """A ready, app-stamped network record in ``project``'s workdir; returns its path.
 
-    ``record_path`` defaults to a fake, nonexistent path; pass a real one for
-    tests that exercise on-disk record cleanup.
+    The record is a one-bus network. ``source_run_id`` stamps it as a run's
+    output, so `run_networks` lists it.
     """
-    network = Network(
-        project_id=project.id,
-        filename=f"{name}.nc",
-        record_path=record_path or f"/nonexistent/{uuid.uuid4()}",
-        name=name,
-        source_run_id=source_run_id,
-        rename_note=rename_note,
+    rel = rel or f"networks/{name}-{uuid.uuid4().hex[:8]}.record"
+    n = pypsa.Network(name=name)
+    n.add("Bus", "b")
+    add_record_network(project, rel, n)
+    stamp_record(project, rel, name=name, run_id=source_run_id)
+    return rel
+
+
+def stamp_record(
+    project: Project, rel: str, *, name: str, run_id: uuid.UUID | None = None
+) -> None:
+    """Stamp the record at ``rel`` the way a conversion would."""
+    _stamp_manifest(
+        project_dir(project) / rel,
+        ConversionStamp(
+            name=name, origin="converted", run_id=str(run_id) if run_id else None
+        ),
     )
-    db.add(network)
-    db.commit()
-    db.refresh(network)
-    return network
 
 
-def add_recorded_network(
-    db: Session, project: Project, tmp_path: Path, network: pypsa.Network
-) -> Network:
-    """A network row in ``project`` with ``network`` recorded under ``tmp_path``."""
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    write_network_record(network, record_path)
-    return add_network(db, project, record_path=str(record_path))
+@dataclass(frozen=True)
+class RecordedNetwork:
+    """A record in a project's workdir, addressed the way the API does."""
+
+    project_id: uuid.UUID
+    path: str
+    record_dir: Path
+    project: Project | None = None
+
+    @property
+    def ref(self) -> dict[str, str]:
+        """The `project_id` and `network` fields a plot or statistics body carries."""
+        return {"project_id": str(self.project_id), "network": self.path}
+
+    def url(self, route: str = "") -> str:
+        """The path-keyed route `route` (``"map"``, ``"export"``, ...)."""
+        suffix = f"/{route}" if route else ""
+        return f"/projects/{self.project_id}/networks{suffix}"
+
+    def query(self, **params: object) -> dict[str, object]:
+        """`params` plus this record's `path`, as the routes expect."""
+        return {"path": self.path, **params}
+
+    def get(
+        self, client: TestClient, route: str = "", **params: object
+    ) -> httpx.Response:
+        return client.get(self.url(route), params=self.query(**params))
 
 
-def write_record_network(network: pypsa.Network, tmp_path: Path) -> uuid.UUID:
-    """Write ``network`` as a record under ``tmp_path`` and register it.
+def add_project_record(
+    db: Session, owner: User, network: pypsa.Network, rel: str | None = None
+) -> RecordedNetwork:
+    """A fresh project owned by ``owner`` holding ``network`` as a record."""
+    project = add_project(db, owner)
+    rel = rel or f"networks/{uuid.uuid4().hex[:8]}.record"
+    add_record_network(project, rel, network)
+    return RecordedNetwork(project.id, rel, project_dir(project) / rel, project)
 
-    Adds a project and a ``Network`` row, and returns the network id. For tests
-    that want a record on disk without an upload/import round trip.
+
+def write_record_network(network: pypsa.Network, tmp_path: Path) -> RecordedNetwork:
+    """Write ``network`` as a record in a new project's workdir.
+
+    ``tmp_path`` is unused, kept so call sites read the same as before the
+    record moved into the project.
     """
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    write_network_record(network, record_path)
-
+    del tmp_path
     with new_session() as db:
-        project = Project(name="p")
-        db.add(project)
-        db.flush()
-        row = Network(
-            project_id=project.id,
-            filename="grid.nc",
-            record_path=str(record_path),
-        )
-        db.add(row)
-        db.commit()
-        return row.id
+        system = db.scalar(select(User).where(User.username == "system"))
+        project = add_project(db, system)
+    rel = f"networks/{uuid.uuid4().hex[:8]}.record"
+    add_record_network(project, rel, network)
+    return RecordedNetwork(project.id, rel, project_dir(project) / rel)
 
 
 def upload(client: TestClient, path: Path, project_id: str) -> str:
     """Upload ``path`` into ``project_id`` and return the queued task id."""
     res = client.post(
-        "/networks/",
+        f"/projects/{project_id}/networks/upload",
         files={"file": (path.name, path.read_bytes(), "application/octet-stream")},
-        data={"project_id": project_id},
     )
     assert res.status_code == 202, res.text
     return res.json()["task_id"]
@@ -412,16 +444,27 @@ def await_task(client: TestClient, task_id: str) -> dict:
         return None
 
     return wait_for(
-        _check, timeout=10.0, interval=0.05, message=f"task {task_id} never finished"
+        _check, timeout=60.0, interval=0.05, message=f"task {task_id} never finished"
     )
 
 
-def imported_network(client: TestClient, path: Path, project_id: str) -> dict:
-    """Upload ``path`` into ``project_id``, wait for the import, and return the
-    network resource."""
-    result = await_task(client, upload(client, path, project_id))
-    assert result["status"] == "success", result
-    network_id = result["data"]["network_id"]
-    res = client.get(f"/networks/{network_id}")
-    assert res.status_code == 200, res.text
-    return res.json()
+def cutout_stub_nc(path: Path) -> Path:
+    """A netCDF at ``path`` shaped like an atlite cutout: gridded data, no
+    ``network_`` global attribute, so it is not a PyPSA network."""
+    import netCDF4
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with netCDF4.Dataset(path, "w") as ds:
+        ds.createDimension("x", 2)
+        ds.createVariable("influx", "f8", ("x",))[:] = [1.0, 2.0]
+        ds.module = "era5"
+    return path
+
+
+def add_record_network(project: Project, rel: str, network: pypsa.Network) -> str:
+    """Write ``network`` as an unstamped record at ``rel`` in the project's
+    workdir, the way a workflow would, and return ``rel``."""
+    dest = project_dir(project) / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    write_network_record(network, dest)
+    return rel

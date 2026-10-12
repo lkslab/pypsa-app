@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 # all just wrap a tool's back-channel reference into a display part.
 REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
-    "plot": ("plot", ("kind", "network_id", "params", "directive")),
+    "plot": ("plot", ("kind", "network", "params", "directive")),
     "custom-figure": (
         "custom-figure",
         ("figure_id", "project_id", "title", "directive"),
@@ -450,9 +450,7 @@ def _finalize(
     if not won:
         return False
     if status is MessageStatus.COMPLETE:
-        session = db.get(AgentSession, row.session_id)
-        if session is not None:
-            record_loads(session, parts)
+        record_loads(db, row.session_id, parts, row.created_at)
     if card is not None:
         outcome.after_commit.append(LogEntry(acked + 1, "change-card", card))
     outcome.after_commit.append(LogEntry(acked + 2, "done", {}))

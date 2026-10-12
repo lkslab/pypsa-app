@@ -11,7 +11,6 @@ actually buckets more than one snapshot together.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import duckdb
@@ -21,11 +20,10 @@ from fastapi.testclient import TestClient
 from pypsa.statistics.expressions import get_transmission_carriers
 
 from pypsa_app.backend.api.routes.plots import router as plots_router
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.plots.base import automatic_step
 from pypsa_app.backend.services.statistics.time import MapHorizon
 from tests.helpers.networks import (
+    RecordedNetwork,
     dispatch_network,
     example_network,
     solved,
@@ -35,7 +33,7 @@ from tests.helpers.networks import (
 )
 
 if TYPE_CHECKING:
-    import uuid
+    from pathlib import Path
 
     import httpx
     import pypsa
@@ -50,14 +48,14 @@ def app(app_factory) -> FastAPI:
 @dataclass(frozen=True)
 class PlotsClient:
     client: TestClient
-    network_id: uuid.UUID
+    record: RecordedNetwork
 
     def get(self, kind: str, **params: Any) -> httpx.Response:
         return self.client.post(
             "/plots/render",
             json={
                 "kind": kind,
-                "network_id": str(self.network_id),
+                **self.record.ref,
                 "params": params,
             },
         )
@@ -215,8 +213,8 @@ def test_energy_balance_frame_defaults_unit_matches_the_option_axis(
     """
     n = dispatch_network()
     n.buses.loc[["a0", "a1", "a2"], "unit"] = "MW_th"
-    network_id = write_record_network(solved(n), tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(solved(n), tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     body = plots.render("energy_balance", bus_carrier="AC", per="step")
 
@@ -395,8 +393,8 @@ def test_a_daily_step_buckets_marginal_price_correctly(
         snapshots=pd.date_range("2024-01-01 22:00", periods=6, freq="h")
     )
     solved_network = solved(shifted)
-    network_id = write_record_network(solved_network, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(solved_network, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     hourly = plots.render("marginal_price", bus_carrier="AC", step="snapshot")
     daily = plots.render("marginal_price", bus_carrier="AC", step="D")
@@ -463,13 +461,11 @@ def test_marginal_price_reads_an_unassigned_dual_as_zero_like_pypsa(
     three-bus mean down.
     """
     network = solved(dispatch_network())
-    network_id = write_record_network(network, tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
+    record = write_record_network(network, tmp_path)
+    record_path = record.record_dir
     _inject_marginal_price_coverage_gap(record_path, network)
 
-    plots = PlotsClient(TestClient(app), network_id)
+    plots = PlotsClient(TestClient(app), record)
     body = plots.render("marginal_price", bus_carrier="AC", step="D")
 
     assert len(body["frame"]["rows"]) == 1
@@ -486,9 +482,9 @@ def test_a_non_timestamp_axis_renders_position_labels(
     app: FastAPI, tmp_path: Path
 ) -> None:
     solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(6)))
-    network_id = write_record_network(solved_network, tmp_path)
+    record = write_record_network(solved_network, tmp_path)
 
-    plots = PlotsClient(TestClient(app), network_id)
+    plots = PlotsClient(TestClient(app), record)
 
     energy = plots.render("energy_balance", bus_carrier="AC", per="step")
     steps = sorted({row[0] for row in energy["frame"]["rows"]}, key=int)

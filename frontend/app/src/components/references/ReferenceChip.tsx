@@ -49,7 +49,7 @@ function ReferenceChipFor<T>({ spec, id }: { spec: RefKindSpec<T>; id: string })
           render={
             <span className="inline-flex items-center gap-1 whitespace-nowrap text-muted-foreground">
               <Unlink className="size-3.5" />
-              {`${spec.noun} ${id.slice(0, 8)} not found`}
+              {spec.missingLabel ?? `${spec.noun} ${id.slice(0, 8)} not found`}
             </span>
           }
         />

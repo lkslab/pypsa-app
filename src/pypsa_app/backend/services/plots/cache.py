@@ -1,7 +1,8 @@
 """The plot render cache: an in-process LRU in front of the Redis layer.
 
-Records are immutable once written, so a cached render never goes stale -
-there is no TTL on the in-process side and eviction is purely capacity-based.
+A render is cached under the record's version, so a reconverted record misses
+and never serves a stale render. There is no TTL on the in-process side and
+eviction is purely capacity-based.
 The Redis layer (`cache.get_cache_service`) still carries `settings.plot_cache_ttl`
 so a long-idle entry eventually falls out of a shared server's cache.
 """
@@ -33,15 +34,26 @@ _MAX_ENTRIES = 256
 
 
 def cache_key(
-    record_path: Path, kind: str, normalized_params: Mapping[str, Any]
+    record_path: Path,
+    version: str,
+    kind: str,
+    normalized_params: Mapping[str, Any],
 ) -> str:
-    """A stable key over the record, the kind and its normalized params.
+    """A stable key over the record, its version, the kind and its normalized params.
+
+    `version` changes whenever the record is rewritten, so a reconversion
+    never serves a render of the old content.
 
     `normalized_params` must already be the params model's own
     `model_dump(mode="json")`, so `{}` and its explicit-defaults equivalent
     hash to the same key.
     """
-    payload = {"path": str(record_path), "kind": kind, "params": normalized_params}
+    payload = {
+        "path": str(record_path),
+        "version": version,
+        "kind": kind,
+        "params": normalized_params,
+    }
     digest = hashlib.md5(  # noqa: S324 - cache key, not a security boundary
         json.dumps(payload, sort_keys=True).encode()
     ).hexdigest()[:16]
@@ -79,6 +91,7 @@ def _get_plot_lru() -> _PlotLru:
 
 def cached_render(
     record_path: Path,
+    version: str,
     kind: str,
     normalized_params: Mapping[str, Any],
     compute: Callable[[], RenderResult],
@@ -91,7 +104,7 @@ def cached_render(
     and normalize them into `normalized_params` before calling this, so a bad
     param 422s before any cache lookup happens.
     """
-    key = cache_key(record_path, kind, normalized_params)
+    key = cache_key(record_path, version, kind, normalized_params)
     lru = _get_plot_lru()
 
     hit = lru.get(key)

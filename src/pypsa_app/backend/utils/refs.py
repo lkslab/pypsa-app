@@ -23,8 +23,21 @@ def run_ref(run_id: UUID) -> str:
     return f':run{{id="{run_id}"}}'
 
 
-def network_ref(network_id: UUID) -> str:
-    return f':network{{id="{network_id}"}}'
+# `"` and newline cannot sit in the directive's quoted id, so they and `%` are escaped.
+_ESCAPES = {"%": "%25", '"': "%22", "\n": "%0A"}
+_UNESCAPE_RE = re.compile(r"%(25|22|0A)")
+
+
+def _escape_id(value: str) -> str:
+    return "".join(_ESCAPES.get(ch, ch) for ch in value)
+
+
+def _unescape_id(value: str) -> str:
+    return _UNESCAPE_RE.sub(lambda m: chr(int(m[1], 16)), value)
+
+
+def network_ref(path: str) -> str:
+    return f':network{{id="{_escape_id(path)}"}}'
 
 
 def report_ref(report_id: UUID) -> str:
@@ -36,4 +49,6 @@ def parse_entity_ref_offsets(text: str) -> list[tuple[int, EntityRef]]:
 
     Duplicates are kept.
     """
-    return [(m.start(), (m[1], m[2])) for m in _ENTITY_REF_RE.finditer(text)]
+    return [
+        (m.start(), (m[1], _unescape_id(m[2]))) for m in _ENTITY_REF_RE.finditer(text)
+    ]

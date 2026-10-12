@@ -26,16 +26,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import type { ProjectResponse } from "@/lib/api/client"
 import {
-  useCreateProject,
   useDeleteProject,
   useProject,
   useProjectContents,
-  useRegisterNetwork,
+  useProjectNetworks,
+  useOpenNetworkFile,
   useRegisterProject,
   useUpdateProject,
 } from "@/lib/api/queries"
 import { canOwn } from "@/lib/roles"
-import { stemOf } from "@/lib/stem"
 import { useAuth } from "@/stores/auth"
 import { MembersPanel } from "./MembersPanel"
 
@@ -44,53 +43,19 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** A path's basename, stemmed the same way the backend names a single-file
- *  registration's project. */
-function fileStem(path: string): string | undefined {
-  const base = path.replace(/\/+$/, "").split("/").pop() ?? ""
-  return stemOf(base)
-}
-
 /**
- * Adopt a checkout or a `.nc` file that already exists. Registration is synchronous
+ * Adopt a checkout, or open a network file as a new project. Both are synchronous
  * and offline, so unlike a clone this waits for its answer before closing.
  */
 export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
-  const createProject = useCreateProject()
   const registerProject = useRegisterProject()
-  const registerNetwork = useRegisterNetwork()
-  const busy = createProject.isPending || registerProject.isPending || registerNetwork.isPending
-  // A retry after a failed register (the dialog stays open, since `close`
-  // only fires on that call's own success) must not make a second project.
-  // Once a picked file's own create succeeds, its path and id are kept here
-  // and the id reused rather than asking createProject again. Keyed by path,
-  // not a single slot, so switching to a different file and back still finds
-  // the first file's project instead of orphaning it and filing a duplicate.
-  const createdProjects = useRef<Map<string, string>>(new Map())
+  const openFile = useOpenNetworkFile()
+  const busy = registerProject.isPending || openFile.isPending
 
   const confirm = (pick: ChooserPick) => {
     const close = () => onOpenChange(false)
-    if (pick.kind === "dir") {
-      registerProject.mutate({ path: pick.path }, { onSuccess: close })
-      return
-    }
-    const existingId = createdProjects.current.get(pick.path)
-    if (existingId) {
-      registerNetwork.mutate({ path: pick.path, projectId: existingId }, { onSuccess: close })
-      return
-    }
-    // A picked file has no project of its own yet, so create one named after
-    // its own stem, mirroring the backend's single-file registration, then
-    // register the file into it.
-    createProject.mutate(
-      { name: fileStem(pick.path) },
-      {
-        onSuccess: (project) => {
-          createdProjects.current.set(pick.path, project.id)
-          registerNetwork.mutate({ path: pick.path, projectId: project.id }, { onSuccess: close })
-        },
-      },
-    )
+    if (pick.kind === "dir") registerProject.mutate({ path: pick.path }, { onSuccess: close })
+    else openFile.mutate(pick.path, { onSuccess: close })
   }
 
   return (
@@ -99,8 +64,8 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
         <DialogHeader>
           <DialogTitle>Import project</DialogTitle>
           <DialogDescription>
-            Pick a workflow checkout to import as a project, or a .nc file to import as a
-            network. Nothing is copied or changed.
+            Pick a workflow checkout to import as a project, or a network file (.nc, .h5, .xlsx)
+            to open as a new project. Nothing next to the original is copied or changed.
           </DialogDescription>
         </DialogHeader>
         <FileChooser
@@ -325,11 +290,12 @@ export function DeleteProjectDialog({
 }) {
   const { data: project } = useProject(projectId)
   const { data: contents } = useProjectContents(projectId)
+  const { data: networks } = useProjectNetworks(projectId)
   const remove = useDeleteProject()
 
   const groups = [
-    { label: "network", items: (contents?.networks ?? []).map((n) => n.name || n.id) },
-    { label: "run", items: (contents?.runs ?? []).map((r) => r.workflow) },
+    { label: "network", items: (networks?.data ?? []).map((n) => n.name) },
+        { label: "run", items: (contents?.runs ?? []).map((r) => r.workflow) },
     { label: "report", items: (contents?.reports ?? []).map((r) => r.name) },
     { label: "chat", items: (contents?.sessions ?? []).map((s) => s.name) },
   ].filter((g) => g.items.length > 0)

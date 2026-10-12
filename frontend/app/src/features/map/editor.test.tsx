@@ -322,7 +322,7 @@ describe("useMapEncoding through the chips", () => {
 
   function renderWithTab(state: Record<string, unknown> = {}, sources = SOURCES) {
     hostSources = sources
-    const entry: TabEntry = { key: KEY, desc: { kind: "network", networkId: "n1" }, state }
+    const entry: TabEntry = { key: KEY, desc: { kind: "network", path: "n1" }, state }
     useTabStore.setState({
       projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
       activeProjectId: "p1",

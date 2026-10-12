@@ -54,7 +54,7 @@ async def test_policy_tools_hidden_without_a_knowledge_config(deps: TurnDeps) ->
     names = await _tool_names(deps)
 
     assert names & POLICY_TOOLS == set()
-    assert {"list_networks", "save_report"} <= names
+    assert {"read_report", "save_report"} <= names
 
 
 async def test_policy_tools_stay_exposed_without_a_knowledge_model(

@@ -9,8 +9,9 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkResponse, PlotRender } from "@/lib/api/client"
-import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import type { NetworkDetail, PlotRender } from "@/lib/api/client"
+import { useTabStore } from "@/stores/tabs"
+import { NETWORK_ENTRY, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { PlotChart } from "./PlotChart"
 import { PlotDataProvider } from "./plot-data"
 
@@ -21,21 +22,29 @@ vi.mock("echarts/theme/dark", () => ({}))
 
 let http: FetchStub
 
-const NETWORK_ID = "11111111-1111-1111-1111-111111111111"
+const NETWORK_PATH = "results/networks/base.record"
 
-const NETWORK: NetworkResponse = {
-  id: NETWORK_ID,
-  filename: "base.nc",
+const NETWORK: NetworkDetail = {
+  ...NETWORK_ENTRY,
+  path: NETWORK_PATH,
   name: "Base case",
-  created_at: "2026-01-01T00:00:00Z",
-  project_id: "p1",
   effective_role: "editor",
-  record_missing: false,
+}
+
+const EMPTY_CARRIER_TABLE = {
+  columns: [],
+  component: "Carrier",
+  data: [],
+  dtypes: {},
+  index: [],
+  limit: 500,
+  offset: 0,
+  total: 0,
 }
 
 const RENDER: PlotRender = {
   kind: "capacity",
-  network_id: NETWORK_ID,
+  network: NETWORK_PATH,
   chart: "bar",
   params: {},
   option: { title: { text: "dropped" }, series: [{ type: "bar", name: "Gas", data: [1] }] },
@@ -45,22 +54,16 @@ const RENDER: PlotRender = {
 
 beforeEach(() => {
   http = stubFetch()
-  http.route(`/api/v1/networks/${NETWORK_ID}`, NETWORK)
-  http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, {
-    columns: [],
-    component: "Carrier",
-    data: [],
-    dtypes: {},
-    index: [],
-    limit: 500,
-    offset: 0,
-    total: 0,
-  })
+  useTabStore.setState({ activeProjectId: "p1" })
+  http.route("/api/v1/projects/p1/networks", { data: [{ ...NETWORK_ENTRY, path: NETWORK_PATH, name: "Base case" }] })
+  http.route("/api/v1/projects/p1/networks/detail", NETWORK)
+  http.route("/api/v1/projects/p1/networks/components/Carrier", EMPTY_CARRIER_TABLE)
   http.route("/api/v1/plots/batch", { results: { "0": { ok: RENDER } } })
 })
 
 afterEach(() => {
   vi.clearAllMocks()
+  useTabStore.setState({ projects: {}, activeProjectId: null })
 })
 
 function mount(overrides: Partial<Parameters<typeof PlotChart>[0]> = {}) {
@@ -70,7 +73,7 @@ function mount(overrides: Partial<Parameters<typeof PlotChart>[0]> = {}) {
       <PlotDataProvider>
         <PlotChart
           kind="capacity"
-          networkId={NETWORK_ID}
+          network={NETWORK_PATH}
           params={{}}
           frame={{}}
           width="full"
@@ -128,8 +131,8 @@ describe("PlotChart", () => {
     })
   })
 
-  it("shows a Choose a network placeholder and issues no render request when networkId is empty", async () => {
-    mount({ networkId: "" })
+  it("shows a Choose a network placeholder and issues no render request when network is empty", async () => {
+    mount({ network: "" })
 
     expect(await screen.findByText("Choose a network")).toBeInTheDocument()
     expect(init).not.toHaveBeenCalled()

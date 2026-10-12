@@ -65,8 +65,14 @@ describe("AdminPage", () => {
     renderAt("/admin/models")
     await screen.findByLabelText("Base URL")
     const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent)
-    expect(tabs).toEqual(["Users", "Projects", "Networks", "Runs", "Backends", "Sessions", "Models", "Feedback"])
+    expect(tabs).toEqual(["Users", "Projects", "Runs", "Backends", "Sessions", "Models", "Feedback"])
     expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("falls back to Users on the withdrawn /admin/networks resource", async () => {
+    renderAt("/admin/networks")
+    expect(await screen.findByRole("tab", { name: "Users" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.queryByRole("tab", { name: "Networks" })).not.toBeInTheDocument()
   })
 
   it("navigates to /admin/runs and renders the Runs tab when Runs is clicked", async () => {

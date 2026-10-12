@@ -9,24 +9,29 @@ import type { TabKindDescriptor } from "@/components/shell/tab-kind"
 const MapView = lazy(() => import("@/features/map/MapView"))
 const TablesView = lazy(() => import("@/features/tables/TablesView"))
 
-function MapSection({ entity }: { entity: string }) {
+/** The network tab's entity: the project and the record path inside it. */
+export interface NetworkRef {
+  projectId: string
+  path: string
+}
+
+function MapSection({ entity }: { entity: NetworkRef }) {
   return (
     <Suspense fallback={<Spinner />}>
-      <MapView networkId={entity} />
+      <MapView projectId={entity.projectId} path={entity.path} />
     </Suspense>
   )
 }
 
-function TablesSection({ entity }: { entity: string }) {
+function TablesSection({ entity }: { entity: NetworkRef }) {
   return (
     <Suspense fallback={<Spinner />}>
-      <TablesView networkId={entity} />
+      <TablesView projectId={entity.projectId} path={entity.path} />
     </Suspense>
   )
 }
 
-/** The network tab's entity is the network id. */
-export const NETWORK_KIND: TabKindDescriptor<string> = {
+export const NETWORK_KIND: TabKindDescriptor<NetworkRef> = {
   sections: [
     { id: "map", label: "Map", component: MapSection },
     { id: "tables", label: "Tables", component: TablesSection },

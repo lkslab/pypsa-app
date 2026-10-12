@@ -50,6 +50,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
+from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import (
@@ -711,6 +712,34 @@ def _ending_for(  # noqa: PLR0911 one flat mapping table, one return per ending
     return _Outcome(RunStatus.FAILED, reason=REASON_SUBMIT_FAILED, stop_job=stop_job)
 
 
+def _convert_outputs(spec: RunSpec) -> None:
+    """Convert the network files the run left in the hub workdir, before it settles.
+
+    Under the heartbeat, since a large network keeps this busy for minutes.
+    Whatever goes wrong is logged and the run settles regardless.
+    """
+    try:
+        # Detached before converting: no connection is held for minutes.
+        with new_session() as db:
+            run = db.get(Run, spec.run_id)
+            if run is None:
+                return
+            project = run.project
+            db.expunge_all()
+        _with_heartbeat(
+            spec.run_id,
+            PULL_HEARTBEAT_INTERVAL,
+            lambda: convert_due(project, run=run),
+        )
+    except Exception:
+        logger.warning(
+            "Converting networks for run %s failed",
+            spec.run_id,
+            extra={"run_id": str(spec.run_id)},
+            exc_info=True,
+        )
+
+
 @task(cache_policy=NO_CACHE)
 def finalize(
     spec: RunSpec, backend: ComputeBackend, outcome: _Outcome
@@ -754,6 +783,9 @@ def finalize(
                     else pull_failure
                 )
                 outcome = replace(outcome, reason=reason)
+
+    if outcome.pull:
+        _convert_outputs(spec)
 
     with new_session() as db:
         run = db.get(Run, spec.run_id)

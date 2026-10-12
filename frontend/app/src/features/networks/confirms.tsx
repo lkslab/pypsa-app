@@ -15,14 +15,14 @@ export function DeleteNetworkConfirm({
   return (
     <ConfirmDialog
       title="Delete network?"
-      description={`“${request.label}” and its stored file will be permanently deleted.`}
+      description={`“${request.label}” and its stored record will be permanently deleted.`}
       confirmLabel="Delete network"
       cancelLabel="Keep network"
-      // The stored file goes too, so this takes more than the row it was raised from.
+      // The stored record goes too, so this takes more than the row it was raised from.
       confirmPhrase={request.label}
       onConfirm={() =>
         remove
-          .mutateAsync({ id: request.id, admin: request.admin })
+          .mutateAsync({ projectId: request.projectId, path: request.path })
           .then(() => onOpenChange(false))
           .catch(() => {})
       }

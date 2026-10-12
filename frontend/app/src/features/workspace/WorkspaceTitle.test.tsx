@@ -15,7 +15,7 @@ let fetchStub: FetchStub
 
 const entry = (key: string, desc: TabEntry["desc"]): TabEntry => ({ key, desc, state: {} })
 
-const NETWORK_TAB = entry("network:n1", { kind: "network", networkId: "n1" })
+const NETWORK_TAB = entry("network:n1", { kind: "network", path: "n1" })
 const REPORT_TAB = entry("report:r1", { kind: "report", reportId: "r1" })
 const RUN_TAB = entry("run:run1", { kind: "run", runId: "run1" })
 
@@ -60,14 +60,8 @@ beforeEach(() => {
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
   })
-  fetchStub.route("/api/v1/networks/n1", {
-    id: "n1",
-    name: "Grid",
-    filename: "grid.nc",
-    created_at: "2026-01-01T00:00:00Z",
-    project_id: "A",
-    effective_role: "editor",
-    record_missing: false,
+  fetchStub.route("/api/v1/projects/A/networks", {
+    data: [{ path: "n1", name: "Grid", state: "ready", origin: "workflow", version: "v1" }],
   })
   fetchStub.route("/api/v1/reports/r1", {
     id: "r1",

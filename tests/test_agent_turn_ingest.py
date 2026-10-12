@@ -518,7 +518,7 @@ def test_fold_plot_event_into_plot_part() -> None:
             "plot",
             {
                 "kind": "capacity_mix",
-                "network_id": "n1",
+                "network": "n1",
                 "chart": "bar",
                 "params": {"step": "2030"},
                 "option": {},
@@ -531,7 +531,7 @@ def test_fold_plot_event_into_plot_part() -> None:
         {
             "type": "plot",
             "kind": "capacity_mix",
-            "network_id": "n1",
+            "network": "n1",
             "params": {"step": "2030"},
             "directive": "::plot{}",
         }

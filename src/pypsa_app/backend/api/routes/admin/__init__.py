@@ -1,4 +1,4 @@
-"""Admin routes (users, networks, projects, runs, backends, cache).
+"""Admin routes (users, projects, runs, backends, cache).
 
 Combines per-resource sub-routers into a single `router` that
 `main.py` mounts under `/api/v1/admin`.
@@ -11,7 +11,6 @@ from pypsa_app.backend.api.routes.admin import (
     cache,
     feedback,
     meta,
-    networks,
     projects,
     runs,
     sessions,
@@ -21,7 +20,6 @@ from pypsa_app.backend.api.routes.admin import (
 router = APIRouter()
 router.include_router(meta.router)
 router.include_router(users.router)
-router.include_router(networks.router)
 router.include_router(projects.router)
 router.include_router(runs.router)
 router.include_router(sessions.router)

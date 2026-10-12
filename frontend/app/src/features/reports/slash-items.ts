@@ -20,7 +20,7 @@ import {
   StickyNote,
   type LucideIcon,
 } from "lucide-react"
-import type { PlotKindsResponse, ProjectContentsResponse } from "@/lib/api/client"
+import type { PlotKindsResponse, ProjectNetworkListResponse } from "@/lib/api/client"
 import { requestNewChat } from "@/features/assistant"
 import { queryClient } from "@/lib/api/query-client"
 import { keys } from "@/lib/api/queries/keys"
@@ -114,8 +114,8 @@ export const SLASH_ITEMS: SlashItem[] = [
       const kind = kindsData?.kinds[0]?.name ?? "installed_capacity"
 
       const projectId = useTabStore.getState().activeProjectId
-      const contents = queryClient.getQueryData<ProjectContentsResponse>(keys.projectContents(projectId ?? undefined))
-      const network = contents?.networks[0]?.id ?? null
+      const listing = queryClient.getQueryData<ProjectNetworkListResponse>(keys.projectNetworks(projectId ?? undefined))
+      const network = listing?.data.find((n) => n.state === "ready")?.path ?? null
 
       const from = replaceCurrentBlock(editor, { type: PLOT_NAME, attrs: { kind, network, fresh: true } })
       // A `NodeSelection` (rather than leaving the cursor wherever the replace left it) is what

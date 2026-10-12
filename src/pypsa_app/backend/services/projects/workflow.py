@@ -26,6 +26,7 @@ from pypsa_app.backend.errors import DomainError, ErrorCode
 from pypsa_app.backend.kernel import workdir as project_workdir
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import GitError
+from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.runs.limits import (
     acquire_run_slots,
@@ -133,7 +134,22 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
             project.workflow_url = workdir_git.origin_url(dest) or url
             project.workflow_sha = sha
             db.commit()
+            db.refresh(project)
+            db.expunge(project)
+        _convert_checkout(project)
         return sha
+
+
+def _convert_checkout(project: Project) -> None:
+    """Convert the network files a fresh checkout brought, never failing the clone."""
+    try:
+        convert_due(project)
+    except Exception:
+        logger.warning(
+            "Converting networks after clone failed",
+            extra={"project_id": str(project.id)},
+            exc_info=True,
+        )
 
 
 WorkflowStatus = Literal["absent", "cloning", "ready", "failed"]

@@ -3,37 +3,35 @@ import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { WorkdirTree } from "@/features/projects"
+import { useProjectNetworks } from "@/lib/api/queries"
 import { projectPath } from "@/lib/open"
 
 export function OutputsTab({
   projectId,
   runId,
-  networks,
   live,
-  canPromote,
 }: {
   projectId: string
   runId: string
-  networks: { id: string; name?: string | null; filename: string }[]
   live: boolean
-  /** The run's own role gate, so a viewer's promote call never fires. */
-  canPromote: boolean
 }) {
+  const { data: listing } = useProjectNetworks(projectId)
+  const networks = (listing?.data ?? []).filter((n) => n.run_id === runId && n.state === "ready")
   return (
     <ScrollArea className="h-full">
       <div className="flex flex-col gap-4 p-4">
         {networks.length > 0 && (
           <div>
-            <div className="mb-2 text-sm font-medium">Promoted networks</div>
+            <div className="mb-2 text-sm font-medium">Networks from this run</div>
             <div className="flex flex-col gap-1">
               {networks.map((n) => (
-                <div key={n.id} className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
-                  <span className="truncate">{n.name || n.filename}</span>
+                <div key={n.path} className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
+                  <span className="truncate">{n.name}</span>
                   <Button
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    render={<Link to={projectPath(projectId, { kind: "network", networkId: n.id })} />}
+                    render={<Link to={projectPath(projectId, { kind: "network", path: n.path })} />}
                   >
                     <ExternalLink className="size-3.5" />
                     Open
@@ -45,7 +43,7 @@ export function OutputsTab({
         )}
         <div>
           <div className="mb-2 text-sm font-medium">Workdir files</div>
-          <WorkdirTree projectId={projectId} live={live} runId={runId} canPromote={canPromote} />
+          <WorkdirTree projectId={projectId} live={live} />
         </div>
       </div>
     </ScrollArea>

@@ -4,7 +4,7 @@
  */
 import { useParams } from "react-router"
 import { useDocumentTitle } from "@/lib/document-title"
-import { useNetwork, useProject, useReport, useRun } from "@/lib/api/queries"
+import { useProject, useProjectNetwork, useReport, useRun } from "@/lib/api/queries"
 import { runLabel } from "@/lib/run-label"
 import { activeEntry, focusedGroup, useTabStore } from "@/stores/tabs"
 
@@ -12,7 +12,7 @@ export function WorkspaceTitle(): null {
   const { projectId } = useParams()
   const { data: project } = useProject(projectId)
   const desc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
-  const { data: network } = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
+  const network = useProjectNetwork(projectId, desc?.kind === "network" ? desc.path : undefined)
   const { data: report } = useReport(desc?.kind === "report" ? desc.reportId : undefined)
   const { data: run } = useRun(desc?.kind === "run" ? desc.runId : undefined)
 
@@ -20,7 +20,7 @@ export function WorkspaceTitle(): null {
   // to the project rather than announcing that something is loading.
   const tabName =
     desc?.kind === "network"
-      ? network && (network.name || network.filename)
+      ? network?.name
       : desc?.kind === "report"
         ? report?.name
         : desc?.kind === "run"

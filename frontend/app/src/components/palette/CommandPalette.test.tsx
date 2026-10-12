@@ -43,8 +43,8 @@ const projectList = (id: string, role: "owner" | "editor" | "viewer") => ({
 const runImportNetwork = async () => {
   const user = userEvent.setup()
   await user.keyboard("{Control>}k{/Control}")
-  await user.type(screen.getByPlaceholderText(/type a command/i), "Import network")
-  await user.click(await screen.findByRole("option", { name: "Import network" }))
+  await user.type(screen.getByPlaceholderText(/type a command/i), "Upload network")
+  await user.click(await screen.findByRole("option", { name: "Upload network" }))
 }
 
 beforeEach(() => {
@@ -84,10 +84,10 @@ describe("CommandPalette", () => {
     const user = userEvent.setup()
     setup()
     await user.keyboard("{Control>}k{/Control}")
-    expect(screen.getByRole("option", { name: "Import network" })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "Upload network" })).toBeInTheDocument()
     await user.type(screen.getByPlaceholderText(/type a command/i), "thm lgh")
     expect(screen.getByRole("option", { name: "Theme: light" })).toBeInTheDocument()
-    expect(screen.queryByRole("option", { name: "Import network" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: "Upload network" })).not.toBeInTheDocument()
   })
 
   it("runs the arrow-selected command on Enter and closes", async () => {
@@ -113,7 +113,7 @@ describe("CommandPalette", () => {
   })
 })
 
-describe("Import network project scoping", () => {
+describe("Upload network project scoping", () => {
   it("omits the active project when the caller can only view it, since the upload would only 403", async () => {
     const http = setup()
     http.route("/api/v1/projects/", projectList("p1", "viewer"))
@@ -199,15 +199,15 @@ const setupScoped = () => {
   http.route("/api/v1/projects/", projectList("A", "editor"))
   http.route("/api/v1/projects/A/contents", {
     ...EMPTY_CONTENTS,
-    networks: [{ id: "na", name: "Alpha grid", ...REF }],
-    reports: [{ id: "ra", name: "Alpha summary", network_ids: [], updated_at: REF.created_at, ...REF }],
+    reports: [{ id: "ra", name: "Alpha summary", network_paths: [], updated_at: REF.created_at, ...REF }],
     sessions: [{ id: "sa", name: "Alpha chat" }],
   })
-  // A function body opts out of the schema check: only the other project's name matters here.
-  http.route("/api/v1/networks/", () => ({
-    data: [{ id: "nb", name: "Beta grid", project_id: "B" }],
-    meta: LIST_META,
-  }))
+  http.route("/api/v1/projects/B/networks", {
+    data: [{ path: "networks/nb.record", name: "Beta grid", state: "ready", origin: "upload", version: "v1" }],
+  })
+  http.route("/api/v1/projects/A/networks", {
+    data: [{ path: "networks/na.record", name: "Alpha grid", state: "ready", origin: "upload", version: "v1" }],
+  })
   http.route("/api/v1/runs/", (req) => {
     const mine = req.url.includes("%22A%22") || req.url.includes('"A"')
     const rows = mine

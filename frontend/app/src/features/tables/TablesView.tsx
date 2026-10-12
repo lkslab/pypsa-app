@@ -18,7 +18,7 @@ import { ErrorState } from "@/components/list-rows"
 import { TableSkeleton } from "@/components/skeletons"
 import { ColumnsMenu, Pager, PINNED_CELL, SearchInput, SortButton } from "@/components/list-controls"
 import { ComponentValue } from "@/components/ComponentValue"
-import { useNetwork, useComponentData } from "@/lib/api/queries"
+import { useNetworkDetail, useComponentData } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { componentCounts, getComponentSpec, groupFields, orderComponents } from "@/lib/registry/components"
 import { useDebounced } from "@/lib/use-debounced"
@@ -29,10 +29,10 @@ import { useSelect, useSelection } from "@/stores/workspace"
 
 const PAGE_SIZE = 100
 
-export default function TablesView({ networkId }: { networkId: string }) {
+export default function TablesView({ projectId, path }: { projectId: string; path: string }) {
   const { entry } = useTabEntry()
-  const { data: network } = useNetwork(networkId)
-  const { colorFor } = useCarrierColors(networkId)
+  const { data: network } = useNetworkDetail(projectId, path)
+  const { colorFor } = useCarrierColors(projectId, path)
   const selection = useSelection()
   const select = useSelect()
 
@@ -55,7 +55,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
   const debouncedSearch = useDebounced(search, 300)
   const hiddenCols = useMemo(() => new Set(table.hiddenCols), [table.hiddenCols])
 
-  const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useComponentData(networkId, component, {
+  const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useComponentData(projectId, path, component, {
     offset,
     limit: PAGE_SIZE,
     // The name column's SortButton uses `index` as its field key since it renders

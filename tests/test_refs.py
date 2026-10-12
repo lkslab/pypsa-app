@@ -20,3 +20,11 @@ def test_parses_known_kinds_in_order_with_offsets() -> None:
 
 def test_unknown_kind_and_missing_id_stay_literal() -> None:
     assert parse_entity_ref_offsets(':task{id="x"} :run{}') == []
+
+
+def test_network_ref_round_trips_quotes_newlines_and_percent() -> None:
+    from pypsa_app.backend.utils.refs import network_ref
+
+    for path in ('a/"q".record', "a/b\nc.record", "100%25.record", "x/y.record"):
+        text = f"see {network_ref(path)} here"
+        assert [ref for _, ref in parse_entity_ref_offsets(text)] == [("network", path)]

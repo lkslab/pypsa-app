@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import type { NetworkResponse } from "@/lib/api/client"
 import { showDialog, useDialogStore } from "./dialogs"
 
 beforeEach(() => {
@@ -18,21 +17,13 @@ describe("dialog store", () => {
   })
 
   it("carries the subject with the request, so the confirm needs no other source", () => {
-    showDialog({ kind: "deleteNetwork", id: "n1", label: "grid.nc", admin: true })
+    showDialog({ kind: "deleteNetwork", projectId: "p1", path: "networks/grid.record", label: "grid" })
     expect(useDialogStore.getState().open).toEqual({
       kind: "deleteNetwork",
-      id: "n1",
-      label: "grid.nc",
-      admin: true,
+      projectId: "p1",
+      path: "networks/grid.record",
+      label: "grid",
     })
-  })
-
-  it("keeps the whole network on a rename request", () => {
-    const network = { id: "n1", name: "Grid" } as NetworkResponse
-    showDialog({ kind: "renameNetwork", network })
-    const open = useDialogStore.getState().open
-    expect(open?.kind).toBe("renameNetwork")
-    expect(open && "network" in open && open.network).toBe(network)
   })
 
   it("closes", () => {

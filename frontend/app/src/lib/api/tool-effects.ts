@@ -48,12 +48,6 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
     case "regenerate_figure":
     case "attach_figure":
       return projectId ? [keys.projectFigures(projectId)] : []
-    case "promote_network":
-      return [
-        keys.networks(),
-        keys.adminNetworks(),
-        ...(projectId ? [keys.projectContents(projectId)] : []),
-      ]
     case "monitor":
       return [keys.agentSession(sessionId)]
     default:

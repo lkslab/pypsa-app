@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -18,16 +17,15 @@ import pypsa
 import pytest
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.api.routes.project_networks import router as networks_router
 from pypsa_app.backend.kernel.record import RecordError, write_network_record
 from pypsa_app.backend.kernel.record_views import record_sql
-from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.map.metrics import (
     bus_energy_unit,
     transmission_carriers,
 )
 from tests.helpers.networks import (
+    RecordedNetwork,
     sited_network,
     solved,
     with_weightings,
@@ -35,7 +33,7 @@ from tests.helpers.networks import (
 )
 
 if TYPE_CHECKING:
-    import uuid
+    from pathlib import Path
 
     import httpx
     from fastapi import FastAPI
@@ -43,17 +41,16 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/networks"))
+    return app_factory((networks_router, "/projects"))
 
 
 @dataclass(frozen=True)
 class MetricsClient:
     client: TestClient
-    network_id: uuid.UUID
+    record: RecordedNetwork
 
     def get(self, **params: Any) -> httpx.Response:
-        path = f"/networks/{self.network_id}/map/metrics"
-        return self.client.get(path, params=params)
+        return self.record.get(self.client, "map/metrics", **params)
 
     def fetch(self, **params: Any) -> dict[str, Any]:
         res = self.get(**params)
@@ -70,8 +67,8 @@ class Sited:
 @pytest.fixture
 def sited(app: FastAPI, tmp_path: Path) -> Sited:
     network = sited_network()
-    network_id = write_record_network(network, tmp_path)
-    return Sited(MetricsClient(TestClient(app), network_id), network)
+    record = write_record_network(network, tmp_path)
+    return Sited(MetricsClient(TestClient(app), record), network)
 
 
 def _reference(
@@ -155,14 +152,12 @@ def test_an_unknown_carrier_is_a_404(sited: Sited) -> None:
 
 
 def test_a_missing_record_reads_as_gone(sited: Sited) -> None:
-    with new_session() as db:
-        row = db.get(Network, sited.client.network_id)
-        shutil.rmtree(row.record_path)
+    shutil.rmtree(sited.client.record.record_dir)
 
     res = sited.client.get()
 
     assert res.status_code == 404, res.text
-    assert res.json()["detail"] == "Network record not found"
+    assert res.json()["detail"] == "Network not found"
 
 
 def test_reading_metrics_never_builds_the_network(
@@ -285,8 +280,8 @@ def test_a_record_with_no_buses_returns_the_empty_payload(
     app: FastAPI, tmp_path: Path
 ) -> None:
     n = pypsa.Network()
-    network_id = write_record_network(n, tmp_path)
-    client = MetricsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    client = MetricsClient(TestClient(app), record)
 
     body = client.fetch()
 
@@ -300,10 +295,8 @@ def test_a_record_with_no_buses_returns_the_empty_payload(
 def test_a_query_failure_is_a_chained_record_error(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    network_id = write_record_network(pypsa.Network(), tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
+    record = write_record_network(pypsa.Network(), tmp_path)
+    record_path = record.record_dir
 
     with (
         record_sql(record_path) as sql,
@@ -317,10 +310,8 @@ def test_a_query_failure_is_a_chained_record_error(
 def test_a_non_identifier_attribute_is_rejected_before_building_a_view(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    network_id = write_record_network(pypsa.Network(), tmp_path)
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        record_path = Path(row.record_path)
+    record = write_record_network(pypsa.Network(), tmp_path)
+    record_path = record.record_dir
 
     with record_sql(record_path) as sql, pytest.raises(RecordError):
         sql.output("bad; DROP TABLE static_Bus; --")
@@ -617,8 +608,8 @@ def test_bus_side_expanded_capacity_is_gated_per_component(
     n.generators.loc["g", "p_nom_opt"] = 15.0
     n.storage_units.loc["s", "p_nom_opt"] = 5.0
 
-    network_id = write_record_network(n, tmp_path)
-    client = MetricsClient(TestClient(app), network_id)
+    record = write_record_network(n, tmp_path)
+    client = MetricsClient(TestClient(app), record)
 
     body = client.fetch(carrier="AC")
 
@@ -692,8 +683,8 @@ def test_the_unsolved_twins_installed_capacity_is_unchanged(
 def weighted_pair(app: FastAPI, tmp_path: Path) -> SolvedPair:
     """`_extendable_network` solved under non-unit objective/generators/stores."""
     network = solved(with_weightings(_extendable_network()))
-    network_id = write_record_network(network, tmp_path)
-    client = MetricsClient(TestClient(app), network_id)
+    record = write_record_network(network, tmp_path)
+    client = MetricsClient(TestClient(app), record)
     return SolvedPair(solved=client, unsolved=client, network=network)
 
 

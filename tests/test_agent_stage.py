@@ -261,7 +261,7 @@ async def test_a_study_session_walks_through_its_stages(
         dryrun_timeout=300,
         report_run_timeout=600,
     )
-    results_tools = {"promote_network", "attach_figure"}
+    results_tools = {"close_study", "attach_figure"}
 
     async def next_turn(*, study: bool = True) -> tuple[str, set[str], str]:
         """Stage, visible tools and project instructions of the next turn."""
@@ -317,7 +317,8 @@ async def test_a_study_session_walks_through_its_stages(
     assert check.run_prefix is None
 
     stage, names, text = await next_turn(study=False)
-    assert results_tools <= names
+    assert "attach_figure" in names
+    assert "close_study" not in names
     assert "study is at the" not in text
 
 

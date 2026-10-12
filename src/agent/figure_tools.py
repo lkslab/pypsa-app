@@ -176,7 +176,8 @@ async def create_figure(
     """Run a Python script that writes a figure.json chart, and store it as a
     project figure bundle referenced from chat and reports alike.
 
-    The script reads a network's record at its `record_path` (parquet, via
+    networks are record paths from list_networks. The script reads a
+    network's record at that path from the project directory (parquet, via
     pandas, pyarrow or duckdb) read-only, and must write the figure.json
     result to sys.argv[1]. A failing script or a chart the validator rejects
     gets one retry round with the findings; fix the script and call this

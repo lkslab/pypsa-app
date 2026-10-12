@@ -24,7 +24,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { requestNewChat } from "@/features/assistant"
 import { useProjectFigures } from "@/lib/api/queries"
 
-function networksLabel(networks: string[] | "custom"): string {
+function networksLabel(networks: unknown[] | "custom"): string {
   if (networks === "custom") return "custom"
   return `${networks.length} network${networks.length === 1 ? "" : "s"}`
 }

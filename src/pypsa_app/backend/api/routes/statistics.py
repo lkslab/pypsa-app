@@ -2,15 +2,15 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_active_user, get_db, load_networks
-from pypsa_app.backend.models import User
+from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_body_project
+from pypsa_app.backend.models import ProjectRole, User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.statistics import StatisticsResponse
-from pypsa_app.backend.services.networks.queries import readable_record_path
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from pypsa_app.backend.services.networks.store import require_network
+from pypsa_app.backend.services.statistics.query import StatisticsRequest
 from pypsa_app.backend.services.statistics.service import statistics_table
 
 router = APIRouter()
@@ -18,17 +18,19 @@ router = APIRouter()
 
 @router.post("", dependencies=[Depends(rate_limit_expensive)])
 def post_statistics(
-    query: StatisticsQuery,
+    query: StatisticsRequest,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> StatisticsResponse:
     """A statistic computed fresh from the networks' records.
 
-    404 for an unknown network, one the caller may not view, or one whose
-    record has gone from disk.
+    404 for an unknown project, one the caller may not view, or a network path
+    that is no record in it.
     """
-    networks = load_networks(db, query.networks, user)
-    for network in networks:
-        readable_record_path(network)
-    table = statistics_table(query, networks)
+    project = resolve_body_project(
+        db, user, query.project_id, ProjectRole.VIEWER, request=request
+    )
+    records = [require_network(project, path) for path in query.networks]
+    table = statistics_table(query, records)
     return StatisticsResponse.model_validate(table, from_attributes=True)

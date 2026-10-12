@@ -1,6 +1,6 @@
 import { useMemo } from "react"
-import type { ComponentDataResponse, NetworkResponse } from "@/lib/api/client"
-import { useComponentData, useNetwork } from "@/lib/api/queries"
+import type { ComponentDataResponse, NetworkDetail } from "@/lib/api/client"
+import { useComponentData, useNetworkDetail } from "@/lib/api/queries"
 
 export interface CarrierInfo {
   color: string
@@ -21,7 +21,7 @@ function isValidColor(c: unknown): c is string {
   return typeof c === "string" && c.trim() !== "" && c !== "nan" && c !== "None"
 }
 
-export function buildCarrierMap(network: NetworkResponse | undefined, table: ComponentDataResponse | undefined): CarrierMap {
+export function buildCarrierMap(network: NetworkDetail | undefined, table: ComponentDataResponse | undefined): CarrierMap {
   const map: CarrierMap = {}
 
   const facetCarriers = (network?.facets as { carriers?: Record<string, { color?: string; nice_name?: string }> } | null)
@@ -54,17 +54,17 @@ export function buildCarrierMap(network: NetworkResponse | undefined, table: Com
 
 /**
  * Carrier -> {color, niceName}: facets first, refined by the Carrier table, hash
- * fallback. Takes only the id, so every panel showing the same network agrees on
+ * fallback. Takes only the project and path, so every panel showing the same network agrees on
  * a carrier's colour — both queries are cached, so no caller pays for the lookup.
  */
-export function useCarrierColors(networkId: string | undefined) {
-  const { data: network } = useNetwork(networkId)
+export function useCarrierColors(projectId: string | undefined, path: string | undefined) {
+  const { data: network } = useNetworkDetail(projectId, path)
 
   // Through the shared hook, so the components key shape and the request live in
   // one place. Gating by a missing id is the same convention the other hooks use.
   // inherits keepPreviousData, so switching networks can show the previous
   // one's carrier colors for a frame. Give useComponentData an opt-out if that shows.
-  const { data: table } = useComponentData(networkId, "Carrier", { limit: 500 })
+  const { data: table } = useComponentData(projectId, path, "Carrier", { limit: 500 })
 
   // Memoized: colorFor is a dependency of the map/chart option memos downstream,
   // so a fresh identity here invalidates every one of them on each render.
