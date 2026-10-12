@@ -54,6 +54,7 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
         "run",
         "analyse",
         "network",
+        "chart",
         "artifact",
         "bundle",
         "runner",
@@ -71,6 +72,7 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
 # own identifier syntax, checked with get_identifiers().
 FRAGMENTS: dict[str, frozenset[str]] = {
     "figure-guide": frozenset(),
+    "chart-guide": frozenset(),
     "project": frozenset({"root", "checkout", "clause"}),
     "checkout": frozenset({"workflow", "model"}),
     "unprofiled": frozenset({"model"}),

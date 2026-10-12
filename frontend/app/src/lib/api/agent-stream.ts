@@ -12,6 +12,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import type {
   ChangeCardPart,
+  ChartPart,
   CustomFigurePart,
   FigurePart,
   MessagePart,
@@ -24,7 +25,7 @@ import { keys } from "./queries/keys"
 import { toolEffectKeys, type ToolEffectContext } from "./tool-effects"
 
 /** Invalidates every key in the list. Shared by the tool-effects table and
- * the custom-figure event, so both stale caches the same way. */
+ * the stream's own events, so both stale caches the same way. */
 function invalidateAll(qc: QueryClient, keyList: readonly (readonly unknown[])[]) {
   for (const key of keyList) void qc.invalidateQueries({ queryKey: key })
 }
@@ -262,6 +263,24 @@ export function useAgentTurn(
         keys.projectFigure(data.project_id, data.figure_id),
         keys.projectFigures(data.project_id),
       ])
+      dirty = true
+    })
+    source.addEventListener("chart", (e) => {
+      const data = parse<Omit<ChartPart, "type">>(e, "chart")
+      if (!data) return
+      const part: ChartPart = {
+        type: "chart",
+        chart_id: data.chart_id,
+        project_id: data.project_id,
+        title: data.title,
+        directive: data.directive,
+      }
+      // A repeat under the same chart_id replaces that chart in place.
+      const replaces = partsRef.current.some((p) => p.type === "chart" && p.chart_id === data.chart_id)
+      partsRef.current = replaces
+        ? partsRef.current.map((p) => (p.type === "chart" && p.chart_id === data.chart_id ? part : p))
+        : [...partsRef.current, part]
+      invalidateAll(qcRef.current, [keys.projectCharts(data.project_id)])
       dirty = true
     })
     source.addEventListener("usage", (e) => {

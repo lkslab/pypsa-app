@@ -8,7 +8,7 @@ document covers the agent side.
 ## Boundary
 
 The microVM is the security boundary. Model-generated code (exec tool calls,
-notebook cells, figure scripts) runs inside it under the `microvm` runtime, with
+notebook cells) runs inside it under the `microvm` runtime, with
 only the mounts the mount table grants. Anything the model can make a process do
 is assumed to be hostile to the host, and the VM is what contains it.
 
@@ -29,7 +29,7 @@ a command's inputs (which writes VM-shadowed scratch). That is the single write
 policy. Under `microvm` the VM mount table enforces it, so a path the policy
 refuses is also a path the VM cannot write. Agent tools never write a project path
 with host Python. The backchannel routes and the marked public routes (e.g. close-study) are the
-app-side writers (reports, artifacts, figures, bundles, study closing), acting for the
+app-side writers (reports, charts, artifacts, figures, bundles, study closing), acting for the
 agent with the credential's scope.
 
 ## Agent credential
@@ -46,7 +46,7 @@ carries `SCOPED_CREDENTIAL_ROUTE` (the `x-scoped-credential` marker, value `turn
 turn credential, and only `REPORT_RUN_CREDENTIAL_ROUTE` (value `report_run`) accepts a report-run credential, so each kind is honored only by routes marked for it, and a report-run credential grants nothing but its own push; every other public route that resolves a user refuses it with 403. A route that
 forgot a scope check therefore fails closed. A marked route must resolve the
 project through `require_project`/`resolve_access` (or pass `credential_scope`
-explicitly, as `plots.py` does) so the credential's project is checked against the
+explicitly) so the credential's project is checked against the
 one the request addresses; a marked cross-project list built on
 `visible_projects_clause` would leak.
 
@@ -135,3 +135,5 @@ nothing equivalent.
 | `POST` | `/api/v1/agent/networks/statistics` | - | Agent-only data: batch `n.statistics` off the record with an app-side resample and row cap |
 | `POST` | `/api/v1/agent/networks/figures/compare` | - | Agent-only data: draws a comparison figure over several project networks |
 | `POST` | `/api/v1/agent/networks/{network_path:path}/figures` | - | Agent-only data: draws a network's standard figures off its record |
+| `GET` | `/api/v1/agent/charts/recipes` | `GET /api/v1/charts/recipes` | Shape drift: same recipe list, served under the agent prefix so the credential reaches it |
+| `POST` | `/api/v1/agent/charts` | `POST /api/v1/projects/{project_id}/charts` | Shape drift: project is the turn's, and the response is the directive and lint rather than the row |

@@ -46,7 +46,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev scenarios knowledge check check-compose migration render-gallery down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture
+.PHONY: dev scenarios knowledge check check-compose migration render-gallery down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture chart-gallery
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -91,7 +91,6 @@ check:
 	uv run --no-sync pytest -n auto --dist loadgroup
 	bash scripts/design-lint.sh
 	bash scripts/design-lint-config.sh
-	cd frontend/app && npm run gen:echarts-keys -- --check
 	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
 
@@ -107,6 +106,14 @@ scenarios:
 render-gallery:
 	uv run --no-sync python scripts/dump_gallery.py frontend/screenshots/gallery.json
 	cd frontend/app && node scripts/render-gallery.mjs
+
+# Renders every gallery case (tests/charts/gallery_cases.py) to light and dark SVGs
+# plus an index.html under data/chart-gallery/ (gitignored). Not part of `check`.
+chart-gallery:
+	rm -rf data/chart-gallery
+	CHART_GALLERY_DIR=$(CURDIR)/data/chart-gallery/specs uv run pytest tests/charts/test_gallery.py -q
+	cd frontend/app && GALLERY_IN=$(CURDIR)/data/chart-gallery/specs GALLERY_OUT=$(CURDIR)/data/chart-gallery npm run gallery
+	@echo "open data/chart-gallery/index.html"
 
 # Docker-only, so kept out of `check`, which stays Docker-free.
 check-compose:

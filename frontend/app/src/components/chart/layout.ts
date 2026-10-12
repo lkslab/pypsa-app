@@ -1,7 +1,7 @@
 /**
  * The one collision-free layout pass every chart option runs through inside
  * `EChart`, right before `setOption`, so a chat-rendered figure and a report
- * plot draw from the identical rect math instead of each hand-tuning grid
+ * chart draw from the identical rect math instead of each hand-tuning grid
  * pixels. It reserves fixed bands at the canvas edges for the chrome the
  * frame doesn't own outright: a top band for a scrollable legend, a bottom
  * band for a slider `dataZoom`. The grid's own rect starts at those band

@@ -37,6 +37,7 @@ from agent.artifact_tools import artifact_toolset
 from agent.assumptions_planner import show_assumptions_planned
 from agent.back_channel import BackChannelRefusal, back_channel
 from agent.bundle_tools import bundle_toolset
+from agent.chart_tools import chart_toolset
 from agent.check_tools import check_toolset
 from agent.context import TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps
@@ -100,6 +101,7 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "project": project_toolset,
     "runs": runs_toolset,
     "plot": plot_toolset,
+    "chart": chart_toolset,
     "toy": toy_toolset,
     "figure": figure_toolset.filtered(_own_figures),
     "study": study_toolset,

@@ -50,6 +50,7 @@ EXPECTED_SERVER_ONLY = {
     "knowledge_repo_token",
     "redis_url",
     "plot_cache_ttl",
+    "chart_cache_ttl",
     "ratelimit_enabled",
     "ratelimit_default",
     "ratelimit_login",

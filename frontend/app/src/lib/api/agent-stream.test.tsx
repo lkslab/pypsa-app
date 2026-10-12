@@ -250,6 +250,30 @@ describe("useAgentTurn", () => {
     ])
   })
 
+  it("folds a chart event into a chart part, replacing a repeat of the same chart_id", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const source = MockEventSource.last()
+    const event = {
+      chart_id: "c1",
+      project_id: "p1",
+      title: "Capacity",
+      directive: '::chart{id="c1"}',
+      lint: null,
+    }
+
+    act(() => {
+      source.emitOpen()
+      source.emit("chart", event)
+      source.emit("chart", { ...event, title: "Capacity v2" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([
+      { type: "chart", chart_id: "c1", project_id: "p1", title: "Capacity v2", directive: '::chart{id="c1"}' },
+    ])
+  })
+
   it("replaces a figure part with the same figure_id instead of appending a duplicate chip", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })

@@ -38,6 +38,8 @@ export type DialogRequest =
    * to its own caller's editor.
    */
   | { kind: "insertFigure"; projectId: string; insert: (figureId: string) => void }
+  /** The stored-chart picker; `insert` replaces the block the item was invoked on, bound to the caller's editor. */
+  | { kind: "insertChart"; projectId: string; insert: (chartId: string) => void }
   /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
   | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }
   | { kind: "deleteUser"; id: string; label: string }

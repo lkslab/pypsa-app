@@ -93,6 +93,9 @@ export type PlotKindsResponse = Schemas["PlotKindsResponse"]
 export type PlotParamFieldInfo = Schemas["PlotParamFieldInfo"]
 export type FigureMetaResponse = Schemas["FigureMetaResponse"]
 export type FigureListItemResponse = Schemas["FigureListItemResponse"]
+export type ChartResponse = Schemas["ChartResponse"]
+export type ChartSpec = Schemas["ChartSpec"]
+export type ChartListItem = Schemas["ChartListItem"]
 export type WorkflowStatusResponse = Schemas["WorkflowStatusResponse"]
 export type RatingRequest = Schemas["RatingRequest"]
 export type FeedbackContext = Schemas["FeedbackContext"]
@@ -111,6 +114,7 @@ export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 export type FigurePart = Extract<MessagePart, { type: "figure" }>
 export type PlotPart = Extract<MessagePart, { type: "plot" }>
 export type CustomFigurePart = Extract<MessagePart, { type: "custom-figure" }>
+export type ChartPart = Extract<MessagePart, { type: "chart" }>
 
 export class ApiError extends Error {
   status: number

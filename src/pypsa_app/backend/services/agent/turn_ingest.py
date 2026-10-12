@@ -59,6 +59,7 @@ REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
         "custom-figure",
         ("figure_id", "project_id", "title", "directive"),
     ),
+    "chart": ("chart", ("chart_id", "project_id", "title", "directive")),
     "report-ref": ("report-ref", ("report_id", "name")),
 }
 # Event name -> the key identifying the document it points at. A repeat
@@ -66,6 +67,7 @@ REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
 REF_KEYS = {
     "figure": "figure_id",
     "custom-figure": "figure_id",
+    "chart": "chart_id",
     "report-ref": "report_id",
 }
 

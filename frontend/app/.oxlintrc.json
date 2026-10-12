@@ -157,6 +157,7 @@
         "**/features/assistant/FigureCard.tsx",
         "**/features/assistant/FigureCardView.tsx",
         "**/features/assistant/FigureGalleryPanel.tsx",
+        "**/features/charts/ChartView.tsx",
         "**/features/runs/detail/JobTimeline.tsx",
         "**/components/ComponentValue.tsx"
       ],

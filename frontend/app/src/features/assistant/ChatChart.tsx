@@ -1,21 +1,23 @@
 /**
- * Renders a `plot` or `custom-figure` chat part with the same `PlotChart`/`FigureChart`
- * the report page uses, read-only and full width, sized off its own aspect ratio rather
- * than the report's row-height table. No card, no border, so it reads as part of the chat
- * rather than an attachment. `ChartPill` floats above it in view-only form (no width
- * control, no Parameters/Regenerate, no Delete), hidden until hover, focus or a coarse
- * pointer reveals it, with Copy directive and Add to report as trailing actions.
+ * Renders a `plot`, `custom-figure` or `chart` chat part with the same
+ * `PlotChart`/`FigureChart`/`ChartView` the report page uses, read-only and full width,
+ * sized off its own aspect ratio rather than the report's row-height table. No card, no
+ * border, so it reads as part of the chat rather than an attachment. `ChartPill` floats
+ * above it in view-only form (no width control, no Parameters/Regenerate, no Delete),
+ * hidden until hover, focus or a coarse pointer reveals it, with Copy directive and Add
+ * to report as trailing actions.
  */
 import { useEffect, useRef, useState } from "react"
 import { Check, Copy } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import type { ECharts, EChartsOption } from "@/components/chart"
-import type { CustomFigurePart, PlotPart } from "@/lib/api/client"
+import type { ChartPart, CustomFigurePart, PlotPart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
+import { ChartView } from "@/features/charts"
 import { CHART_PILL_HOVER_REVEAL_CLASSES, ChartPill, FigureChart, PlotChart } from "@/features/reports"
 import { AddToReportButton } from "./AddToReportButton"
 
-export function ChatChart({ part }: { part: PlotPart | CustomFigurePart }) {
+export function ChatChart({ part }: { part: PlotPart | CustomFigurePart | ChartPart }) {
   const [chart, setChart] = useState<ECharts | null>(null)
   const [option, setOption] = useState<EChartsOption | null>(null)
   const [title, setTitle] = useState<string | null>(null)
@@ -40,7 +42,7 @@ export function ChatChart({ part }: { part: PlotPart | CustomFigurePart }) {
         actions={{
           chart,
           option,
-          title: title ?? "chart",
+          title: title ?? (part.type === "chart" ? part.title : null) ?? "chart",
           extra: (
             <>
               <IconButton label={copied ? "Copied" : "Copy directive"} type="button" onClick={copyDirective}>
@@ -72,7 +74,7 @@ export function ChatChart({ part }: { part: PlotPart | CustomFigurePart }) {
             setTitle(data?.frame_defaults?.title ?? null)
           }}
         />
-      ) : (
+      ) : part.type === "custom-figure" ? (
         <FigureChart
           projectId={part.project_id}
           figureId={part.figure_id}
@@ -87,6 +89,17 @@ export function ChatChart({ part }: { part: PlotPart | CustomFigurePart }) {
             setOption(opt)
           }}
         />
+      ) : (
+        <>
+          {part.title && <div className="mb-1 pr-24 text-sm font-semibold text-foreground">{part.title}</div>}
+          <ChartView
+            chartId={part.chart_id}
+            onChart={(c, opt) => {
+              setChart(c)
+              setOption(opt)
+            }}
+          />
+        </>
       )}
     </div>
   )

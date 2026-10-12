@@ -434,6 +434,7 @@ function PartView({
       )
     case "plot":
     case "custom-figure":
+    case "chart":
       return <ChatChart part={part} />
     default:
       return null

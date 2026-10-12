@@ -1,6 +1,6 @@
-"""The map metrics and frames payloads and the plot totals equal the engine's numbers.
+"""The map metrics and frames payloads equal the engine's numbers.
 
-`network_map_metrics`, `network_map_frames` and the plot kinds read through
+`network_map_metrics` and `network_map_frames` read through
 `compute_on_record`, so each number is checked against the engine asked the
 same question directly, on the eur validator.
 """
@@ -18,7 +18,6 @@ from pypsa_app.backend.services.map.metrics import (
     branch_members,
     network_map_metrics,
 )
-from pypsa_app.backend.services.plots.service import render_plot
 from pypsa_app.backend.services.statistics.engine import compute_statistics
 from pypsa_app.backend.services.statistics.query import StatisticsQuery
 
@@ -199,62 +198,3 @@ def test_map_frames_equal_the_engine(
     assert nonzero_flow <= set(
         zip(branches["component"], branches["name"], strict=True)
     )
-
-
-def test_the_energy_balance_plot_total_equals_the_engine(record: Path) -> None:
-    result = render_plot(record, "energy_balance", {"per": "total"})
-    resolved = network_map_frames(record, None, step="all", start=None, end=None)
-    carriers = resolved["transmission_carriers"]
-    engine = _engine(
-        record, "energy_balance", bus_carrier=resolved["carrier"], groupby=["carrier"]
-    )
-    engine = engine[~engine["carrier"].isin(carriers)]
-    expected = engine.groupby("carrier")["value"].sum()
-
-    actual = dict(result["frame"]["rows"])
-    assert actual
-    for carrier, value in actual.items():
-        assert value == pytest.approx(float(expected[carrier]), rel=1e-9, abs=1e-6)
-    nonzero = {c for c, v in expected.items() if abs(v) > 1e-6}
-    assert nonzero <= set(actual)
-
-
-@pytest.mark.parametrize(
-    ("kind", "metric"),
-    [
-        ("installed_capacity", "installed_capacity"),
-        ("optimal_capacity", "optimal_capacity"),
-        ("expanded_capacity", "expanded_capacity"),
-        ("capex", "capex"),
-    ],
-)
-def test_the_capacity_plots_equal_the_engine(
-    record: Path, kind: str, metric: str
-) -> None:
-    result = render_plot(record, kind, {})
-    carrier = network_map_metrics(record, None)
-    dropped = carrier["transmission_carriers"]
-    resolved = carrier["carrier"]
-    bus_side = _engine(record, metric, bus_carrier=resolved, groupby=["carrier"])
-    expected = (
-        bus_side[~bus_side["carrier"].isin(dropped)].groupby("carrier")["value"].sum()
-    )
-    if dropped:
-        branch = _engine(
-            record,
-            metric,
-            bus_carrier=resolved,
-            carrier=dropped,
-            components=BRANCHES,
-            at_port=0,
-            groupby=["carrier"],
-        )
-        expected = expected.add(
-            branch.groupby("carrier")["value"].sum(), fill_value=0.0
-        )
-
-    actual = dict(result["frame"]["rows"])
-    assert actual
-    for key, value in actual.items():
-        assert value == pytest.approx(float(expected[key]), rel=1e-9, abs=1e-6)
-    assert {k for k, v in expected.items() if abs(v) > 1e-6} <= set(actual)

@@ -12,6 +12,7 @@
 import { Node, PasteRule } from "@tiptap/core"
 import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
 import { parseAttrs } from "@/lib/directive-attrs"
+import { CHART_NAME } from "./chart-node"
 import { FIGURE_NAME } from "./figure-node"
 import { PLOT_NAME } from "./plot-node"
 
@@ -19,15 +20,16 @@ export const UNKNOWN_NAME = "unknownDirective"
 
 const LEAF_DIRECTIVE = /^::([A-Za-z][\w-]*)(?:\{([^\n]*)\})?[ \t]*(?:\n|$)/
 
-// A whole pasted line, exactly `::plot{...}` or `::figure{...}` with nothing else in the
-// paragraph, e.g. what a browser puts on the clipboard when a directive line is copied as
-// plain text. Anything else (a raw `::widget{...}` fallback, a directive alongside other
-// text) is left to the default paste path instead of being force-parsed here.
-const PASTE_DIRECTIVE = /^::(plot|figure)\{[^}]*\}$/
+// A whole pasted line, exactly `::plot{...}`, `::figure{...}` or `::chart{...}` with nothing
+// else in the paragraph, e.g. what a browser puts on the clipboard when a directive line is
+// copied as plain text. Anything else (a raw `::widget{...}` fallback, a directive alongside
+// other text) is left to the default paste path instead of being force-parsed here.
+const PASTE_DIRECTIVE = /^::(plot|figure|chart)\{[^}]*\}$/
 
 function leafTypeFor(name: string): string {
   if (name === "plot") return PLOT_NAME
   if (name === "figure") return FIGURE_NAME
+  if (name === "chart") return CHART_NAME
   return UNKNOWN_NAME
 }
 

@@ -106,7 +106,9 @@ function excerptLine(lines: string[]): string | undefined {
 export function ReportCard({ entity: report }: { entity: ReportResponse }) {
   const lines = report.markdown.split("\n").map((line) => line.trim())
   const sections = lines.filter((line) => line.startsWith("## ")).length
-  const figures = lines.filter((line) => line.startsWith("::plot") || line.startsWith("::figure")).length
+  const figures = lines.filter(
+    (line) => line.startsWith("::plot") || line.startsWith("::figure") || line.startsWith("::chart"),
+  ).length
   const excerpt = excerptLine(lines)
 
   return (

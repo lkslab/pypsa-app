@@ -34,6 +34,9 @@ const DiscardEditsConfirm = lazy(() =>
 const InsertFigureDialog = lazy(() =>
   import("@/features/reports/InsertFigureDialog").then((m) => ({ default: m.InsertFigureDialog })),
 )
+const InsertChartDialog = lazy(() =>
+  import("@/features/reports/InsertChartDialog").then((m) => ({ default: m.InsertChartDialog })),
+)
 const OpenLocalDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.OpenLocalDialog })),
 )
@@ -100,6 +103,14 @@ export function AppDialogs() {
       )}
       {open?.kind === "insertFigure" && (
         <InsertFigureDialog
+          projectId={open.projectId}
+          insert={open.insert}
+          open
+          onOpenChange={onOpenChange}
+        />
+      )}
+      {open?.kind === "insertChart" && (
+        <InsertChartDialog
           projectId={open.projectId}
           insert={open.insert}
           open

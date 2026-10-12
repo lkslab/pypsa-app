@@ -524,7 +524,9 @@ is created). App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, the run
 control files runner writes, and project-owned figure bundles under `figures/<id>/` (a
 script's output, or an app-drawn chart with an empty `generate.py` and `regenerable: false`), each
-holding `figure.json`, `generate.py` and `meta.json`). A session's own figures — opaque uploads a
+holding `figure.json`, `generate.py` and `meta.json`). Main's chart recipes coexist on dev: a
+chart can also be a stored recipe row in the DB, drawn live from the networks' records, with no
+bundle directory. A session's own figures — opaque uploads a
 tool call drops into chat, `.png`/`.svg` only — live under its own session dir instead, distinct
 from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
