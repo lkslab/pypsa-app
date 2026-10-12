@@ -21,7 +21,7 @@ from pypsa_app.backend.services.statistics.query import (
     StatisticsQuery,
     StatisticsQueryError,
 )
-from tests.helpers.scale_network import scale_record
+from tests.helpers.scale_network import scale_record_fixture
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -53,8 +53,7 @@ CASES: list[tuple[str, dict[str, Any]]] = [
 
 @pytest.fixture(scope="module")
 def record(request: pytest.FixtureRequest) -> Path:
-    cache = request.config.cache.mkdir("statistics-scale")
-    return scale_record(cache)
+    return scale_record_fixture(request)
 
 
 @pytest.mark.parametrize(
