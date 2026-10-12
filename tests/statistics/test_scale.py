@@ -16,11 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from pypsa_app.backend.services.statistics.engine import METRICS, compute_statistics
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsQuery,
-    StatisticsQueryError,
-)
+from recordstats.engine import METRICS, compute_statistics
+from recordstats.errors import StatisticsQueryError
+from recordstats.query import StatisticsQuery
 from tests.helpers.scale_network import scale_record_fixture
 
 if TYPE_CHECKING:

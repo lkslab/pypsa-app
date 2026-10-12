@@ -355,6 +355,7 @@ The map lens: what is lens-specific and nothing shared.
 
 - `catalog.py`: The map lens' source catalog: the attributes a component type can be drawn by.
 - `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
+- `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
 - `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
 
 ### src/pypsa_app/backend/services/networks
@@ -423,16 +424,6 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 Record-backed statistics shared by the chart recipes and the map lens.
 
-- `aggregate.py`: Time and group aggregation, all in DuckDB.
-- `assets.py`: The asset-port layer: one row per (component, scenario, name, port).
-- `capacity.py`: Installed, optimal and expanded capacity.
-- `costs.py`: The cost metrics: capex, installed and expanded capex, overnight cost, fom, opex.
-- `engine.py`: The statistics engine: one query in, one tidy frame out.
-- `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
-- `groupers.py`: The groupers a statistic can group by, as SQL over the asset-port rows.
-- `market.py`: Market metrics: revenue, market value and bus prices.
-- `operation.py`: Energy and operation metrics: balance, supply, withdrawal, transmission, curtailment and capacity factor.
-- `query.py`: The one query model every statistics consumer passes, and its validation.
 - `service.py`: A statistics query as a JSON-ready table, shared by the route and the agent.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
 - `support.py`: What the map and plots can show of a record, and the refusal for the rest.
@@ -568,8 +559,18 @@ Transport implementations, process execution exposed eagerly, microVM wired lazi
 
 Statistics over stored network records, free of the app, the agent and any web stack.
 
+- `aggregate.py`: Time and group aggregation, all in DuckDB.
+- `assets.py`: The asset-port layer: one row per (component, scenario, name, port).
+- `capacity.py`: Installed, optimal and expanded capacity.
+- `costs.py`: The cost metrics: capex, installed and expanded capex, overnight cost, fom, opex.
+- `engine.py`: The statistics engine: one query in, one tidy frame out.
 - `errors.py`: The exceptions `recordstats` raises, plain exceptions with no HTTP status.
+- `groupers.py`: The groupers a statistic can group by, as SQL over the asset-port rows.
+- `market.py`: Market metrics: revenue, market value and bus prices.
+- `operation.py`: Energy and operation metrics: balance, supply, withdrawal, transmission, curtailment and capacity factor.
+- `query.py`: The one query model every statistics consumer passes, and its validation.
 - `record.py`: Opening a stored network record for lazy reads.
+- `time.py`: The step and window machinery the statistics engine buckets time with.
 - `views.py`: The SQL views over an opened record, for every consumer that writes SQL.
 - `vocabulary.py`: The statistics vocabulary the agent tool, chart recipes and engine share.
 

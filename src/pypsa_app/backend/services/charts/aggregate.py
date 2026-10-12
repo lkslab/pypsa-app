@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from pypsa_app.backend.services.charts.spec import ChartRenderError
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from pypsa_app.backend.services.statistics.service import (
     MAX_ROWS,
     StatisticsResultTooLargeError,
 )
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
 from recordstats.vocabulary import StatisticsFilters
 
 if TYPE_CHECKING:

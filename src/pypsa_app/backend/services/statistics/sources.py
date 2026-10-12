@@ -23,15 +23,14 @@ import pandas as pd
 import pypsa
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.time import (
     MapFrameSteps,
-    Window,
     bucketed_axis,
     steps_metadata,
 )
 from pypsa_app.backend.utils.serializers import clean_float
 from recordstats.errors import ComponentNotFoundError
+from recordstats.time import Window, step_expr, window_conditions
 
 if TYPE_CHECKING:
     from recordstats.views import RecordSQL
@@ -336,13 +335,13 @@ def covered_grouped(
     """
     cte, params = _member_rows_cte(rows, connection=resolved.connection)
     bus_join = " AND o.bus = m.bus" if resolved.connection else ""
-    step_expr = time.step_expr("o.snapshot", window)
-    where, window_params = time.window_conditions("o.snapshot", window)
+    bucket = step_expr("o.snapshot", window)
+    where, window_params = window_conditions("o.snapshot", window)
     params.update(window_params)
     null_guard = "o.snapshot IS NOT NULL AND o.value IS NOT NULL"
     condition = f"{where} AND {null_guard}" if where else f"WHERE {null_guard}"
     query = (
-        f"{cte} SELECT {step_expr} AS step_start, o.name AS name, "  # noqa: S608
+        f"{cte} SELECT {bucket} AS step_start, o.name AS name, "  # noqa: S608
         "SUM(o.value * w.generators) AS weighted_sum, SUM(w.generators) AS weight "
         f"FROM {view} o JOIN members m ON o.name = m.name{bus_join} "
         f"JOIN {sql.snapshot_weightings} w ON o.snapshot = w.snapshot "

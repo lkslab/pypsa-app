@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from recordstats.query import StatisticsQuery
 from tests.statistics.cases import CASES, FOCUSED_CASES
 from tests.statistics.fixtures import SMALL_FIXTURES, multi_period_cost_network
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
     import pandas as pd
 
-    from pypsa_app.backend.services.statistics.query import StatisticsFrame
+    from recordstats.query import StatisticsFrame
     from tests.statistics.fixtures import Fixture
 
 
@@ -514,7 +514,7 @@ def _periods_summed(
     """The engine's per-period prices, added up as pypsa adds them."""
 
     def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
-        from pypsa_app.backend.services.statistics.query import StatisticsFrame
+        from recordstats.query import StatisticsFrame
         from tests.statistics.oracle import parity_failure, pypsa_statistics
 
         n = fixture.members[0].network
@@ -622,7 +622,7 @@ def _scenario_prices(n: Any, query: dict[str, Any], weighting: str) -> pd.DataFr
 
 def _price_scenarios(slug: str, fixture: str, query: dict[str, Any]) -> Divergence:
     def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
-        from pypsa_app.backend.services.statistics.query import StatisticsFrame
+        from recordstats.query import StatisticsFrame
         from tests.statistics.oracle import parity_failure, pypsa_statistics
 
         n = fixture.members[0].network
@@ -671,7 +671,7 @@ def _price_scenarios(slug: str, fixture: str, query: dict[str, Any]) -> Divergen
 
 def _price_load_weighting(fixture: str) -> Divergence:
     def documented(frame: StatisticsFrame, fixture: Fixture) -> None:
-        from pypsa_app.backend.services.statistics.query import StatisticsFrame
+        from recordstats.query import StatisticsFrame
         from tests.statistics.oracle import parity_failure
 
         # Each scenario's buses weighed by their own withdrawal.

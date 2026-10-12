@@ -9,15 +9,12 @@ import numpy as np
 import pytest
 
 from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.services.statistics.aggregate import (
+from recordstats.aggregate import (
     group_ports,
     weight_time,
 )
-from pypsa_app.backend.services.statistics.assets import Computation, prepare
-from pypsa_app.backend.services.statistics.query import (
-    SnapshotWindow,
-    StatisticsQuery,
-)
+from recordstats.assets import Computation, prepare
+from recordstats.query import SnapshotWindow, StatisticsQuery
 from recordstats.views import record_sql
 from tests.helpers.networks import dispatch_network, solved, with_weightings
 

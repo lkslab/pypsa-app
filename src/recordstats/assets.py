@@ -27,16 +27,13 @@ from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
-from pypsa_app.backend.services.statistics.groupers import GROUPERS
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsQuery,
-    StatisticsQueryError,
-)
-from recordstats.errors import RecordReadError
+from recordstats.errors import RecordReadError, StatisticsQueryError
+from recordstats.groupers import GROUPERS
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from recordstats.query import StatisticsQuery
     from recordstats.views import RecordSQL
 
 __all__ = [

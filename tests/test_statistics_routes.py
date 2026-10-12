@@ -14,8 +14,8 @@ from pypsa_app.backend.api.routes.statistics import router as statistics_router
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.services.statistics import service as statistics_service
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
 from tests.helpers.networks import add_record_network, dispatch_network, solved
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
 

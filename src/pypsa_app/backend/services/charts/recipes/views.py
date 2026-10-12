@@ -9,7 +9,7 @@ from pypsa_app.backend.services.charts.compilers.duration import duration
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.recipes.statistics import compute_encoded
 from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
-from pypsa_app.backend.services.statistics.query import STATIC_METRICS
+from recordstats.query import STATIC_METRICS
 from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
 
 if TYPE_CHECKING:

@@ -9,10 +9,7 @@ import pandas as pd
 from pypsa_app.backend.services.charts.spec import ChartRenderError, Encoding
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.services.statistics.query import (
-        StatisticsFrame,
-        StatisticsQuery,
-    )
+    from recordstats.query import StatisticsFrame, StatisticsQuery
 
 __all__ = ["MAX_SERIES", "Encoding", "assign_encoding"]
 

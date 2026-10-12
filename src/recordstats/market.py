@@ -28,14 +28,14 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from pypsa_app.backend.services.statistics import operation
-from pypsa_app.backend.services.statistics.aggregate import (
+from recordstats import operation
+from recordstats.aggregate import (
     bucketed_weightings,
     dimension_columns,
     empty_values,
     group_sql,
 )
-from pypsa_app.backend.services.statistics.assets import (
+from recordstats.assets import (
     STAT_PORTS_ANY,
     Computation,
     component_ports,
@@ -43,11 +43,7 @@ from pypsa_app.backend.services.statistics.assets import (
     prepare,
     same_key,
 )
-from pypsa_app.backend.services.statistics.query import (
-    COMPONENTS,
-    StatisticsFilters,
-    StatisticsQuery,
-)
+from recordstats.query import COMPONENTS, StatisticsFilters, StatisticsQuery
 
 if TYPE_CHECKING:
     import pandas as pd

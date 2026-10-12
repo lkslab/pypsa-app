@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
 from tests.statistics.cases import CASES
 from tests.statistics.divergences import _ISSUES, DIVERGENCES, Divergence, registered
 from tests.statistics.oracle import parity_failure, pypsa_statistics

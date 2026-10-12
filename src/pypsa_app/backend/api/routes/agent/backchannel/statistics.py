@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends
 from pypsa_app.backend.api.backchannel_deps import TurnContext, get_turn_context
 from pypsa_app.backend.schemas.statistics import AgentStatisticsResponse
 from pypsa_app.backend.services.networks.store import require_network
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from pypsa_app.backend.services.statistics.service import statistics_table
+from recordstats.query import StatisticsQuery
 
 router = APIRouter()
 

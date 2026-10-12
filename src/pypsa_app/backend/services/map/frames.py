@@ -37,12 +37,11 @@ from pypsa_app.backend.services.statistics.support import (
 from pypsa_app.backend.services.statistics.time import (
     MapFrameSteps,
     MapHorizon,
-    Step,
-    Window,
     bucketed_axis,
     steps_metadata,
 )
 from pypsa_app.backend.utils.serializers import clean_float
+from recordstats.time import Step, Window
 from recordstats.views import record_sql
 
 if TYPE_CHECKING:

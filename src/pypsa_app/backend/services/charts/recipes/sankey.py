@@ -16,7 +16,7 @@ from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
 from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
-from pypsa_app.backend.services.statistics.query import COMPONENTS
+from recordstats.query import COMPONENTS
 from recordstats.views import record_sql
 from recordstats.vocabulary import (
     SnapshotWindow,  # noqa: TC001 pydantic resolves the annotation

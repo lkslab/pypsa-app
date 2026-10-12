@@ -22,14 +22,14 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Literal, cast
 
-from pypsa_app.backend.services.statistics import capacity
-from pypsa_app.backend.services.statistics.aggregate import (
+from recordstats import capacity
+from recordstats.aggregate import (
     dimension_columns,
     empty_values,
     group_sql,
     weight_time_ports,
 )
-from pypsa_app.backend.services.statistics.assets import (
+from recordstats.assets import (
     BRANCH_COMPONENTS,
     ONE_PORT_COMPONENTS,
     check_bus_columns,
@@ -40,14 +40,14 @@ from pypsa_app.backend.services.statistics.assets import (
     same_key,
     transmission_branches,
 )
-from pypsa_app.backend.services.statistics.query import StatisticsQueryError
+from recordstats.errors import StatisticsQueryError
 
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.services.statistics.aggregate import TimeMode, Weighting
-    from pypsa_app.backend.services.statistics.assets import Computation
-    from pypsa_app.backend.services.statistics.query import StatisticsQuery
+    from recordstats.aggregate import TimeMode, Weighting
+    from recordstats.assets import Computation
+    from recordstats.query import StatisticsQuery
     from recordstats.views import RecordSQL
 
 __all__ = [

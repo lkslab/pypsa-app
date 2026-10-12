@@ -17,8 +17,8 @@ from pypsa_app.backend.services.map.metrics import (
     branch_members,
     network_map_metrics,
 )
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
 from recordstats.views import record_sql
 
 if TYPE_CHECKING:

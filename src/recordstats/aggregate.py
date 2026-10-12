@@ -21,17 +21,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from pypsa_app.backend.services.statistics.assets import lit, same_key
-from pypsa_app.backend.services.statistics.groupers import GROUPERS
-from pypsa_app.backend.services.statistics.query import StatisticsQueryError
-from pypsa_app.backend.services.statistics.time import Window, step_expr, to_naive_utc
+from recordstats.assets import lit, same_key
+from recordstats.errors import StatisticsQueryError
+from recordstats.groupers import GROUPERS
+from recordstats.time import Window, step_expr, to_naive_utc
 
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.services.statistics.assets import Computation
-    from pypsa_app.backend.services.statistics.query import SnapshotWindow
-    from pypsa_app.backend.services.statistics.time import Step
+    from recordstats.assets import Computation
+    from recordstats.query import SnapshotWindow
+    from recordstats.time import Step
 
 __all__ = [
     "bucketed_weightings",

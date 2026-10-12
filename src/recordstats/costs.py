@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from pypsa_app.backend.services.statistics.aggregate import (
+from recordstats.aggregate import (
     dimension_columns,
     empty_values,
     first_buckets,
@@ -36,7 +36,7 @@ from pypsa_app.backend.services.statistics.aggregate import (
     weight_time_ports,
     window_is_set,
 )
-from pypsa_app.backend.services.statistics.assets import (
+from recordstats.assets import (
     component_ports,
     in_scenario,
     lit,
@@ -44,22 +44,19 @@ from pypsa_app.backend.services.statistics.assets import (
     same_key,
     scenario_scope,
 )
-from pypsa_app.backend.services.statistics.capacity import (
+from recordstats.capacity import (
     NOMINAL_ATTRS,
     capacity_components,
     scenario_input,
 )
-from pypsa_app.backend.services.statistics.query import (
-    CostType,
-    StatisticsQueryError,
-)
+from recordstats.errors import StatisticsQueryError
 
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.services.statistics.aggregate import TimeMode, Weighting
-    from pypsa_app.backend.services.statistics.assets import Computation
-    from pypsa_app.backend.services.statistics.query import StatisticsQuery
+    from recordstats.aggregate import TimeMode, Weighting
+    from recordstats.assets import Computation
+    from recordstats.query import CostType, StatisticsQuery
     from recordstats.views import RecordSQL
 
 __all__ = [

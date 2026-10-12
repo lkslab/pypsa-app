@@ -12,17 +12,17 @@ import math
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
+from uuid import UUID  # noqa: TC003 - pydantic resolves it at runtime
 
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.statistics.engine import compute_statistics
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
-
-    from pypsa_app.backend.services.statistics.query import StatisticsQuery
 
 Cell = str | float | int | None
 
@@ -40,6 +40,13 @@ class StatisticsResultTooLargeError(DomainError):
             f"the result has {rows} rows, above the {max_rows} limit; "
             "group or filter it further"
         )
+
+
+class StatisticsRequest(StatisticsQuery):
+    """`StatisticsQuery` as the HTTP surfaces take it: `networks` are record
+    paths inside the workdir of `project_id`."""
+
+    project_id: UUID
 
 
 @dataclass(frozen=True)

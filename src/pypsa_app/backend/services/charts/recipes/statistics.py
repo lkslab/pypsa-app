@@ -13,15 +13,12 @@ from pypsa_app.backend.services.charts.spec import (
     ChartSpec,
     Encoding,
 )
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsFrame,
-    StatisticsQuery,
-)
 from pypsa_app.backend.services.statistics.service import (
     MAX_ROWS,
     StatisticsResultTooLargeError,
 )
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsFrame, StatisticsQuery
 from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
 
 if TYPE_CHECKING:

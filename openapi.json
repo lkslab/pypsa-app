@@ -3981,7 +3981,7 @@
     "type": "object"
    },
    "MapGeoResponse": {
-    "description": "The map lens' payload for one bus carrier.\n\nSee `services.statistics.geo.network_map`.",
+    "description": "The map lens' payload for one bus carrier.\n\nSee `services.map.geo.network_map`.",
     "properties": {
      "carrier": {
       "anyOf": [

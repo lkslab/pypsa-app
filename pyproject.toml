@@ -44,7 +44,7 @@ dependencies = [
     # but does not declare pyarrow; only pypsa happens to pull it in today.
     "pyarrow>=21,<26",
     # Already installed transitively via pypsa, declared directly since
-    # services/statistics/geo.py imports it to parse branch WKT geometry.
+    # services/map/geo.py imports it to parse branch WKT geometry.
     "shapely>=2.1,<3",
     # Already installed transitively via pypsa, declared directly since
     # services/charts/compilers/graph.py imports it (its kamada_kawai_layout

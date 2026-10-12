@@ -40,8 +40,6 @@ from pypsa_app.backend.services.statistics.sources import (
 )
 from pypsa_app.backend.services.statistics.support import RESULT_OUTPUTS
 from pypsa_app.backend.services.statistics.time import (
-    Step,
-    Window,
     axis,
     bucketed_axis,
     effective_step,
@@ -50,6 +48,7 @@ from pypsa_app.backend.services.statistics.time import (
     steps_metadata,
 )
 from pypsa_app.backend.utils.serializers import clean_float
+from recordstats.time import Step, Window
 from recordstats.views import record_sql
 
 if TYPE_CHECKING:

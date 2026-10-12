@@ -13,13 +13,9 @@ from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
-from pypsa_app.backend.services.statistics import capacity, costs, market, operation
-from pypsa_app.backend.services.statistics.assets import Computation, prepare
-from pypsa_app.backend.services.statistics.query import (
-    COMPONENTS,
-    StatisticsFrame,
-    StatisticsQuery,
-)
+from recordstats import capacity, costs, market, operation
+from recordstats.assets import Computation, prepare
+from recordstats.query import COMPONENTS, StatisticsFrame, StatisticsQuery
 from recordstats.views import record_sql
 
 if TYPE_CHECKING:

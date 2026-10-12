@@ -13,8 +13,8 @@ import pytest
 
 from pypsa_app.backend.services.charts import cache as chart_cache
 from pypsa_app.backend.services.charts.render import render_cached
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
 from tests.benchmarks.chart_cases import BENCH_CASES, BenchCase
 from tests.helpers.bench import check_budget, measure
 

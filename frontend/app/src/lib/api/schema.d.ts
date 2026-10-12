@@ -3899,7 +3899,7 @@ export interface components {
          * MapGeoResponse
          * @description The map lens' payload for one bus carrier.
          *
-         *     See `services.statistics.geo.network_map`.
+         *     See `services.map.geo.network_map`.
          */
         MapGeoResponse: {
             /** Carrier */

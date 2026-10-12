@@ -6,14 +6,9 @@ from typing import Any
 
 import pytest
 
-from pypsa_app.backend.services.statistics.groupers import known_groupers
-from pypsa_app.backend.services.statistics.query import (
-    COMPONENTS,
-    STATIC_METRICS,
-    StatisticsQuery,
-    StatisticsQueryError,
-    parse_query,
-)
+from recordstats.errors import StatisticsQueryError
+from recordstats.groupers import known_groupers
+from recordstats.query import COMPONENTS, STATIC_METRICS, StatisticsQuery, parse_query
 from recordstats.vocabulary import StatisticsParams
 
 NET = "00000000-0000-0000-0000-000000000001"

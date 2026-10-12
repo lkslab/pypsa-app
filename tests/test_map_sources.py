@@ -34,8 +34,8 @@ from pypsa_app.backend.services.statistics.sources import (
     time_varying_values,
     weight_crumb_threshold,
 )
-from pypsa_app.backend.services.statistics.time import Window
 from recordstats.errors import ComponentNotFoundError
+from recordstats.time import Window
 from recordstats.views import RecordSQL, record_sql
 from tests.helpers.networks import (
     RecordedNetwork,
