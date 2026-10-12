@@ -39,8 +39,8 @@ optimistic for k distinct networks.
 
 Run everything serially with `make bench`, which runs each module in its own
 `uv run pytest -m benchmark <module> -v` process: the scale export peaks at
-about 9 GB RSS, and on top of what the render modules leave behind it outgrows
-a 16 GB host. Never add `-n`: parallel workers skew the timings. A full run takes 70 to 90 minutes, almost all of it export at scale.
+10 GB RSS or more and outgrows a 16 GB host even in a process of its own, so
+the `Statistics scale` CI job runs on a 32 GB runner. Never add `-n`: parallel workers skew the timings. A full run takes 70 to 90 minutes, almost all of it export at scale.
 The per-case table prints at the end of each module's run, and every run merges
 its cases into `.pytest_cache/d/benchmarks/results.json`, replacing the
 entries it re-measured; `make bench` clears the file first. The `Statistics scale` CI job runs the suite and uploads that file.

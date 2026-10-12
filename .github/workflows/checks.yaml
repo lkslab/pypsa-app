@@ -235,8 +235,9 @@ jobs:
 
   statistics-scale:
     name: Statistics scale
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    # Writing the record peaks at ~5.3 GB RSS, more than the 2-vCPU runner holds.
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    # Building the scale network for the export benchmark outgrows the 16 GB
+    # 4-vCPU runner (OOM-killed on the first build), so this job takes 32 GB.
     # Worst case is every budget spent: sum of budget x (warmup + repeats) is ~243 min,
     # plus ~15 min record write and ~10 min scale suite.
     timeout-minutes: 270
@@ -269,7 +270,7 @@ jobs:
       run: uv run --no-sync pytest -m scale tests/statistics/test_scale.py -v --durations=0
 
     # Serial on purpose, parallel workers would skew the timings. One process
-    # per module, since the scale export alone peaks at ~9 GB RSS.
+    # per module, so the scale export starts from a clean heap.
     - name: Run benchmarks
       run: |
         rc=0
