@@ -1,22 +1,18 @@
 """run_cells: the IPython cell driver seamed through LocalExecutor and a
 real python3 (three-cell fixture: print, matplotlib figure, ZeroDivisionError),
-plus the POST /cells/run route's NDJSON stream and disabled-runtime refusal."""
+and the executor staging a run's inputs."""
 
 import asyncio
 import hashlib
-import json
 import os
 import sys
-from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-import agent.main as agent_main
 from runner.percall.cell_run import _TRUNCATED_DETAIL, CellSpec, run_cells
-from runner.percall.executor import ExecResult, LocalExecutor, VmBusyError
+from runner.percall.executor import ExecResult, LocalExecutor
 from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
 from tests.helpers.waiting import wait_for
 
@@ -490,118 +486,6 @@ async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None
         return None
 
     wait_for(_dead, timeout=10, message="child still alive after cancel")
-
-
-def _cells_run_body() -> dict[str, Any]:
-    return {
-        "user_id": "u1",
-        "cells": [{"index": 0, "hash": _hash(PRINT_CODE), "code": PRINT_CODE}],
-        "exec": {
-            "python": sys.executable,
-            "timeout": 30,
-            "output_cap": 8 * 1024 * 1024,
-            "default_repo_url": "http://repo",
-            "dryrun_timeout": 300,
-            "report_run_timeout": 30,
-        },
-        "project": {
-            "project_id": "11111111-1111-1111-1111-111111111111",
-            "workdir": "/nonexistent",
-        },
-    }
-
-
-def test_cells_run_streams_ndjson(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "unsafe-process")
-    body = _cells_run_body()
-    body["project"]["workdir"] = str(tmp_path)
-
-    with TestClient(agent_main.create_app()) as client:
-        response = client.post("/cells/run", json=body)
-
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("application/x-ndjson")
-    events = [json.loads(line) for line in response.text.splitlines() if line]
-    assert [e["event"] for e in events] == ["started", "cell", "end"]
-    assert events[0] == {"event": "started", "index": 0, "hash": _hash(PRINT_CODE)}
-    assert events[1]["ok"] is True
-    assert events[-1] == {"event": "end", "outcome": "done", "detail": None}
-
-
-def test_cells_run_returns_503_when_runtime_disabled(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
-    with TestClient(agent_main.create_app()) as client:
-        response = client.post("/cells/run", json=_cells_run_body())
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Code execution is disabled on this instance"
-
-
-def test_cells_run_maps_executor_error_to_503(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "unsafe-process")
-
-    async def failing_run_cells(*args: Any, **kwargs: Any) -> Any:
-        raise VmBusyError("no VM slot available, try again shortly")
-        yield  # pragma: no cover, unreachable: makes this an async generator
-
-    monkeypatch.setattr(agent_main, "run_cells", failing_run_cells)
-
-    with TestClient(agent_main.create_app()) as client:
-        response = client.post("/cells/run", json=_cells_run_body())
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "no VM slot available, try again shortly"
-
-
-# ---------------------------------------------------------------------------
-# `_prime`: the priming advance raced against a client disconnect. The real
-# disconnect race needs an ASGI connection actually dropped mid-request,
-# which the synchronous `TestClient` has no seam for; `test_cells_run_streams_
-# ndjson` above already pins the non-disconnect path end to end through the
-# route, so this exercises `_prime` itself directly for both branches of the
-# race.
-# ---------------------------------------------------------------------------
-
-
-class _FakeRequest:
-    def __init__(self, *, disconnected: bool) -> None:
-        self._disconnected = disconnected
-
-    async def is_disconnected(self) -> bool:
-        return self._disconnected
-
-
-async def test_prime_returns_first_line_when_client_still_connected() -> None:
-    async def lines() -> AsyncGenerator[str]:
-        yield "line-0"
-
-    result = await agent_main._prime(lines(), _FakeRequest(disconnected=False))  # type: ignore[arg-type]
-
-    assert result == "line-0"
-
-
-async def test_prime_cancels_and_closes_the_generator_on_disconnect() -> None:
-    closed = False
-    never = asyncio.Event()
-
-    async def lines() -> AsyncGenerator[str]:
-        nonlocal closed
-        try:
-            await never.wait()
-            yield "unreachable"  # pragma: no cover, never advances past the wait
-        finally:
-            closed = True
-
-    result = await agent_main._prime(lines(), _FakeRequest(disconnected=True))  # type: ignore[arg-type]
-
-    assert result is None
-    assert closed is True
 
 
 class _StageRecordingExecutor:

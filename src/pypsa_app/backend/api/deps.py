@@ -32,7 +32,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turn_log import TurnLog
-from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 
@@ -56,12 +55,6 @@ def get_turn_log(request: Request) -> TurnLog:
     """The turn log, set on ``app.state`` by ``create_app``."""
     log: TurnLog = request.app.state.turn_log
     return log
-
-
-def get_report_run_registry(request: Request) -> ReportRunRegistry:
-    """The process-wide report-run registry, set on ``app.state`` by ``create_app``."""
-    registry: ReportRunRegistry = request.app.state.report_runs
-    return registry
 
 
 def get_current_user_optional(
@@ -97,8 +90,30 @@ def require_turn_credential(
     A cookie or auth-disabled caller carries none and is refused too.
     """
     credential: ScopedCredential | None = getattr(request.state, "credential", None)
-    if credential is None or credential.turn_id != message_id:
+    if (
+        credential is None
+        or credential.kind != "turn"
+        or credential.job_id != message_id
+    ):
         raise HTTPException(403, "This route needs the credential of its own turn")
+    return credential
+
+
+def require_report_run_credential(
+    request: Request,
+    run_id: UUID,
+    _user: Annotated[User | None, Depends(get_current_user_optional)],
+) -> ScopedCredential:
+    """403 unless the caller holds a report-run credential minted for this run."""
+    credential: ScopedCredential | None = getattr(request.state, "credential", None)
+    if (
+        credential is None
+        or credential.kind != "report_run"
+        or credential.job_id != run_id
+    ):
+        raise HTTPException(
+            403, "This route needs the credential of its own report run"
+        )
     return credential
 
 
@@ -108,7 +123,8 @@ def _refuse_unmarked_route(request: Request) -> None:
         return
     route = request.scope.get("route")
     extra = getattr(route, "openapi_extra", None) or {}
-    if not extra.get("x-scoped-credential"):
+    credential: ScopedCredential = request.state.credential
+    if extra.get("x-scoped-credential") != credential.kind:
         raise HTTPException(
             403,
             "This credential is scoped to one project and cannot call this route",
@@ -600,7 +616,6 @@ __all__ = [
     "get_backend_registry",
     "get_current_user_optional",
     "get_db",
-    "get_report_run_registry",
     "get_unscoped_user_optional",
     "get_user",
     "load_networks",

@@ -13,7 +13,6 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import MessageStatus
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from tests.helpers.fake_agent import FakeAgent, Pause, delta
 from tests.helpers.turn_api import (
@@ -51,7 +50,6 @@ def replicas(app_factory, monkeypatch: pytest.MonkeyPatch) -> tuple[FastAPI, Fas
     b.include_router(agent_router, prefix=AGENT_PREFIX)
     # The same state the factory gives A; only the turn log is shared.
     b.state.backend_registry = BackendRegistry()
-    b.state.report_runs = ReportRunRegistry()
     b.state.turn_log = a.state.turn_log
     with new_session() as db:
         user = admin_user(db)

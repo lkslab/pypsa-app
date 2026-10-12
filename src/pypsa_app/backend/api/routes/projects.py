@@ -23,7 +23,6 @@ from pypsa_app.backend.api.deps import (
     get_active_user,
     get_backend_registry,
     get_db,
-    get_report_run_registry,
     require_project,
 )
 from pypsa_app.backend.api.utils.streaming import (
@@ -78,7 +77,6 @@ from pypsa_app.backend.services.projects.workflow import (
     project_tag,
     workflow_status,
 )
-from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import clone_workflow_flow, queue_task
@@ -163,7 +161,6 @@ async def delete_project(
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.OWNER))],
     db: Annotated[Session, Depends(get_db)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
-    report_run_registry: Annotated[ReportRunRegistry, Depends(get_report_run_registry)],
 ) -> MessageResponse:
     """Delete a project and everything in it.
 
@@ -172,7 +169,7 @@ async def delete_project(
     """
     project = auth.model
     registered = project.path is not None
-    await delete_project_cascade(project, db, registry, report_run_registry)
+    await delete_project_cascade(project, db, registry)
     return MessageResponse(
         message="Project unregistered" if registered else "Project deleted"
     )

@@ -39,11 +39,11 @@ It grants:
 
 - one user: the session's user, with that user's project role;
 - one project: the session's project, and no other;
-- one turn: it lives `agent_turn_timeout + 60` seconds.
+- one job of one kind: a `turn` credential lives `agent_turn_timeout + 60` seconds; a `report_run` credential (one report cell run) lives `report_run_job_timeout + 60` seconds.
 
 Public routes do not honor it by default. Only a route whose `openapi_extra`
-carries `SCOPED_CREDENTIAL_ROUTE` (the `x-scoped-credential` marker) accepts a
-credential; every other public route that resolves a user refuses it with 403. A route that
+carries `SCOPED_CREDENTIAL_ROUTE` (the `x-scoped-credential` marker, value `turn`) accepts a
+turn credential, and only `REPORT_RUN_CREDENTIAL_ROUTE` (value `report_run`) accepts a report-run credential, so each kind is honored only by routes marked for it, and a report-run credential grants nothing but its own push; every other public route that resolves a user refuses it with 403. A route that
 forgot a scope check therefore fails closed. A marked route must resolve the
 project through `require_project`/`resolve_access` (or pass `credential_scope`
 explicitly) so the credential's project is checked against the
@@ -70,6 +70,18 @@ unchanged. It accepts only the credential minted for the turn in its path
 auth-disabled caller all get 403. It writes only that turn's message row and that
 turn's log; the agent holds no Redis or database credential. A push to a settled row
 is dropped and answered with `cancel`, so a stale agent stops.
+
+## Report run push
+
+A report cell run is a detached agent job that pushes numbered cell events to
+`POST /api/v1/reports/{report_id}/runs/{run_id}/push`. The route is public and marked
+`REPORT_RUN_CREDENTIAL_ROUTE`, not a backchannel module, so the inventory table is
+unchanged. It accepts only the credential of the run in its path
+(`require_report_run_credential`): a credential for another run, a turn credential, a
+cookie and an auth-disabled caller all get 403. It writes only that run's row and its
+report's sidecar; the agent holds no database credential. A push to a settled row is
+dropped and acked with `cancel`, so a stopped or superseded job stops on its next ack,
+and a deleted row answers 410.
 
 ## Convergence rule
 

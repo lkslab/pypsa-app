@@ -202,7 +202,7 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         app={
             "base_url": resolve_app_url(),
             "turn_token": mint_scoped_credential(
-                spec.user_id, session.project_id, spec.message_id
+                spec.user_id, session.project_id, spec.message_id, kind="turn"
             ),
         },
         exec=exec_payload(),

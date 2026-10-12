@@ -46,16 +46,15 @@ class PushSink(Protocol):
 
 
 class HttpPushSink:
-    """Pushes batches to the api's turn push route with the scoped turn token."""
+    """Pushes batches to a job's push URL with its scoped token."""
 
     def __init__(
         self,
-        base_url: str,
+        url: str,
         token: str,
-        message_id: str,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        self._url = f"{base_url.rstrip('/')}/api/v1/agent/turns/{message_id}/push"
+        self._url = url
         self._client = httpx.AsyncClient(
             transport=transport,
             timeout=PUSH_TIMEOUT,

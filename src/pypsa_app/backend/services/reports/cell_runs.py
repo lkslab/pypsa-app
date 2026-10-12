@@ -1,29 +1,21 @@
-"""Report cell runs: the fence extractor, the per-process run registry, and the
-sidecar (`workdir.report_outputs_path`) a run's progress and outcome live in.
-
-A run drives `execution.stream_cell_run` over a document-prefix of a report's
-python cells, rewriting the sidecar as each cell reports in. The task itself
-is DB-free: `start_run` snapshots every DB-derived value (the cells, the
-project's networks, the exec config) before scheduling it, so cancelling or
-superseding a run never needs a session. `ReportRunRegistry` keeps one
-task per subject, with an extra
-`_marks` map so a cancelled run's own except clause knows which terminal state
-(`stopped`/`superseded`) to write.
-"""
+"""Report cell runs: the fence extractor, the run rows, and the sidecar."""
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import copy
 import hashlib
 import logging
 import re
-from typing import TYPE_CHECKING, Any
+import uuid
+from datetime import UTC, timedelta
+from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import select, update
-from sqlalchemy.orm import joinedload
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 
+from agent_contract.schemas import CellRunJob
+from pypsa_app.backend.auth.credentials import mint_scoped_credential
+from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import (
@@ -33,42 +25,33 @@ from pypsa_app.backend.kernel.workdir import (
     read_report_outputs,
     write_report_outputs,
 )
-from pypsa_app.backend.liveness import current_instance_id, owner_gone
-from pypsa_app.backend.models import Project, Report, utcnow
+from pypsa_app.backend.models import Project, Report, ReportCellRun, ReportRunStatus
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
 from pypsa_app.backend.services import execution
 from pypsa_app.backend.services.agent.turn_spec import (
     exec_payload,
     live_run_id,
     project_networks_payload,
+    resolve_app_url,
 )
 from pypsa_app.backend.services.execution import ExecutionHostError
+from pypsa_app.backend.settings import settings
 from runner.percall.cell_run import CellRunRequest, CellSpec
 from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
 
 if TYPE_CHECKING:
-    import uuid
-
+    from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-# A run whose owning instance stopped heartbeating, settled by the reaper.
-_ORPHANED_REASON = "The app instance running this report went away"
+# A running row with a heartbeat older than this lost its agent job.
+REPORT_RUN_STALE_AFTER = timedelta(seconds=30)
+# Added to `report_run_job_timeout`: past it a run times out despite its heartbeat.
+REPORT_RUN_BACKSTOP_SLACK = timedelta(seconds=120)
 
-# The outer guard past the executor's own tight bound (`report_run_timeout`),
-# giving the driver process room to notice its own timeout and report it
-# before this task's guard would otherwise fire first.
-_OUTER_TIMEOUT_SLACK = 30
-
-# How long `_consume`'s `finally` waits, once, for a per-cell write already
-# in flight when the run ends -- long enough for a normal disk write, short
-# enough that a stuck disk can't hang a cancel indefinitely.
-_PENDING_WRITE_TIMEOUT = 5
-
-# `runner.percall.cell_run.Outcome`'s values; anything else in an `end` event
-# maps to "error" rather than landing raw in a Literal-typed sidecar field.
-_TERMINAL_OUTCOMES = frozenset({"done", "error", "timeout"})
+_TIMEOUT_REASON = "The run exceeded its time limit"
+_STALE_REASON = "The execution host stopped reporting this run"
 
 
 class ReportExecDisabledError(DomainError):
@@ -99,16 +82,21 @@ class ReportRunRangeError(DomainError):
 
 
 class ReportGoneError(DomainError):
-    """`start_run` re-checked under the report's own lock and found the row
-    gone -- a concurrent delete (a single report, or a project/user cascade)
-    finished while this call was queued behind it. Refusing here is what
-    keeps a queued start from resurrecting a deleted report's sidecar and
-    `.pypsa-app/` dir."""
+    """`start_run` found the report gone, so it cannot resurrect its sidecar."""
 
     status_code = 404
 
     def __init__(self) -> None:
         super().__init__("Report not found")
+
+
+class ReportRunConflictError(DomainError):
+    """The one-running-row index refused the insert: another start won."""
+
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__("Another run just started on this report")
 
 
 # ── fence extraction ─────────────────────────────────────────────────────────
@@ -236,300 +224,134 @@ def _carry_over(
     return [entry for entry in matched if entry is not None]
 
 
-def load_outputs(project: Project, report_id: uuid.UUID) -> ReportOutputs:
-    """A report's current sidecar, or the empty shape when no run ever started."""
-    data = read_report_outputs(project, report_id)
-    if data is None:
-        return ReportOutputs(run=None, cells=[])
-    return ReportOutputs.model_validate(data)
+def _run_of(row: ReportCellRun) -> ReportRun:
+    return ReportRun(
+        state=row.status.value,
+        started=row.created_at,
+        finished=row.finished_at,
+        total=row.total,
+        index=row.cell_index,
+        reason=row.reason,
+        current=row.current,
+    )
 
 
-# ── the registry ─────────────────────────────────────────────────────────────
-class ReportRunRegistry:
-    """The live report-run tasks for one API process.
-
-    A process-wide singleton lives on ``app.state.report_runs``, reached from
-    routes through ``api/deps.get_report_run_registry``.
-
-    ``lock`` serialises start/stop/clear/delete per report: two concurrent
-    starts (a double-click, two editors) would otherwise both observe the
-    same live task, both supersede it, and both schedule a replacement --
-    `schedule` just overwrites ``_tasks[report_id]``, so the loser's task
-    would run on unreferenced and unstoppable. Locks are created on demand and
-    never evicted: a report is run at most a handful of times per process
-    life, so the dict stays small, and removing a lock while another waiter
-    might still be queued on it would let a fresh caller create a second,
-    unsynchronized lock for the same report.
-    """
-
-    def __init__(self) -> None:
-        self._tasks: dict[uuid.UUID, asyncio.Task[None]] = {}
-        self._marks: dict[uuid.UUID, str] = {}
-        self._locks: dict[uuid.UUID, asyncio.Lock] = {}
-
-    def is_active(self, report_id: uuid.UUID) -> bool:
-        task = self._tasks.get(report_id)
-        return task is not None and not task.done()
-
-    def lock(self, report_id: uuid.UUID) -> asyncio.Lock:
-        """The lock guarding `report_id`'s cancel-then-mutate sequence.
-
-        Every caller that cancels a live run and then changes what the
-        registry tracks (superseding it, clearing its sidecar, deleting the
-        report) must hold this for the whole sequence, not just the cancel.
-        """
-        existing = self._locks.get(report_id)
-        if existing is None:
-            existing = self._locks[report_id] = asyncio.Lock()
-        return existing
-
-    def schedule(self, report_id: uuid.UUID, coro: Any) -> None:
-        """Spawn `coro` as the live task for `report_id`. Caller must hold
-        `self.lock(report_id)`."""
-        self._tasks[report_id] = asyncio.get_running_loop().create_task(coro)
-
-    async def cancel(self, report_id: uuid.UUID, *, mark: str) -> bool:
-        """Cancel `report_id`'s live task, tagged `mark` for its own except
-        clause to read back. Returns whether a live task actually existed.
-
-        Idempotent: a no-op, returning False, when nothing is running. Caller
-        must hold `self.lock(report_id)`.
-        """
-        task = self._tasks.get(report_id)
-        if task is None or task.done():
-            return False
-        self._marks[report_id] = mark
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-        self._tasks.pop(report_id, None)
-        self._marks.pop(report_id, None)
-        return True
-
-
-def _apply_event(sidecar: dict[str, Any], event: dict[str, Any]) -> bool:
-    """Fold one `execution.stream_cell_run` event into `sidecar` in place.
-
-    Returns whether the sidecar actually changed and should be persisted
-    right away: a "started" or "cell" event with an in-range index, never an
-    "end" one (the run's `finally` writes the settled state once the stream
-    closes).
-    """
-    kind = event.get("event")
-    if kind == "started":
-        index = event["index"]
-        if not (0 <= index < sidecar["run"]["total"]):
-            return False
-        sidecar["run"]["current"] = index
-        return True
-    if kind == "cell":
-        index = event["index"]
-        total = sidecar["run"]["total"]
-        if not (0 <= index < total):
-            return False
-        sidecar["cells"][index] = {
-            "hash": event["hash"],
-            "outputs": event.get("outputs", []),
-        }
-        sidecar["run"]["index"] = index + 1
-        return True
-    if kind == "end":
-        outcome = event.get("outcome")
-        sidecar["run"]["state"] = outcome if outcome in _TERMINAL_OUTCOMES else "error"
-        sidecar["run"]["reason"] = event.get("detail")
-    return False
-
-
-def release_report_run_owner(report_id: uuid.UUID, owner: uuid.UUID) -> None:
-    """Clear the report's run owner, only while it still names `owner`."""
-    with new_session() as db:
-        db.execute(
-            update(Report)
-            .where(Report.id == report_id, Report.run_owner_instance_id == owner)
-            .values(run_owner_instance_id=None, updated_at=Report.updated_at)
-            .execution_options(synchronize_session=False)
+def load_outputs(db: Session, report: Report) -> ReportOutputs:
+    """The newest run's row plus the sidecar's cells, `run` None when no row exists."""
+    row = db.scalars(
+        select(ReportCellRun)
+        .where(ReportCellRun.report_id == report.id)
+        .order_by(
+            (ReportCellRun.status == ReportRunStatus.RUNNING).desc(),
+            ReportCellRun.created_at.desc(),
         )
-        db.commit()
+        .limit(1)
+    ).first()
+    data = read_report_outputs(report.project, report.id)
+    cells = [ReportCellEntry.model_validate(c) for c in (data or {}).get("cells") or []]
+    return ReportOutputs(run=_run_of(row) if row is not None else None, cells=cells)
 
 
-async def _release_owner(report_id: uuid.UUID, owner: uuid.UUID) -> None:
-    """`release_report_run_owner` off-loop, a failure only logs for the reaper."""
-    try:
-        await asyncio.to_thread(release_report_run_owner, report_id, owner)
-    except Exception:
-        logger.warning(
-            "Could not release a report run's owner",
-            extra={"report_id": str(report_id)},
-            exc_info=True,
+def _guarded_stop(db: Session, report_id: uuid.UUID) -> None:
+    db.execute(
+        update(ReportCellRun)
+        .where(
+            ReportCellRun.report_id == report_id,
+            ReportCellRun.status == ReportRunStatus.RUNNING,
         )
+        .values(status=ReportRunStatus.STOPPED, finished_at=db_now())
+    )
 
 
-# ── the run task ─────────────────────────────────────────────────────────────
-async def _consume(
-    report_id: uuid.UUID,
-    project: Project,
-    registry: ReportRunRegistry,
-    request: CellRunRequest,
-    sidecar: dict[str, Any],
-    outer_timeout: float,
-    owner: uuid.UUID,
-) -> None:
-    """Drive one run to completion, rewriting the sidecar as it goes.
+def fence_report(db: Session, report_id: uuid.UUID) -> bool:
+    """Take the report row's write lock, False when the report is gone.
 
-    DB-free apart from releasing the report's run owner in `finally`:
-    `request`/`sidecar` already carry everything `start_run` derived
-    from the database. Cancelling this task (`registry.cancel`) closes
-    `execution.stream_cell_run`'s stream at whatever await it is suspended on, which
-    tears down the child process or microVM through the transport's own path.
-
-    The per-cell write below is the bulk one (a full `json.dump` of every
-    cell's outputs, per event) and runs off-loop through `asyncio.to_thread`,
-    tracked via `write_fut` so a cancellation landing mid-write doesn't lose
-    it: `_write_async` awaits the future shielded, so cancelling the *await*
-    (what `asyncio.CancelledError`/`TimeoutError` do here) leaves the thread
-    itself running rather than orphaning it. It dumps a `copy.deepcopy` of
-    `sidecar` rather than the live dict, since the except/finally paths below
-    mutate `sidecar` right after such a cancellation, and a bare reference
-    would let the thread's `json.dump` either read a half-mutated dict or hit
-    `RuntimeError: dictionary changed size during iteration`. `finally` still
-    waits, once, for that in-flight write before its own settle write, so the
-    settle write is provably the last one to land on disk.
+    Every writer of a report's run rows takes this first, so their lock order
+    (report, then run rows) is one and the same. `updated_at` is pinned: it is
+    the editor's save token, not run state.
     """
-    write_fut: asyncio.Future[None] | None = None
-
-    def _write() -> None:
-        write_report_outputs(project, report_id, sidecar)
-
-    async def _write_async() -> None:
-        nonlocal write_fut
-        write_fut = asyncio.ensure_future(
-            asyncio.to_thread(
-                write_report_outputs, project, report_id, copy.deepcopy(sidecar)
-            )
-        )
-        await asyncio.shield(write_fut)
-
-    try:
-        async with asyncio.timeout(outer_timeout):
-            async for event in execution.stream_cell_run(request):
-                if _apply_event(sidecar, event):
-                    await _write_async()
-        # The stream closed without an `end` event (a clean but silent end):
-        # leaving "running" forever would 500 every later `GET /outputs`.
-        if sidecar["run"]["state"] == "running":
-            sidecar["run"]["state"] = "error"
-            sidecar["run"]["reason"] = "The run ended without reporting an outcome"
-    except TimeoutError:
-        sidecar["run"]["state"] = "timeout"
-        sidecar["run"]["reason"] = "The run exceeded its time limit"
-    except asyncio.CancelledError:
-        sidecar["run"]["state"] = registry._marks.get(report_id, "stopped")  # noqa: SLF001 same-module registry internals
-        raise
-    except ExecutionHostError as e:
-        sidecar["run"]["state"] = "error"
-        sidecar["run"]["reason"] = e.detail
-    except Exception:
-        logger.exception("Report run failed", extra={"report_id": str(report_id)})
-        sidecar["run"]["state"] = "error"
-        sidecar["run"]["reason"] = "The run failed unexpectedly"
-    finally:
-        # A write thread cancelled out from under `_write_async`'s shielded
-        # await is still running here: wait for it, bounded, so its stale
-        # snapshot can't land on disk after the settle write below and
-        # resurrect "running". `wait_for`'s own timeout is shielded off the
-        # future too -- a slow disk just leaves the thread running detached,
-        # it never re-cancels it.
-        if write_fut is not None and not write_fut.done():
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(
-                    asyncio.shield(write_fut), timeout=_PENDING_WRITE_TIMEOUT
-                )
-        sidecar["run"]["finished"] = utcnow().isoformat()
-        try:
-            _write()
-        except OSError:
-            logger.warning(
-                "Could not write a report run's final sidecar",
-                extra={"report_id": str(report_id)},
-                exc_info=True,
-            )
-        finally:
-            # Before the registry pop: a superseding `start_run` awaits this
-            # task, so its own owner stamp must land after this release.
-            await _release_owner(report_id, owner)
-            # Only pop an entry that is still ours: a task cancelled by
-            # something other than `registry.cancel` (should not happen, but
-            # cheap to guard) must never remove a run that has since
-            # superseded it.
-            if registry._tasks.get(report_id) is asyncio.current_task():  # noqa: SLF001 same-module registry internals
-                registry._tasks.pop(report_id, None)  # noqa: SLF001 same-module registry internals
-            registry._marks.pop(report_id, None)  # noqa: SLF001 same-module registry internals
+    return bool(
+        cast(
+            "CursorResult[Any]",
+            db.execute(
+                update(Report)
+                .where(Report.id == report_id)
+                .values(updated_at=Report.updated_at)
+            ),
+        ).rowcount
+    )
 
 
 # ── entry points ─────────────────────────────────────────────────────────────
-async def start_run(
-    db: Session,
-    report: Report,
-    project: Project,
-    registry: ReportRunRegistry,
+def _begin_run(
+    report_id: uuid.UUID,
+    run_id: uuid.UUID,
     upto: int | None,
-    *,
-    user_id: str,
-) -> ReportRun:
-    """Start a fresh run over `report`'s document, up to and including cell
-    `upto` (every cell when `upto` is None).
+    user_id: uuid.UUID,
+    payload_exec: dict[str, Any],
+) -> tuple[CellRunRequest, ReportRun]:
+    """The start transaction: fence the report, supersede, insert, seed the sidecar.
 
-    Supersedes any run already live on this report. Every DB-derived value
-    the background task needs is resolved here, before it is scheduled, so
-    the task itself never touches the database.
+    The guarded write on the report row is the fence, so starts on one report serialise.
     """
-    payload_exec = exec_payload()
-    if payload_exec is None:
-        raise ReportExecDisabledError
-
-    # The whole sequence -- existence recheck, cancel, cell extraction,
-    # carry-over, sidecar write, schedule -- is one atomic unit under the
-    # report's own lock. Without it, two concurrent starts could both
-    # supersede the same live task and then both schedule a replacement, the
-    # second silently orphaning the first. And without the recheck, a start
-    # queued behind a report/project delete that already holds this lock
-    # would wake up once the delete releases it and schedule a run for a
-    # report whose row and files are already gone, recreating the sidecar
-    # (and, for a provisioned project, `.pypsa-app/` itself) behind the
-    # delete's back -- see `services.projects.project.delete_project_cascade`
-    # and `services.reports.report.delete_report`, which hold this same lock for
-    # their whole delete for exactly this reason.
-    async with registry.lock(report.id):
-        # `populate_existing=True` forces a real SELECT: a plain `db.get`
-        # would return this session's identity-mapped instance -- still
-        # present -- without ever re-querying, so a delete committed by
-        # another session's cascade would go unnoticed here.
-        if db.get(Report, report.id, populate_existing=True) is None:
+    with new_session() as db:
+        report = db.get(Report, report_id) if fence_report(db, report_id) else None
+        if report is None:
+            db.rollback()
             raise ReportGoneError
+        project = report.project
 
-        await registry.cancel(report.id, mark="superseded")
-
-        cells = extract_cells(read_report_file(project, report.id))
+        cells = extract_cells(read_report_file(project, report_id))
         if not cells:
             raise ReportNoCellsError
         if upto is not None and not (0 <= upto < len(cells)):
             raise ReportRunRangeError(upto, len(cells))
-
         total = (upto + 1) if upto is not None else len(cells)
 
-        previous = read_report_outputs(project, report.id)
-        cell_entries = _carry_over(previous, cells)
-
-        run = ReportRun(
-            state="running",
-            started=utcnow(),
-            finished=None,
+        db.execute(
+            delete(ReportCellRun).where(
+                ReportCellRun.report_id == report_id,
+                ReportCellRun.status != ReportRunStatus.RUNNING,
+            )
+        )
+        db.execute(
+            update(ReportCellRun)
+            .where(
+                ReportCellRun.report_id == report_id,
+                ReportCellRun.status == ReportRunStatus.RUNNING,
+            )
+            .values(status=ReportRunStatus.SUPERSEDED, finished_at=db_now())
+        )
+        row = ReportCellRun(
+            id=run_id,
+            report_id=report_id,
+            status=ReportRunStatus.RUNNING,
             total=total,
-            index=0,
-            reason=None,
+            heartbeat_at=db_now(),
+            # The db clock, like the reaper's comparisons and the hand-over order.
+            created_at=db_now(),
+        )
+        db.add(row)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            raise ReportRunConflictError from None
+        db.refresh(row)
+
+        # The full document's length: the push route drops writes past it.
+        entries = _carry_over(read_report_outputs(project, report_id), cells)
+        write_report_outputs(
+            project,
+            report_id,
+            {
+                "cells": [
+                    ReportCellEntry.model_validate(e).model_dump() for e in entries
+                ]
+            },
         )
         request = CellRunRequest(
-            user_id=user_id,
+            user_id=str(user_id),
             cells=[CellSpec.model_validate(c) for c in cells[:total]],
             exec=ExecConfig.model_validate(payload_exec),
             project=ExecProject(
@@ -542,129 +364,143 @@ async def start_run(
                 live_run_id=live_run_id(db, project.id),
             ),
         )
-        sidecar: dict[str, Any] = {
-            "run": run.model_dump(mode="json"),
-            "cells": [
-                ReportCellEntry.model_validate(e).model_dump() for e in cell_entries
-            ],
-        }
-        owner = current_instance_id()
-        # Stamp (and commit) the owner before the sidecar write, so a `running`
-        # sidecar is never left behind a NULL owner no reaper selects. Accepted
-        # edge: if the sidecar write fails right after this commit, a previous
-        # stale owner's `running` sidecar sits behind this live owner until this
-        # instance goes stale; the next successful run self-heals it.
+        run = _run_of(row)
+        db.commit()
+    return request, run
+
+
+def _settle_handover_failure(run_id: uuid.UUID, detail: str) -> ReportRun | None:
+    """Error the row if it is still running, and return it as it now stands."""
+    with new_session() as db:
         db.execute(
-            update(Report)
-            .where(Report.id == report.id)
-            .values(
-                run_owner_instance_id=owner,
-                # Pinned: `updated_at` is the editor's save token, not run state.
-                updated_at=Report.updated_at,
+            update(ReportCellRun)
+            .where(
+                ReportCellRun.id == run_id,
+                ReportCellRun.status == ReportRunStatus.RUNNING,
             )
-            .execution_options(synchronize_session=False)
+            .values(
+                status=ReportRunStatus.ERROR, reason=detail[:500], finished_at=db_now()
+            )
         )
         db.commit()
-        write_report_outputs(project, report.id, sidecar)
+        row = db.get(ReportCellRun, run_id)
+        return _run_of(row) if row is not None else None
 
-        outer_timeout = payload_exec["report_run_timeout"] + _OUTER_TIMEOUT_SLACK
-        registry.schedule(
-            report.id,
-            _consume(
-                report.id, project, registry, request, sidecar, outer_timeout, owner
-            ),
+
+async def start_run(
+    report_id: uuid.UUID,
+    project: Project,
+    upto: int | None,
+    *,
+    user_id: uuid.UUID,
+) -> ReportRun:
+    """Start a fresh run up to cell `upto` (all when None), superseding any running one.
+
+    An agent that cannot take the job leaves the row `error`, still returned.
+    """
+    payload_exec = exec_payload()
+    if payload_exec is None:
+        raise ReportExecDisabledError
+    run_id = uuid.uuid4()
+    push_url = f"{resolve_app_url()}/api/v1/reports/{report_id}/runs/{run_id}/push"
+    token = mint_scoped_credential(user_id, project.id, run_id, kind="report_run")
+
+    async def begin_and_hand_over() -> ReportRun:
+        request, run = await asyncio.to_thread(
+            _begin_run, report_id, run_id, upto, user_id, payload_exec
         )
-    return run
+        job = CellRunJob(
+            run_id=str(run_id),
+            report_id=str(report_id),
+            push_url=push_url,
+            token=token,
+            timeout=settings.report_run_job_timeout,
+            ordered_at=run.started.replace(tzinfo=UTC).timestamp(),
+            run=request,
+        )
+        try:
+            await execution.start_cell_run(job)
+        except ExecutionHostError as e:
+            settled = await asyncio.to_thread(
+                _settle_handover_failure, run_id, e.detail
+            )
+            return settled or run
+        return run
+
+    # One shielded task covers the commit, the hand-over and the error settle,
+    # so a cancelled request can neither leave a RUNNING row no job received
+    # nor orphan the task's exception.
+    task = asyncio.create_task(begin_and_hand_over())
+    task.add_done_callback(lambda t: t.cancelled() or t.exception())
+    return await asyncio.shield(task)
 
 
-async def stop_run(
-    report: Report, project: Project, registry: ReportRunRegistry
-) -> ReportOutputs:
-    """Cancel `report`'s live run, if any. A no-op (200, current sidecar)
-    when nothing is running."""
-    async with registry.lock(report.id):
-        await registry.cancel(report.id, mark="stopped")
-    return load_outputs(project, report.id)
+def stop_run(db: Session, report: Report) -> ReportOutputs:
+    """Stop `report`'s running run, a no-op when nothing is running."""
+    _guarded_stop(db, report.id)
+    db.commit()
+    return load_outputs(db, report)
 
 
-async def clear_outputs(
-    report: Report, project: Project, registry: ReportRunRegistry
-) -> None:
-    """Cancel any live run, then delete the sidecar."""
-    async with registry.lock(report.id):
-        await registry.cancel(report.id, mark="stopped")
-        delete_report_outputs(project, report.id)
+def clear_outputs(db: Session, report: Report) -> None:
+    """Stop any running run, delete every run row, then delete the sidecar."""
+    project = report.project
+    report_id = report.id
+    fence_report(db, report_id)
+    _guarded_stop(db, report_id)
+    db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
+    db.commit()
+    delete_report_outputs(project, report_id)
 
 
 def reap_stale_report_runs(db: Session) -> int:
-    """Settle the runs of reports whose owning instance is gone.
+    """Settle running rows whose job is gone and return the count, the caller commits.
 
-    A sidecar still `running` becomes `error`, then the owner column is cleared
-    guarded on the stale id. An unwritable sidecar logs and keeps the column for
-    the next pass. Sidecar writes carry no fence, so a blipped owner's later write
-    may land. Caller commits. Returns the count reaped.
+    Past the backstop a row is `timeout`, otherwise a stale heartbeat makes it `error`.
     """
-    reports = (
-        db.scalars(
-            select(Report)
-            .options(joinedload(Report.project))
-            .where(
-                Report.run_owner_instance_id.is_not(None),
-                owner_gone(Report.run_owner_instance_id),
-            )
-        )
-        .unique()
-        .all()
-    )
-    reaped = 0
-    for report in reports:
-        stale = report.run_owner_instance_id
-        # Lock the row and re-check the owner before touching the sidecar, so a
-        # live instance's start_run cannot have its fresh sidecar overwritten.
-        locked = db.scalar(
-            select(Report.id)
-            .where(Report.id == report.id, Report.run_owner_instance_id == stale)
-            .with_for_update()
-        )
-        if locked is None:
-            continue
-        try:
-            data = read_report_outputs(report.project, report.id)
-            run = data.get("run") if data is not None else None
-            if (
-                data is not None
-                and isinstance(run, dict)
-                and run.get("state") == "running"
-            ):
-                run["state"] = "error"
-                run["reason"] = _ORPHANED_REASON
-                run["finished"] = utcnow().isoformat()
-                write_report_outputs(report.project, report.id, data)
-        except OSError:
-            logger.warning(
-                "Could not settle a stale report run's sidecar",
-                extra={"report_id": str(report.id)},
-                exc_info=True,
-            )
-            continue
+    backstop = timedelta(seconds=settings.report_run_job_timeout)
+    backstop += REPORT_RUN_BACKSTOP_SLACK
+    running = ReportCellRun.status == ReportRunStatus.RUNNING
+    timed_out = cast(
+        "CursorResult[Any]",
         db.execute(
-            update(Report)
-            .where(Report.id == report.id, Report.run_owner_instance_id == stale)
-            .values(run_owner_instance_id=None, updated_at=Report.updated_at)
-            .execution_options(synchronize_session=False)
-        )
-        reaped += 1
-    return reaped
+            update(ReportCellRun)
+            .where(running, ReportCellRun.created_at < db_now(-backstop))
+            .values(
+                status=ReportRunStatus.TIMEOUT,
+                reason=_TIMEOUT_REASON,
+                finished_at=db_now(),
+            )
+        ),
+    ).rowcount
+    stale = cast(
+        "CursorResult[Any]",
+        db.execute(
+            update(ReportCellRun)
+            .where(
+                running, ReportCellRun.heartbeat_at < db_now(-REPORT_RUN_STALE_AFTER)
+            )
+            .values(
+                status=ReportRunStatus.ERROR,
+                reason=_STALE_REASON,
+                finished_at=db_now(),
+            )
+        ),
+    ).rowcount
+    return timed_out + stale
 
 
 __all__ = [
+    "REPORT_RUN_BACKSTOP_SLACK",
+    "REPORT_RUN_STALE_AFTER",
     "ReportExecDisabledError",
     "ReportGoneError",
     "ReportNoCellsError",
+    "ReportRunConflictError",
     "ReportRunRangeError",
-    "ReportRunRegistry",
     "clear_outputs",
     "extract_cells",
+    "fence_report",
     "load_outputs",
     "reap_stale_report_runs",
     "start_run",
