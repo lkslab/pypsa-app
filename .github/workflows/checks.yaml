@@ -268,9 +268,15 @@ jobs:
     - name: Run scale-marked statistics tests
       run: uv run --no-sync pytest -m scale tests/statistics/test_scale.py -v --durations=0
 
-    # Serial on purpose, parallel workers would skew the timings.
+    # Serial on purpose, parallel workers would skew the timings. One process
+    # per module, since the scale export alone peaks at ~9 GB RSS.
     - name: Run benchmarks
-      run: uv run --no-sync pytest -m benchmark tests/benchmarks -v
+      run: |
+        rc=0
+        for m in tests/benchmarks/test_*.py; do
+          uv run --no-sync pytest -m benchmark "$m" -v || rc=1
+        done
+        exit $rc
 
     - name: Upload benchmark results
       if: always()

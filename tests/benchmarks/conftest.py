@@ -58,7 +58,7 @@ def pytest_terminal_summary(
 
 
 def pytest_sessionfinish(session: pytest.Session) -> None:
-    """Write the session's timings under `.pytest_cache/d/benchmarks/results.json`."""
+    """Merge the session's timings into `.pytest_cache/d/benchmarks/results.json`."""
     cache = session.config.cache
     if cache is None or not bench.TIMINGS:
         return

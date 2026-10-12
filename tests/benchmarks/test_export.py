@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 from typing import TYPE_CHECKING
 
 import pytest
@@ -26,7 +27,11 @@ def test_export_nc(record_case: tuple[str, Path]) -> None:
         written.append(export_netcdf(path))
 
     try:
-        timing = measure(f"export.nc.{scale}", export, repeat=REPEATS[scale])
+        # A built network is a reference cycle: collect the last one before the
+        # next build, or two ~9 GB scale networks are alive at once.
+        timing = measure(
+            f"export.nc.{scale}", export, setup=gc.collect, repeat=REPEATS[scale]
+        )
     finally:
         for file in written:
             file.unlink(missing_ok=True)

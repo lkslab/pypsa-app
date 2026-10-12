@@ -98,10 +98,22 @@ def check_budget(timing: Timing) -> None:
 
 
 def write_results(path: Path) -> None:
-    """Write the session's timings and the environment they ran in as JSON."""
+    """Merge the session's timings into `path`, with the environment they ran in.
+
+    `make bench` runs each module in its own session, so a case this session
+    measured replaces its earlier entry and every other entry is kept.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
+    measured = {t.case for t in TIMINGS}
+    kept = []
+    if path.exists():
+        kept = [
+            t
+            for t in json.loads(path.read_text())["timings"]
+            if t["case"] not in measured
+        ]
     payload = {
-        "timings": [asdict(t) for t in TIMINGS],
+        "timings": kept + [asdict(t) for t in TIMINGS],
         "platform": platform.platform(),
         "cpu_count": os.cpu_count(),
         "pypsa": version("pypsa"),

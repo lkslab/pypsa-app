@@ -89,3 +89,20 @@ def test_results_file_holds_every_case(tmp_path: Path) -> None:
     data = json.loads(out.read_text())
     assert [t["case"] for t in data["timings"]] == ["t.a", "t.b"]
     assert {"platform", "cpu_count", "pypsa", "datarecord"} <= data.keys()
+
+
+def test_results_file_merges_earlier_sessions(tmp_path: Path) -> None:
+    out = tmp_path / "results.json"
+    check_budget(_timing("t.a", 0.1))
+    check_budget(_timing("t.b", 0.2))
+    bench.write_results(out)
+    bench.TIMINGS.clear()
+    check_budget(_timing("t.b", 0.3))
+    check_budget(_timing("t.c", 0.4))
+    bench.write_results(out)
+    data = json.loads(out.read_text())
+    assert [(t["case"], t["p95"]) for t in data["timings"]] == [
+        ("t.a", 0.1),
+        ("t.b", 0.3),
+        ("t.c", 0.4),
+    ]
