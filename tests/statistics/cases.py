@@ -270,13 +270,10 @@ def build_cases() -> list[Case]:
                 variants[f"groupby_time-{mode}"] = _fixed(groupby_time=mode)
         for slug, extra in profile.extras.items():
             variants[slug] = _fixed(**extra)
-        # The engine refuses `bus` for prices (per-bus already), which
-        # `groupby-bus` covers on both sides; pypsa takes `["bus", "carrier"]`.
-        pairs = {
-            s: b
-            for s, b in _pair_cases().items()
-            if s not in variants and not (metric == "prices" and "bus" in s.split("-"))
-        }
+        # prices x ["bus", "carrier"] is refused by the engine at construction
+        # and by pypsa ("Grouping prices by 'bus' is not supported"): the
+        # harness counts that as refusal parity.
+        pairs = {s: b for s, b in _pair_cases().items() if s not in variants}
         for fixture in SMALL_FIXTURES:
             cases.extend(Case(metric, fixture, s, b) for s, b in variants.items())
             if fixture in PAIR_FIXTURES:

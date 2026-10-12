@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from recordstats.engine import METRICS
 from recordstats.groupers import GROUPERS
-from tests.statistics.cases import CASES, PROFILES
-from tests.statistics.divergences import DIVERGENCES, _stand_in
+from tests.statistics.cases import CASES, PAIR_FIXTURES, PROFILES
+from tests.statistics.divergences import DIVERGENCES, stand_in
 from tests.statistics.fixtures import ALL_FIXTURES, SMALL_FIXTURES
+
+# (metric, fixture, grouper) pairs deliberately left out, each with its reason.
+EXCLUDED_PAIRS: dict[tuple[str, str, str], str] = {}
 
 
 def _groupers_of(query: dict) -> list[str]:
@@ -37,7 +40,7 @@ def test_every_metric_grouper_pair_runs_on_every_small_fixture() -> None:
             covered.add((metric, fixture, groupby[0]))
 
     for case in CASES:
-        note(case.metric, case.fixture, case.query(_stand_in(case.fixture)))
+        note(case.metric, case.fixture, case.query(stand_in(case.fixture)))
     for metric, fixture, query in stand_ins:
         note(metric, fixture, query)
 
@@ -57,3 +60,28 @@ def test_divergences_name_things_that_exist() -> None:
         assert d.fixture in ALL_FIXTURES, d.slug
         unknown = set(_groupers_of(d.query)) - set(GROUPERS)
         assert not unknown, f"{d.slug} names unknown groupers {unknown}"
+
+
+def test_every_metric_pair_runs_on_the_pair_fixtures() -> None:
+    """`[g, "carrier"]` for every non-carrier grouper, per pair fixture.
+
+    A registered divergence stands in; `EXCLUDED_PAIRS` names any other gap.
+    """
+    covered: set[tuple[str, str, str]] = set()
+    entries = [(c.metric, c.fixture, c.query(stand_in(c.fixture))) for c in CASES]
+    entries += [(d.metric, d.fixture, d.query) for d in DIVERGENCES]
+    for metric, fixture, query in entries:
+        groupby = query.get("groupby")
+        if isinstance(groupby, list) and len(groupby) == 2 and groupby[1] == "carrier":
+            covered.add((metric, fixture, groupby[0]))
+
+    missing = [
+        (metric, fixture, grouper)
+        for metric in METRICS
+        for fixture in PAIR_FIXTURES
+        for grouper in GROUPERS
+        if grouper != "carrier"
+        and (metric, fixture, grouper) not in covered
+        and (metric, fixture, grouper) not in EXCLUDED_PAIRS
+    ]
+    assert not missing, f"(metric, fixture, grouper) pair uncovered: {missing}"

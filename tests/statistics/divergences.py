@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
 from tests.statistics.cases import CASES, FOCUSED_CASES
 from tests.statistics.fixtures import SMALL_FIXTURES, multi_period_cost_network
@@ -386,8 +387,8 @@ _BUS_CARRIERS = {
 _SERIES_ONLY_AGREES: dict[str, frozenset[str]] = {
     "ac_dc_meshed": frozenset({"carrier-exact", "carrier-regex"}),
     "comparison": frozenset({"carrier-exact", "carrier-regex"}),
-    "model_energy": frozenset({"groupby-country"}),
-    "multi_period": frozenset({"groupby-country"}),
+    "model_energy": frozenset({"groupby-country", "groupby-country-carrier"}),
+    "multi_period": frozenset({"groupby-country", "groupby-country-carrier"}),
     "scigrid_de": frozenset({"carrier-exact", "carrier-regex", "groupby-country"}),
     "storage_hvdc": frozenset({"carrier-exact", "carrier-regex", "groupby-country"}),
     "stochastic_network": frozenset(
@@ -408,7 +409,16 @@ _GENERATOR_CARRIER = {"model_energy": "load shedding", "multi_period": "ccgt"}
 _ENERGY_METRICS = ("energy_balance", "supply", "withdrawal")
 
 
-def _stand_in(fixture: str) -> Any:
+def engine_refuses(metric: str, query: dict[str, Any]) -> bool:
+    """Whether the engine refuses this query at construction (pypsa agrees)."""
+    try:
+        StatisticsQuery(metric=metric, networks=["n"], **query)
+    except StatisticsQueryError:
+        return True
+    return False
+
+
+def stand_in(fixture: str) -> Any:
     """What a case builder reads off a fixture: its bus and generator carriers."""
     import pandas as pd
 
@@ -431,7 +441,7 @@ def _curtailment_divergences() -> list[Divergence]:
             continue
         found.append(
             _curtailment_series_only(
-                case.fixture, case.slug, case.query(_stand_in(case.fixture))
+                case.fixture, case.slug, case.query(stand_in(case.fixture))
             )
         )
     return found
@@ -441,7 +451,7 @@ def _regex_divergences() -> list[Divergence]:
     found = []
     for case in CASES:
         if case.metric in _ENERGY_METRICS and case.slug == "bus_carrier-regex":
-            query = case.query(_stand_in(case.fixture))
+            query = case.query(stand_in(case.fixture))
             found.append(
                 _bus_carrier_regex(
                     case.metric, case.fixture, query["filters"]["bus_carrier"]
@@ -701,9 +711,10 @@ def _price_divergences() -> list[Divergence]:
     for case in CASES:
         if case.metric != "prices":
             continue
-        query = case.query(_stand_in(case.fixture))
-        refused = "country" in (query.get("groupby") or []) and (
-            case.fixture not in _COUNTRY_FIXTURES
+        query = case.query(stand_in(case.fixture))
+        refused = engine_refuses("prices", query) or (
+            "country" in (query.get("groupby") or [])
+            and case.fixture not in _COUNTRY_FIXTURES
         )
         aggregated = query.get("groupby_time") != "none"
         if refused or not aggregated:

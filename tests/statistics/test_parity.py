@@ -23,7 +23,19 @@ def test_parity(case: Case, stats_fixtures: FixtureStore) -> None:
     options = case.query(fixture)
     if registered(case.metric, case.fixture, options) is not None:
         pytest.skip("registered divergence, held by test_divergences")
-    query = StatisticsQuery(metric=case.metric, networks=fixture.networks, **options)
+    try:
+        query = StatisticsQuery(
+            metric=case.metric, networks=fixture.networks, **options
+        )
+    except StatisticsQueryError:
+        # Refused at construction: pypsa must refuse the same request. The
+        # unvalidated query only carries the options over to pypsa's kwargs.
+        raw = StatisticsQuery.model_construct(
+            metric=case.metric, networks=fixture.networks, **options
+        )
+        with pytest.raises(Exception):  # noqa: PT011 - any pypsa refusal agrees
+            pypsa_statistics(raw, fixture)
+        return
     try:
         expected = pypsa_statistics(query, fixture)
     except Exception:  # noqa: BLE001 - pypsa raising is the expectation, below
