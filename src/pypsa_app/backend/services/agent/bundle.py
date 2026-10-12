@@ -26,12 +26,16 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.layout import escape_pattern
 from pypsa_app.backend.kernel.workdir import (
     SESSION_RUNS_DIR,
+    ScannedSource,
     WorkflowNotReadyError,
     bundle_run_dir,
     bundle_run_reldir,
     has_workflow,
     next_bundle_run_index,
     project_dir,
+    record_dest,
+    record_matches,
+    record_rel_for,
     session_dir,
 )
 from pypsa_app.backend.models import AgentSession, Project, Run, RunStatus
@@ -382,6 +386,16 @@ def _pick_network(
     return checks, None
 
 
+def _current_record(project: Project, workdir: Path, relpath: str) -> Path | None:
+    """The record converted from the source at `relpath`, only when it was
+    converted from the source's current stat."""
+    stat = (workdir / relpath).stat()
+    source = ScannedSource(
+        relpath, stat.st_size, stat.st_mtime_ns, record_rel_for(relpath)
+    )
+    return record_dest(project, relpath) if record_matches(project, source) else None
+
+
 def _settle_completed(
     project: Project,
     session: AgentSession,
@@ -402,11 +416,12 @@ def _settle_completed(
     if picked is not None:
         stage, relpath = picked
         network_path = workdir / relpath
+        record = _current_record(project, workdir, relpath)
         profile = profile_for_url(project.workflow_url)
         checks.merge(
             check_network_asserts(
                 bundle,
-                network_path,
+                record,
                 stage,
                 settings.knowledge_path,
                 profile.knowledge_model if profile else None,

@@ -146,13 +146,14 @@ def _check_citation(
 
 def check_network_asserts(
     bundle: Bundle,
-    network_path: Path,
+    record_path: Path | None,
     stage: NetworkStage,
     knowledge_root: Path | None,
     knowledge_model: Model | None,
 ) -> Verdict:
     """Evaluate the folded bundle's cited card asserts against a network.
-    Pure: bundle + network path + roots in, verdict out."""
+    Pure: bundle + current record path + roots in, verdict out. A `None`
+    record is a network with no current record."""
     verdict = Verdict(checker="network-asserts")
     changes = fold(bundle)
     if not changes:
@@ -175,12 +176,24 @@ def check_network_asserts(
     modules = _import_pypsa_stack(verdict)
     if modules is None:
         return verdict
-    pypsa, np, pd = modules
+    _, np, pd = modules
 
-    if not network_path.is_file():
-        verdict.fail("network-missing", f"no such network: {network_path.name}")
+    if record_path is None or not record_path.is_dir():
+        verdict.fail("network-missing", "the network has no current record")
         return verdict
-    n = pypsa.Network(str(network_path))
+    # Lazy: the kernel pulls in the whole record stack, and the referee
+    # otherwise stays import-light.
+    from pypsa_app.backend.kernel.record import (  # noqa: PLC0415
+        RecordBuildError,
+        build_network,
+    )
+    from recordstats.errors import RecordReadError  # noqa: PLC0415
+
+    try:
+        n = build_network(record_path)
+    except (RecordBuildError, RecordReadError) as e:
+        verdict.fail("network-unreadable", e.detail)
+        return verdict
     ctx = _Context(
         model=knowledge_model,
         stage=stage,
