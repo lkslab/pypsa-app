@@ -1,0 +1,105 @@
+# Testing
+
+Four suites, only the first two of which `make check` runs:
+
+| Suite | Where | Needs |
+|---|---|---|
+| Backend unit/in-process | `tests/` | nothing (sqlite; postgres too when `TEST_POSTGRES_URL` is set, redis when `TEST_REDIS_URL` is set) |
+| Frontend component | `frontend/app/src/**/*.test.tsx` | nothing |
+| Black-box integration | `tests/integration/` | the compose stack (`make test-stack-up`); sandboxed on a KVM host, `unsafe-process` otherwise |
+| Browser e2e | `e2e/` (Playwright, top-level: it tests the stack, not the frontend package) | the same stack |
+
+With `TEST_POSTGRES_URL` set, the migration tests also run against Postgres; with
+`TEST_REDIS_URL` set, the turn-log contract test also runs against Redis.
+
+## Markers
+
+`pyproject.toml` sets `addopts = "-m 'not integration and not eval and not scale'"`, so a plain
+`uv run pytest` skips those three. A command-line `-m` replaces the default and re-selects one
+(`pytest tests/integration -m integration`, `pytest tests/evals -m eval`).
+
+| Marker | Meaning | Needs |
+|---|---|---|
+| `integration` | talks to the running compose stack | `make test-stack-up`; excluded by default |
+| `prefect` | submits or executes Prefect flows, or reads flow-run state through the API | the shared session harness, booted lazily |
+| `prefect_serve` | drives the real serve loop instead of the eager test seam | the Prefect harness |
+| `eval` | runs a real model | `EVAL_MODEL_URL`; excluded by default |
+| `kvm` | boots microVMs | `/dev/kvm` and a guest image |
+| `knowledge` | reads the real zygon-knowledge submodule | the submodule fetched |
+| `slurm` | needs the Slurm fixture container | a stack booted with `SLURM_STACK=1` |
+| `scale` | statistics over a full-year hourly record | run by the Statistics scale job; excluded by default |
+
+The integration marker is carried by the directory: `tests/integration/conftest.py` auto-marks
+everything under it. The suite is strictly black-box: HTTP only, real auth endpoints, no app
+imports, no DB access.
+
+**Prefect.** Tests that submit or execute flows carry `pytest.mark.prefect` (usually a file-level
+`pytestmark`), which lazily boots the shared session harness. Unmarked tests skip the ~4s boot, and
+a flow submission from one raises a RuntimeError telling you to add the marker.
+
+**KVM.** Sandbox tests carry `pytest.mark.kvm` and are gated in `tests/conftest.py`: skipped
+without a usable `/dev/kvm` and a guest image, but `REQUIRE_KVM_TESTS=1` turns the skip into a
+failure. The CI sandbox job sets it, so a collection bug that silently drops every `kvm` test
+fails instead of passing green (pytest exits 5 when a marker selects nothing). The
+`.github/actions/enable-kvm` composite action fails the job outright when `/dev/kvm` is absent or
+stays unwritable, so no KVM job can go green having skipped the microvm suite.
+
+## xdist
+
+CI and `make check` run the unit suite under pytest-xdist (`-n auto --dist loadgroup`); `addopts`
+carries no `-n`, so a single-test run stays serial. Every worker collects on its own, so
+parametrize ids must be deterministic (no `uuid4()` in a param), and tests sharing one external
+resource carry the same `pytest.mark.xdist_group` (the `db_engine` fixture's postgres leg is group
+`postgres`).
+
+Shared helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network
+fixtures). Extend those instead of redefining per-file `_git`-style helpers.
+
+## Stack suites
+
+In CI the two stack suites share one stack boot: e2e runs first, then the integration suite, each
+as its own step that runs whenever the stack came up, so a failure still names its suite.
+
+The integration suite runs in two shapes:
+
+- **unsafe-process**, on a host without `/dev/kvm`: tool calls and workflow runs execute directly
+  in the containers, and the tests taking the `sandboxed_stack` fixture (in `test_agent_tools.py`
+  and `test_microvm_runs.py`, each of which also has "any stack" tests running in both shapes) skip.
+- **sandboxed**, on a KVM host: the stack comes up under `microvm` and the `sandboxed_stack` tests
+  run for real. `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails those tests instead of skipping them when
+  the fixture finds the stack isn't sandboxed; the KVM job sets it, so a regression fails loudly
+  instead of quietly skipping back to green.
+
+The stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service
+`fakellm`) instead of a real provider, wired in by the `compose/compose.fakellm.yaml` overlay. The
+`Makefile`'s `COMPOSE_TEST` and `COMPOSE_ISO` always add it; `COMPOSE` (the dev stack) and the
+preview stacks never do.
+
+**Slurm.** The `slurm-ssh` compute backend has its own opt-in stack shape:
+`SLURM_STACK=1 make test-stack-up` adds a single-node slurmctld/slurmd/slurmdbd fixture cluster
+(`tests/integration/fixtures/slurm/`) alongside the base local backend, and
+`make test-integration-slurm` runs only the `pytest.mark.slurm` tests
+(`-m "integration and slurm"`). `PYPSA_APP_TEST_REQUIRE_SLURM=1` turns the `slurm_backend_id`
+fixture's skip into a failure when the stack was booted without `SLURM_STACK=1`; the Slurm CI job
+sets it. The fixture account ships no pixi and a `slurm` Snakemake profile, so the suite covers
+the bootstrap from nothing.
+
+**Bootstrap credentials.** Both stack suites create the first admin through
+`POST /api/v1/auth/setup`, which succeeds exactly once per database; whichever suite runs second
+falls through to `/auth/login`. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and
+`E2E_USER` in `e2e/helpers/api.ts` must hold identical credentials. Changing one without the other
+breaks the other suite on a warm stack, and CI, where the integration suite runs second on the e2e
+suite's stack, catches it on every PR.
+
+**Fixture workflow.** Runs are exercised against a fixture Snakemake workflow in
+`tests/integration/fixtures/workflow/`. `scripts/build_fixture_repo.sh` packs it into a bare repo
+under `data/fixture-repo/`, which the `gitserver` container in `compose/compose.test.yaml` serves
+over dumb HTTP as `http://gitserver/workflow.git`: a real git URL the app's http(s)-only workflow
+check accepts, so production code carries no test-only seam. The fixture ships a committed
+`pixi.lock`, so runs install the conda env from it instead of paying a full solve. The script
+rebuilds only the inner `workflow.git`, never `data/fixture-repo/` itself, so the `gitserver` bind
+mount stays valid and a rebuild goes live with no container restart. `make test-stack-up` re-runs
+it, safely, once the stack is already up.
+
+**Re-runnable.** Both stack suites run against a stack that is never reset: unique names
+everywhere, no assertions on list length or emptiness.
