@@ -1499,6 +1499,76 @@ def test_read_workdir_tail_raises_on_an_ssh_transport_failure(
     assert exc_info.value.status_code == 503
 
 
+def test_find_job_logs_runs_one_find_over_the_mirror_and_relativizes(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+    mirror = backend.mirror(str(workdir))
+    seen: list[str] = []
+
+    def _found(command: str, **kwargs: object) -> CommandResult:
+        seen.append(command)
+        return CommandResult(
+            argv=("ssh",),
+            returncode=1,  # one of the two directories is missing
+            stdout=(
+                f"{mirror}/logs/slurm/smk-gas-run=a-5346061.out\n"
+                f"{mirror}/logs/slurm/smk-gas-run=b-15346061.out\n"
+                f"{mirror}/.snakemake/slurm_logs/rule_x/5346061.log\n"
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(backend._session, "run", _found)
+
+    assert backend.find_job_logs(str(workdir), "5346061") == [
+        ".snakemake/slurm_logs/rule_x/5346061.log",
+        "logs/slurm/smk-gas-run=a-5346061.out",
+    ]
+    (command,) = seen
+    assert command.startswith("find ")
+    assert f"{mirror}/logs/slurm" in command
+    assert f"{mirror}/.snakemake/slurm_logs" in command
+    assert "'*5346061*'" in command
+    assert str(workdir) not in command
+
+
+def test_find_job_logs_rejects_a_malformed_id_without_ssh(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+
+    def _never(command: str, **kwargs: object) -> CommandResult:
+        raise AssertionError(command)
+
+    monkeypatch.setattr(backend._session, "run", _never)
+
+    assert backend.find_job_logs(str(workdir), "5346061; rm -rf /") == []
+
+
+def test_find_job_logs_raises_on_an_ssh_transport_failure(
+    make_backend: Callable[..., SlurmSshComputeBackend],
+    workdir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = make_backend()
+
+    def _down(command: str, **kwargs: object) -> CommandResult:
+        return CommandResult(
+            argv=("ssh",), returncode=255, stdout="", stderr="Host unreachable"
+        )
+
+    monkeypatch.setattr(backend._session, "run", _down)
+
+    with pytest.raises(ComputeError) as exc_info:
+        backend.find_job_logs(str(workdir), "5346061")
+    assert exc_info.value.status_code == 503
+
+
 def test_workdir_relative_maps_a_symlink_resolved_mirror_prefix(
     make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
 ) -> None:

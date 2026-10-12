@@ -41,12 +41,15 @@ from typing import TYPE_CHECKING, Any
 from pypsa_app.backend.kernel.layout import escape_pattern
 from pypsa_app.backend.process.command import run_git
 from pypsa_app.backend.services.runs.compute import (
+    JOB_LOG_DIRS,
     CollectResult,
     ComputeError,
     JobNotFoundError,
     contained_path,
+    job_log_matches,
     require_valid_job_id,
     require_valid_workdir,
+    valid_external_jobid,
 )
 from pypsa_app.backend.services.runs.compute.slurm_env import (
     ProfileParseError,
@@ -735,6 +738,31 @@ class SlurmSshComputeBackend:
             return None
         raw = self._session.read_range(resolved, max(0, size - limit), limit)
         return raw.decode("utf-8", errors="replace")
+
+    def find_job_logs(self, workdir: str, external_jobid: str) -> list[str]:
+        """The scheduler's log files for the job under the mirror's
+        `JOB_LOG_DIRS`, mirror-relative. One `find` over ssh; a missing
+        directory is not an error, a transport failure is `ComputeError(503)`.
+        """
+        require_valid_workdir(workdir)
+        if not valid_external_jobid(external_jobid):
+            return []
+        mirror = posixpath.normpath(self.mirror(workdir))
+        roots = " ".join(
+            shlex.quote(posixpath.join(mirror, rel)) for rel in JOB_LOG_DIRS
+        )
+        name = shlex.quote(f"*{external_jobid}*")
+        result = self._session.run(
+            f"find {roots} -type f -name {name} 2>/dev/null", check=False
+        )
+        if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
+            raise ComputeError(503, result.stderr.strip())
+        return sorted(
+            posixpath.relpath(line.strip(), mirror)
+            for line in result.stdout.splitlines()
+            if line.strip()
+            and job_log_matches(posixpath.basename(line.strip()), external_jobid)
+        )
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         """Terminate the run's scheduler jobs and process group, escalating

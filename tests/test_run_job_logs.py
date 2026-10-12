@@ -30,9 +30,15 @@ GENERIC = "Error in rule solve:"
 class _Files:
     """Just the `read_workdir_tail` slice of `ComputeBackend`."""
 
-    def __init__(self, files: dict[str, str | Exception]) -> None:
+    def __init__(
+        self,
+        files: dict[str, str | Exception],
+        job_logs: dict[str, list[str]] | None = None,
+    ) -> None:
         self.files = files
+        self.job_logs = job_logs or {}
         self.calls: list[tuple[str, str, int]] = []
+        self.find_calls: list[str] = []
 
     def workdir_relative(self, workdir: str, path: str) -> str | None:
         if not path.startswith("/"):
@@ -49,8 +55,14 @@ class _Files:
             raise entry
         return entry
 
+    def find_job_logs(self, workdir: str, external_jobid: str) -> list[str]:
+        self.find_calls.append(external_jobid)
+        return list(self.job_logs.get(external_jobid, []))
 
-def _failure(*paths: str, traceback: str | None = None) -> FailedJobLogs:
+
+def _failure(
+    *paths: str, traceback: str | None = None, external_jobid: str | None = None
+) -> FailedJobLogs:
     job = RunJob(
         run_id=uuid.uuid4(),
         snakemake_job_id=1,
@@ -59,7 +71,87 @@ def _failure(*paths: str, traceback: str | None = None) -> FailedJobLogs:
         error_message=GENERIC,
         traceback=traceback,
     )
-    return FailedJobLogs(job=job, log_paths=list(paths))
+    return FailedJobLogs(job=job, log_paths=list(paths), external_jobid=external_jobid)
+
+
+# The stdout of a Slurm job whose own DAG build failed (z3, 2026-10-12): the
+# rule log stays empty, and Snakemake prints a frameless error block.
+SCHEDULER_LOG = (
+    "Building DAG of jobs...\n"
+    "WorkflowError while get'ing https://zenodo.org/api/records/4767098\n"
+    "WorkflowError:\n"
+    "Failed to fetch Zenodo record metadata: HTTP 504 "
+    "(https://zenodo.org/api/records/4767098)\n"
+)
+ZENODO_CAUSE = (
+    "WorkflowError: Failed to fetch Zenodo record metadata: HTTP 504 "
+    "(https://zenodo.org/api/records/4767098)"
+)
+
+
+def test_scheduler_log_is_read_when_the_rule_logs_name_no_cause() -> None:
+    backend = _Files(
+        {"logs/gas.log": "", "logs/slurm/smk-gas-5346061.out": SCHEDULER_LOG},
+        job_logs={"5346061": ["logs/slurm/smk-gas-5346061.out"]},
+    )
+    failure = _failure("logs/gas.log", external_jobid="5346061")
+
+    enrich_failed_jobs(backend, WORKDIR, [failure])
+
+    assert backend.find_calls == ["5346061"]
+    assert failure.job.error_message == f"{ZENODO_CAUSE}\n{GENERIC}"
+    assert failure.job.traceback is not None
+    assert "== tail of logs/gas.log (last" in failure.job.traceback
+    assert (
+        "== tail of logs/slurm/smk-gas-5346061.out (scheduler job 5346061, last"
+        in failure.job.traceback
+    )
+    assert failure.job.traceback.endswith(SCHEDULER_LOG)
+
+
+def test_scheduler_log_alone_carries_a_job_without_rule_logs() -> None:
+    backend = _Files(
+        {"logs/slurm/smk-gas-7.out": "slurmstepd: error: oom-kill event\n"},
+        job_logs={"7": ["logs/slurm/smk-gas-7.out"]},
+    )
+    failure = _failure(external_jobid="7")
+
+    enrich_failed_jobs(backend, WORKDIR, [failure])
+
+    assert failure.job.error_message == f"slurmstepd: error: oom-kill event\n{GENERIC}"
+
+
+def test_scheduler_log_is_not_consulted_once_a_rule_log_names_the_cause() -> None:
+    backend = _Files(
+        {"logs/a.log": "Traceback (most recent call last):\n  x\nKeyError: 'k'\n"},
+        job_logs={"9": ["logs/slurm/smk-a-9.out"]},
+    )
+    failure = _failure("logs/a.log", external_jobid="9")
+
+    enrich_failed_jobs(backend, WORKDIR, [failure])
+
+    assert backend.find_calls == []
+    assert failure.job.error_message == f"KeyError: 'k'\n{GENERIC}"
+
+
+def test_a_local_job_has_no_scheduler_log_to_look_for() -> None:
+    backend = _Files({"logs/a.log": ""})
+    failure = _failure("logs/a.log")
+
+    enrich_failed_jobs(backend, WORKDIR, [failure])
+
+    assert backend.find_calls == []
+    assert failure.job.error_message == GENERIC
+
+
+def test_at_most_two_scheduler_logs_are_read() -> None:
+    paths = [f"logs/slurm/{name}-3.out" for name in ("a", "b", "c")]
+    backend = _Files(dict.fromkeys(paths, "noise\n"), job_logs={"3": paths})
+    failure = _failure(external_jobid="3")
+
+    enrich_failed_jobs(backend, WORKDIR, [failure])
+
+    assert [path for _, path, _ in backend.calls] == paths[:2]
 
 
 def test_sections_land_in_traceback_with_relative_headers() -> None:
@@ -225,6 +317,20 @@ def test_budget_exceeded_stops_the_batch_and_warns(
 
 
 class TestCauseLine:
+    def test_frameless_error_block_joins_its_message_line(self) -> None:
+        assert cause_line(SCHEDULER_LOG) == ZENODO_CAUSE
+
+    def test_frameless_error_with_an_inline_message(self) -> None:
+        text = "Building DAG of jobs...\nMissingInputException: no such file\n"
+        assert cause_line(text) == "MissingInputException: no such file"
+
+    def test_a_traceback_still_wins_over_an_earlier_error_block(self) -> None:
+        text = (
+            "WorkflowError:\nearly\n"
+            "Traceback (most recent call last):\n  File 'a'\nValueError: late\n"
+        )
+        assert cause_line(text) == "ValueError: late"
+
     def test_last_unindented_line_after_the_final_marker(self) -> None:
         text = (
             "Traceback (most recent call last):\n  File 'a'\nKeyError: 'old'\n"

@@ -82,12 +82,31 @@ def _log_paths(value: object) -> list[str]:
     return list(dict.fromkeys(entry for entry in value if isinstance(entry, str)))
 
 
+def _external_jobid(value: object) -> str | None:
+    """The scheduler's own id for the job, from the event's `aux` data.
+
+    A remote executor (slurm, cluster-generic) puts it there as
+    `external_jobid`; a local run has none.
+    """
+    if not isinstance(value, dict):
+        return None
+    jobid = value.get("external_jobid")
+    if isinstance(jobid, bool) or not isinstance(jobid, str | int):
+        return None
+    return str(jobid) or None
+
+
 @dataclass(frozen=True)
 class FailedJobLogs:
-    """A failed job with no traceback and the log paths its event named."""
+    """A failed job with no traceback and the log paths its event named.
+
+    `external_jobid` is the scheduler's id when a cluster ran the job, the
+    key to its own log file (`ComputeBackend.find_job_logs`).
+    """
 
     job: RunJob
     log_paths: list[str]
+    external_jobid: str | None = None
 
 
 class _EventProjector:
@@ -216,7 +235,11 @@ class _EventProjector:
             paths = _log_paths(event.get("log"))
             if not paths and row.log_path:
                 paths = [row.log_path]
-            self._failed[jobid] = FailedJobLogs(job=row, log_paths=paths)
+            self._failed[jobid] = FailedJobLogs(
+                job=row,
+                log_paths=paths,
+                external_jobid=_external_jobid(event.get("aux")),
+            )
 
     def _apply_benchmark(self, event: RunEvent) -> None:
         jobid = event.get("jobid")

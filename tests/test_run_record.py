@@ -286,6 +286,36 @@ class TestFailedJobLogs:
         ]
         assert isinstance(failed[0], FailedJobLogs)
 
+    def test_scheduler_job_id_rides_on_the_failure_from_aux(self, db: Session) -> None:
+        run = _run(db)
+        failed = apply_events(
+            db,
+            run,
+            [
+                {
+                    "event": "job_error",
+                    "jobid": 1,
+                    "message": "see the cluster log",
+                    "log": [],
+                    "aux": {"external_jobid": "5346061"},
+                },
+                {
+                    "event": "job_error",
+                    "jobid": 2,
+                    "message": "local",
+                    "log": ["logs/b.log"],
+                    "aux": {"code": 1},
+                },
+                {"event": "job_error", "jobid": 3, "message": "odd", "aux": "x"},
+            ],
+        )
+
+        assert [(f.job.snakemake_job_id, f.external_jobid) for f in failed] == [
+            (1, "5346061"),
+            (2, None),
+            (3, None),
+        ]
+
     def test_event_traceback_is_never_listed(self, db: Session) -> None:
         run = _run(db)
         failed = apply_events(

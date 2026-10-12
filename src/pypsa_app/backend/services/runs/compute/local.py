@@ -25,12 +25,15 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.kernel.workdir import snakemake_cache_dir
 from pypsa_app.backend.services.runs.compute import (
+    JOB_LOG_DIRS,
     CollectResult,
     ComputeError,
     JobNotFoundError,
     contained_path,
+    job_log_matches,
     require_valid_job_id,
     require_valid_workdir,
+    valid_external_jobid,
 )
 from pypsa_app.backend.settings import settings
 from runner.backend import JobNotFoundError as RunnerJobNotFoundError
@@ -237,6 +240,23 @@ class LocalComputeBackend:
         except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
             return None
         return raw.decode("utf-8", errors="replace")
+
+    def find_job_logs(self, workdir: str, external_jobid: str) -> list[str]:
+        require_valid_workdir(workdir)
+        if not valid_external_jobid(external_jobid):
+            return []
+        root = posixpath.normpath(workdir)
+        found: list[str] = []
+        for rel in JOB_LOG_DIRS:
+            base = Path(root) / rel
+            if not base.is_dir():
+                continue
+            found.extend(
+                posixpath.relpath(path.as_posix(), root)
+                for path in sorted(base.rglob("*"))
+                if path.is_file() and job_log_matches(path.name, external_jobid)
+            )
+        return found
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
         require_valid_workdir(workdir)

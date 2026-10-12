@@ -258,3 +258,41 @@ def test_read_workdir_tail_surfaces_a_permission_error(
 
     with pytest.raises(PermissionError):
         backend.read_workdir_tail(str(tmp_path), "a.log", 10)
+
+
+def test_find_job_logs_matches_the_whole_id_under_both_log_dirs(
+    tmp_path: Path,
+) -> None:
+    backend = _backend(_RecordingTransport())
+    for rel in (
+        "logs/slurm/smk-gas-run=a-5346061.out",
+        "logs/slurm/smk-gas-run=b-15346061.out",
+        "logs/slurm/smk-gas-run=c-5346061.err",
+        ".snakemake/slurm_logs/rule_x/5346061.log",
+        ".snakemake/slurm_logs/rule_x/5346062.log",
+        "logs/other/5346061.txt",
+    ):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+
+    assert backend.find_job_logs(str(tmp_path), "5346061") == [
+        "logs/slurm/smk-gas-run=a-5346061.out",
+        "logs/slurm/smk-gas-run=c-5346061.err",
+        ".snakemake/slurm_logs/rule_x/5346061.log",
+    ]
+
+
+def test_find_job_logs_without_the_log_dirs_is_empty(tmp_path: Path) -> None:
+    backend = _backend(_RecordingTransport())
+
+    assert backend.find_job_logs(str(tmp_path), "1") == []
+
+
+@pytest.mark.parametrize("jobid", ["", "5346061; rm -rf /", "*", "12_3_4", "a1"])
+def test_find_job_logs_rejects_a_malformed_id(tmp_path: Path, jobid: str) -> None:
+    backend = _backend(_RecordingTransport())
+    (tmp_path / "logs/slurm").mkdir(parents=True)
+    (tmp_path / "logs/slurm/x.out").write_text("x")
+
+    assert backend.find_job_logs(str(tmp_path), jobid) == []

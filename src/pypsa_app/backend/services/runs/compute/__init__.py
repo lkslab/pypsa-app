@@ -14,6 +14,7 @@ is the one place a `ComputeBackendRow` becomes one or the other.
 from __future__ import annotations
 
 import posixpath
+import re
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -45,6 +46,24 @@ __all__ = [
     "require_valid_workdir",
     "validate_workdir",
 ]
+
+
+# Where a cluster executor writes a job's own stdout: the fork's slurm profile
+# (`--output=logs/slurm/%x-%j.out`) and the slurm executor plugin's default
+# (`.snakemake/slurm_logs/<rule>/<wildcards>/%j.log`).
+JOB_LOG_DIRS = ("logs/slurm", ".snakemake/slurm_logs")
+_EXTERNAL_JOBID = re.compile(r"[0-9]+(?:_[0-9]+)?")
+
+
+def valid_external_jobid(value: str) -> bool:
+    """A scheduler job id as Slurm prints it: digits, or `<array>_<task>`."""
+    return _EXTERNAL_JOBID.fullmatch(value) is not None
+
+
+def job_log_matches(name: str, external_jobid: str) -> bool:
+    """Whether a log file name carries `external_jobid` as a whole number."""
+    pattern = rf"(?<![0-9]){re.escape(external_jobid)}(?![0-9])"
+    return re.search(pattern, name) is not None
 
 
 def contained_path(root: str, path: str) -> str | None:
@@ -131,6 +150,12 @@ class ComputeBackend(Protocol):
 
     def read_workdir_tail(self, workdir: str, path: str, limit: int) -> str | None:
         """Last `limit` bytes of a regular file in the execution root, else `None`."""
+        ...
+
+    def find_job_logs(self, workdir: str, external_jobid: str) -> list[str]:
+        """Execution-root-relative paths of the scheduler's own log files for
+        the job it numbered `external_jobid`, under `logs/slurm` and
+        `.snakemake/slurm_logs`; empty for a local run or an unknown id."""
         ...
 
     def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
