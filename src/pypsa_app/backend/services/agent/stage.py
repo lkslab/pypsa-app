@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.kernel.workdir import session_dir
 from pypsa_app.backend.referee.specs import check_specs
 from pypsa_app.backend.services.agent.bundle import latest_settled_submission
+from pypsa_app.backend.services.projects.workflow import effective_profile
 
 if TYPE_CHECKING:
     import uuid
@@ -40,7 +41,9 @@ def study_stage(db: Session, project: Project, session_id: uuid.UUID) -> Stage:
     """
     if latest_settled_submission(db, session_id) is not None:
         return "post-oracle"
-    if not check_specs(session_dir(project, session_id), "pre-bundle").failed:
+    if not check_specs(
+        session_dir(project, session_id), "pre-bundle", effective_profile(project)
+    ).failed:
         return "pre-bundle"
     return "scoping"
 

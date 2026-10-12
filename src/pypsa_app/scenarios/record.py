@@ -2,8 +2,9 @@
 
 Reads the rows and copies the files of the project as they are, normalising
 only what would not survive a restore elsewhere: the owner is dropped (the
-restoring instance's own user takes the project), record paths become
-scenario-relative, a turn still `streaming` is written as `interrupted` (what
+restoring instance's own user takes the project), every network's record dir
+travels as a file at its own workdir-relative path rather than as a row, a
+turn still `streaming` is written as `interrupted` (what
 `services.agent.resume` would do at the next boot), an `armed` monitor is
 left out (its flow run will not exist in the new process), and the workflow
 checkout is recorded as url and sha rather than copied. Row ids another
@@ -23,20 +24,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from pypsa_app.backend.models import AgentSession, MonitorState, Network, Report
-from pypsa_app.backend.kernel.workdir import app_dir
+from pypsa_app.backend.kernel.workdir import app_dir, project_dir, scan_networks
+from pypsa_app.backend.models import AgentSession, MonitorState, Report
 from pypsa_app.backend.settings import settings
 from pypsa_app.scenarios.manifest import (
     APP_DIR_NAME,
-    APP_DIR_PREFIX,
     LOCAL_DIR_NAME,
-    NETWORKS_DIR_NAME,
+    RECORDS_DIR_NAME,
     ROWS_FILE,
-    UPLOAD_PREFIX,
     VERIFY_FILE,
     RecordedFrom,
     ScenarioError,
@@ -65,7 +64,6 @@ PROJECT_EXCLUDED = frozenset(
     {"path", "workflow_sha", "instance_visible"}
 )
 PROJECT_NAME_PREFIX = "Scenario: "
-NETWORK_EXCLUDED = frozenset({"source_run_id"})
 SESSION_EXCLUDED = frozenset({"user_id"})
 
 # Run control files runner wrote and the snakemake monitor's own db:
@@ -102,8 +100,7 @@ def record_scenario(  # noqa: PLR0913 name, title, description and open are the 
     """Write `project` as the scenario at `dest`.
 
     `dest` must not exist or be empty unless `force`, which replaces it.
-    Raises `ScenarioError` for a registered project or a network whose
-    record lives outside the app's own directories.
+    Raises `ScenarioError` for a registered project.
     """
     if project.path is not None:
         msg = (
@@ -113,13 +110,6 @@ def record_scenario(  # noqa: PLR0913 name, title, description and open are the 
         raise ScenarioError(msg)
     _prepare_dest(dest, force=force)
 
-    networks = list(
-        db.scalars(
-            select(Network)
-            .where(Network.project_id == project.id)
-            .order_by(Network.created_at, Network.id)
-        )
-    )
     reports = list(
         db.scalars(
             select(Report)
@@ -142,10 +132,10 @@ def record_scenario(  # noqa: PLR0913 name, title, description and open are the 
             dest / APP_DIR_NAME,
             ignore=_skip_top_level(source_app_dir),
         )
+    network_count = _copy_records(project, dest)
 
     rows = ScenarioRows(
         project=dump_row(project, exclude=PROJECT_EXCLUDED),
-        networks=[_network_row(n, dest, source_app_dir) for n in networks],
         reports=[dump_row(r) for r in reports],
         sessions=[_session_rows(s) for s in sessions],
     )
@@ -179,7 +169,7 @@ def record_scenario(  # noqa: PLR0913 name, title, description and open are the 
         path=dest,
         meta=meta,
         size=tree_size(dest),
-        networks=len(networks),
+        networks=network_count,
         sessions=len(sessions),
         messages=sum(len(s.messages) for s in rows.sessions),
     )
@@ -205,7 +195,7 @@ def _prepare_dest(dest: Path, *, force: bool) -> None:
 def _row_ids(rows: ScenarioRows) -> set[str]:
     """Every row id a recording carries."""
     ids = {str(rows.project["id"])}
-    ids |= {str(row["id"]) for row in [*rows.networks, *rows.reports]}
+    ids |= {str(row["id"]) for row in rows.reports}
     for bundle in rows.sessions:
         ids.add(str(bundle.session["id"]))
         ids |= {str(row["id"]) for row in [*bundle.messages, *bundle.monitors]}
@@ -227,7 +217,7 @@ def _renumber(dest: Path, new_ids: dict[str, str]) -> None:
     report id) and in the names of the directories and files keyed by one."""
     pairs = [*new_ids.items()]
     pairs += [(old.replace("-", ""), new.replace("-", "")) for old, new in pairs]
-    trees = [dest / APP_DIR_NAME, dest / NETWORKS_DIR_NAME]
+    trees = [dest / APP_DIR_NAME, dest / RECORDS_DIR_NAME]
     paths = [p for tree in trees if tree.is_dir() for p in tree.rglob("*")]
     for path in [dest / ROWS_FILE, *(p for p in paths if p.is_file())]:
         try:
@@ -260,33 +250,15 @@ def _skip_top_level(root: Path) -> Callable[[str, list[str]], set[str]]:
     return _ignore
 
 
-def _network_row(network: Network, dest: Path, source_app_dir: Path) -> dict[str, Any]:
-    """The network's row with its record copied in and its path made relative.
-
-    An uploaded record (under `networks_path`) is copied to
-    `networks/<id>/`; a promoted one already travelled with the app dir and
-    is referenced there.
-    """
-    row = dump_row(network, exclude=NETWORK_EXCLUDED)
-    record = Path(network.record_path).resolve()
-    if record.is_relative_to(settings.networks_path.resolve()):
-        target = dest / NETWORKS_DIR_NAME / str(network.id)
-        if record.is_dir():
-            shutil.copytree(record, target)
-        row["record_path"] = f"{UPLOAD_PREFIX}{network.id}"
-    elif record.is_relative_to(source_app_dir.resolve()):
-        rel = record.relative_to(source_app_dir.resolve()).as_posix()
-        row["record_path"] = f"{APP_DIR_PREFIX}{rel}"
-    else:
-        msg = (
-            f"network {network.filename!r} keeps its record at {record}, outside "
-            "the app's own directories; a scenario cannot carry it"
-        )
-        raise ScenarioError(msg)
-    source = row.get("source_path")
-    if source is not None and Path(source).is_absolute():
-        row["source_path"] = None
-    return row
+def _copy_records(project: Project, dest: Path) -> int:
+    """Copy every record dir the workdir scan finds into `dest`, each at its
+    own path relative to the workdir root (an upload under `networks/`, or a
+    workflow output anywhere else). Returns how many were copied."""
+    root = project_dir(project)
+    records = scan_networks(project).records
+    for record in records:
+        shutil.copytree(root / record.path, dest / RECORDS_DIR_NAME / record.path)
+    return len(records)
 
 
 def _session_rows(session: AgentSession) -> SessionRows:
@@ -309,7 +281,7 @@ def _session_rows(session: AgentSession) -> SessionRows:
 
 
 def _owner_id(sessions: list[AgentSession], project: Project) -> object:
-    """The user the record paths were keyed by: a session's owner, else the
+    """The project's owner at recording time: a session's owner, else the
     project's first member."""
     for session in sessions:
         if session.user_id is not None:

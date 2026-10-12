@@ -9,7 +9,7 @@ import type { AdminProjectResponse } from "@/lib/api/client"
 import { useAdminProjects } from "@/lib/api/queries"
 
 const contentsLabel = (p: AdminProjectResponse) =>
-  `${p.network_count} networks · ${p.run_count} runs · ${p.report_count} reports · ${p.session_count} chats`
+  `${p.run_count} runs · ${p.report_count} reports · ${p.session_count} chats`
 
 const PROJECT_COLUMNS: ListColumn<AdminProjectResponse>[] = [
   {

@@ -10,7 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Form, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import (
     FileResponse,
@@ -24,7 +24,6 @@ from pypsa_app.backend.api.deps import (
     get_active_user,
     get_backend_registry,
     get_db,
-    get_report_run_registry,
     require_project,
 )
 from pypsa_app.backend.api.utils.streaming import (
@@ -44,32 +43,31 @@ from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import Access
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.figures import FigureListItemResponse
-from pypsa_app.backend.schemas.network import NetworkResponse
 from pypsa_app.backend.schemas.project import (
+    CloseStudyRequest,
     DirectoryListingResponse,
     ProjectContentsResponse,
     ProjectCreate,
     ProjectListResponse,
+    ProjectOpenFileRequest,
     ProjectRegisterRequest,
     ProjectResponse,
     ProjectUpdate,
-    PromoteRequest,
     WorkdirEntryResponse,
     WorkdirListingResponse,
     WorkflowCloneRequest,
     WorkflowStatusResponse,
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
+from pypsa_app.backend.services.agent.skills import close_study_for_run
 from pypsa_app.backend.services.figures.bundles import (
     FigureBundleError,
     FigureNotFoundError,
+    figure_meta_response,
     list_bundles,
     require_regenerable,
 )
-from pypsa_app.backend.services.networks.promote import (
-    promote_project_network as promote_into_project,
-)
-from pypsa_app.backend.services.networks.queries import network_response
+from pypsa_app.backend.services.projects.open_file import open_network_file
 from pypsa_app.backend.services.projects.project import (
     create_project,
     delete_project_cascade,
@@ -88,7 +86,6 @@ from pypsa_app.backend.services.projects.workflow import (
     project_tag,
     workflow_status,
 )
-from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
@@ -96,6 +93,7 @@ from pypsa_app.backend.tasks import (
     queue_task,
     regenerate_figure_flow,
 )
+from pypsa_app.backend.tasks.conversions import queue_due_conversions
 
 router = APIRouter()
 local_router = APIRouter()
@@ -177,7 +175,6 @@ async def delete_project(
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.OWNER))],
     db: Annotated[Session, Depends(get_db)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
-    report_run_registry: Annotated[ReportRunRegistry, Depends(get_report_run_registry)],
 ) -> MessageResponse:
     """Delete a project and everything in it.
 
@@ -186,7 +183,7 @@ async def delete_project(
     """
     project = auth.model
     registered = project.path is not None
-    await delete_project_cascade(project, db, registry, report_run_registry)
+    await delete_project_cascade(project, db, registry)
     return MessageResponse(
         message="Project unregistered" if registered else "Project deleted"
     )
@@ -195,17 +192,37 @@ async def delete_project(
 @local_router.post("/register", status_code=201)
 async def register_project(
     body: ProjectRegisterRequest,
+    background: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> ProjectResponse:
     """Adopt a local directory as a project. Synchronous, the directory must
     already be a checkout. The caller ends up an owner, so the response's
-    access can be a plain OWNER role.
+    access can be a plain OWNER role. The directory's network files are
+    converted in the background once the response is sent.
     """
     project = await run_in_threadpool(
         register_project_dir, db, Path(body.path), user, registry
     )
+    background.add_task(queue_due_conversions, project.id)
+    return project_response(
+        project,
+        Access(role=ProjectRole.OWNER, via_admin=False),
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
+
+
+@local_router.post("/open-file", status_code=201)
+async def open_project_file(
+    body: ProjectOpenFileRequest,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> ProjectResponse:
+    """Open one network file from disk as a new project holding it, converted
+    into its `networks/` folder. Synchronous, and the file is never written to.
+    """
+    project = await run_in_threadpool(open_network_file, db, Path(body.path), user)
     return project_response(
         project,
         Access(role=ProjectRole.OWNER, via_admin=False),
@@ -255,6 +272,20 @@ async def get_project_workflow(
     """Report the project's workflow status."""
     info = await workflow_status(auth.model)
     return WorkflowStatusResponse(**asdict(info))
+
+
+@router.post(
+    "/{project_id}/close-study",
+    status_code=204,
+    openapi_extra=SCOPED_CREDENTIAL_ROUTE,
+)
+def close_project_study(
+    body: CloseStudyRequest,
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    """End a completed bundle run's study once its specs settle `solved_network`."""
+    close_study_for_run(db, auth.model, body.run_id)
 
 
 @router.get("/{project_id}/workdir")
@@ -312,7 +343,10 @@ def list_project_figures(
 ) -> list[FigureListItemResponse]:
     """List a project's figure bundles, newest-updated first."""
     return [
-        FigureListItemResponse(figure_id=item.figure_id, **item.meta.model_dump())
+        FigureListItemResponse(
+            figure_id=item.figure_id,
+            **figure_meta_response(auth.model, item.meta).model_dump(),
+        )
         for item in list_bundles(auth.model)
     ]
 
@@ -388,16 +422,3 @@ async def regenerate_project_figure(
         figure_id=figure_id,
         user_id=str(auth.user.id),
     )
-
-
-@router.post(
-    "/{project_id}/promote", status_code=201, openapi_extra=SCOPED_CREDENTIAL_ROUTE
-)
-def promote_project_network(
-    body: PromoteRequest,
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
-    db: Annotated[Session, Depends(get_db)],
-) -> NetworkResponse:
-    """Promote a produced network file into a project network, linking its run."""
-    network = promote_into_project(db, auth.model, body.path, body.run_id, auth.user.id)
-    return network_response(network, auth.access)

@@ -156,8 +156,7 @@ npx --package typescript@5.9.3 --package openapi-typescript@7.13.0 openapi-types
   slash menu's Chart and Figure items (the latter backed by a picker dialog) insert plot content
   into the document.
 - `src/components/` — cross-feature UI. `shell/` is the app chrome (`AppShell`, tab strip, URL
-  sync, `AppDialogs.tsx` as the dialog host, see below); `niko-table/` is a vendored table
-  subsystem exempted from some lint rules (see Lint below); `ui/` is shadcn primitives;
+  sync, `AppDialogs.tsx` as the dialog host, see below); `ui/` is shadcn primitives;
   `components/run-status` (`RunStatusBadge`/`RunStatusDot`/`RunProgress`) with `lib/run-status`
   (`RUN_STATUS_LABEL`) is the one place run state is worded and coloured.
 - `src/stores/` — zustand client state: tabs, dialogs, auth, theme, workspace layout, file
@@ -209,8 +208,7 @@ picks an invalidation key itself.
 
 **Lint gate:** `npm run lint` runs `oxlint --deny-warnings` — zero warnings tolerated.
 `.oxlintrc.json`'s `no-restricted-imports` rule bans `@/features/*/**` (its message points at the
-barrel); overrides exempt test files, `niko-table/**` (`only-export-components`,
-`exhaustive-deps` — an intentionally vendored subsystem), and the handful of files that legitimately
+barrel); overrides exempt test files and the handful of files that legitimately
 lazy-load deep feature paths for code-splitting.
 
 **Fast Refresh:** component files export only components; constants/hooks/helpers live in

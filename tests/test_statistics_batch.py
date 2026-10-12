@@ -19,7 +19,7 @@ pytestmark = pytest.mark.prefect
 def stored_record(app_factory, make_record) -> Path:
     """The sample network as a record under the dir paths are validated against."""
     app_factory()
-    return make_record(settings.networks_path / "sample")
+    return make_record(settings.data_dir_path / "records" / "sample")
 
 
 def test_one_bad_spec_does_not_lose_the_others(stored_record: Path) -> None:

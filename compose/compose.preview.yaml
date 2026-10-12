@@ -28,8 +28,8 @@ services:
       RUN_RUNTIME: unsafe-process
       # Deployments run the real workflow, not the test fixture: override the
       # fixture DEFAULT_WORKFLOW compose.test.yaml sets with the "pypsa-eur"
-      # catalog id, so dev.pypsa.org and the pr-<n> previews resolve to the real
-      # fork (the catalog supplies its repo and pinned ref). The bare test stack
+      # profiled id, so dev.pypsa.org and the pr-<n> previews resolve to the real
+      # fork (the profile supplies its repo and pinned ref). The bare test stack
       # (no preview overlay) keeps the fixture.
       DEFAULT_WORKFLOW: pypsa-eur
     # No host port; traefik reaches the container on the shared network.

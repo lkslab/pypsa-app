@@ -25,13 +25,13 @@ beforeEach(() => {
   useTabStore.getState().setActiveProject("p1")
 })
 
-const setup = (admin?: boolean) => {
+const setup = () => {
   const onOpenChange = vi.fn()
   const Wrapper = wrapper(testQueryClient())
   render(
     <Wrapper>
       <DeleteNetworkConfirm
-        request={{ kind: "deleteNetwork", id: "n1", label: "grid.nc", admin }}
+        request={{ kind: "deleteNetwork", projectId: "p1", path: "n1", label: "grid.nc" }}
         onOpenChange={onOpenChange}
       />
     </Wrapper>,
@@ -41,7 +41,7 @@ const setup = (admin?: boolean) => {
 
 const deleted = () => http.requests.find((r) => r.method === "DELETE")
 
-/** The stored file goes with the row, so the name has to be typed out first. */
+/** The stored record goes with the row, so the name has to be typed out first. */
 const confirmDelete = async () => {
   await userEvent.type(screen.getByRole("textbox"), "grid.nc")
   await userEvent.click(screen.getByRole("button", { name: /delete network/i }))
@@ -66,18 +66,12 @@ describe("DeleteNetworkConfirm", () => {
     await waitFor(() => expect(confirm).toBeEnabled())
   })
 
-  it("deletes through the owner endpoint by default", async () => {
+  it("deletes the record by path inside its project", async () => {
     setup()
     await confirmDelete()
     await waitFor(() => expect(deleted()).toBeDefined())
-    expect(deleted()?.path).toBe("/api/v1/networks/n1")
-  })
-
-  it("deletes through the admin endpoint when the request carries the flag", async () => {
-    setup(true)
-    await confirmDelete()
-    await waitFor(() => expect(deleted()).toBeDefined())
-    expect(deleted()?.path).toBe("/api/v1/admin/networks/n1")
+    expect(deleted()?.path).toBe("/api/v1/projects/p1/networks")
+    expect(deleted()?.url).toContain("path=n1")
   })
 
   it("sends nothing on cancel", async () => {
@@ -88,7 +82,7 @@ describe("DeleteNetworkConfirm", () => {
   })
 
   it("closes the deleted network's tab", async () => {
-    useTabStore.getState().open({ kind: "network", networkId: "n1" })
+    useTabStore.getState().open({ kind: "network", path: "n1" })
     setup()
     await confirmDelete()
 

@@ -66,19 +66,10 @@ function LocationProbe() {
 const setup = (path: string, extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/version/", VERSION)
   http.route("/api/v1/auth/me", ME)
-  http.route("/api/v1/networks/", { data: [], meta: { ...LIST_META } })
   http.route("/api/v1/reports/", [])
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
-  http.route("/api/v1/networks/n1", {
-    id: "n1",
-    name: "",
-    filename: "n1.nc",
-    created_at: "2026-01-01T00:00:00Z",
-    project_id: "p1",
-    effective_role: "editor",
-    record_missing: false,
-  })
-  http.route("/api/v1/networks/n1/components/Carrier", {
+  http.route("/api/v1/projects/p1/networks", { data: [] })
+  http.route("/api/v1/projects/p1/networks/components/Carrier", {
     columns: [],
     component: "Carrier",
     data: [],
@@ -88,7 +79,7 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
     offset: 0,
     total: 0,
   })
-  http.route("/api/v1/networks/n1/map", EMPTY_MAP_GEO)
+  http.route("/api/v1/projects/p1/networks/map", EMPTY_MAP_GEO)
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
   http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
   http.route("/api/v1/projects/p1/workflow", {
@@ -279,6 +270,7 @@ describe("AppRoutes zero-projects landing", () => {
         name_is_default: true,
       })
       h.route(`/api/v1/projects/${NEW_ID}/contents`, EMPTY_CONTENTS)
+      h.route(`/api/v1/projects/${NEW_ID}/networks`, { data: [] })
       h.route("/api/v1/agent/sessions/", (request) =>
         request.method === "POST"
           ? {
@@ -491,7 +483,7 @@ const sidebarInner = () =>
 
 describe("AppRoutes sidebar", () => {
   it("shows the switcher naming the project and the two category headings on a network route", async () => {
-    setup("/projects/p1/networks/n1", (h) => {
+    setup("/projects/p1/networks/networks/n1.record", (h) => {
       h.route("/api/v1/projects/", { data: [projectRow("p1", "Acme")], meta: { ...LIST_META, total: 1, count: 1 } })
     })
 
@@ -532,7 +524,6 @@ const POPULATED_PROJECT = {
 }
 
 const POPULATED_CONTENTS = {
-  networks: [{ id: "n1", name: "Base network", source_run_id: null }],
   runs: [
     {
       id: "j1",
@@ -548,7 +539,7 @@ const POPULATED_CONTENTS = {
       name: "Findings",
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
-      network_ids: [],
+      network_paths: [],
     },
   ],
   sessions: [],
@@ -556,7 +547,7 @@ const POPULATED_CONTENTS = {
 
 describe("AppRoutes bare project route", () => {
   // A preceding suite's project route (e.g. AppRoutes sidebar's own
-  // /projects/p1/networks/n1 setup) persists an open tab for p1 into the tab
+  // /projects/p1/networks/... setup) persists an open tab for p1 into the tab
   // store's localStorage-backed slice, which would otherwise make the editor
   // non-empty here and split the frame these tests want filled. Reset before
   // and after.
@@ -580,7 +571,7 @@ describe("AppRoutes bare project route", () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
     expect(screen.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Upload network" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
   })
 
@@ -615,6 +606,7 @@ describe("AppRoutes bare project route", () => {
         name_is_default: true,
       })
       h.route(`/api/v1/projects/${NEW_ID}/contents`, EMPTY_CONTENTS)
+      h.route(`/api/v1/projects/${NEW_ID}/networks`, { data: [] })
     })
     const { default: userEvent } = await import("@testing-library/user-event")
     const [launcher] = await screen.findAllByRole("button", { name: /^new project$/i })
@@ -660,22 +652,6 @@ describe("AppRoutes mis-filed artifacts", () => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
   })
 
-  it("redirects a network opened under the wrong project to its own", async () => {
-    setup("/projects/p2/networks/n1?view=tables", (h) => {
-      h.route("/api/v1/projects/p2/contents", EMPTY_CONTENTS)
-    })
-    await waitFor(() => expect(location()).toBe("/projects/p1/networks/n1?view=tables"), { timeout: 5000 })
-    // The redirect must land as an arrival the store absorbs, not an echo it
-    // skips, otherwise the URL settles correctly but the tab never opens.
-    await waitFor(
-      () =>
-        expect(
-          within(editorTabStrip()).getByRole("tab", { name: /n1\.nc/ }),
-        ).toBeInTheDocument(),
-      { timeout: 5000 },
-    )
-  })
-
   it("redirects a report opened under the wrong project to its own", async () => {
     setup("/projects/p2/reports/r1", (h) => {
       h.route("/api/v1/projects/p2/contents", EMPTY_CONTENTS)
@@ -703,6 +679,7 @@ describe("AppRoutes mis-filed artifacts", () => {
     setup("/projects/p2/runs/j1", (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route("/api/v1/projects/p2/contents", EMPTY_CONTENTS)
+      h.route("/api/v1/projects/p2/networks", { data: [] })
       h.route("/api/v1/runs/j1", RUN)
     })
     await waitFor(() => expect(location()).toBe("/projects/p1/runs/j1"), { timeout: 5000 })
@@ -710,9 +687,9 @@ describe("AppRoutes mis-filed artifacts", () => {
     expect(await screen.findByRole("tab", { name: /overview/i })).toBeInTheDocument()
   })
 
-  it("keeps the URL and shows not found for a network that answers 404", async () => {
+  it("keeps the URL and shows the error for a network path that answers 404", async () => {
     // An already-open tab, so the workspace has something to show and the
-    // missing network's "not found" appears in the editor rather than being
+    // missing network's error appears in the editor rather than being
     // hidden behind the chat panel's own empty-workspace placeholder.
     useTabStore.setState({
       projects: {
@@ -728,15 +705,15 @@ describe("AppRoutes mis-filed artifacts", () => {
         },
       },
     })
-    setup("/projects/p1/networks/n404", (h) => {
-      h.route("/api/v1/networks/n404", { detail: "Not found" }, 404)
+    setup("/projects/p1/networks/networks/n404.record", (h) => {
+      h.route("/api/v1/projects/p1/networks/detail", { detail: "Network not found" }, 404)
     })
-    expect(await screen.findByText(/page not found/i, undefined, { timeout: 5000 })).toBeInTheDocument()
-    expect(location()).toBe("/projects/p1/networks/n404")
+    expect(await screen.findByText(/network not found/i, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(location()).toBe("/projects/p1/networks/networks/n404.record")
   })
 
-  it("opens the tab for a network naming this project even when contents cannot be read", async () => {
-    setup("/projects/p1/networks/n1", (h) => {
+  it("opens a network tab even when contents cannot be read", async () => {
+    setup("/projects/p1/networks/networks/n1.record", (h) => {
       h.route("/api/v1/projects/p1/contents", { detail: "Server error" }, 500)
     })
     await waitFor(

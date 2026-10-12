@@ -6,6 +6,8 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agent_contract.knowledge import Model
+from runner.percall.cell_run import CellRunRequest
 from runner.percall.models import ExecConfig, ExecProject
 
 ModelKind = Literal["chat", "decision"]
@@ -72,18 +74,16 @@ class ProjectNetwork(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    id: str
+    # The project-relative record path, the key every network tool takes.
+    path: str
     name: str = ""
     # Optimisation results in the record (optimised capacities or flows).
     solved: bool = False
     # The study run that produced it, None for a network the user brought.
-    source_run_id: str | None = None
+    run_id: str | None = None
     snapshots: SnapshotInfo | None = None
     bus_carriers: list[str] = Field(default_factory=list)
     countries: list[str] = Field(default_factory=list)
-    created_at: str | None = None
-    # The record has gone from disk: listed, never readable.
-    record_missing: bool = False
     # The record's host path, the one deliberate path exposure in the payload:
     # the VM mounts it read-only for figure scripts (`runner.percall.vm`).
     record_path: str | None = None
@@ -100,6 +100,10 @@ class ProjectDirInfo(ExecProject):
     workflow_status: WorkflowStatus = "absent"
     # The failed clone's reason, client-facing text, when status is "failed".
     workflow_error: str | None = None
+    # The repo basename the workflow url names, profiled or not.
+    workflow_model: str | None = None
+    # True when the app holds a curated profile for the workflow.
+    profiled: bool = False
     # Where the session's study stands, computed by the backend from its
     # artifacts at turn start; picks the instruction block and the tools.
     stage: Stage = "scoping"
@@ -131,6 +135,7 @@ class KnowledgeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     root: str
+    model: Model | None = None
 
 
 class ArmedMonitor(BaseModel):
@@ -152,6 +157,18 @@ class MonitorContext(BaseModel):
     # carried (a cancelled or cleared watch, or one the reconcile tick fired
     # or expired but never got to deliver as its own turn).
     notes: list[str] = Field(default_factory=list)
+
+
+class TitlePlan(BaseModel):
+    """What the agent titles after a turn: a first title or a drift check."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["first", "drift"]
+    user_text: str
+    name_project: bool = False
+    # The drift check's input: the current title and the recent exchanges.
+    state: str | None = None
 
 
 class TurnRequest(BaseModel):
@@ -177,6 +194,9 @@ class TurnRequest(BaseModel):
     backends: list[BackendInfo] = Field(default_factory=list)
     # True in local mode, where the user may register backends from chat.
     local_mode: bool = False
+    # The api's `agent_turn_timeout`, which the agent's job enforces.
+    timeout: float = 300.0
+    title: TitlePlan | None = None
 
     @model_validator(mode="after")
     def _check_roles(self) -> Self:
@@ -192,3 +212,50 @@ class TurnRequest(BaseModel):
                 msg = f"role {name!r} cannot use a decision model"
                 raise ValueError(msg)
         return self
+
+
+class CellRunJob(BaseModel):
+    """A report cell run the agent runs detached, pushing its events to the api."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    report_id: str
+    push_url: str
+    token: str
+    # The api's `report_run_job_timeout`, which the agent's job enforces.
+    timeout: float
+    # The run row's created_at (db clock) as a timestamp: the agent keeps the
+    # newest of two hand-overs for one report, whatever order they arrive in.
+    ordered_at: float
+    run: CellRunRequest
+
+
+class PushEvent(BaseModel):
+    """One numbered turn event the agent pushes to the api."""
+
+    seq: int = Field(ge=1)
+    event: str
+    data: dict[str, Any]
+
+
+class PushBatch(BaseModel):
+    """A contiguous run of events, optionally closing the job. Empty is a keepalive."""
+
+    events: list[PushEvent]
+    final: Literal["complete", "error", "cancelled"] | None = None
+
+    @model_validator(mode="after")
+    def _contiguous(self) -> Self:
+        for prev, event in zip(self.events, self.events[1:], strict=False):
+            if event.seq != prev.seq + 1:
+                msg = "event seqs must be contiguous"
+                raise ValueError(msg)
+        return self
+
+
+class PushAck(BaseModel):
+    """The api's answer to a push: how far it holds, and whether to stop."""
+
+    acked_seq: int
+    cancel: bool

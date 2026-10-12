@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.plots import router as plots_router
 from tests.helpers.networks import (
+    RecordedNetwork,
     sited_network,
     solved,
     with_weightings,
@@ -27,7 +28,6 @@ from tests.helpers.networks import (
 )
 
 if TYPE_CHECKING:
-    import uuid
     from pathlib import Path
 
     from fastapi import FastAPI
@@ -45,14 +45,14 @@ def app(app_factory) -> FastAPI:
 @dataclass(frozen=True)
 class PlotsClient:
     client: TestClient
-    network_id: uuid.UUID
+    record: RecordedNetwork
 
     def render(self, kind: str, **params: Any) -> dict[str, Any]:
         res = self.client.post(
             "/plots/render",
             json={
                 "kind": kind,
-                "network_id": str(self.network_id),
+                **self.record.ref,
                 "params": params,
             },
         )
@@ -69,8 +69,8 @@ class Sited:
 @pytest.fixture
 def sited(app: FastAPI, tmp_path: Path) -> Sited:
     network = sited_network()
-    network_id = write_record_network(network, tmp_path)
-    return Sited(PlotsClient(TestClient(app), network_id), network)
+    record = write_record_network(network, tmp_path)
+    return Sited(PlotsClient(TestClient(app), record), network)
 
 
 def _transmission_carriers(n: pypsa.Network, bus_carrier: str) -> list[str]:
@@ -192,8 +192,8 @@ def test_a_transmission_members_off_carrier_port0_is_dropped_like_pypsa(
     app: FastAPI, tmp_path: Path
 ) -> None:
     network = _exotic_multiport_network()
-    network_id = write_record_network(network, tmp_path)
-    plots = PlotsClient(TestClient(app), network_id)
+    record = write_record_network(network, tmp_path)
+    plots = PlotsClient(TestClient(app), record)
 
     by_carrier = plots.render("installed_capacity", bus_carrier="AC")
     actual_by_carrier = dict(by_carrier["frame"]["rows"])
@@ -316,8 +316,8 @@ def _extendable_network() -> pypsa.Network:
 @pytest.fixture
 def solved_plots(app: FastAPI, tmp_path: Path) -> tuple[PlotsClient, pypsa.Network]:
     network = solved(_extendable_network())
-    network_id = write_record_network(network, tmp_path)
-    return PlotsClient(TestClient(app), network_id), network
+    record = write_record_network(network, tmp_path)
+    return PlotsClient(TestClient(app), record), network
 
 
 @pytest.mark.parametrize("kind", ["optimal_capacity", "expanded_capacity", "capex"])

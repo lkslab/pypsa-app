@@ -688,3 +688,13 @@ def test_scenario_changes_may_not_set_keys_fixed_for_the_submission() -> None:
     ]
     assert is_global_scenario_key("data")
     assert not is_global_scenario_key("database.x")
+
+
+def test_any_workflow_model_name_parses() -> None:
+    bundle, verdict = check_bundle(
+        VALID_BUNDLE.replace("model: pypsa-eur", "model: workflow")
+    )
+
+    assert verdict.failed is False
+    assert bundle is not None
+    assert bundle.model == "workflow"

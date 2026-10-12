@@ -11,12 +11,15 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
-from pypsa_app.backend.auth.credentials import request_credential_scope
+from pypsa_app.backend.auth.credentials import (
+    ScopedCredential,
+    request_credential_scope,
+)
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
+    Chart,
     ComputeBackendRow,
-    Network,
     Permission,
     Project,
     ProjectRole,
@@ -27,8 +30,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
-from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
+from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 
@@ -48,16 +50,10 @@ def get_backend_registry(request: Request) -> BackendRegistry:
     return registry
 
 
-def get_turn_registry(request: Request) -> TurnRegistry:
-    """The process-wide agent turn registry, set on ``app.state`` by ``create_app``."""
-    turns: TurnRegistry = request.app.state.turns
-    return turns
-
-
-def get_report_run_registry(request: Request) -> ReportRunRegistry:
-    """The process-wide report-run registry, set on ``app.state`` by ``create_app``."""
-    registry: ReportRunRegistry = request.app.state.report_runs
-    return registry
+def get_turn_log(request: Request) -> TurnLog:
+    """The turn log, set on ``app.state`` by ``create_app``."""
+    log: TurnLog = request.app.state.turn_log
+    return log
 
 
 def get_current_user_optional(
@@ -83,13 +79,51 @@ def credential_scope(
     return request_credential_scope(request)
 
 
+def require_turn_credential(
+    request: Request,
+    message_id: UUID,
+    _user: Annotated[User | None, Depends(get_current_user_optional)],
+) -> ScopedCredential:
+    """403 unless the caller holds a scoped credential minted for this turn.
+
+    A cookie or auth-disabled caller carries none and is refused too.
+    """
+    credential: ScopedCredential | None = getattr(request.state, "credential", None)
+    if (
+        credential is None
+        or credential.kind != "turn"
+        or credential.job_id != message_id
+    ):
+        raise HTTPException(403, "This route needs the credential of its own turn")
+    return credential
+
+
+def require_report_run_credential(
+    request: Request,
+    run_id: UUID,
+    _user: Annotated[User | None, Depends(get_current_user_optional)],
+) -> ScopedCredential:
+    """403 unless the caller holds a report-run credential minted for this run."""
+    credential: ScopedCredential | None = getattr(request.state, "credential", None)
+    if (
+        credential is None
+        or credential.kind != "report_run"
+        or credential.job_id != run_id
+    ):
+        raise HTTPException(
+            403, "This route needs the credential of its own report run"
+        )
+    return credential
+
+
 def _refuse_unmarked_route(request: Request) -> None:
     """403 a scoped credential on a route without the opt-in marker."""
     if getattr(request.state, "credential", None) is None:
         return
     route = request.scope.get("route")
     extra = getattr(route, "openapi_extra", None) or {}
-    if not extra.get("x-scoped-credential"):
+    credential: ScopedCredential = request.state.credential
+    if extra.get("x-scoped-credential") != credential.kind:
         raise HTTPException(
             403,
             "This credential is scoped to one project and cannot call this route",
@@ -260,137 +294,6 @@ def resolve_body_project(
     return cast("Project", project)
 
 
-def load_network(db: Session, network_id: UUID) -> Network | None:
-    """A network with its project's membership rows loaded."""
-    return db.scalars(
-        select(Network)
-        .options(joinedload(Network.project).selectinload(Project.members))
-        .where(Network.id == network_id)
-    ).first()
-
-
-def get_network_or_404(db: Session, network_id: UUID) -> Network:
-    """`load_network`, or a 404 for an unknown id."""
-    network = load_network(db, network_id)
-    if network is None:
-        msg = "Network not found"
-        raise NotFoundError(msg)
-    return network
-
-
-def require_network(
-    minimum: ProjectRole = ProjectRole.VIEWER,
-) -> Callable[..., Authorized[Network]]:
-    """Authenticate, fetch network, resolve access on its project.
-
-    404 on both a missing network and one whose project the caller holds no
-    role on, so a probe cannot tell them apart.
-    """
-
-    def _dep(
-        request: Request,
-        network_id: UUID = Path(..., description="Network UUID"),
-        db: Session = Depends(get_db),
-        user: User = Depends(get_active_user),
-    ) -> Authorized[Network]:
-        network = get_network_or_404(db, network_id)
-        access = resolve_access(
-            user,
-            network.project,
-            minimum,
-            not_found="Network not found",
-            request=request,
-        )
-        return Authorized(model=network, user=user, access=access)
-
-    return _dep
-
-
-def viewable_network(
-    db: Session, user: User, network_id: UUID, *, scope: UUID | None = None
-) -> Network | None:
-    """`network_id`'s row when `user` holds any role on its project, else `None`.
-
-    A trimmed `require_network`: no `Request`/audit-override machinery, and it
-    never raises - a missing network and one the caller is refused come back
-    identically as `None`, so a route calling it directly (`network_id`
-    usually comes from a request body here, not the path, so there is no
-    `Path`-bound dependency to hang this off) turns either into the same 404.
-    A `scope` (a scoped credential's project) hides every other project's
-    networks the same way.
-    """
-    network = load_network(db, network_id)
-    if network is None:
-        return None
-    access = effective_role(
-        user,
-        network.project,
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-        scope=scope,
-    )
-    if access.role is None:
-        return None
-    return network
-
-
-def get_viewable_network_or_404(
-    db: Session, user: User, network_id: UUID, *, scope: UUID | None = None
-) -> Network:
-    """`viewable_network`, or the same 404 whether it is missing or not the
-    caller's."""
-    network = viewable_network(db, user, network_id, scope=scope)
-    if network is None:
-        msg = "Network not found"
-        raise NotFoundError(msg)
-    return network
-
-
-def load_networks(
-    db: Session,
-    network_ids: list[str],
-    user: User,
-    *,
-    scope: UUID | None = None,
-) -> list[Network]:
-    """Load networks by id, checking VIEWER on each one's project.
-
-    Returned in the order of `network_ids`. Raises 404 if any id is malformed,
-    missing, or the caller lacks a role on its project. A plain helper, not a
-    dependency factory: the ids come from a request body, not the path, so
-    routes call it directly rather than declaring it.
-    """
-    # SQLite's Uuid bind processor expects uuid.UUID, not str.
-    try:
-        uuids = [UUID(nid) for nid in network_ids]
-    except ValueError as e:
-        raise HTTPException(404, "One or more networks not found") from e
-
-    by_id = {
-        network.id: network
-        for network in db.scalars(
-            select(Network)
-            .options(joinedload(Network.project).selectinload(Project.members))
-            .where(Network.id.in_(uuids))
-        ).all()
-    }
-
-    if not all(uuid in by_id for uuid in uuids):
-        raise HTTPException(404, "One or more networks not found")
-    networks = [by_id[uuid] for uuid in uuids]
-
-    for network in networks:
-        access = effective_role(
-            user,
-            network.project,
-            instance_visible_enabled=settings.sharing_instance_visible_enabled,
-            scope=scope,
-        )
-        if not satisfies(access, ProjectRole.VIEWER):
-            raise HTTPException(404, "One or more networks not found")
-
-    return networks
-
-
 def load_report(db: Session, report_id: UUID) -> Report | None:
     """A report with its project's membership rows."""
     return (
@@ -431,6 +334,45 @@ def require_report(
     return _dep
 
 
+def load_chart(db: Session, chart_id: UUID) -> Chart | None:
+    """A chart with its project's membership rows."""
+    return (
+        db.scalars(
+            select(Chart)
+            .options(joinedload(Chart.project).selectinload(Project.members))
+            .where(Chart.id == chart_id)
+        )
+        .unique()
+        .first()
+    )
+
+
+def require_chart(
+    minimum: ProjectRole = ProjectRole.VIEWER,
+) -> Callable[..., Authorized[Chart]]:
+    """Authenticate, fetch chart, resolve access on its project.
+
+    404 on both a missing chart and one whose project the caller holds no role
+    on, so a probe cannot tell them apart.
+    """
+
+    def _dep(
+        request: Request,
+        chart_id: UUID = Path(..., description="Chart UUID"),
+        db: Session = Depends(get_db),
+        user: User = Depends(get_active_user),
+    ) -> Authorized[Chart]:
+        chart = load_chart(db, chart_id)
+        if chart is None:
+            raise HTTPException(404, "Chart not found")
+        access = resolve_access(
+            user, chart.project, minimum, not_found="Chart not found", request=request
+        )
+        return Authorized(model=chart, user=user, access=access)
+
+    return _dep
+
+
 def load_run(db: Session, run_id: UUID) -> Run | None:
     """A run with everything RunResponse serializes, in one query.
 
@@ -443,7 +385,6 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
             select(Run)
             .options(
                 joinedload(Run.backend),
-                joinedload(Run.networks),
                 joinedload(Run.project).selectinload(Project.members),
                 selectinload(Run.jobs),
             )
@@ -542,18 +483,13 @@ __all__ = [
     "get_backend_registry",
     "get_current_user_optional",
     "get_db",
-    "get_report_run_registry",
-    "get_turn_registry",
     "get_unscoped_user_optional",
     "get_user",
-    "load_networks",
     "load_project",
-    "require_network",
     "require_permission",
     "require_project",
     "require_report",
     "require_run",
     "resolve_access",
     "resolve_body_project",
-    "viewable_network",
 ]

@@ -2,11 +2,11 @@
  * The workdir browser loads one directory per query and mounts a directory's
  * query only while it is expanded. What is pinned here is that laziness, no
  * child request until a directory opens and no polling of a closed one, plus
- * the per-directory error state, that only network files offer Promote, that
- * firing it sends the path and the run it came from, click-driven expansion
- * held locally by each mounted tree, and the empty states.
+ * the per-directory error state, that every file offers only Download (a
+ * network file converts on its own, so there is nothing to promote),
+ * click-driven expansion held locally by each mounted tree, and the empty states.
  */
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub, type RecordedRequest } from "@/test/query-harness"
@@ -17,9 +17,7 @@ vi.mock("sonner", () => ({
 }))
 
 const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
-const RUN_ID = "22222222-2222-2222-2222-222222222222"
 const WORKDIR = `/api/v1/projects/${PROJECT_ID}/workdir`
-const PROMOTE = `/api/v1/projects/${PROJECT_ID}/promote`
 const WORKFLOW = `/api/v1/projects/${PROJECT_ID}/workflow`
 
 let http: FetchStub
@@ -36,9 +34,7 @@ const routeDirs = (byPath: Record<string, Entry[]>) =>
 const dirRequests = (path: string) =>
   http.requests.filter((r) => r.path === WORKDIR && (new URL(r.url).searchParams.get("path") ?? "") === path)
 
-const mount = (
-  props: { live?: boolean; runId?: string; canPromote?: boolean } = {},
-) => {
+const mount = (props: { live?: boolean } = {}) => {
   const client = testQueryClient()
   const Wrapper = wrapper(client)
   return render(
@@ -150,66 +146,22 @@ describe("WorkdirTree", () => {
     expect(within(treeB).queryByText("base.nc")).not.toBeInTheDocument()
   })
 
-  it("offers Promote only on network files and passes the path and run id", async () => {
+  it("offers only Download on a network file, with no promote action", async () => {
     routeDirs({
       "": [
         { name: "base.nc", path: "base.nc", kind: "file", size: 2048 },
-        { name: "base.h5", path: "base.h5", kind: "file", size: 2048 },
-        { name: "base.xlsx", path: "base.xlsx", kind: "file", size: 2048 },
         { name: "config.yaml", path: "config.yaml", kind: "file", size: 100 },
       ],
     })
-    http.route(PROMOTE, {
-      id: "net-1",
-      filename: "base.nc",
-      created_at: "2026-01-01T00:00:00Z",
-      project_id: PROJECT_ID,
-      effective_role: "editor",
-      record_missing: false,
-    })
-    mount({ runId: RUN_ID })
+    mount()
     await screen.findByText("base.nc")
 
-    const yamlRow = screen.getByTitle("config.yaml")
-    await userEvent.click(within(yamlRow).getByRole("button", { name: /actions/i }))
-    expect(await screen.findByRole("menu")).toBeInTheDocument()
-    expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
-    await userEvent.keyboard("{Escape}")
-
-    for (const name of ["base.nc", "base.h5", "base.xlsx"]) {
-      const row = screen.getByTitle(name)
-      await userEvent.click(within(row).getByRole("button", { name: /actions/i }))
-      expect(await screen.findByRole("menuitem", { name: /promote to network/i })).toBeInTheDocument()
+    for (const name of ["base.nc", "config.yaml"]) {
+      await userEvent.click(within(screen.getByTitle(name)).getByRole("button", { name: /actions/i }))
+      expect(await screen.findByRole("menuitem", { name: /download/i })).toBeInTheDocument()
+      expect(screen.queryByRole("menuitem", { name: /promote/i })).not.toBeInTheDocument()
       await userEvent.keyboard("{Escape}")
     }
-
-    const row = screen.getByTitle("base.nc")
-    await userEvent.click(within(row).getByRole("button", { name: /actions/i }))
-    await userEvent.click(await screen.findByRole("menuitem", { name: /promote to network/i }))
-    await waitFor(() => {
-      const post = http.requests.find((r) => r.method === "POST" && r.path === PROMOTE)
-      expect(post?.body).toMatchObject({ path: "base.nc", run_id: RUN_ID })
-    })
-  })
-
-  it("omits the run id when mounted without one", async () => {
-    routeDirs({ "": [{ name: "base.nc", path: "base.nc", kind: "file", size: 10 }] })
-    http.route(PROMOTE, {
-      id: "net-1",
-      filename: "base.nc",
-      created_at: "2026-01-01T00:00:00Z",
-      project_id: PROJECT_ID,
-      effective_role: "editor",
-      record_missing: false,
-    })
-    mount()
-
-    await userEvent.click(await screen.findByRole("button", { name: /actions for base\.nc/i }))
-    await userEvent.click(await screen.findByRole("menuitem", { name: /promote to network/i }))
-    await waitFor(() => {
-      const post = http.requests.find((r) => r.method === "POST" && r.path === PROMOTE)
-      expect(post?.body).toEqual({ path: "base.nc" })
-    })
   })
 
   it("shows a retry inside a failed directory without touching the root", async () => {
@@ -230,26 +182,6 @@ describe("WorkdirTree", () => {
     routeDirs({ "": [] })
     mount()
     expect(await screen.findByText(/no files yet/i)).toBeInTheDocument()
-  })
-
-  it("hides Promote on every network file when the caller cannot edit the project", async () => {
-    routeDirs({
-      "": [
-        { name: "base.nc", path: "base.nc", kind: "file", size: 2048 },
-        { name: "base.h5", path: "base.h5", kind: "file", size: 2048 },
-        { name: "base.xlsx", path: "base.xlsx", kind: "file", size: 2048 },
-      ],
-    })
-    mount({ canPromote: false })
-    await screen.findByText("base.nc")
-
-    for (const name of ["base.nc", "base.h5", "base.xlsx"]) {
-      const row = screen.getByTitle(name)
-      await userEvent.click(within(row).getByRole("button", { name: /actions/i }))
-      expect(await screen.findByRole("menu")).toBeInTheDocument()
-      expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
-      await userEvent.keyboard("{Escape}")
-    }
   })
 
   it("names a failed clone, with its reason, instead of an empty tree", async () => {

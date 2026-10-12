@@ -41,8 +41,9 @@ knowledge_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def _knowledge_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the retrieval tools unless the turn carries a knowledge config."""
-    return tool_def if ctx.deps.knowledge is not None else None
+    """Hide the retrieval tools unless the turn's workflow has a knowledge model."""
+    knowledge = ctx.deps.knowledge
+    return tool_def if knowledge is not None and knowledge.model is not None else None
 
 
 @contextmanager
@@ -70,6 +71,17 @@ def knowledge_root(deps: TurnDeps) -> Path:
         msg = "The knowledge base is not available in this session."
         raise ModelRetry(msg)
     return Path(config.root)
+
+
+def _model(deps: TurnDeps, model: Model | None) -> Model:
+    """The model a tool call targets: the caller's, else the session's own."""
+    if model is not None:
+        return model
+    if deps.knowledge is None or deps.knowledge.model is None:  # pragma: no cover
+        # the toolset hides without a knowledge model
+        msg = "The knowledge base is not available in this session."
+        raise ModelRetry(msg)
+    return deps.knowledge.model
 
 
 async def list_topics_impl(deps: TurnDeps, model: Model) -> list[dict[str, str]]:
@@ -263,7 +275,7 @@ DEFAULT_MODEL: Model = "pypsa-eur"
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
 async def list_topics(
-    ctx: RunContext[TurnDeps], model: Model = DEFAULT_MODEL
+    ctx: RunContext[TurnDeps], model: Model | None = None
 ) -> list[dict[str, str]]:
     """List the knowledge-base topics that cover a model.
 
@@ -271,14 +283,14 @@ async def list_topics(
     a study.
 
     Args:
-        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        model: pypsa-eur or pypsa-earth. Defaults to this session's model.
     """
-    return await list_topics_impl(ctx.deps, model)
+    return await list_topics_impl(ctx.deps, _model(ctx.deps, model))
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
 async def get_topic_card(
-    ctx: RunContext[TurnDeps], topic_id: str, model: Model = DEFAULT_MODEL
+    ctx: RunContext[TurnDeps], topic_id: str, model: Model | None = None
 ) -> dict[str, Any]:
     """Open one topic card, how the model answers it, then its methods.
 
@@ -287,15 +299,15 @@ async def get_topic_card(
     model is not covered there, do not carry it over.
 
     Args:
-        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        model: pypsa-eur or pypsa-earth. Defaults to this session's model.
         topic_id: The topic's id from `list_topics`.
     """
-    return await get_topic_card_impl(ctx.deps, model, topic_id)
+    return await get_topic_card_impl(ctx.deps, _model(ctx.deps, model), topic_id)
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
 async def list_carriers(
-    ctx: RunContext[TurnDeps], model: Model = DEFAULT_MODEL
+    ctx: RunContext[TurnDeps], model: Model | None = None
 ) -> dict[CarrierBook, list[dict[str, str]]]:
     """List the carriers that cover a model, grouped by book.
 
@@ -303,9 +315,9 @@ async def list_carriers(
     `get_carrier` for its levers and boundary ladder.
 
     Args:
-        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        model: pypsa-eur or pypsa-earth. Defaults to this session's model.
     """
-    return await list_carriers_impl(ctx.deps, model)
+    return await list_carriers_impl(ctx.deps, _model(ctx.deps, model))
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
@@ -313,7 +325,7 @@ async def get_carrier(
     ctx: RunContext[TurnDeps],
     carrier_id: str,
     book: CarrierBook | None = None,
-    model: Model = DEFAULT_MODEL,
+    model: Model | None = None,
 ) -> dict[str, Any]:
     """Fetch one carrier, as it applies to this model.
 
@@ -322,16 +334,16 @@ async def get_carrier(
     model it has no section for.
 
     Args:
-        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        model: pypsa-eur or pypsa-earth. Defaults to this session's model.
         carrier_id: The carrier's id from `list_carriers`.
         book: The carrier book, only needed when an id exists in several.
     """
-    return await get_carrier_impl(ctx.deps, model, carrier_id, book)
+    return await get_carrier_impl(ctx.deps, _model(ctx.deps, model), carrier_id, book)
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
 async def get_method(
-    ctx: RunContext[TurnDeps], method_id: str, model: Model = DEFAULT_MODEL
+    ctx: RunContext[TurnDeps], method_id: str, model: Model | None = None
 ) -> dict[str, Any]:
     """Fetch one analysis method's spec, as it applies to this model.
 
@@ -339,15 +351,15 @@ async def get_method(
     result for the requested model only.
 
     Args:
-        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        model: pypsa-eur or pypsa-earth. Defaults to this session's model.
         method_id: The method's id from the topic card.
     """
-    return await get_method_impl(ctx.deps, model, method_id)
+    return await get_method_impl(ctx.deps, _model(ctx.deps, model), method_id)
 
 
 @knowledge_toolset.tool(prepare=_knowledge_enabled)
 async def get_data_quality(
-    ctx: RunContext[TurnDeps], country: str, model: Model = DEFAULT_MODEL
+    ctx: RunContext[TurnDeps], country: str, model: Model | None = None
 ) -> dict[str, Any]:
     """Fetch a country's data-quality scorecard by two-letter ISO code (e.g. DE).
 
@@ -355,7 +367,7 @@ async def get_data_quality(
     weak spots it lists.
 
     Args:
-        model: pypsa-eur for Europe (the default), pypsa-earth elsewhere.
+        model: pypsa-eur or pypsa-earth. Defaults to this session's model.
         country: Two-letter ISO code.
     """
-    return await get_data_quality_impl(ctx.deps, model, country)
+    return await get_data_quality_impl(ctx.deps, _model(ctx.deps, model), country)

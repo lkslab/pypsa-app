@@ -13,10 +13,7 @@ export type DialogRequest =
    * Omitted otherwise, the dialog creates a project of its own to import into.
    */
   | { kind: "uploadNetwork"; file?: File; projectId?: string }
-  /** The id and current name are all a sidebar row holds; the dialog reads the rest by id. */
-  | { kind: "renameNetwork"; id: string; name: string | null }
-  /** `admin` picks the /admin endpoint and cache, for the same dialog. */
-  | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
+  | { kind: "deleteNetwork"; projectId: string; path: string; label: string }
   | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
   | { kind: "cancelRun"; id: string; label: string }
   | { kind: "deleteReport"; id: string; label: string }
@@ -41,6 +38,8 @@ export type DialogRequest =
    * to its own caller's editor.
    */
   | { kind: "insertFigure"; projectId: string; insert: (figureId: string) => void }
+  /** The stored-chart picker; `insert` replaces the block the item was invoked on, bound to the caller's editor. */
+  | { kind: "insertChart"; projectId: string; insert: (chartId: string) => void }
   /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
   | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }
   | { kind: "deleteUser"; id: string; label: string }

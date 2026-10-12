@@ -3,7 +3,7 @@ import { Link } from "react-router"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
+import { isTerminalRun, useProjectNetworks, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
 import { projectPath } from "@/lib/open"
 import { FailureBanner } from "./FailureBanner"
@@ -13,7 +13,7 @@ import { StatTiles } from "./StatTiles"
 /**
  * The landing section. The run's metadata line, a collect notice when paths
  * were skipped, the failure reason when failed, the run's headline stats and
- * imported networks, so a finished run explains itself before the viewer
+ * networks it produced, so a finished run explains itself before the viewer
  * goes hunting through the other sections.
  */
 export function OverviewTab({
@@ -30,6 +30,8 @@ export function OverviewTab({
   const failed = run.status === "FAILED" || run.status === "CRASHED"
   const terminal = isTerminalRun(run.status)
   const { data: jobs } = useRunJobs(run.id, !terminal)
+  const { data: listing } = useProjectNetworks(run.project_id)
+  const networks = (listing?.data ?? []).filter((n) => n.run_id === run.id && n.state === "ready")
   const failedJob = run.failed_job
   const job = failedJob
     ? jobs?.jobs?.find((j) => j.snakemake_job_id === failedJob.snakemake_job_id)
@@ -60,18 +62,18 @@ export function OverviewTab({
           />
         )}
         <StatTiles run={run} jobs={jobs} />
-        {run.networks.length > 0 && (
+        {networks.length > 0 && (
           <div>
-            <div className="mb-2 text-sm font-medium">Imported networks</div>
+            <div className="mb-2 text-sm font-medium">Networks from this run</div>
             <div className="flex flex-col gap-1">
-              {run.networks.map((n) => (
-                <div key={n.id} className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
-                  <span className="truncate">{n.name || n.filename}</span>
+              {networks.map((n) => (
+                <div key={n.path} className="flex items-center gap-2 border-b py-1.5 last:border-b-0">
+                  <span className="truncate">{n.name}</span>
                   <Button
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    render={<Link to={projectPath(run.project_id, { kind: "network", networkId: n.id })} />}
+                    render={<Link to={projectPath(run.project_id, { kind: "network", path: n.path })} />}
                   >
                     <ExternalLink className="size-3.5" />
                     Open

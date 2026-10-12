@@ -1,14 +1,13 @@
 """Translate one PydanticAI run into the turn event protocol.
 
-`turn_events` yields `(event, data)` pairs as they are produced; `turn_sse`
-frames the same stream as SSE for the agent's HTTP app, the one path the
-backend reaches it by in both modes.
+`turn_events` yields `(event, data)` pairs as they are produced; the agent's
+detached turn jobs (`agent/jobs.py`) push them to the api.
 """
 
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
@@ -49,11 +48,7 @@ from runner.percall.executor import Executor, LocalExecutor
 logger = logging.getLogger(__name__)
 
 
-__all__ = ["TurnEvent", "turn_events", "turn_sse"]
-
-
-def _sse(event: str, data: dict[str, Any]) -> str:
-    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+__all__ = ["TurnEvent", "turn_events"]
 
 
 def error_text(exc: Exception) -> str:
@@ -87,14 +82,6 @@ def _body_reason(body: object) -> str | None:
             if reason:
                 return reason
     return None
-
-
-async def turn_sse(
-    request: TurnRequest, *, executor: Executor | None = None
-) -> AsyncIterator[str]:
-    """`turn_events`, framed as SSE for the HTTP service."""
-    async for event, data in turn_events(request, executor=executor):
-        yield _sse(event, data)
 
 
 def _to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
@@ -163,7 +150,7 @@ async def _pump(run: AgentRun[Any, Any], deps: TurnDeps) -> None:
 
 async def turn_events(
     request: TurnRequest, *, executor: Executor | None = None
-) -> AsyncIterator[TurnEvent]:
+) -> AsyncGenerator[TurnEvent]:
     """Run one turn and yield `(event, data)` pairs, ending with exactly one `done`.
 
     Building the model from the per-turn config runs inside the try along with the

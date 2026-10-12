@@ -6,12 +6,14 @@ export {
   DEFAULT_FIGURE_HEIGHT,
   probeTooltip,
   type BoundFigure,
+  type ChartTheme,
   type FigureLayout,
   type FigureSpec,
   type FigureStyle,
 } from "./figure-spec"
-export { DEFAULT_FIGURE_WIDTH, layoutBottomLegends, legendRows } from "./legend-layout"
 export { useContainerWidth } from "./use-container-width"
 export { downloadEChartPng } from "./export"
 export { layoutOption } from "./layout"
+export { loadEcharts } from "./load-echarts"
+export { layoutBottomLegends, legendRows, legendHeight, DEFAULT_FIGURE_WIDTH } from "./legend-layout"
 export type { ECharts } from "echarts"

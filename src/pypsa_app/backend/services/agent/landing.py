@@ -1,37 +1,45 @@
 """The landing state a session's turn starts from: its networks and specs.
 
-Both ways into the main agent (Bob, `agents/bob.md`) end here: a study whose passed
-run's networks were promoted, or a project the user brought a network to.
-`landing_state` is what `services.agent.turns` puts on the turn payload and
-what the Context tab mirrors, and `project_networks` is also what the agent's
-`GET /agent/networks` lists, so the model and the observer read one summary.
-`solved` is read off the record's output frames per call (pypsa's own
-`objective` never survives the record round trip), a directory open per
-network. `new_since_reply` marks a network added after the session's last
-completed reply, so the main agent can notice an import mid-conversation;
-nothing is new on a first turn, and the agent's own `GET /agent/networks`
-(no session) never sets it.
+Both ways into the main agent (Bob, `agents/bob.md`) end here: a study whose
+passed run's outputs converted into records, or a project the user brought a
+network to. `landing_state` is what `services.agent.turn_spec` puts on the turn
+payload and what the Context tab mirrors, and `project_networks` is also what
+the agent's `GET /agent/networks` lists, so the model and the observer read one
+summary. Networks are the project's ready records (`scan_project_networks`),
+keyed by their project-relative record path; `solved` is read off the record's
+output frames per call (pypsa's own `objective` never survives the record round
+trip), and the axes and facets come off the record too (`record_info`), a
+directory open per network. `new_since_reply` marks a record written after the
+session's last completed reply, so the main agent can notice an import
+mid-conversation; nothing is new on a first turn, and the agent's own
+`GET /agent/networks` (no session) never sets it.
 """
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
-from pathlib import Path
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from sqlalchemy import func, select
 
-from pypsa_app.backend.kernel.record_views import has_results
-from pypsa_app.backend.models import AgentMessage, MessageStatus, Network
+from pypsa_app.backend.kernel import workdir
+from pypsa_app.backend.kernel.record_views import has_results, record_info
+from pypsa_app.backend.models import AgentMessage, MessageStatus
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
+from pypsa_app.backend.services.networks.store import scan_project_networks
 
 if TYPE_CHECKING:
     import uuid
-    from datetime import datetime
+    from pathlib import Path
 
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
+    from pypsa_app.backend.schemas.network import NetworkEntry
+
+logger = logging.getLogger(__name__)
 
 
 class SnapshotInfo(TypedDict):
@@ -42,17 +50,15 @@ class SnapshotInfo(TypedDict):
 
 
 class ProjectNetworkInfo(TypedDict):
-    id: str
+    # The project-relative record path, the key every network tool takes.
+    path: str
     name: str
     solved: bool
-    source_run_id: str | None
+    run_id: str | None
     snapshots: SnapshotInfo | None
     bus_carriers: list[str]
     countries: list[str]
-    created_at: str | None
-    record_missing: bool
-    # The record's host path, None once it has gone from disk; the sandbox
-    # mounts it read-only for figure scripts.
+    # The record's host path; the sandbox mounts it read-only for figure scripts.
     record_path: str | None
     # Added after the session's last completed reply (see the module doc).
     new_since_reply: bool
@@ -90,41 +96,60 @@ def _facet_names(facets: Any, key: str) -> list[str]:
     return []
 
 
-def network_info(
-    network: Network, *, since: datetime | None = None
-) -> ProjectNetworkInfo:
-    """One network's summary, the row's metadata plus the record's solved flag.
+def _written_at(record_dir: Path) -> datetime | None:
+    """When the record directory was written, from its own mtime.
 
-    `since` is the session's last reply time; a network created after it is
+    Naive UTC, the convention every row timestamp (`utcnow`) follows, so the
+    comparison against `last_reply_at` never mixes aware and naive.
+    """
+    try:
+        stamp = datetime.fromtimestamp(record_dir.stat().st_mtime, tz=UTC)
+    except OSError:
+        return None
+    return stamp.replace(tzinfo=None)
+
+
+def network_info(
+    project: Project, entry: NetworkEntry, *, since: datetime | None = None
+) -> ProjectNetworkInfo:
+    """One ready record's summary: its stamp's facts plus what the record holds.
+
+    `since` is the session's last reply time; a record written after it is
     marked new. None (no session, or none replied yet) marks nothing.
     """
-    missing = network.record_missing
-    added = network.created_at
+    record_dir = workdir.resolve_workdir_file(project, entry.path)
+    dimensions: dict[str, Any] | None = None
+    facets: dict[str, Any] | None = None
+    try:
+        info = record_info(record_dir)
+        dimensions = info["dimensions"]
+        facets = info["facets"]
+    except Exception:  # noqa: BLE001 - a summary, not a refusal; the entry still lists
+        logger.debug("record at %s not summarisable", entry.path)
+    written = _written_at(record_dir)
     return ProjectNetworkInfo(
-        id=str(network.id),
-        name=network.name or "",
-        solved=not missing and has_results(Path(network.record_path)),
-        source_run_id=str(network.source_run_id) if network.source_run_id else None,
-        snapshots=_snapshots(network.dimensions),
-        bus_carriers=_facet_names(network.facets, "carriers"),
-        countries=_facet_names(network.facets, "countries"),
-        created_at=network.created_at.isoformat() if network.created_at else None,
-        record_missing=missing,
-        record_path=None if missing else str(network.record_path),
-        new_since_reply=since is not None and added is not None and added > since,
+        path=entry.path,
+        name=entry.name,
+        solved=has_results(record_dir),
+        run_id=str(entry.run_id) if entry.run_id else None,
+        snapshots=_snapshots(dimensions),
+        bus_carriers=_facet_names(facets, "carriers"),
+        countries=_facet_names(facets, "countries"),
+        record_path=str(record_dir),
+        new_since_reply=since is not None and written is not None and written > since,
     )
 
 
 def project_networks(
-    db: Session, project: Project, *, since: datetime | None = None
+    project: Project, *, since: datetime | None = None
 ) -> list[ProjectNetworkInfo]:
-    """Every network of `project`, oldest first, those after `since` marked new."""
-    rows = db.scalars(
-        select(Network)
-        .where(Network.project_id == project.id)
-        .order_by(Network.created_at, Network.id)
-    ).all()
-    return [network_info(row, since=since) for row in rows]
+    """Every ready network of `project`, by path, those after `since` marked new."""
+    listing = scan_project_networks(project, live=False)
+    return [
+        network_info(project, entry, since=since)
+        for entry in listing.entries
+        if entry.state == "ready"
+    ]
 
 
 def last_reply_at(db: Session, session_id: uuid.UUID) -> datetime | None:
@@ -147,6 +172,6 @@ def last_reply_at(db: Session, session_id: uuid.UUID) -> datetime | None:
 def landing_state(db: Session, project: Project, session_id: uuid.UUID) -> LandingState:
     """The project's networks and the session's specs text, as a turn starts."""
     return LandingState(
-        networks=project_networks(db, project, since=last_reply_at(db, session_id)),
+        networks=project_networks(project, since=last_reply_at(db, session_id)),
         specs=peek_session_artifact(project, session_id, SPECS),
     )

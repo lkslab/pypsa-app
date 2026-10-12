@@ -8,7 +8,7 @@ document covers the agent side.
 ## Boundary
 
 The microVM is the security boundary. Model-generated code (exec tool calls,
-notebook cells, figure scripts) runs inside it under the `microvm` runtime, with
+notebook cells) runs inside it under the `microvm` runtime, with
 only the mounts the mount table grants. Anything the model can make a process do
 is assumed to be hostile to the host, and the VM is what contains it.
 
@@ -28,8 +28,8 @@ Every write an agent tool makes goes through `Executor.write_text`, or `stage` f
 a command's inputs (which writes VM-shadowed scratch). That is the single write
 policy. Under `microvm` the VM mount table enforces it, so a path the policy
 refuses is also a path the VM cannot write. Agent tools never write a project path
-with host Python. The backchannel routes and the marked public routes (e.g. promote) are the
-app-side writers (reports, artifacts, figures, bundles, networks), acting for the
+with host Python. The backchannel routes and the marked public routes (e.g. close-study) are the
+app-side writers (reports, charts, artifacts, figures, bundles, study closing), acting for the
 agent with the credential's scope.
 
 ## Agent credential
@@ -39,14 +39,14 @@ It grants:
 
 - one user: the session's user, with that user's project role;
 - one project: the session's project, and no other;
-- one turn: it lives `agent_turn_timeout + 60` seconds.
+- one job of one kind: a `turn` credential lives `agent_turn_timeout + 60` seconds; a `report_run` credential (one report cell run) lives `report_run_job_timeout + 60` seconds.
 
 Public routes do not honor it by default. Only a route whose `openapi_extra`
-carries `SCOPED_CREDENTIAL_ROUTE` (the `x-scoped-credential` marker) accepts a
-credential; every other public route that resolves a user refuses it with 403. A route that
+carries `SCOPED_CREDENTIAL_ROUTE` (the `x-scoped-credential` marker, value `turn`) accepts a
+turn credential, and only `REPORT_RUN_CREDENTIAL_ROUTE` (value `report_run`) accepts a report-run credential, so each kind is honored only by routes marked for it, and a report-run credential grants nothing but its own push; every other public route that resolves a user refuses it with 403. A route that
 forgot a scope check therefore fails closed. A marked route must resolve the
 project through `require_project`/`resolve_access` (or pass `credential_scope`
-explicitly, as `plots.py` does) so the credential's project is checked against the
+explicitly) so the credential's project is checked against the
 one the request addresses; a marked cross-project list built on
 `visible_projects_clause` would leak.
 
@@ -59,6 +59,29 @@ rejection path is accepted.
 Private backchannel routes (below) additionally bind to the turn's session: they
 resolve the session, its project and the credential's turn from the credential and act
 only on those.
+
+## Turn push
+
+The agent reports a turn by pushing numbered event batches to
+`POST /api/v1/agent/turns/{message_id}/push`. The route is public and marked
+`SCOPED_CREDENTIAL_ROUTE`, not a backchannel module, so the inventory table is
+unchanged. It accepts only the credential minted for the turn in its path
+(`require_turn_credential`): a credential for another turn, a cookie and an
+auth-disabled caller all get 403. It writes only that turn's message row and that
+turn's log; the agent holds no Redis or database credential. A push to a settled row
+is dropped and answered with `cancel`, so a stale agent stops.
+
+## Report run push
+
+A report cell run is a detached agent job that pushes numbered cell events to
+`POST /api/v1/reports/{report_id}/runs/{run_id}/push`. The route is public and marked
+`REPORT_RUN_CREDENTIAL_ROUTE`, not a backchannel module, so the inventory table is
+unchanged. It accepts only the credential of the run in its path
+(`require_report_run_credential`): a credential for another run, a turn credential, a
+cookie and an auth-disabled caller all get 403. It writes only that run's row and its
+report's sidecar; the agent holds no database credential. A push to a settled row is
+dropped and acked with `cancel`, so a stopped or superseded job stops on its next ack,
+and a deleted row answers 410.
 
 ## Convergence rule
 
@@ -89,8 +112,8 @@ nothing equivalent.
 | `GET` | `/api/v1/agent/workdir/live-run` | - | Session-bound: reports whether the session can cancel the blocking run |
 | `POST` | `/api/v1/agent/bundle/submit` | - | Session-bound: gates the session's bundle and dispatches it as the session's run |
 | `POST` | `/api/v1/agent/bundle/stage` | - | Session-bound: materializes the session's next submission in its own dir for the agent's dry run; `submit` dispatches it by index |
-| `GET` | `/api/v1/agent/networks` | `GET /api/v1/networks/` | Agent-only data: lists `record_path`, which the public API hides |
-| `POST` | `/api/v1/agent/networks/{network_id}/query` | - | Agent-only data: SQL over a network record |
+| `GET` | `/api/v1/agent/networks` | - | Agent-only data: the landing summary of the project's ready records (solved flag, axes, facets) |
+| `POST` | `/api/v1/agent/networks/query` | - | Agent-only data: SQL over a network record |
 | `GET` | `/api/v1/agent/workflow-configs` | - | Agent-only data: the workflow's config files |
 | `GET` | `/api/v1/agent/artifacts/check` | `GET /api/v1/agent/sessions/{session_id}/artifacts/check` | Convergence blocked: the public twin is unmarked and cookie-only, so the credential cannot reach it; merging it is a follow-up |
 | `GET` | `/api/v1/agent/artifacts/{name}` | `GET /api/v1/agent/sessions/{session_id}/artifacts/{name}` | Shape drift: creates `specs.yaml` on first read, where the public twin only peeks |
@@ -112,4 +135,6 @@ nothing equivalent.
 | `POST` | `/api/v1/agent/project-figures/draw` | - | Agent-only data: stores an app-drawn chart as a scriptless project figure bundle |
 | `POST` | `/api/v1/agent/networks/statistics` | - | Agent-only data: batch `n.statistics` off the record with an app-side resample and row cap |
 | `POST` | `/api/v1/agent/networks/figures/compare` | - | Agent-only data: draws a comparison figure over several project networks |
-| `POST` | `/api/v1/agent/networks/{network_id}/figures` | - | Agent-only data: draws a network's standard figures off its record |
+| `POST` | `/api/v1/agent/networks/{network_path:path}/figures` | - | Agent-only data: draws a network's standard figures off its record |
+| `GET` | `/api/v1/agent/charts/recipes` | `GET /api/v1/charts/recipes` | Shape drift: same recipe list, served under the agent prefix so the credential reaches it |
+| `POST` | `/api/v1/agent/charts` | `POST /api/v1/projects/{project_id}/charts` | Shape drift: project is the turn's, and the response is the directive and lint rather than the row |

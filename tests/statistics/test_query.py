@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from agent_contract.statistics import StatisticsParams
 from pypsa_app.backend.services.statistics.groupers import known_groupers
 from pypsa_app.backend.services.statistics.query import (
     COMPONENTS,
@@ -39,6 +40,14 @@ def test_unknown_grouper_lists_the_known_ones() -> None:
     assert "'nonsense'" in err.value.detail
     for name in known_groupers():
         assert name in err.value.detail
+
+
+def test_sector_is_no_longer_a_grouper() -> None:
+    with pytest.raises(StatisticsQueryError) as err:
+        query(groupby=["sector"])
+    assert "unknown grouper 'sector'" in err.value.detail
+    known = err.value.detail.split("known groupers:")[1]
+    assert "sector" not in known
 
 
 def test_empty_groupby_is_refused_naming_the_field() -> None:
@@ -146,7 +155,6 @@ def test_prices_none_refuses_a_grouper_but_name() -> None:
     [
         ({"groupby_time": "sum"}, "groupby_time"),
         ({"groupby": ["bus"]}, "groupby"),
-        ({"groupby": ["sector"]}, "groupby"),
         ({"filters": {"carrier": "wind"}}, "filters.carrier"),
         ({"filters": {"at_port": 0}}, "filters.at_port"),
         ({"filters": {"components": ["Load"]}}, "filters.components"),
@@ -191,3 +199,11 @@ def test_parse_query_turns_schema_errors_into_domain_errors() -> None:
 def test_negative_at_port_is_refused_naming_the_field(at_port: Any) -> None:
     with pytest.raises(StatisticsQueryError, match=r"filters\.at_port"):
         query("supply", filters={"at_port": at_port})
+
+
+def test_query_is_the_shared_params_plus_networks() -> None:
+    assert set(StatisticsQuery.model_fields) == {
+        *StatisticsParams.model_fields,
+        "networks",
+    }
+    assert issubclass(StatisticsQuery, StatisticsParams)

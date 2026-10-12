@@ -1,5 +1,7 @@
 """Local-mode agent over ASGI: capability, the 409 gate, transport, token."""
 
+import asyncio
+import json
 import secrets
 import uuid
 from typing import Any
@@ -13,7 +15,7 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.orm import Session
 
-import agent.loop as agent_loop
+import agent.jobs as agent_jobs
 import pypsa_app.backend.settings as settings_module
 from agent.tools import agent
 from agent_contract.schemas import TurnRequest
@@ -26,7 +28,7 @@ from pypsa_app.backend.auth.credentials import (
 )
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.capability import agent_capability
-from pypsa_app.backend.services.agent.client import stream_turn
+from pypsa_app.backend.services.agent.client import start_agent_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.users import add_project, admin_user
@@ -188,32 +190,58 @@ def test_turn_token_round_trips_with_generated_secret(
         settings_module.settings, "agent_service_secret", secrets.token_urlsafe(32)
     )
     user_id, project_id, turn_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    token = mint_scoped_credential(user_id, project_id, turn_id)
+    token = mint_scoped_credential(user_id, project_id, turn_id, kind="turn")
     assert verify_scoped_credential(token) == ScopedCredential(
-        user_id, project_id, turn_id
+        user_id, project_id, turn_id, "turn"
     )
 
 
 @respx.mock
 @pytest.mark.usefixtures("agent_asgi")
-async def test_stream_turn_local_runs_through_the_asgi_agent(
+async def test_start_agent_turn_local_runs_through_the_asgi_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A local-mode turn goes over HTTP to the real agent app: the exact
-    TurnRequest reaches `turn_events`, the turn token rides the back channel,
-    and the stream ends in `done`."""
+    TurnRequest reaches `turn_events`, the turn token rides the back channel
+    and the push, and the pushed events end in a final batch."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     networks = respx.get("http://app/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "path": "networks/a.record",
+                    "name": "scenario-a",
+                    "solved": False,
+                    "run_id": None,
+                    "snapshots": None,
+                    "bus_carriers": [],
+                    "countries": [],
+                    "ref": ':network{id="networks/a.record"}',
+                }
+            ],
+        )
     )
+    batches: list[dict[str, Any]] = []
+    finished = asyncio.Event()
+
+    def ack(request: httpx.Request) -> httpx.Response:
+        batch = json.loads(request.content)
+        batches.append(batch)
+        if batch["final"]:
+            finished.set()
+        top = batch["events"][-1]["seq"] if batch["events"] else 0
+        return httpx.Response(200, json={"acked_seq": top, "cancel": False})
+
+    push = respx.post("http://app/api/v1/agent/turns/m/push").mock(side_effect=ack)
     seen: list[TurnRequest] = []
-    real_turn_events = agent_loop.turn_events
+    real_turn_events = agent_jobs.turn_events
 
     def spy(request: TurnRequest, **kwargs: Any) -> Any:
         seen.append(request)
         return real_turn_events(request, **kwargs)
 
-    monkeypatch.setattr(agent_loop, "turn_events", spy)
+    monkeypatch.setattr(agent_jobs, "turn_events", spy)
 
     async def stream_model(messages: list[ModelMessage], info: AgentInfo) -> Any:
         if len(messages) == 1:
@@ -229,13 +257,21 @@ async def test_stream_turn_local_runs_through_the_asgi_agent(
             "prompt": "who are you",
             "roles": {"chat": {"model": "m", "api_key": "k", "base_url": "http://llm"}},
             "app": {"base_url": "http://app", "turn_token": "tok-123"},
+            "project": {
+                "project_id": "p1",
+                "workflow_url": "http://repo",
+                "workdir": "/data/projects/p1",
+            },
         }
     )
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in stream_turn(request)]
+        await start_agent_turn(request)
+        await asyncio.wait_for(finished.wait(), 10)
 
-    names = [e.event for e in events]
-    assert names[-1] == "done"
+    names = [e["event"] for b in batches for e in b["events"]]
     assert "tool-call" in names
+    assert "done" not in names
+    assert batches[-1]["final"] == "complete"
     assert seen == [request]
     assert networks.calls.last.request.headers["authorization"] == "Bearer tok-123"
+    assert push.calls.last.request.headers["authorization"] == "Bearer tok-123"

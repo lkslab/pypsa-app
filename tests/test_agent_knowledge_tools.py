@@ -15,6 +15,7 @@ from pydantic_ai import ModelRetry
 from agent import knowledge_tools
 from agent.deps import TurnDeps
 from agent_contract.schemas import KnowledgeConfig
+from tests.helpers.agent import run_context
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
@@ -26,7 +27,7 @@ async def deps():
             app_base_url="http://app:8000",
             turn_token="tok",
             http=http,
-            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT)),
+            knowledge=KnowledgeConfig(root=str(FIXTURE_ROOT), model="pypsa-eur"),
         )
 
 
@@ -140,7 +141,7 @@ async def test_data_quality_unknown_country_is_retryable(deps: TurnDeps) -> None
 
 
 async def test_missing_tree_surfaces_as_a_retry(deps: TurnDeps, tmp_path: Path) -> None:
-    deps.knowledge = KnowledgeConfig(root=str(tmp_path))
+    deps.knowledge = KnowledgeConfig(root=str(tmp_path), model="pypsa-eur")
 
     with pytest.raises(ModelRetry, match="missing from this installation"):
         await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
@@ -157,22 +158,21 @@ KNOWLEDGE_TOOLS = {
 
 
 @pytest.mark.parametrize("name", sorted(KNOWLEDGE_TOOLS))
-def test_model_defaults_to_pypsa_eur_and_is_described(name: str) -> None:
-    """A bare `list_topics` call must not cost a retry: Europe is the default."""
+def test_model_is_optional_and_described(name: str) -> None:
+    """A bare `list_topics` call must not cost a retry."""
     schema = knowledge_tools.knowledge_toolset.tools[name].function_schema.json_schema
     assert "model" not in schema.get("required", [])
-    model = schema["properties"]["model"]
-    assert model["default"] == "pypsa-eur"
-    assert "pypsa-earth" in model["description"]
+    assert "session's model" in schema["properties"]["model"]["description"]
 
 
-async def test_list_topics_without_a_model_lists_pypsa_eur(deps: TurnDeps) -> None:
-    default = await knowledge_tools.list_topics_impl(
-        deps, knowledge_tools.DEFAULT_MODEL
-    )
-    explicit = await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
+async def test_list_topics_defaults_to_the_session_model(deps: TurnDeps) -> None:
+    assert deps.knowledge is not None
+    deps.knowledge = KnowledgeConfig(root=deps.knowledge.root, model="pypsa-earth")
+    tool = knowledge_tools.knowledge_toolset.tools["list_topics"]
+    default = await tool.function(run_context(deps))
+    explicit = await knowledge_tools.list_topics_impl(deps, "pypsa-earth")
     assert default == explicit
-    assert default
+    assert default != await knowledge_tools.list_topics_impl(deps, "pypsa-eur")
 
 
 # --- the study's countries --------------------------------------------------

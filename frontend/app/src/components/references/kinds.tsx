@@ -1,12 +1,13 @@
-import type { ComponentType, ReactNode } from "react"
+import { useMemo, type ComponentType, type ReactNode } from "react"
 import type { UseQueryResult } from "@tanstack/react-query"
 import { FileText, Play } from "lucide-react"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunStatusDot } from "@/components/run-status"
-import type { NetworkResponse, ReportResponse, RunResponse } from "@/lib/api/client"
-import { useNetwork, useReport, useRun } from "@/lib/api/queries"
+import type { NetworkEntry, ReportResponse, RunResponse } from "@/lib/api/client"
+import { useProjectNetworks, useReport, useRun } from "@/lib/api/queries"
+import { decodeRefId } from "@/lib/network-path"
 import { runLabel } from "@/lib/run-label"
-import type { TabDescriptor } from "@/stores/tabs"
+import { useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { NetworkCard, ReportCard, RunCard } from "./cards"
 
 export type RefKind = "run" | "network" | "report"
@@ -23,6 +24,9 @@ export function isRefKind(s: string): s is RefKind {
 /** Where a resolved reference opens, a workspace tab in the active project. */
 export type RefTarget = { kind: "tab"; descriptor(id: string): TabDescriptor }
 
+/** What a chip reads off an entity lookup: the entity once found, and whether the lookup is still out. */
+export type RefQuery<T> = Pick<UseQueryResult<T>, "data" | "isPending">
+
 /**
  * Everything a reference chip needs to resolve, label and render one kind of
  * entity. The query that fetches it, how to check it belongs to the active
@@ -30,7 +34,9 @@ export type RefTarget = { kind: "tab"; descriptor(id: string): TabDescriptor }
  */
 export interface RefKindSpec<T> {
   noun: string
-  useEntity(id: string): UseQueryResult<T>
+  /** Replaces "<noun> <id> not found" for kinds whose id is no use to a reader (a path). */
+  missingLabel?: string
+  useEntity(id: string): RefQuery<T>
   projectId(entity: T): string
   label(entity: T): string
   Icon(entity: T | undefined): ReactNode
@@ -48,13 +54,31 @@ const run: RefKindSpec<RunResponse> = {
   Card: RunCard,
 }
 
-const network: RefKindSpec<NetworkResponse> = {
+/** A listing entry placed in the project whose listing it came from. */
+export type NetworkRefEntity = NetworkEntry & { projectId: string }
+
+/**
+ * A network reference's id is its record path, percent-escaped by the backend for
+ * `%`, `"` and newline. The path is looked up in the active project's listing,
+ * which every network read is scoped to anyway.
+ */
+function useNetworkRef(id: string): RefQuery<NetworkRefEntity> {
+  const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
+  const { data, isPending } = useProjectNetworks(projectId)
+  const path = decodeRefId(id)
+  const entry = data?.data.find((n) => n.path === path)
+  const entity = useMemo(() => (entry && projectId ? { ...entry, projectId } : undefined), [entry, projectId])
+  return { data: entity, isPending: !!projectId && isPending }
+}
+
+const network: RefKindSpec<NetworkRefEntity> = {
   noun: "Network",
-  useEntity: useNetwork,
-  projectId: (n) => n.project_id,
-  label: (n) => n.name || n.filename,
+  missingLabel: "Network missing",
+  useEntity: useNetworkRef,
+  projectId: (n) => n.projectId,
+  label: (n) => n.name,
   Icon: () => <PypsaIcon className="size-3.5" />,
-  target: { kind: "tab", descriptor: (id) => ({ kind: "network", networkId: id }) },
+  target: { kind: "tab", descriptor: (id) => ({ kind: "network", path: decodeRefId(id) }) },
   Card: NetworkCard,
 }
 
@@ -70,7 +94,7 @@ const report: RefKindSpec<ReportResponse> = {
 
 interface EntityByKind {
   run: RunResponse
-  network: NetworkResponse
+  network: NetworkRefEntity
   report: ReportResponse
 }
 

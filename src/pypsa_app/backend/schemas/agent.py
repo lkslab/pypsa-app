@@ -13,7 +13,6 @@ from pydantic import (
 )
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
-from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Finding, Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.figures import AgentFigureBundleResponse
@@ -129,7 +128,7 @@ class PlotPart(BaseModel):
 
     type: Literal["plot"]
     kind: str
-    network_id: UUID
+    network: str
     params: dict[str, Any] = Field(default_factory=dict)
     directive: str
 
@@ -145,6 +144,16 @@ class CustomFigurePart(BaseModel):
     directive: str
 
 
+class ChartPart(BaseModel):
+    """A stored chart a turn created, drawn live from its recipe in chat."""
+
+    type: Literal["chart"]
+    chart_id: str
+    project_id: UUID
+    title: str
+    directive: str
+
+
 MessagePart = Annotated[
     TextPart
     | ToolCallPart
@@ -154,7 +163,8 @@ MessagePart = Annotated[
     | ChangeCardPart
     | FigurePart
     | PlotPart
-    | CustomFigurePart,
+    | CustomFigurePart
+    | ChartPart,
     Field(discriminator="type"),
 ]
 
@@ -501,25 +511,20 @@ class AgentNetworkSnapshots(BaseModel):
 class AgentNetworkListed(BaseModel):
     """One project network as the agent and the landing block see it."""
 
-    id: UUID
+    # The project-relative record path, the key every network tool takes.
+    path: str
     name: str
     # Read off the record's output frames: optimised capacities or flows.
     solved: bool
-    source_run_id: UUID | None = None
+    run_id: UUID | None = None
     snapshots: AgentNetworkSnapshots | None = None
     bus_carriers: list[str] = Field(default_factory=list)
     countries: list[str] = Field(default_factory=list)
-    created_at: datetime | None = None
-    record_missing: bool = False
-    # The record's host path, the one deliberate path exposure in the
-    # agent-facing surface: a VM-run figure script needs it. None once the
-    # record has gone from disk.
-    record_path: str | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def ref(self) -> str:
-        return network_ref(self.id)
+        return network_ref(self.path)
 
 
 class AgentStatisticSpec(BaseModel):
@@ -540,9 +545,8 @@ class AgentStatisticSpec(BaseModel):
 
 
 class AgentNetworkStatisticsRequest(BaseModel):
-    network_ids: list[UUID] = Field(
-        min_length=1, max_length=MAX_AGENT_STATISTICS_NETWORKS
-    )
+    # Project-relative record paths from the networks listing.
+    paths: list[str] = Field(min_length=1, max_length=MAX_AGENT_STATISTICS_NETWORKS)
     specs: list[AgentStatisticSpec] = Field(min_length=1, max_length=MAX_BATCH_SPECS)
 
 
@@ -595,7 +599,7 @@ class AgentNetworkComparisonRequest(BaseModel):
     The first id is the reference the summary's deltas are against.
     """
 
-    network_ids: list[UUID] = Field(min_length=2, max_length=MAX_COMPARISON_NETWORKS)
+    paths: list[str] = Field(min_length=2, max_length=MAX_COMPARISON_NETWORKS)
     kind: NetworkComparisonKind
     name: str = Field(min_length=1, max_length=255)
     title: str = Field(min_length=1, max_length=255)
@@ -605,27 +609,28 @@ class AgentNetworkComparisonRequest(BaseModel):
     bus_carrier: str | None = Field(default=None, max_length=64)
     quantity: Literal["installed", "optimal"] = "installed"
 
-    @field_validator("network_ids")
+    @field_validator("paths")
     @classmethod
-    def _distinct(cls, ids: list[UUID]) -> list[UUID]:
-        seen: set[UUID] = set()
-        for network_id in ids:
-            if network_id in seen:
-                msg = f"network_ids repeat {network_id}"
+    def _distinct(cls, paths: list[str]) -> list[str]:
+        seen: set[str] = set()
+        for path in paths:
+            if path in seen:
+                msg = f"paths repeat {path}"
                 raise ValueError(msg)
-            seen.add(network_id)
-        return ids
+            seen.add(path)
+        return paths
 
 
 class AgentComparedNetwork(BaseModel):
     """One network of a comparison, with the label its bars carry."""
 
-    id: UUID
+    path: str
     label: str
     solved: bool
 
 
 class AgentNetworkQuery(BaseModel):
+    path: str
     sql: str = Field(min_length=1, max_length=QUERY_SQL_MAX_CHARS)
 
 
@@ -640,7 +645,7 @@ class AgentNetworkQueryResponse(BaseModel):
 class AgentWorkflowClone(BaseModel):
     """Clone ``workflow`` at ``ref`` into the session project's workdir.
 
-    ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+    ``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous
     since a URL has a scheme). A null value falls back to the app's default
     workflow.
     """
@@ -877,7 +882,7 @@ class AgentBundleStageResponse(BaseModel):
     agent dry-runs before `submit`."""
 
     submission: int
-    model: ModelName
+    model: str
     configfile: str
     scenarios_file: str
     run_names: list[str]
@@ -894,7 +899,7 @@ class AgentBundleSubmitResponse(BaseModel):
     """A submitted bundle: the one run that carries every scenario."""
 
     submission: int
-    model: ModelName
+    model: str
     run_id: UUID
     name: str
     status: RunStatus
@@ -933,7 +938,7 @@ class AgentBundlePreviewResponse(BaseModel):
     passed: bool
     findings: list[Finding] = Field(default_factory=list)
     submission: int | None = None
-    model: ModelName | None = None
+    model: str | None = None
     run_names: list[str] = Field(default_factory=list)
     config_text: str | None = None
     scenarios_text: str | None = None

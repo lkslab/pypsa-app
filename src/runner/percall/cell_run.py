@@ -1,5 +1,5 @@
 """run_cells: drives `cell_driver.py` through the generic `stream_script`
-seam, the report cell's analogue of `run_figure_script`. Yields a `started`
+seam. Yields a `started`
 event as each cell begins, one `cell` event per finished cell, and a terminal
 `end` event, so the route can forward
 the same stream as NDJSON without buffering the whole run.
@@ -146,7 +146,7 @@ async def run_cells(
     than failing the whole run, and counted as a missing report by
     `_reduce_outcome`). Exactly one terminal `end` event follows.
     """
-    networks = {n.name: n.record_path for n in project.networks if n.name}
+    networks = {n.path: n.record_path for n in project.networks}
     driver_input = json.dumps(
         {"cells": [c.model_dump() for c in cells], "networks": networks}
     )

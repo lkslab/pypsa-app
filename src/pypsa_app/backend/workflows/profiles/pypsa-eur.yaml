@@ -1,0 +1,47 @@
+id: pypsa-eur
+display_name: PyPSA-Eur
+repo_url: https://github.com/lkslab/pypsa-eur
+pinned_ref: d2e0d48666f09a580c744846cef37e5059761d7a
+# Workdir-relative directories, trailing slash, that the workflow retrieves
+# into rather than versions. A remote compute backend leaves them on the
+# executing side.
+retrieved_inputs:
+- data/
+- cutouts/
+knowledge_model: pypsa-eur
+config:
+  defaults:
+  - config/config.default.yaml
+  - config.default.yaml
+  installed:
+  - config/config.yaml
+  - config.yaml
+  schema_file: config/schema.default.json
+run:
+  targets:
+  - "resources/{run_dir}networks/composed_{planning_horizons}.nc"
+  - "results/{run_dir}networks/solved_{planning_horizons}.nc"
+  verify:
+    prepared: "resources/{run_dir}networks/composed_{planning_horizons}.nc"
+    solved: "results/{run_dir}networks/solved_{planning_horizons}.nc"
+  base_config:
+    solving:
+      solver:
+        name: highs
+        options: highs-default
+  run_dir:
+  - run.prefix
+  - run.name
+specs:
+  keys:
+  - countries
+  - topic_card
+  - sectors
+  - carriers
+  - foresight
+  - planning_horizons
+  - spatial_resolution
+  - temporal_resolution
+  - emissions_target
+  min_nodes_all_countries: 40
+  single_horizon_overnight: true

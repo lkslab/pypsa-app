@@ -14,7 +14,7 @@ from pydantic_ai.models.test import TestModel
 
 from agent.context import TREE
 from agent.diagnostician import DIAGNOSTICIAN
-from agent.loop import error_text, turn_events, turn_sse
+from agent.loop import error_text, turn_events
 from agent.results_analyst import results_agent
 from agent.tools import agent
 from agent_contract.errors import ErrorCode
@@ -139,53 +139,19 @@ def _exec_request(
     )
 
 
-def _parse(events: list[str]) -> list[tuple[str, dict]]:
-    """Decode the SSE frames `turn_sse` emits for the HTTP service."""
-    parsed = []
-    for chunk in events:
-        lines = chunk.strip().splitlines()
-        name = lines[0].removeprefix("event: ")
-        data = json.loads(lines[1].removeprefix("data: "))
-        parsed.append((name, data))
-    return parsed
-
-
-# Per-run identifiers the `history` event carries from PydanticAI: they are
-# freshly minted on every run, so two independent runs never match on them.
-_VOLATILE_KEYS = frozenset({"timestamp", "run_id", "conversation_id"})
-
-
-def _stable(value: object) -> object:
-    """Drop the per-run identifier keys so two independent runs compare equal.
-
-    Everything else in the stream (event order, parts, tool ids, usage,
-    instructions) stays in the comparison; only the freshly minted per-run
-    identifiers are removed.
-    """
-    if isinstance(value, dict):
-        return {k: _stable(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
-    if isinstance(value, tuple):
-        return tuple(_stable(v) for v in value)
-    if isinstance(value, list):
-        return [_stable(v) for v in value]
-    return value
-
-
-@respx.mock
-async def test_turn_sse_frames_the_same_events() -> None:
-    # Pin TestModel to a single tool and mock its back channel: calling every
-    # exposed tool runs them concurrently, so their tool-result events arrive in
-    # a nondeterministic order that diverges between the two independent runs.
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
-    with agent.override(
-        model=TestModel(call_tools=["list_networks"], custom_output_text="hello")
-    ):
-        framed = [e async for e in turn_sse(_request())]
-        plain = [e async for e in turn_events(_request())]
-    assert all(chunk.endswith("\n\n") for chunk in framed)
-    assert _stable(_parse(framed)) == _stable(plain)
+NETWORKS_BODY = [
+    {
+        "path": "results/a.record",
+        "name": "scenario-a",
+        "solved": False,
+        "run_id": None,
+        "snapshots": None,
+        "bus_carriers": [],
+        "countries": [],
+        "ref": ':network{id="results/a.record"}',
+    }
+]
+NETWORKS_URL = "http://app:8000/api/v1/agent/networks"
 
 
 @respx.mock
@@ -205,9 +171,7 @@ async def test_plain_text_turn() -> None:
 
 @respx.mock
 async def test_tool_call_turn_emits_tool_events() -> None:
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
+    respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
@@ -216,7 +180,7 @@ async def test_tool_call_turn_emits_tool_events() -> None:
             yield "You have one network."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_request())]
+        events = [e async for e in turn_events(_exec_request())]
 
     names = [n for n, _ in events]
     assert "tool-call" in names
@@ -233,12 +197,10 @@ async def test_tool_calling_turn_emits_one_history_event_with_call_and_return() 
         else:
             yield "You have one network."
 
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
+    respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_request())]
+        events = [e async for e in turn_events(_exec_request())]
 
     history_events = [d for n, d in events if n == "history"]
     assert len(history_events) == 1
@@ -263,12 +225,10 @@ async def test_replaying_recorded_history_hands_tool_return_to_the_model() -> No
         else:
             yield "You have one network."
 
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
+    respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        first_events = [e async for e in turn_events(_request())]
+        first_events = [e async for e in turn_events(_exec_request())]
 
     recorded_messages = next(d for n, d in first_events if n == "history")["messages"]
 
@@ -974,33 +934,6 @@ async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
 
 
 @respx.mock
-async def test_turn_sse_forwards_the_injected_executor(tmp_path: Path) -> None:
-    respx.get("http://app:8000/api/v1/agent/workdir/live-run").mock(
-        return_value=httpx.Response(
-            200,
-            json={"run_id": None, "status": None, "name": None, "cancellable": False},
-        )
-    )
-    respx.get("http://app:8000/api/v1/agent/runs/r1").mock(
-        return_value=httpx.Response(200, json={"run_id": "r1", "status": "FAILED"})
-    )
-    executor = _RecordingExecutor()
-    request = _exec_request(_diagnose_project(tmp_path))
-
-    with (
-        agent.override(
-            model=FunctionModel(stream_function=_consultant_dispatches_diagnose)
-        ),
-        DIAGNOSTICIAN.agent.override(
-            model=FunctionModel(stream_function=_diagnostician_runs_shell)
-        ),
-    ):
-        [e async for e in turn_sse(request, executor=executor)]
-
-    assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
-
-
-@respx.mock
 async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     project_id = "dead0000-0000-0000-0000-000000000000"
     project_dir = tmp_path / "projects" / project_id
@@ -1063,6 +996,68 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     assert created["figure_id"] == "aaaa1111.png"
     assert created["name"] == "Chart"
     assert created["media_type"] == "image/png"
+
+
+@respx.mock
+async def test_render_plot_emits_plot_event() -> None:
+    network_path = "results/a.record"
+    directive = f'::plot{{kind="capacity_mix" network={network_path}}}'
+    respx.post("http://app:8000/api/v1/plots/render").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "kind": "capacity_mix",
+                "network": network_path,
+                "chart": "bar",
+                "params": {},
+                "option": {},
+                "frame": {"columns": [], "rows": []},
+                "frame_defaults": {
+                    "title": "Capacity mix",
+                    "subtitle": None,
+                    "unit": None,
+                },
+                "directive": directive,
+            },
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"kind": "capacity_mix", "network": network_path})
+            yield {0: DeltaToolCall(name="render_plot", json_args=args)}
+        else:
+            yield "Here is the chart."
+
+    project = ProjectDirInfo(
+        project_id="dead0000-0000-0000-0000-000000000000",
+        workflow_url="http://repo",
+        workdir="/nonexistent",
+    )
+    turn_request = TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        prompt="show me the capacity mix",
+        skills=["study"],
+        roles={
+            "chat": ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            )
+        },
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        project=project,
+    )
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(turn_request)]
+
+    created = next(d for n, d in events if n == "plot")
+    assert created["kind"] == "capacity_mix"
+    assert created["network"] == network_path
+    assert created["directive"] == directive
 
 
 @respx.mock
@@ -1261,7 +1256,7 @@ async def test_bobs_resume_turn_after_a_handover_dispatches_the_results_analyst(
         agent.override(model=FunctionModel(stream_function=_bob_dispatches_analysis)),
         results_agent.override(model=FunctionModel(_analyst_returns_brief)),
     ):
-        events = _parse([e async for e in turn_sse(request)])
+        events = [e async for e in turn_events(request)]
 
     calls = [data for name, data in events if name == "tool-call"]
     assert any(
@@ -1311,15 +1306,13 @@ def test_error_text_without_a_body_or_for_other_failures() -> None:
 async def test_tool_call_budget_exhausted_yields_budget_error() -> None:
     """A model that keeps calling a tool forever hits the per-turn budget
     instead of looping past it, and the stream reports why."""
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
+    respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     async def stream_model(messages, info: AgentInfo):
         yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_request())]
+        events = [e async for e in turn_events(_exec_request())]
 
     names = [n for n, _ in events]
     assert names.count("tool-call") == 25
@@ -1346,15 +1339,13 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
     """A model that keeps requesting past the tree budget ends the turn with a
     `budget` error naming the request budget, after usage."""
     monkeypatch.setattr("agent.deps.TREE_REQUEST_BUDGET", 3)
-    respx.get("http://app:8000/api/v1/agent/networks").mock(
-        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
-    )
+    respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     async def stream_model(messages, info: AgentInfo):
         yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_request())]
+        events = [e async for e in turn_events(_exec_request())]
 
     names = [n for n, _ in events]
     assert names.index("usage") < names.index("error")

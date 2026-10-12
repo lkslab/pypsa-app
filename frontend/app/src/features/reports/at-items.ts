@@ -6,10 +6,11 @@
  * aborted one (the caller refetching on a later keystroke) drops silently,
  * anything else logs a warning naming the kind.
  */
-import { KINDS, type RefKind } from "@/components/references/kinds"
+import type { RefKind } from "@/components/references/kinds"
 import { api, unwrap, type RunStatus } from "@/lib/api/client"
 import { buildFilterQ } from "@/lib/api/queries/shared"
 import { formatRelative } from "@/lib/format"
+import { encodeRefId } from "@/lib/network-path"
 import { runLabel } from "@/lib/run-label"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 
@@ -65,24 +66,19 @@ async function fetchRunItems(projectId: string, query: string, signal?: AbortSig
 
 async function fetchNetworkItems(projectId: string, query: string, signal?: AbortSignal): Promise<AtItem[]> {
   const { data } = unwrap(
-    await api.GET("/api/v1/networks/", {
-      signal,
-      params: {
-        query: {
-          limit: AT_PAGE,
-          sort_by: "created_at",
-          sort_dir: "desc",
-          filter_q: buildFilterQ(query, { project: [projectId] }),
-        },
-      },
-    }),
+    await api.GET("/api/v1/projects/{project_id}/networks", { signal, params: { path: { project_id: projectId } } }),
   )
-  return data.map((n) => ({
-    kind: "network",
-    id: n.id,
-    label: KINDS.network.label(n),
-    meta: n.source_run_id ? "from run" : "uploaded",
-  }))
+  // The listing has no server-side search, and only a ready network has a record to cite.
+  const needle = query.toLowerCase()
+  return data
+    .filter((n) => n.state === "ready" && n.name.toLowerCase().includes(needle))
+    .slice(0, AT_PAGE)
+    .map((n) => ({
+      kind: "network",
+      id: encodeRefId(n.path),
+      label: n.name,
+      meta: n.run_id ? "from run" : "uploaded",
+    }))
 }
 
 async function fetchReportItems(projectId: string, query: string, signal?: AbortSignal): Promise<AtItem[]> {

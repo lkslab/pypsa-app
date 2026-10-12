@@ -171,9 +171,11 @@ def test_turn_request_parses_without_exec_and_project() -> None:
 
 def test_turn_request_parses_with_knowledge() -> None:
     raw = _base_turn_request()
-    raw["knowledge"] = {"root": "/data/knowledge"}
+    raw["knowledge"] = {"root": "/data/knowledge", "model": "pypsa-eur"}
     parsed = TurnRequest.model_validate(raw)
-    assert parsed.knowledge == KnowledgeConfig(root="/data/knowledge")
+    assert parsed.knowledge == KnowledgeConfig(
+        root="/data/knowledge", model="pypsa-eur"
+    )
 
 
 def test_turn_request_history_discriminates_text_and_recorded_entries() -> None:
@@ -222,46 +224,24 @@ def test_agent_session_update_distinguishes_omitted_from_null_instructions() -> 
     assert set_value.instructions == "be terse"
 
 
-def test_plot_part_roundtrip() -> None:
+def test_chart_part_roundtrip() -> None:
+    chart_id = "33333333-4444-5555-6666-777777777777"
     raw = {
         "version": 1,
         "parts": [
             {
-                "type": "plot",
-                "kind": "capacity_mix",
-                "network_id": "8a3a2e6e-0000-0000-0000-000000000000",
-                "params": {"step": "2030"},
-                "directive": '::plot{kind="capacity_mix" network=8a3a2e6e}',
-            }
-        ],
-    }
-    parsed = AgentMessageParts.model_validate(raw)
-    part = parsed.parts[0]
-    assert part.type == "plot"
-    assert part.kind == "capacity_mix"
-    assert str(part.network_id) == "8a3a2e6e-0000-0000-0000-000000000000"
-    assert part.params == {"step": "2030"}
-
-
-def test_custom_figure_part_roundtrip() -> None:
-    raw = {
-        "version": 1,
-        "parts": [
-            {
-                "type": "custom-figure",
-                "figure_id": "deadbeef" * 4,
+                "type": "chart",
+                "chart_id": chart_id,
                 "project_id": "8a3a2e6e-0000-0000-0000-000000000001",
-                "title": "Capacity mix",
-                "directive": f'::figure{{id="{"deadbeef" * 4}"}}',
+                "title": "Capacity",
+                "directive": f'::chart{{id="{chart_id.replace("-", "")}"}}',
             }
         ],
     }
-    parsed = AgentMessageParts.model_validate(raw)
-    part = parsed.parts[0]
-    assert part.type == "custom-figure"
-    assert part.figure_id == "deadbeef" * 4
-    assert str(part.project_id) == "8a3a2e6e-0000-0000-0000-000000000001"
-    assert part.title == "Capacity mix"
+    part = AgentMessageParts.model_validate(raw).parts[0]
+    assert part.type == "chart"
+    assert part.chart_id == chart_id
+    assert part.title == "Capacity"
 
 
 def test_task_ref_part_roundtrip() -> None:

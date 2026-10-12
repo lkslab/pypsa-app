@@ -16,13 +16,10 @@ import pypsa
 import pytest
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network
-from tests.helpers.networks import write_record_network
+from pypsa_app.backend.api.routes.project_networks import router as networks_router
+from tests.helpers.networks import RecordedNetwork, write_record_network
 
 if TYPE_CHECKING:
-    import uuid
     from pathlib import Path
 
     import httpx
@@ -31,7 +28,7 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/networks"))
+    return app_factory((networks_router, "/projects"))
 
 
 def _sited_network() -> pypsa.Network:
@@ -74,10 +71,10 @@ def _sited_network() -> pypsa.Network:
 @dataclass(frozen=True)
 class MapClient:
     client: TestClient
-    network_id: uuid.UUID
+    network: RecordedNetwork
 
     def get(self, **params: Any) -> httpx.Response:
-        return self.client.get(f"/networks/{self.network_id}/map", params=params)
+        return self.network.get(self.client, "map", **params)
 
     def fetch(self, **params: Any) -> dict[str, Any]:
         res = self.get(**params)
@@ -86,8 +83,7 @@ class MapClient:
 
 
 def _write(app: FastAPI, network: pypsa.Network, tmp_path: Path) -> MapClient:
-    network_id = write_record_network(network, tmp_path)
-    return MapClient(TestClient(app), network_id)
+    return MapClient(TestClient(app), write_record_network(network, tmp_path))
 
 
 @pytest.fixture
@@ -180,14 +176,12 @@ def test_an_unknown_carrier_is_a_404(sited: MapClient) -> None:
 
 
 def test_a_missing_record_reads_as_gone(sited: MapClient) -> None:
-    with new_session() as db:
-        row = db.get(Network, sited.network_id)
-        shutil.rmtree(row.record_path)
+    shutil.rmtree(sited.network.record_dir)
 
     res = sited.get()
 
     assert res.status_code == 404, res.text
-    assert res.json()["detail"] == "Network record not found"
+    assert res.json()["detail"] == "Network not found"
 
 
 def test_reading_the_map_never_builds_the_network(

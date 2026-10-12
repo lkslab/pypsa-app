@@ -1,9 +1,10 @@
 """Command-line interface for PyPSA App.
 
 One command, `pypsa-app [TARGET]`. TARGET, if given, is registered as a
-project (a directory) or a network (a network file) before the server starts.
-`--scenario NAME` instead restores recorded development scenarios
-(`pypsa_app.scenarios`) into a fresh data dir and opens the first one.
+project (a directory) or opened as a new project holding it (a network file)
+before the server starts. `--scenario NAME` instead restores recorded
+development scenarios (`pypsa_app.scenarios`) into a fresh data dir and opens
+the first one.
 """
 
 import os
@@ -239,7 +240,7 @@ def _register(target: Path) -> None:
         verify_schema,
     )
     from pypsa_app.backend.services.projects import (  # noqa: PLC0415
-        file_registration as registration,
+        open_file,
     )
     from pypsa_app.backend.services.projects import (  # noqa: PLC0415
         registry as project_registry,
@@ -253,7 +254,7 @@ def _register(target: Path) -> None:
         )
         raise click.UsageError(msg)
 
-    settings.networks_path.mkdir(parents=True, exist_ok=True)
+    settings.data_dir_path.mkdir(parents=True, exist_ok=True)
     run_migrations()
     # A drifted database is refused before the CLI writes a project or network
     # row into it.
@@ -266,8 +267,8 @@ def _register(target: Path) -> None:
                 project = project_registry.register_project_dir(db, target, user)
                 click.echo(f"   Project: {project.name} ({target})")
             else:
-                imported = registration.register_single_file(db, target, user)
-                click.echo(f"   Network: {imported.name} ({target})")
+                project = open_file.open_network_file(db, target, user)
+                click.echo(f"   Project: {project.name} ({target})")
         except (RegistrationError, InvalidPathError) as exc:
             raise click.ClickException(str(exc)) from exc
 

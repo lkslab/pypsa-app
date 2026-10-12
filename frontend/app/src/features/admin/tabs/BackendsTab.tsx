@@ -9,16 +9,15 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
-import { AppTable } from "@/components/data-table/app-table"
+import { AppTable, type AppTableColumn } from "@/components/data-table/app-table"
 import { IconButton } from "@/components/icon-button"
-import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { DateTime } from "@/components/date-time"
 import { useIsMobile } from "@/hooks/use-mobile"
 import type { BackendResponse } from "@/lib/api/client"
 import { useAdminBackends } from "@/lib/api/queries"
 import { showDialog } from "@/stores/dialogs"
 
-const ALL_BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
+const ALL_BACKEND_COLUMNS: AppTableColumn<BackendResponse>[] = [
   {
     id: "name",
     accessorKey: "name",

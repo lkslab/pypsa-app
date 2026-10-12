@@ -25,7 +25,7 @@ pytestmark = pytest.mark.prefect
 @pytest.fixture
 def unsolved(app_factory) -> Path:
     app_factory()
-    record = settings.networks_path / "unsolved"
+    record = settings.data_dir_path / "records" / "unsolved"
     record.parent.mkdir(parents=True, exist_ok=True)
     write_network_record(dispatch_network(), record)
     return record
@@ -34,7 +34,7 @@ def unsolved(app_factory) -> Path:
 @pytest.fixture
 def solved_record(app_factory) -> Path:
     app_factory()
-    record = settings.networks_path / "solved"
+    record = settings.data_dir_path / "records" / "solved"
     record.parent.mkdir(parents=True, exist_ok=True)
     write_network_record(solved(dispatch_network()), record)
     return record

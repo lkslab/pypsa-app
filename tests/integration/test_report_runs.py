@@ -72,3 +72,71 @@ def test_report_run_renders_a_png_for_a_plotting_cell(
     display_data = [o for o in cell_outputs if o.get("output_type") == "display_data"]
     assert display_data, cell_outputs
     assert display_data[0]["data"].get("image/png"), display_data[0]
+
+
+def _poll_outputs(
+    api: httpx.Client, report_id: str, *, until: Any, what: str
+) -> dict[str, Any]:
+    deadline = time.monotonic() + REPORT_RUN_TIMEOUT
+    body: dict[str, Any] = {}
+    while time.monotonic() < deadline:
+        response = api.get(f"/api/v1/reports/{report_id}/outputs")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        if until(body.get("run")):
+            return body
+        time.sleep(POLL_INTERVAL)
+    pytest.fail(f"report {report_id} never reached {what}, last seen {body}")
+
+
+def test_a_stopped_run_frees_the_agent_for_a_fresh_run(
+    api: httpx.Client, project: dict[str, Any]
+) -> None:
+    """A stop settles the row, and a fresh run can start on the report right after."""
+    created = api.post(
+        "/api/v1/reports/",
+        json={
+            "name": f"it-report-{uuid4().hex[:8]}",
+            "project_id": project["id"],
+            "markdown": "```{python}\nimport time\ntime.sleep(30)\n```",
+        },
+    )
+    assert created.status_code == 201, created.text
+    report = created.json()
+
+    start = api.post(f"/api/v1/reports/{report['id']}/run", json={})
+    assert start.status_code == 202, start.text
+    _poll_outputs(
+        api,
+        report["id"],
+        until=lambda run: run is not None and run.get("current") == 0,
+        what="the running cell",
+    )
+
+    stop = api.post(f"/api/v1/reports/{report['id']}/run/stop")
+    assert stop.status_code == 200, stop.text
+    stopped = _poll_outputs(
+        api,
+        report["id"],
+        until=lambda run: run is not None and run["state"] == "stopped",
+        what="stopped",
+    )
+    assert stopped["run"]["state"] == "stopped"
+
+    saved = api.put(
+        f"/api/v1/reports/{report['id']}",
+        json={
+            "updated_at": report["updated_at"],
+            "markdown": "```{python}\n1 + 1\n```",
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    fresh = api.post(f"/api/v1/reports/{report['id']}/run", json={})
+    assert fresh.status_code == 202, fresh.text
+    done = _poll_outputs(
+        api,
+        report["id"],
+        until=lambda run: run is not None and run["state"] != "running",
+        what="a terminal state",
+    )
+    assert done["run"]["state"] == "done", done

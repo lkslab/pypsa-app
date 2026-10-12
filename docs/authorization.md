@@ -77,6 +77,12 @@ project, one turn. It resolves to that user's role on that project and is honore
 only by public routes marked `SCOPED_CREDENTIAL_ROUTE`; every other public route that
 resolves a user refuses it with 403, and an invalid bearer never falls back to a cookie. The full model,
 including the private backchannel routes, is in [threat-model.md](threat-model.md).
+The turn's push route is one more marked route, further bound to the credential's own
+turn: `require_turn_credential` refuses any other turn's credential, and any caller
+without one. A second kind, `report_run`, is minted per report cell run
+(lifetime `report_run_job_timeout + 60`) and is honored only by routes marked
+`REPORT_RUN_CREDENTIAL_ROUTE`, each marker admitting exactly its own kind:
+`require_report_run_credential` binds it to its own run. It grants nothing but that push.
 
 ## Deleting a user
 
@@ -132,8 +138,8 @@ holds while `sharing_instance_visible_enabled` is on. With it off,
 `policy.effective_role`), so there is no such thing as "already open to everyone"
 anymore — every admin `GET` on a project they hold no membership on is a genuine
 override on something nobody else can see, and gets audited like any other action.
-The three dedicated admin resource routes (`DELETE /admin/networks/{id}`,
-`DELETE /admin/runs/{id}`, `DELETE /admin/sessions/{id}`) audit on a slightly wider
+The two dedicated admin resource routes (`DELETE /admin/runs/{id}`,
+`DELETE /admin/sessions/{id}`) audit on a slightly wider
 condition: they fire whenever the admin has no membership row at all (`via_admin`)
 *or* holds an explicit membership that ranks below `editor` — the level the
 underlying delete would ordinarily demand — since either way `projects:manage_all`

@@ -15,9 +15,11 @@
  */
 import { useEffect, useMemo, useState } from "react"
 import type { PlotRender } from "@/lib/api/client"
-import { useNetwork } from "@/lib/api/queries"
+import { useProjectNetwork } from "@/lib/api/queries"
+import { useTabStore } from "@/stores/tabs"
 import { EChart, type ECharts, type EChartsOption } from "@/components/chart"
 import { useCarrierColors } from "@/lib/registry/carriers"
+import { isNetworkPath } from "@/lib/network-path"
 import { cn } from "@/lib/utils"
 import { bindPlotOption } from "./bind-option"
 import { CHART_ASPECT_CLASSES, chartHeight, type WidthClass } from "./chart-heights"
@@ -27,7 +29,7 @@ import { usePlotRender } from "./plot-render"
 
 export function PlotChart({
   kind,
-  networkId,
+  network,
   params,
   frame,
   width,
@@ -39,7 +41,8 @@ export function PlotChart({
   onChart,
 }: {
   kind: string
-  networkId: string
+  /** The network's project-relative record path. */
+  network: string
   params: Record<string, string>
   frame: ChartFrameAttrs
   width: WidthClass
@@ -53,18 +56,21 @@ export function PlotChart({
   onFrameChange?: (patch: Partial<ChartFrameAttrs>) => void
   onChart?: (chart: ECharts | null, option: EChartsOption | null, data: PlotRender | undefined) => void
 }) {
-  const { data: network } = useNetwork(networkId || undefined)
-  const { colorFor } = useCarrierColors(networkId || undefined)
+  const projectId = useTabStore((s) => s.activeProjectId) ?? undefined
+  // An invalid path would only earn a 4xx, so no request goes out for it.
+  const validNetwork = isNetworkPath(network) ? network : undefined
+  const entry = useProjectNetwork(projectId, validNetwork)
+  const { colorFor } = useCarrierColors(projectId, validNetwork)
   const [chart, setChart] = useState<ECharts | null>(null)
   const height = sizing === "aspect" ? "aspect" : chartHeight(width, stacked)
 
-  const render = usePlotRender({ kind, networkId, params })
+  const render = usePlotRender({ kind, projectId: projectId ?? "", network, params })
   // A kind with no network yet (freshly inserted, or an attr the reader
   // cleared) is not an error, it just needs a pick, so it gets its own
   // muted placeholder instead of `usePlotRender`'s directed error message.
   // `usePlotRender` already never fires the render request for it (`valid`
-  // gates on a non-empty `networkId`).
-  const needsNetwork = !!kind && !networkId
+  // gates on a non-empty `network`).
+  const needsNetwork = !!kind && !network
 
   // Tiptap re-renders every position-tracked node view on each editor
   // update (typing anywhere in the document, not just this node), so
@@ -76,7 +82,7 @@ export function PlotChart({
     [render.status, render.data, colorFor],
   )
 
-  const networkName = network?.name || network?.filename || "network"
+  const networkName = entry?.name || "network"
   const frameDefaults = render.status === "ok" ? render.data?.frame_defaults : undefined
   const defaults: ChartFrameDefaults = frameDefaults
     ? {

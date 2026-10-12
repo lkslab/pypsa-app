@@ -32,7 +32,7 @@ export interface WorkspaceLayoutState {
   activeSessions: Record<string, string>
   /** Per resizable surface id, its react-resizable-panels layout. Opaque to this store. */
   sizes: Record<string, unknown>
-  /** Per project id, per kind, pinned ids. Persisted. */
+  /** Per project id, per kind, pinned ids (a network's id is its record path). Persisted. */
   pins: Record<string, Partial<Record<LinkKind, string[]>>>
   toggle: (panel: LayoutPanel) => void
   show: (panel: LayoutPanel) => void
@@ -102,6 +102,18 @@ function withPins(pins: LayoutData["pins"], projectId: string, kind: LinkKind, i
   const { [kind]: _old, ...other } = current ?? {}
   const entry = ids.length ? { ...other, [kind]: ids } : other
   return Object.keys(entry).length ? { ...rest, [projectId]: entry } : rest
+}
+
+/** A persisted payload without any project's network pins. */
+function dropNetworkPins(persisted: unknown): unknown {
+  if (!isRecord(persisted) || !isRecord(persisted.pins)) return persisted
+  const pins: Record<string, unknown> = {}
+  for (const [projectId, byKind] of Object.entries(persisted.pins)) {
+    if (!isRecord(byKind)) continue
+    const { network: _network, ...rest } = byKind
+    pins[projectId] = rest
+  }
+  return { ...persisted, pins }
 }
 
 /**
@@ -185,6 +197,10 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
     }),
     {
       name: "pypsa-workspace-layout",
+      // v1: network pins moved from a row id to a record path, so stored
+      // network pins name nothing the new build can resolve.
+      version: 1,
+      migrate: (persisted, version) => (version < 1 ? dropNetworkPins(persisted) : persisted),
       partialize: ({
         sidebar,
         chat,

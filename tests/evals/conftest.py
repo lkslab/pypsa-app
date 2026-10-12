@@ -4,7 +4,7 @@ Nothing here is exercised without a real LLM behind it: `EVAL_MODEL_URL`,
 `EVAL_MODEL_KEY` and `EVAL_MODEL` name an OpenAI-compatible endpoint, a key
 and a model id, wired into the in-process app's runtime settings store (the
 same one a local-mode user edits from Settings) so a session's turn resolves
-straight to that provider through `services/agent/turns.py::_model_block`.
+straight to that provider through `services/agent/turn_spec.py::_model_block`.
 
 Everything collected under this directory is marked ``eval`` by the hook at
 the bottom, the same pattern `tests/integration/conftest.py` uses for its
@@ -31,6 +31,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.api.routes.charts import router as charts_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.models import (
     AgentModel,
@@ -41,6 +42,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.settings import API_V1_PREFIX
+from tests.helpers.networks import add_record_network, example_network, solved
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -80,16 +82,17 @@ def app(app_factory) -> "FastAPI":
     The bundled knowledge tree is package data a bare checkout may not carry;
     every other in-process agent test points at this fixture tree instead.
     `agent_service_secret` signs the turn token the agent's own tool calls
-    (`write_file`, `create_figure`, ...) carry back to this same app over the
+    (`write_file`, `create_chart`, ...) carry back to this same app over the
     back-channel; local mode never needs the agent-service URL, but the
     token signing key is unconditional, the same as every other in-process
     agent test that actually runs a turn. The projects router is mounted
-    too, so a case can fetch a created bundle's `figure.json` back to
-    validate it.
+    too, with the charts router, so a case can fetch a created chart back to
+    check what it rendered.
     """
     return app_factory(
         (agent_router, AGENT_PREFIX),
         (projects_router, f"{API_V1_PREFIX}/projects"),
+        (charts_router, API_V1_PREFIX),
         knowledge_root=KNOWLEDGE_ROOT,
         agent_service_secret="eval-turn-secret",
     )
@@ -165,7 +168,8 @@ async def live_base_url(
 def project(
     db: "Session", tmp_path: Path, eval_model_env: tuple[str, str, str]
 ) -> Project:
-    """A registered temp project, its owner's assistant wired to the eval model.
+    """A registered temp project with one solved network, its owner's assistant
+    wired to the eval model.
 
     Registered (``path`` set) rather than provisioned, so no workflow clone is
     needed before the agent's file tools can read and write in it.
@@ -185,6 +189,11 @@ def project(
     db.add(project_row)
     db.commit()
     db.refresh(project_row)
+    add_record_network(
+        project_row,
+        "networks/ac_dc_meshed.record",
+        solved(example_network("ac_dc_meshed")),
+    )
     return project_row
 
 

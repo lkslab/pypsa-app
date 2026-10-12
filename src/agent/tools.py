@@ -9,9 +9,10 @@ filtered views of a shared toolset: `analyse` is the run tools' results
 analyst alone, `figure` the scripted chart-of-your-own tools (the playground's,
 no static images); a view yields to its full toolset once both are in
 effect. `study` holds the study skill's own tools: `show_assumptions` charts
-the workflow's cost config and needs an exec config and a project, and the
-two that hand a run's outputs to the app, `promote_network` and
-`attach_figure`, wait for post-oracle on top of that.
+the workflow's cost config and needs an exec config and a project, and
+`attach_figure`, which hands a chart to the app, waits for post-oracle on
+top of that (a run's output networks need no handing over: finalize converts
+them into records in place).
 
 `_visible` is the one gate every toolset is wrapped in: a tool shows only
 while the turn has not halted and Bob's config or a skill in effect
@@ -36,6 +37,7 @@ from agent.artifact_tools import artifact_toolset
 from agent.assumptions_planner import show_assumptions_planned
 from agent.back_channel import BackChannelRefusal, back_channel
 from agent.bundle_tools import bundle_toolset
+from agent.chart_tools import chart_toolset
 from agent.check_tools import check_toolset
 from agent.context import TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps
@@ -57,7 +59,6 @@ from agent.subagents import (
     verify_registry,
 )
 from agent.toymodel_tools import toy_toolset
-from agent.workdir import promote_network_impl
 from agent_contract.errors import ErrorCode
 from agent_contract.skills import LOAD_TOOL_NAME
 
@@ -100,6 +101,7 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "project": project_toolset,
     "runs": runs_toolset,
     "plot": plot_toolset,
+    "chart": chart_toolset,
     "toy": toy_toolset,
     "figure": figure_toolset.filtered(_own_figures),
     "study": study_toolset,
@@ -143,7 +145,7 @@ async def save_report(
     Code the reader should be able to rerun goes in a ```{python} cell, since
     a plain ```python fence only displays code. A cell's output comes from the
     reader running the report, so never paste output into the markdown. A cell
-    loads a network as `pypsa.Network(networks["<name>"])`, never by path.
+    loads a network as `pypsa.Network(networks["<path>"])`, never by path.
     """
     try:
         return await back_channel(
@@ -171,7 +173,7 @@ async def edit_report(
     returns {"error": ...}, so add surrounding context and retry. An empty
     `old_string` starts an empty report (or a session's first one) with
     `new_string`. A ```{python} cell loads a network as
-    `pypsa.Network(networks["<name>"])`, never by path.
+    `pypsa.Network(networks["<path>"])`, never by path.
     """
     try:
         return await back_channel(
@@ -270,18 +272,6 @@ agent: Agent[TurnDeps, str] = Agent(
 def instructions(ctx: RunContext[TurnDeps]) -> str:
     """The turn's whole instruction text, block by block (`agent.prompt`)."""
     return compose(ctx.deps)
-
-
-@study_toolset.tool(prepare=_results_ready)
-async def promote_network(
-    ctx: RunContext[TurnDeps], path: str, run_id: str | None = None
-) -> dict[str, Any]:
-    """Promote a produced network file (.nc, .h5 or .xlsx) into a saved network.
-
-    The path is relative to the project directory. Pass run_id to record the run
-    that produced it. Returns the created network's id and name.
-    """
-    return await promote_network_impl(ctx.deps, path, run_id)
 
 
 @study_toolset.tool(prepare=workspace_enabled)

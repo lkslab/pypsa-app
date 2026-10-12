@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import joinedload, selectinload
 from starlette.concurrency import run_in_threadpool
 
@@ -23,11 +22,11 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import (
     AgentSession,
-    Network,
     Project,
     ProjectMember,
     ProjectRole,
     Report,
+    ReportCellRun,
     Run,
     User,
 )
@@ -45,7 +44,6 @@ from pypsa_app.backend.schemas.project import (
     ProjectContentsResponse,
     ProjectListMeta,
     ProjectListResponse,
-    ProjectNetworkRef,
     ProjectReportRef,
     ProjectResponse,
     ProjectRunRef,
@@ -53,8 +51,8 @@ from pypsa_app.backend.schemas.project import (
     ProjectUpdate,
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session
-from pypsa_app.backend.services.networks.queries import delete_network_and_record
-from pypsa_app.backend.services.reports.report import report_network_ids
+from pypsa_app.backend.services.reports.cell_runs import fence_report
+from pypsa_app.backend.services.reports.report import report_network_paths
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.settings import settings
 
@@ -65,7 +63,6 @@ if TYPE_CHECKING:
     from sqlalchemy import CursorResult, ScalarSelect, Select
     from sqlalchemy.orm import InstrumentedAttribute, Session
 
-    from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
@@ -75,7 +72,6 @@ logger = logging.getLogger(__name__)
 class ProjectContents:
     """The rows a project holds, in delete order except that runs go last."""
 
-    networks: list[Network]
     runs: list[Run]
     reports: list[Report]
     sessions: list[AgentSession]
@@ -86,17 +82,9 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
 
     The contents endpoint reports it and the cascade deletes it, so both read
     the same definition of what belongs to a project. Runs and reports come
-    back newest first, like networks already do, so the caller's newest-N
-    caps need no re-sorting.
+    back newest first, so the caller's newest-N caps need no re-sorting.
     """
     return ProjectContents(
-        networks=list(
-            db.scalars(
-                select(Network)
-                .where(Network.project_id == project.id)
-                .order_by(Network.created_at.desc())
-            ).all()
-        ),
         runs=list(
             db.scalars(
                 select(Run)
@@ -122,11 +110,8 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
 def project_contents_response(db: Session, project: Project) -> ProjectContentsResponse:
     """`project_contents` as the API reports it, with report network links."""
     contents = project_contents(db, project)
-    linked = report_network_ids(
-        project, contents.reports, {n.id for n in contents.networks}
-    )
+    linked = report_network_paths(db, project, contents.reports)
     return ProjectContentsResponse(
-        networks=[ProjectNetworkRef.model_validate(n) for n in contents.networks],
         runs=[ProjectRunRef.model_validate(r) for r in contents.runs],
         reports=[
             ProjectReportRef(
@@ -134,7 +119,7 @@ def project_contents_response(db: Session, project: Project) -> ProjectContentsR
                 name=r.name,
                 created_at=r.created_at,
                 updated_at=r.updated_at,
-                network_ids=linked[r.id],
+                network_paths=linked[r.id],
             )
             for r in contents.reports
         ],
@@ -148,7 +133,7 @@ def _delete_project_contents_sync(
     registry: BackendRegistry,
     contents: ProjectContents,
 ) -> None:
-    """The cascade's synchronous remainder: every network, then each report's
+    """The cascade's synchronous remainder: each report's
     file and row, then sessions and runs, then the workdir tree and the
     project row itself.
 
@@ -158,14 +143,16 @@ def _delete_project_contents_sync(
     (`runs.control._cancel_prefect_run_blocking`), launcher HTTP round trips,
     and a multi-GB `shutil.rmtree` of a provisioned project's workdir, any of
     which would otherwise freeze the whole API process for the request's
-    duration. Every affected report's lock is held by the async caller for
-    this whole call (see `delete_project_cascade`), so touching a report's row
-    and files here never races a `start_run` queued behind it. Runs go last
-    because deleting one talks to the backend, and a network's source_run_id
-    is SET NULL anyway, so nothing here depends on the order.
+    duration. Runs go last because deleting one talks to the backend.
     """
-    for network in contents.networks:
-        delete_network_and_record(network, db)
+    for report in contents.reports:
+        fence_report(db, report.id)
+        # Explicitly: SQLite does not enforce the FK cascade.
+        db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report.id))
+        db.delete(report)
+    # Rows first: a push in flight then finds no row and cannot re-create the
+    # sidecar after the unlink below.
+    db.commit()
     for report in contents.reports:
         # Even for a registered directory, whose own tree `delete_project_dir`
         # never touches: a report's file (and its run sidecar) live in the
@@ -173,8 +160,6 @@ def _delete_project_contents_sync(
         # row.
         delete_report_file(project, report.id)
         delete_report_outputs(project, report.id)
-        db.delete(report)
-    db.commit()
     for session in contents.sessions:
         delete_agent_session(session, db)
     for run in contents.runs:
@@ -190,51 +175,19 @@ async def delete_project_cascade(
     project: Project,
     db: Session,
     registry: BackendRegistry,
-    report_run_registry: ReportRunRegistry | None = None,
 ) -> None:
     """Delete a project and everything attached to it.
 
-    Only a report's live cell run gets cancelled here, on the event loop
-    (`report_run_registry.cancel`, under the report's own lock). Everything
-    else -- every network, report row/file, session and run delete, the
-    Prefect cancel a run's own delete can block on, launcher HTTP calls, and
-    the workdir's `shutil.rmtree` -- runs off it, in one `run_in_threadpool`
-    call (`_delete_project_contents_sync`), so a single project delete can
-    never freeze the whole API process the way running that on the event loop
+    Every report row/file, session and run delete, the Prefect cancel
+    a run's own delete can block on, launcher HTTP calls, and the workdir's
+    `shutil.rmtree` runs off the event loop, in one `run_in_threadpool` call
+    (`_delete_project_contents_sync`), so a single project delete can never
+    freeze the whole API process the way running that on the event loop
     directly would.
 
-    ``report_run_registry`` is optional: every route that reaches this passes
-    its process-wide registry, so each report's live cell run is cancelled
-    before its files go (otherwise the run's own task keeps writing into a
-    workdir that is being removed, recreating `.pypsa-app/` after
-    `delete_project_dir` for a provisioned project). ``None`` only covers a
-    caller with no registry of its own to pass (there is none today; a future
-    CLI-side delete would be one) -- it skips cancellation and lets the
-    synchronous remainder remove each report's files unguarded, same as
-    before this parameter existed.
-
-    Every affected report's lock is acquired up front and held for the whole
-    call, not just the cancel: a `start_run` queued on the same lock (a
-    request racing this delete) would otherwise be free to run between the
-    cancel and the report's row/file removal below, scheduling a fresh run
-    for a report this call is in the middle of deleting. Holding every lock
-    through the synchronous phase (`contextlib.AsyncExitStack`, since
-    `run_in_threadpool` itself can't acquire or hold an asyncio lock from its
-    worker thread) makes such a request wait until the report is actually
-    gone; `start_run` re-checks under its own lock that the report still
-    exists before doing anything else, so a queued start that reaches the
-    front of the queue after this returns refuses cleanly instead of
-    resurrecting the report's files. Locks are acquired in sorted report-id
-    order, not `contents.reports`'s own `created_at desc`, so two concurrent
-    cascades over an overlapping report set can never deadlock on a tie.
-
-    A cancelled request unwinds the `AsyncExitStack` and releases every lock
-    it holds while `_delete_project_contents_sync` keeps running in its
-    threadpool -- `run_in_threadpool` has no cancellation hook back into the
-    worker thread, so the delete finishes regardless; a queued `start_run` is
-    then free to race the tail of a delete no longer holding its lock. Left
-    as an accepted edge rather than papering over it with `asyncio.shield`,
-    since the caller observes the request as failed either way.
+    A report's running cell run needs no cancel here: its row goes with the
+    report, and the agent's next push gets 410 and stops. The api never
+    recreates a deleted report's sidecar or `.pypsa-app/`.
 
     Deletes commit per object, so a failure leaves the project partly emptied.
     The session is rolled back, undoing only what is still pending, and the
@@ -242,15 +195,9 @@ async def delete_project_cascade(
     """
     try:
         contents = project_contents(db, project)
-
-        async with contextlib.AsyncExitStack() as stack:
-            if report_run_registry is not None:
-                for report_id in sorted(report.id for report in contents.reports):
-                    await stack.enter_async_context(report_run_registry.lock(report_id))
-                    await report_run_registry.cancel(report_id, mark="stopped")
-            await run_in_threadpool(
-                _delete_project_contents_sync, project, db, registry, contents
-            )
+        await run_in_threadpool(
+            _delete_project_contents_sync, project, db, registry, contents
+        )
     except Exception:
         db.rollback()
         raise
@@ -317,7 +264,7 @@ def list_projects_page(
 
 
 def _count_subquery(
-    model: type[Network | Run | Report | AgentSession | ProjectMember],
+    model: type[Run | Report | AgentSession | ProjectMember],
     project_id_col: InstrumentedAttribute[uuid.UUID],
 ) -> ScalarSelect[int]:
     """A correlated ``COUNT(*)`` of ``model`` rows belonging to the outer project.
@@ -369,10 +316,9 @@ def list_all_projects_page(
     reported raw, the stored value rather than the sharing-aware one a member
     would see.
     """
-    query: Select[tuple[Project, int, int, int, int, int]] = select(
+    query: Select[tuple[Project, int, int, int, int]] = select(
         Project,
         _count_subquery(ProjectMember, ProjectMember.project_id).label("member_count"),
-        _count_subquery(Network, Network.project_id).label("network_count"),
         _count_subquery(Run, Run.project_id).label("run_count"),
         _count_subquery(Report, Report.project_id).label("report_count"),
         _count_subquery(AgentSession, AgentSession.project_id).label("session_count"),
@@ -406,14 +352,13 @@ def list_all_projects_page(
                 for u in owners_by_project.get(project.id, [])
             ],
             member_count=members,
-            network_count=networks,
             run_count=runs,
             report_count=reports,
             session_count=sessions,
             created_at=project.created_at,
             updated_at=project.updated_at,
         )
-        for project, members, networks, runs, reports, sessions in rows
+        for project, members, runs, reports, sessions in rows
     ]
 
     return AdminProjectListResponse(
@@ -543,7 +488,7 @@ def _clean_generated_project_name(name: str) -> str:
 
 
 def apply_generated_project_name(
-    db: Session, project_id: uuid.UUID, name: str
+    db: Session, project_id: uuid.UUID, name: str, *, commit: bool = True
 ) -> str | None:
     """Write an auto-generated project name, guarded on ``name_is_default``
     inside the UPDATE itself so a user rename (or the registered-directory
@@ -553,7 +498,7 @@ def apply_generated_project_name(
     already clear, or the cleaned name is empty (the flag stays set in that
     last case, so a later attempt may still land). Never audited: project
     renames aren't audited today (see ``update_project``), and this keeps it
-    that way.
+    that way. With ``commit=False`` the caller owns the transaction.
     """
     project = db.get(Project, project_id)
     if project is None or not project.name_is_default:
@@ -571,7 +516,8 @@ def apply_generated_project_name(
             .values(name=new_name, name_is_default=False, updated_at=Project.updated_at)
         ),
     )
-    db.commit()
+    if commit:
+        db.commit()
     if result.rowcount == 0:
         return None
     return new_name

@@ -12,9 +12,10 @@ first the reference, each labelled by its name.
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.kernel.record import read_stamp
 from pypsa_app.backend.kernel.record_views import has_results
 from pypsa_app.backend.services.agent.figure_draw import draw_and_store
 from pypsa_app.backend.services.agent.network_charts import (
@@ -32,15 +33,14 @@ from pypsa_app.backend.services.agent.network_charts import (
     dispatch_data,
     energy_flows_data,
 )
-from pypsa_app.backend.services.agent.network_data import project_network
 from pypsa_app.backend.services.figures.bundles import figure_directive
+from pypsa_app.backend.services.networks.store import require_network
 
 if TYPE_CHECKING:
     import uuid
 
-    from sqlalchemy.orm import Session
-
-    from pypsa_app.backend.models import Network, Project
+    from pypsa_app.backend.kernel.record import ConversionStamp
+    from pypsa_app.backend.models import Project
 
 # The figure template each network figure kind draws through.
 TEMPLATE_KIND: dict[str, str] = {
@@ -78,8 +78,6 @@ COMPARISON_TEMPLATE: dict[str, str] = {
     "capacity_compare": "grouped_bars",
     "cost_compare": "cost_breakdown",
 }
-# How many characters of the id tell two networks of one name apart.
-_ID_TAG = 8
 
 
 def _refuse_unread(kind: str, reads: frozenset[str], **given: object) -> None:
@@ -119,10 +117,9 @@ def _build(  # noqa: PLR0911 one branch per kind
 
 
 def draw_network_figure(  # noqa: PLR0913
-    db: Session,
     project: Project,
     session_id: uuid.UUID,
-    network_id: uuid.UUID,
+    path: str,
     *,
     kind: str,
     name: str,
@@ -134,15 +131,14 @@ def draw_network_figure(  # noqa: PLR0913
     resample: str | None,
 ) -> dict[str, Any]:
     """The stored bundle's reference plus the builder's summary and notes."""
-    network = project_network(db, project, network_id)
-    record_path = Path(network.record_path)
+    record_path = require_network(project, path)
     if kind in SOLVED_ONLY and not has_results(record_path):
         msg = f"the network is not solved, so {kind} cannot be drawn"
         raise ChartDataError(msg)
     payload = _build(
         kind,
         record_path,
-        label=network_label(network),
+        label=network_label(path, read_stamp(record_path)),
         bus_carrier=bus_carrier,
         quantity=quantity,
         resample=resample,
@@ -157,7 +153,7 @@ def draw_network_figure(  # noqa: PLR0913
         anchor=name,
         figure_id=figure_id,
         regions_file=None,
-        networks=[network.id],
+        networks=[path],
         kind_label=kind,
     )
     return {
@@ -173,27 +169,30 @@ def draw_network_figure(  # noqa: PLR0913
     }
 
 
-def network_label(network: Network) -> str:
-    """What a chart calls the network: its name, else its filename."""
-    return network.name or network.filename or "network"
+def network_label(path: str, stamp: ConversionStamp | None) -> str:
+    """What a chart calls the network: its stamp name, else its record stem."""
+    return (stamp.name if stamp else "") or PurePosixPath(path).stem
 
 
-def comparison_labels(networks: list[Network]) -> list[str]:
+def comparison_labels(
+    paths: list[str], stamps: list[ConversionStamp | None]
+) -> list[str]:
     """One label per network, in order; a name two networks share gets each
-    holder's id tagged on, so their series stay apart."""
-    labels = [network_label(n) for n in networks]
+    holder's path tagged on, so their series stay apart."""
+    labels = [
+        network_label(path, stamp) for path, stamp in zip(paths, stamps, strict=True)
+    ]
     shared = {label for label in labels if labels.count(label) > 1}
     return [
-        f"{label} ({str(n.id)[:_ID_TAG]})" if label in shared else label
-        for label, n in zip(labels, networks, strict=True)
+        f"{label} ({path})" if label in shared else label
+        for label, path in zip(labels, paths, strict=True)
     ]
 
 
 def draw_network_comparison(  # noqa: PLR0913
-    db: Session,
     project: Project,
     session_id: uuid.UUID,
-    network_ids: list[uuid.UUID],
+    paths: list[str],
     *,
     kind: str,
     name: str,
@@ -204,15 +203,16 @@ def draw_network_comparison(  # noqa: PLR0913
     quantity: Quantity,
 ) -> dict[str, Any]:
     """The stored comparison's reference, the networks it lines up and the
-    builder's summary. Every id must be a project network with a record."""
+    builder's summary. Every path must be a project network with a record."""
     if kind not in COMPARISON_TEMPLATE:
         msg = (
             f"unknown comparison kind {kind!r}; one of {', '.join(COMPARISON_TEMPLATE)}"
         )
         raise ChartDataError(msg)
-    networks = [project_network(db, project, i) for i in network_ids]
-    labels = comparison_labels(networks)
-    solved = [has_results(Path(n.record_path)) for n in networks]
+    record_paths = [require_network(project, path) for path in paths]
+    stamps = [read_stamp(record_path) for record_path in record_paths]
+    labels = comparison_labels(paths, stamps)
+    solved = [has_results(record_path) for record_path in record_paths]
     if kind == "cost_compare" and not all(solved):
         unsolved = [label for label, ok in zip(labels, solved, strict=True) if not ok]
         msg = (
@@ -221,9 +221,7 @@ def draw_network_comparison(  # noqa: PLR0913
         raise ChartDataError(msg)
     if kind == "cost_compare":
         _refuse_unread(kind, frozenset(), bus_carrier=bus_carrier)
-    members: list[Member] = [
-        (Path(n.record_path), label) for n, label in zip(networks, labels, strict=True)
-    ]
+    members: list[Member] = list(zip(record_paths, labels, strict=True))
     payload = (
         cost_compare_data(members)
         if kind == "cost_compare"
@@ -239,7 +237,7 @@ def draw_network_comparison(  # noqa: PLR0913
         anchor=name,
         figure_id=figure_id,
         regions_file=None,
-        networks=[n.id for n in networks],
+        networks=paths,
         kind_label=kind,
     )
     return {
@@ -251,8 +249,8 @@ def draw_network_comparison(  # noqa: PLR0913
         "caption": caption,
         "kind": kind,
         "networks": [
-            {"id": n.id, "label": label, "solved": ok}
-            for n, label, ok in zip(networks, labels, solved, strict=True)
+            {"path": path, "label": label, "solved": ok}
+            for path, label, ok in zip(paths, labels, solved, strict=True)
         ],
         "summary": payload.summary,
         "notes": [*payload.notes, *drawn_notes],

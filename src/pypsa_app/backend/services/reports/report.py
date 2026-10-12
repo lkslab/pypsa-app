@@ -10,11 +10,10 @@ dependency/response wiring.
 from __future__ import annotations
 
 import logging
-import uuid
 from datetime import UTC
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.errors import DomainError
@@ -25,17 +24,17 @@ from pypsa_app.backend.kernel.workdir import (
     read_report_file,
     write_report_file,
 )
-from pypsa_app.backend.models import Project, Report, utcnow
+from pypsa_app.backend.models import Project, Report, ReportCellRun, utcnow
 from pypsa_app.backend.policy import effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
-from pypsa_app.backend.services.figures.bundles import (
-    parse_figure_directives,
-    read_bundle_metas,
-)
+from pypsa_app.backend.services.charts.directive import parse_chart_directives
+from pypsa_app.backend.services.charts.store import charts_by_id
+from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.refs import parse_entity_ref_offsets
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Callable, Sequence
     from datetime import datetime
 
@@ -43,7 +42,6 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import ProjectRole, User
     from pypsa_app.backend.policy import Access
-    from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -150,34 +148,35 @@ def report_response(report: Report, access: Access) -> ReportResponse:
     )
 
 
-def _uuid_or_none(raw: str) -> uuid.UUID | None:
-    try:
-        return uuid.UUID(raw)
-    except ValueError:
-        return None
+def report_network_paths(
+    db: Session, project: Project, reports: Sequence[Report]
+) -> dict[uuid.UUID, list[str]]:
+    """Per report id, the network paths it draws on, in order of appearance.
 
-
-def report_network_ids(
-    project: Project, reports: Sequence[Report], network_ids: set[uuid.UUID]
-) -> dict[uuid.UUID, list[uuid.UUID]]:
-    """Per report id, the project networks it draws on, in order of appearance."""
+    `::chart` directives resolve through the chart store. A path whose record
+    is gone stays listed: the reference is the report's own.
+    """
     bodies = {r.id: read_report_file(project, r.id) for r in reports}
-    directives = {rid: parse_figure_directives(body) for rid, body in bodies.items()}
-    figure_ids = {fid for ds in directives.values() for _, fid in ds}
-    metas = read_bundle_metas(project, figure_ids)
-    result: dict[uuid.UUID, list[uuid.UUID]] = {}
+    chart_directives = {
+        rid: parse_chart_directives(body) for rid, body in bodies.items()
+    }
+    charts = charts_by_id(
+        db, {cid for ds in chart_directives.values() for _, cid in ds}
+    )
+    result: dict[uuid.UUID, list[str]] = {}
     for report_id, body in bodies.items():
-        found: list[tuple[int, uuid.UUID]] = []
-        for offset, figure_id in directives[report_id]:
-            meta = metas.get(figure_id)
-            if meta is not None and meta.networks != "custom":
-                found.extend((offset, nid) for nid in meta.networks)
-        for offset, (kind, raw) in parse_entity_ref_offsets(body):
-            if kind == "network" and (parsed := _uuid_or_none(raw)) is not None:
-                found.append((offset, parsed))
+        found: list[tuple[int, str]] = []
+        for offset, chart_id in chart_directives[report_id]:
+            chart = charts.get(chart_id)
+            if chart is not None and chart.project_id == project.id:
+                found.extend((offset, path) for path in chart.network_ids)
+        found.extend(
+            (offset, ref)
+            for offset, (kind, ref) in parse_entity_ref_offsets(body)
+            if kind == "network"
+        )
         found.sort(key=lambda pair: pair[0])
-        ordered = dict.fromkeys(nid for _, nid in found)
-        result[report_id] = [nid for nid in ordered if nid in network_ids]
+        result[report_id] = list(dict.fromkeys(path for _, path in found))
     return result
 
 
@@ -306,43 +305,31 @@ def edit_report(db: Session, report: Report, old: str, new: str) -> Report:
     return _write_locked(db, locked, name=None, markdown=text.replace(old, new, 1))
 
 
-async def delete_report(
-    db: Session, report: Report, registry: ReportRunRegistry
-) -> None:
-    """Cancel any live run, then delete a report's row, commit, then its file.
+def delete_report(db: Session, report: Report) -> None:
+    """Delete a report's row and run rows, commit, then its file and sidecar.
 
-    Project and id are captured before the delete: the ORM instance's
-    attributes are unusable once it's gone from the session. The whole
-    sequence -- cancel, row delete, commit, file removal -- runs under the
-    report's own lock, not just the cancel: releasing it early would let a
-    `start_run` queued behind it observe the row still present (or its files
-    still on disk) and schedule a fresh run for a report this call is in the
-    middle of removing (`start_run` also re-checks under the same lock that
-    the report still exists, so a queued start that only reaches the front of
-    the queue after this returns refuses cleanly instead). The file removal
-    is best-effort: the row is already gone and committed by the time it
-    runs, so a filesystem failure here (permissions, a vanished mount) must
-    not turn an otherwise-successful delete into a 500 — it's logged instead.
+    File removal is best-effort, a failure is logged and not raised.
     """
     project = report.project
     report_id = report.id
-    async with registry.lock(report_id):
-        await registry.cancel(report_id, mark="stopped")
-        db.delete(report)
-        db.commit()
-        try:
-            delete_report_file(project, report_id)
-        except OSError:
-            logger.warning(
-                "Could not remove report file after deleting its row",
-                extra={"report_id": str(report_id)},
-                exc_info=True,
-            )
-        try:
-            delete_report_outputs(project, report_id)
-        except OSError:
-            logger.warning(
-                "Could not remove report outputs sidecar after deleting its row",
-                extra={"report_id": str(report_id)},
-                exc_info=True,
-            )
+    fence_report(db, report_id)
+    # Explicitly: SQLite does not enforce the FK cascade.
+    db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
+    db.delete(report)
+    db.commit()
+    try:
+        delete_report_file(project, report_id)
+    except OSError:
+        logger.warning(
+            "Could not remove report file after deleting its row",
+            extra={"report_id": str(report_id)},
+            exc_info=True,
+        )
+    try:
+        delete_report_outputs(project, report_id)
+    except OSError:
+        logger.warning(
+            "Could not remove report outputs sidecar after deleting its row",
+            extra={"report_id": str(report_id)},
+            exc_info=True,
+        )

@@ -3,13 +3,11 @@
 import enum
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     TIMESTAMP,
-    BigInteger,
     Boolean,
     Column,
     Enum,
@@ -205,65 +203,6 @@ class User(Base):
         self.last_login = datetime.now(UTC)
 
 
-class Network(Base):
-    __tablename__ = "networks"
-
-    # Primary key
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-
-    # Every network lives in a project, so this cascades with it rather than
-    # detaching.
-    project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-    )
-    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
-
-    # Provenance
-    # link to the run that produced this network (if any)
-    source_run_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("runs.id", ondelete="SET NULL"),
-        index=True,
-    )
-    source_run: Mapped["Run | None"] = relationship(foreign_keys=[source_run_id])
-
-    # Timestamps
-    created_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP, server_default=func.now(), index=True
-    )
-    update_history: Mapped[list[Any] | None] = mapped_column(JSON, default=list)
-    # The datarecord directory the network lives in, plus the name of the
-    # source file it was converted from.
-    filename: Mapped[str] = mapped_column(String(255))
-    record_path: Mapped[str] = mapped_column(Text, unique=True, index=True)
-    source_path: Mapped[str | None] = mapped_column(Text)
-    record_size: Mapped[int | None] = mapped_column(BigInteger)
-    # Per-type counts of the names pypsa's loader suffixed, NULL when nothing clashed.
-    rename_note: Mapped[str | None] = mapped_column(Text)
-
-    # Metadata from PyPSA Network
-    name: Mapped[str | None] = mapped_column(String(255))
-    dimensions: Mapped[Any | None] = mapped_column(JSON)
-    components_count: Mapped[Any | None] = mapped_column(JSON)
-    meta: Mapped[Any | None] = mapped_column(JSON)
-    facets: Mapped[Any | None] = mapped_column(JSON)
-
-    @property
-    def tags(self) -> list[Any] | None:
-        tags = self.meta.get("tags") if self.meta else None
-        return tags if isinstance(tags, list) else None
-
-    @property
-    def record_missing(self) -> bool:
-        """Whether the stored record directory has gone from disk.
-
-        A real stat, because the UI badges networks on it. One per network per
-        serialization, against a local path the app itself wrote.
-        """
-        return not Path(self.record_path).exists()
-
-
 class Project(Base):
     """A container grouping networks, runs, sessions and reports under one owner."""
 
@@ -368,6 +307,84 @@ class Report(Base):
     )
 
 
+class Chart(Base):
+    """A stored recipe call: what to draw, never the drawn option.
+
+    The option is compiled at render time from the networks' records, so a
+    chart follows recipe and engine fixes. ``network_ids`` is the ordered list
+    of the project networks it draws, as record paths in the project's workdir;
+    a deleted record leaves a chart that 404s on render.
+    """
+
+    __tablename__ = "charts"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
+
+    recipe: Mapped[str] = mapped_column(String(64))
+    params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    network_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+
+
+class ReportRunStatus(enum.StrEnum):
+    """A report cell run's lifecycle, stored as a native enum."""
+
+    RUNNING = "running"
+    DONE = "done"
+    ERROR = "error"
+    TIMEOUT = "timeout"
+    STOPPED = "stopped"
+    SUPERSEDED = "superseded"
+
+
+class ReportCellRun(Base):
+    """One run of a report's python cells, executed by a detached agent job."""
+
+    __tablename__ = "report_runs"
+    __table_args__ = (
+        # At most one running row per report, so two starts can never both win.
+        Index(
+            "uq_report_runs_one_running",
+            "report_id",
+            unique=True,
+            sqlite_where=text("status = 'running'"),
+            postgresql_where=text("status = 'running'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    status: Mapped[ReportRunStatus] = mapped_column(
+        str_enum(ReportRunStatus, "report_run_status"), nullable=False
+    )
+    reason: Mapped[str | None] = mapped_column(String(500))
+    total: Mapped[int] = mapped_column(nullable=False)
+    cell_index: Mapped[int] = mapped_column(default=0, nullable=False)
+    # The cell the driver last reported starting, None during boot and setup.
+    current: Mapped[int | None] = mapped_column()
+    acked_seq: Mapped[int] = mapped_column(
+        default=0, server_default="0", nullable=False
+    )
+    heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+
+
 DEFAULT_SESSION_NAME = "New session"
 
 
@@ -423,6 +440,9 @@ class AgentSession(Base):
     study_type: Mapped[str | None] = mapped_column(String(64), default=None)
     # Reassign, never mutate in place: a plain JSON column does not track mutation.
     skills: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    # When a close-study last dropped the study skill. A turn that began before
+    # it must not re-add the skill when it persists its own loads.
+    study_closed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
     # The session's own report, created lazily on first write. Deleting the
     # session leaves the report behind (a report is a project deliverable,
     # not scratch space that dies with its chat) since nothing cascades that
@@ -467,7 +487,7 @@ class MessageStatus(enum.StrEnum):
 
     STREAMING is the only open status. Every move off it goes through
     ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
-    a process restart, settled at boot.
+    a stopped instance, settled by the reaper.
     """
 
     COMPLETE = "complete"
@@ -548,6 +568,21 @@ class AgentMessage(Base):
     # Stamped when the row moves out of "streaming" into a terminal status.
     # Null for a row created already complete (created_at suffices there).
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
+    # Bumped by every push from the agent. A streaming row whose heartbeat goes
+    # stale is the reaper's to interrupt. Null on a row that never streamed.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
+    # Set by Stop, so the next push ack tells the agent to cancel.
+    cancel_requested: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    # The highest seq the api took from the agent, so a resend is idempotent.
+    acked_seq: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    # The seq of the last event folded into `parts`, the turn log holds the rest.
+    parts_seq: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
 
 
 class AgentRun(Base):
@@ -570,6 +605,8 @@ class AgentRun(Base):
     agent: Mapped[str] = mapped_column(String(255))
     # The parent's tool-call id that opened this delegation.
     parent_call_id: Mapped[str | None] = mapped_column(String(255))
+    # This delegation's own call id, as the agent's events name it.
+    call_id: Mapped[str | None] = mapped_column(String(255))
     input: Mapped[Any] = mapped_column(JSON)
     output: Mapped[Any | None] = mapped_column(JSON, default=None)
     # "succeeded" or "failed"; plain string like the other agent statuses.
@@ -653,6 +690,8 @@ class AgentMonitor(Base):
     delivered_message_id: Mapped[uuid.UUID | None] = mapped_column(
         index=True, default=None
     )
+    # Instance ids carry no FK, so deletes can be in any order.
+    claimed_by_instance_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
 
 
 class Feedback(Base):
@@ -879,13 +918,28 @@ class Run(Base):
     # alone (hub-wins). Null until a collect has run, empty once one has and
     # found nothing to skip.
     skipped_paths: Mapped[Any | None] = mapped_column(JSON)
+    # Lease the reconcile pass claims the row with: due once NULL or past.
+    next_check_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, index=True)
 
-    networks: Mapped[list["Network"]] = relationship(
-        foreign_keys="Network.source_run_id", viewonly=True
-    )
     jobs: Mapped[list["RunJob"]] = relationship(
         cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
     )
+
+
+class Instance(Base):
+    """One running api process, alive while its heartbeat is fresh.
+
+    Rows owned by an instance carry its id without a foreign key, so the reaper
+    deletes instances and the rows they owned in either order.
+    """
+
+    __tablename__ = "instances"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+    heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+    hostname: Mapped[str] = mapped_column(String(255))
+    pid: Mapped[int] = mapped_column(Integer)
 
 
 class TaskOwner(Base):

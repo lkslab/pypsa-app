@@ -1,4 +1,4 @@
-"""Shared workdir-store fixtures and helpers for the workdir and promotion tests."""
+"""Shared workdir-store fixtures and helpers for the workdir tests."""
 
 import os
 import shutil
@@ -87,7 +87,7 @@ def pseudo_link(project: Project, rel_path: str, target: str) -> Path:
 
 
 @pytest.fixture
-def promote_env(store_env, nc_file: Path):
+def nc_workdir_env(store_env, nc_file: Path):
     """A store with a run output .nc placed inside the workdir."""
     db, user, project = store_env
     source = project_dir(project) / "results" / "net.nc"

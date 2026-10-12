@@ -7,6 +7,7 @@ turn calls through.
 """
 
 import json
+import shutil
 import uuid
 from pathlib import Path
 
@@ -23,7 +24,6 @@ from pypsa_app.backend.kernel.workdir import (
     write_project_figure_bundle,
 )
 from pypsa_app.backend.models import (
-    Network,
     Project,
     ProjectMember,
     ProjectRole,
@@ -44,6 +44,7 @@ from pypsa_app.backend.services.figures.bundles import (
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import mint_turn
+from tests.helpers.networks import add_network
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -112,18 +113,6 @@ def add_project(db: Session, owner: User) -> Project:
     db.add(project)
     db.commit()
     return project
-
-
-def add_network(db: Session, project: Project) -> Network:
-    network = Network(
-        project_id=project.id,
-        name="n",
-        filename="n.nc",
-        record_path=f"/tmp/{uuid.uuid4().hex}",
-    )
-    db.add(network)
-    db.commit()
-    return network
 
 
 def _meta(**overrides: object) -> FigureMeta:
@@ -399,10 +388,10 @@ def test_post_project_figures_with_a_network_from_another_project_is_404(
     user = add_user(db)
     project = add_project(db, user)
     other_project = add_project(db, user)
-    foreign_network = add_network(db, other_project)
+    foreign_network = add_network(other_project)
     token, _session = mint_turn(db, user, project)
 
-    r = _create(agent_client, token, networks=[str(foreign_network.id)])
+    r = _create(agent_client, token, networks=[foreign_network])
 
     assert r.status_code == 404
     assert r.json()["detail"] == "Network not found"
@@ -413,10 +402,10 @@ def test_post_project_figures_with_a_network_in_project_stores_it(
 ) -> None:
     user = add_user(db)
     project = add_project(db, user)
-    network = add_network(db, project)
+    network = add_network(project)
     token, _session = mint_turn(db, user, project)
 
-    r = _create(agent_client, token, networks=[str(network.id)])
+    r = _create(agent_client, token, networks=[network])
 
     assert r.status_code == 201, r.text
     figure_id = r.json()["figure_id"]
@@ -424,7 +413,25 @@ def test_post_project_figures_with_a_network_in_project_stores_it(
         f"{AGENT_PREFIX}/project-figures/{figure_id}",
         headers={"Authorization": f"Bearer {token}"},
     )
-    assert got.json()["meta"]["networks"] == [str(network.id)]
+    assert got.json()["meta"]["networks"] == [{"path": network, "missing": False}]
+
+
+def test_a_figure_citing_a_deleted_upload_reports_it_missing(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    network = add_network(project)
+    token, _session = mint_turn(db, user, project)
+    figure_id = _create(agent_client, token, networks=[network]).json()["figure_id"]
+
+    shutil.rmtree(project_dir(project) / network)
+
+    got = agent_client.get(
+        f"{AGENT_PREFIX}/project-figures/{figure_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert got.json()["meta"]["networks"] == [{"path": network, "missing": True}]
 
 
 def test_post_project_figures_with_invalid_json_is_422_with_findings(
@@ -729,3 +736,21 @@ def test_draw_reads_regions_from_the_charts_dir_only(
     )
     assert missing.status_code == 422
     assert "could not read" in missing.json()["detail"]
+
+
+def test_post_project_figures_stores_the_canonical_path_once(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    network = add_network(project)
+    token, _session = mint_turn(db, user, project)
+
+    r = _create(agent_client, token, networks=[f"./{network}", network])
+
+    assert r.status_code == 201, r.text
+    got = agent_client.get(
+        f"{AGENT_PREFIX}/project-figures/{r.json()['figure_id']}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert got.json()["meta"]["networks"] == [{"path": network, "missing": False}]

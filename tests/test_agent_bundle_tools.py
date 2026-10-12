@@ -15,8 +15,9 @@ import respx
 
 from agent import bundle_tools, tools
 from agent.deps import TurnDeps
-from agent_contract.schemas import ExecConfig, ProjectDirInfo
+from agent_contract.schemas import ProjectDirInfo
 from runner.percall.executor import ExecResult
+from runner.percall.models import ExecConfig
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 
@@ -79,6 +80,18 @@ def project() -> ProjectDirInfo:
         workflow_url="http://repo",
         workdir=f"/nonexistent/projects/{PROJECT_ID}",
         stage="pre-bundle",
+    )
+
+
+@pytest.fixture
+def exec_config() -> ExecConfig:
+    return ExecConfig(
+        python="python3",
+        timeout=30,
+        output_cap=4096,
+        default_repo_url="http://repo",
+        dryrun_timeout=300,
+        report_run_timeout=600,
     )
 
 
@@ -386,3 +399,42 @@ async def test_submit_bundle_hidden_without_the_study_skill(deps: TurnDeps) -> N
     deps.skills = frozenset()
 
     assert "submit_bundle" not in await tool_names(deps)
+
+
+# --- close_study ------------------------------------------------------------
+
+CLOSE_STUDY_BACKCHANNEL = f"http://app:8000/api/v1/projects/{PROJECT_ID}/close-study"
+
+
+@respx.mock
+async def test_close_study_posts_the_run_id(deps: TurnDeps) -> None:
+    route = respx.post(CLOSE_STUDY_BACKCHANNEL).mock(return_value=httpx.Response(204))
+
+    result = await bundle_tools.close_study_impl(deps, RUN_ID)
+
+    assert json.loads(route.calls[0].request.content) == {"run_id": RUN_ID}
+    assert result == {"closed": True, "run_id": RUN_ID}
+
+
+@respx.mock
+async def test_close_study_refusal_is_an_error_result(deps: TurnDeps) -> None:
+    respx.post(CLOSE_STUDY_BACKCHANNEL).mock(
+        return_value=refusal(409, "specs.yaml must settle solved_network")
+    )
+
+    result = await bundle_tools.close_study_impl(deps, RUN_ID)
+
+    assert result == {"error": "specs.yaml must settle solved_network"}
+
+
+@pytest.mark.parametrize(
+    ("stage", "shown"),
+    [("scoping", False), ("pre-bundle", False), ("post-oracle", True)],
+)
+async def test_close_study_shows_only_at_post_oracle(
+    deps: TurnDeps, exec_config, stage: str, *, shown: bool
+) -> None:
+    deps.exec_config = exec_config
+    deps.project = deps.project.model_copy(update={"stage": stage})
+
+    assert ("close_study" in await tool_names(deps)) is shown

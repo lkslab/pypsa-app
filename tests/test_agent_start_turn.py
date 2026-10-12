@@ -1,22 +1,20 @@
-"""`start_turn`, the one way a turn starts, chat and monitor resume alike:
-buffer reserved before the streaming row commits, a Stop during the open
-honoured.
+"""`start_turn`, the one way a turn starts, chat and monitor resume alike: the
+row commits, the request is built and handed to the agent, and a failure after
+the commit settles the row ERROR through `fail_turn`.
 
-The window between the commit and the spawn is held open by a gated open
-step, then probed over HTTP the way a second tab or the session poll would.
+The window between the commit and the hand-over is held open by a gated open
+step.
 """
 
 import asyncio
 import threading
 import uuid
-from collections.abc import AsyncIterator
 
-import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 
-import pypsa_app.backend.services.agent.turns as turns
+from agent_contract.schemas import TurnRequest
 from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
@@ -28,8 +26,8 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
-from pypsa_app.backend.services.agent import llm
-from pypsa_app.backend.services.agent.client import TurnEvent
+from pypsa_app.backend.services.agent import llm, turn_open
+from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.monitors import (
     arm_monitor,
     claim_deliveries,
@@ -59,21 +57,25 @@ def _isolate_discovery():
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((agent_router, AGENT_PREFIX), agent_service_secret="test-secret")
+    return app_factory(
+        (agent_router, AGENT_PREFIX),
+        mode="server",
+        agent_service_url="http://agent:8000",
+        agent_service_secret="test-secret",
+        agent_app_url="http://api",
+    )
 
 
 @pytest.fixture
-def stream_calls(monkeypatch: pytest.MonkeyPatch) -> list[object]:
-    """Stub the provider stream with a short answer, recording every call."""
-    calls: list[object] = []
+def handed(monkeypatch: pytest.MonkeyPatch) -> list[TurnRequest]:
+    """Every request handed to the agent, in order; no turn runs."""
+    requests: list[TurnRequest] = []
 
-    async def fake_stream(payload: object) -> AsyncIterator[TurnEvent]:
-        calls.append(payload)
-        yield TurnEvent("text-delta", {"delta": "answer"})
-        yield TurnEvent("done", {})
+    async def fake_start(request: TurnRequest) -> None:
+        requests.append(request)
 
-    monkeypatch.setattr(turns, "stream_turn", fake_stream)
-    return calls
+    monkeypatch.setattr(turn_open, "start_agent_turn", fake_start)
+    return requests
 
 
 def _ready(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -99,153 +101,124 @@ def _status(message_id: uuid.UUID) -> MessageStatus | None:
         return None if row is None else row.status
 
 
-class _Gate:
-    """An open step that commits the turn's rows, then holds until released."""
-
-    def __init__(self, session_id: uuid.UUID) -> None:
-        self.session_id = session_id
-        self.committed = threading.Event()
-        self.release = threading.Event()
-        self.message_id: uuid.UUID | None = None
-
-    def __call__(self, message_id: uuid.UUID) -> TurnSpec:
-        self.message_id = message_id
+def _opener(session_id: uuid.UUID, opened: list[uuid.UUID] | None = None):
+    def open_fn(message_id: uuid.UUID) -> TurnSpec:
+        if opened is not None:
+            opened.append(message_id)
         with new_session() as db:
-            session = db.get(AgentSession, self.session_id)
-            spec = open_interactive_turn(db, session, "hi", message_id)
-        self.committed.set()
-        self.release.wait(WAIT)
+            session = db.get(AgentSession, session_id)
+            return open_interactive_turn(db, session, "hi", message_id)
+
+    return open_fn
+
+
+async def test_a_started_turn_commits_its_row_and_hands_the_request_over(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, handed: list[TurnRequest]
+) -> None:
+    _ready(monkeypatch)
+    session_id = _new_session()
+
+    message_id = await start_turn(app.state.turn_log, _opener(session_id))
+
+    assert _status(message_id) == MessageStatus.STREAMING
+    (request,) = handed
+    assert request.message_id == str(message_id)
+    assert request.prompt == "hi"
+
+
+async def test_a_cancelled_caller_still_hands_the_committed_turn_over(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, handed: list[TurnRequest]
+) -> None:
+    """Shielded: a caller cancelled between the commit and the hand-over cannot
+    strand a streaming row that never reached the agent."""
+    _ready(monkeypatch)
+    session_id = _new_session()
+    committed = threading.Event()
+    release = threading.Event()
+    message_ids: list[uuid.UUID] = []
+    opener = _opener(session_id, message_ids)
+
+    def gated(message_id: uuid.UUID) -> TurnSpec:
+        spec = opener(message_id)
+        committed.set()
+        release.wait(WAIT)
         return spec
 
-    async def held(self) -> uuid.UUID:
-        assert await asyncio.to_thread(self.committed.wait, WAIT)
-        assert self.message_id is not None
-        return self.message_id
+    started = asyncio.create_task(start_turn(app.state.turn_log, gated))
+    assert await asyncio.to_thread(committed.wait, WAIT)
+    started.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await started
+    await asyncio.sleep(0.5)
+
+    assert [r.message_id for r in handed] == [str(message_ids[0])]
 
 
-async def _settle(app: FastAPI, message_id: uuid.UUID) -> None:
-    task = app.state.turns.task(message_id)
-    if task is not None:
-        await asyncio.wait_for(task, WAIT)
-
-
-async def test_a_stream_opened_during_start_tails_the_turn(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch, stream_calls: list[object]
-) -> None:
-    _ready(monkeypatch)
-    session_id = _new_session()
-    gate = _Gate(session_id)
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
-        started = asyncio.create_task(start_turn(app.state.turns, gate))
-        message_id = await gate.held()
-
-        events = asyncio.create_task(
-            client.get(
-                f"{AGENT_PREFIX}/sessions/{session_id}/events",
-                params={"message": str(message_id)},
-            )
-        )
-        await asyncio.sleep(0.2)
-        assert not events.done()
-        assert _status(message_id) == MessageStatus.STREAMING
-
-        second = await client.post(
-            f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "b"}
-        )
-        assert second.status_code == 409
-
-        gate.release.set()
-        assert await asyncio.wait_for(started, WAIT) == message_id
-        body = (await asyncio.wait_for(events, WAIT)).text
-        await _settle(app, message_id)
-
-    assert "event: text-delta" in body
-    assert body.endswith("event: done\ndata: {}\n\n")
-    assert _status(message_id) == MessageStatus.COMPLETE
-    assert len(stream_calls) == 1
-
-
-async def test_a_stop_during_start_cancels_the_turn_before_it_runs(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch, stream_calls: list[object]
-) -> None:
-    _ready(monkeypatch)
-    session_id = _new_session()
-    gate = _Gate(session_id)
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
-        started = asyncio.create_task(start_turn(app.state.turns, gate))
-        message_id = await gate.held()
-
-        events = asyncio.create_task(
-            client.get(
-                f"{AGENT_PREFIX}/sessions/{session_id}/events",
-                params={"message": str(message_id)},
-            )
-        )
-        cancelled = await client.post(f"{AGENT_PREFIX}/sessions/{session_id}/cancel")
-        assert cancelled.json() == {"cancelled": True}
-
-        gate.release.set()
-        assert await asyncio.wait_for(started, WAIT) == message_id
-        body = (await asyncio.wait_for(events, WAIT)).text
-
-    assert body.endswith("event: done\ndata: {}\n\n")
-    assert _status(message_id) == MessageStatus.CANCELLED
-    assert stream_calls == []
-
-
-async def test_a_turn_that_fails_to_open_leaves_nothing_behind(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch, stream_calls: list[object]
+async def test_a_turn_that_fails_to_open_hands_nothing_over(
+    app: FastAPI, handed: list[TurnRequest]
 ) -> None:
     """No assistant is configured yet, so the open step refuses."""
     session_id = _new_session()
     opened: list[uuid.UUID] = []
 
-    def open_fn(message_id: uuid.UUID) -> TurnSpec:
-        opened.append(message_id)
-        with new_session() as db:
-            session = db.get(AgentSession, session_id)
-            return open_interactive_turn(db, session, "hi", message_id)
-
     with pytest.raises(AssistantUnavailableError):
-        await start_turn(app.state.turns, open_fn)
+        await start_turn(app.state.turn_log, _opener(session_id, opened))
 
-    (message_id,) = opened
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
-        events = await client.get(
-            f"{AGENT_PREFIX}/sessions/{session_id}/events",
-            params={"message": str(message_id)},
-        )
-        assert events.status_code == 404
-
-        _ready(monkeypatch)
-        sent = await client.post(
-            f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "b"}
-        )
-        assert sent.status_code == 200
-        await _settle(app, uuid.UUID(sent.json()["message_id"]))
-
-    assert _status(message_id) is None
+    assert handed == []
+    assert _status(opened[0]) is None
 
 
-@pytest.mark.prefect
-async def test_a_resume_turn_streams_to_a_stream_opened_at_once(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+async def test_a_nothing_to_open_returns_none(
+    app: FastAPI, handed: list[TurnRequest]
 ) -> None:
-    """The session poll can pick up a resume turn's live id at its very first
-    moment. That stream tails the turn, and the row ends complete."""
+    assert await start_turn(app.state.turn_log, lambda _id: None) is None
+    assert handed == []
+
+
+@pytest.mark.parametrize(
+    ("failure", "kind", "message"),
+    [
+        (AgentServiceError(503, "Agent service is unreachable"), "service", None),
+        (ValueError("x" * 1000), "internal", "ValueError: "),
+    ],
+    ids=["service", "internal"],
+)
+async def test_a_failure_after_the_commit_settles_the_row_in_error(
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+    kind: str,
+    message: str | None,
+) -> None:
     _ready(monkeypatch)
     session_id = _new_session()
-    proceed = asyncio.Event()
 
-    async def held_stream(payload: object) -> AsyncIterator[TurnEvent]:
-        await proceed.wait()
-        yield TurnEvent("text-delta", {"delta": "picked up"})
-        yield TurnEvent("done", {})
+    async def refuse(_request: TurnRequest) -> None:
+        raise failure
 
-    monkeypatch.setattr(turns, "stream_turn", held_stream)
+    monkeypatch.setattr(turn_open, "start_agent_turn", refuse)
+    log = app.state.turn_log
+
+    message_id = await start_turn(log, _opener(session_id))
+
+    assert _status(message_id) == MessageStatus.ERROR
+    events = await log.read_after(message_id, 0)
+    assert [e.event for e in events] == ["error", "done"]
+    assert events[0].data["kind"] == kind
+    text = events[0].data["message"]
+    if message is None:
+        assert text == "Agent service is unreachable"
+    else:
+        assert text.startswith(message)
+        assert len(text) <= 500
+
+
+async def test_a_resume_turn_starts_through_the_same_path(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, handed: list[TurnRequest]
+) -> None:
+    _ready(monkeypatch)
+    session_id = _new_session()
     with new_session() as db:
         session = db.get(AgentSession, session_id)
         run = Run(
@@ -268,7 +241,7 @@ async def test_a_resume_turn_streams_to_a_stream_opened_at_once(
     await evaluate_monitors()
     (delivery,) = claim_deliveries()
 
-    await start_resume_turn(delivery, app.state.turns)
+    await start_resume_turn(delivery, app.state.turn_log)
 
     with new_session() as db:
         message_id = db.scalar(
@@ -277,21 +250,6 @@ async def test_a_resume_turn_streams_to_a_stream_opened_at_once(
                 AgentMessage.role == "assistant",
             )
         )
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
-        events = asyncio.create_task(
-            client.get(
-                f"{AGENT_PREFIX}/sessions/{session_id}/events",
-                params={"message": str(message_id)},
-            )
-        )
-        await asyncio.sleep(0.2)
-        assert not events.done()
-        assert _status(message_id) == MessageStatus.STREAMING
-
-        proceed.set()
-        body = (await asyncio.wait_for(events, WAIT)).text
-        await _settle(app, message_id)
-
-    assert "picked up" in body
-    assert _status(message_id) == MessageStatus.COMPLETE
+    assert _status(message_id) == MessageStatus.STREAMING
+    (request,) = handed
+    assert request.message_id == str(message_id)

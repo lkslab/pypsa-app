@@ -21,6 +21,64 @@ const spec = (overrides: Partial<FigureSpec> = {}): FigureSpec => ({
 })
 
 describe("bindFigure", () => {
+  const theme = {
+    categorical: ["#111111"],
+    sequential: ["#000000", "#ffffff"],
+    diverging: ["#000000", "#ffffff"],
+    ink: "#123456",
+    muted: "#888888",
+    grid: "#dddddd",
+    axis: "#cccccc",
+    land: "#eeeeee",
+    landBorder: "#bbbbbb",
+    surface: "#fafafa",
+  }
+
+  it("inks a treemap group header with the theme ink, not the fill's", () => {
+    const input = spec({
+      option: {
+        series: [
+          {
+            type: "treemap",
+            upperLabel: { show: true },
+            data: [{ name: "AC", colorKey: { dimension: "carrier", value: "AC" }, children: [{ name: "x", value: 1 }] }],
+          },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, { ...styled("#102030"), theme }).option as {
+      series: Array<{ upperLabel: { color: string }; data: Array<{ upperLabel?: unknown }> }>
+    }
+    expect(out.series[0].upperLabel.color).toBe("#123456")
+    expect(out.series[0].data[0].upperLabel).toBeUndefined()
+  })
+
+  it("grounds a treemap's level bands and gaps on the theme surface", () => {
+    const input = spec({
+      option: {
+        series: [{ type: "treemap", levels: [{ itemStyle: { gapWidth: 3 } }, { itemStyle: { borderColor: "#123" } }], data: [] }],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, { ...plain, theme }).option as {
+      series: Array<{ itemStyle: Record<string, unknown>; levels: Array<{ itemStyle: Record<string, unknown> }> }>
+    }
+    expect(out.series[0].itemStyle).toMatchObject({ color: "#fafafa", borderColor: "#fafafa" })
+    expect(out.series[0].levels[0].itemStyle).toEqual({ gapWidth: 3, color: "#fafafa", borderColor: "#fafafa" })
+    expect(out.series[0].levels[1].itemStyle.borderColor).toBe("#123")
+  })
+
+  it("formats a visualMap's end labels with separators and the spec's unit", () => {
+    const input = spec({
+      option: { visualMap: { type: "continuous", min: 0, max: 32547.6, unit: "MW" }, series: [] },
+      datasets: {},
+    })
+    const map = bindFigure(input, plain).option.visualMap as { formatter: (v: number) => string; unit?: string }
+    expect(map.unit).toBeUndefined()
+    expect(map.formatter(32547.6)).toBe("32,547.6 MW")
+  })
+
   it("fills a dataset entry that has an id and no source", () => {
     const out = bindFigure(spec(), plain).option
     expect(out.dataset).toEqual([
@@ -142,9 +200,9 @@ describe("bindFigure", () => {
     const input = spec()
     const out = bindFigure(input, plain).option
     const source = (out.dataset as Array<{ source?: unknown[] }>)[0]?.source
-    expect(source?.[0]).toBe(input.datasets.ldc.columns)
-    expect(source?.[1]).toBe(input.datasets.ldc.rows[0])
-    expect(source?.[2]).toBe(input.datasets.ldc.rows[1])
+    expect(source?.[0]).toBe(input.datasets!.ldc.columns)
+    expect(source?.[1]).toBe(input.datasets!.ldc.rows[0])
+    expect(source?.[2]).toBe(input.datasets!.ldc.rows[1])
   })
 })
 
@@ -441,6 +499,36 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(out.tooltip.formatter({ name: "onwind", value: 3 })).toBe("Onshore Wind: 3 bn EUR/a")
   })
 
+  it("routes a compiler's bare {b} treemap labels and graph node labels through the display name", () => {
+    const named: FigureStyle = { ...plain, nameFor: (n) => (n === "wind" ? "Wind" : n) }
+    const input = spec({
+      option: {
+        series: [
+          { type: "treemap", label: { formatter: "{b}" }, upperLabel: { formatter: "{b}" }, data: [{ name: "wind", value: 1 }] },
+          { type: "graph", label: { show: true }, data: [{ name: "wind" }], links: [] },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, named).option as {
+      series: Array<{ label: { formatter: (p: { name?: string }) => string }; upperLabel?: { formatter: (p: { name?: string }) => string } }>
+    }
+    expect(out.series[0].label.formatter({ name: "wind" })).toBe("Wind")
+    expect(out.series[0].upperLabel?.formatter({ name: "wind" })).toBe("Wind")
+    expect(out.series[1].label.formatter({ name: "wind" })).toBe("Wind")
+  })
+
+  it("inks a treemap leaf against its dark-adapted fill", () => {
+    const input = spec({
+      option: { series: [{ type: "treemap", colorBy: "data", data: [{ name: "wind", value: 1 }] }] },
+      datasets: {},
+    })
+    const ink = (fill: string) =>
+      (bindFigure(input, styled(fill)).option as { series: Array<{ data: Array<{ label: { color: string } }> }> }).series[0].data[0].label.color
+    expect(ink("#96a9da")).toBe("#0b0b0b")
+    expect(ink("#1a2a5a")).toBe("#ffffff")
+  })
+
   it("materialises a dataset-driven pie into coloured items", () => {
     const input = spec({
       option: {
@@ -526,5 +614,54 @@ describe("bindFigure display names, item colours and maps", () => {
     expect((withAxes.option as { grid: { containLabel: boolean } }).grid.containLabel).toBe(true)
     const pie = bindFigure(spec({ option: { series: [{ type: "pie", data: [] }] }, datasets: {} }), plain)
     expect((pie.option as { grid?: unknown }).grid).toBeUndefined()
+  })
+})
+
+describe("bindFigure colorKey and layout", () => {
+  const keyed = (dimension: string, value: string) => ({ type: "bar", name: value, colorKey: { dimension, value }, data: [1] })
+
+  it("resolves a colorKey through the style with its dimension", () => {
+    const seen: Array<[string, string | undefined]> = []
+    const style: FigureStyle = {
+      colorFor: (name, dimension) => {
+        seen.push([name, dimension])
+        return "#abcdef"
+      },
+      nameFor: (name) => name,
+    }
+    const out = bindFigure({ option: { series: [keyed("network", "n1")] } }, style).option
+    expect(seen).toContainEqual(["n1", "network"])
+    expect((out.series as Array<{ itemStyle?: { color?: string } }>)[0].itemStyle?.color).toBe("#abcdef")
+  })
+
+  it("colours data items that carry a colorKey and treats their series as per-item", () => {
+    const style: FigureStyle = { colorFor: (name) => `c-${name}`, nameFor: (name) => name }
+    const option = {
+      series: [{ type: "bar", name: "total", data: [{ name: "gas", value: 1, colorKey: { dimension: "carrier", value: "gas" } }] }],
+    }
+    const out = bindFigure({ option }, style).option
+    const item = (out.series as Array<{ data: Array<{ itemStyle?: { color?: string } }>; itemStyle?: unknown }>)[0]
+    expect(item.data[0].itemStyle?.color).toBe("c-gas")
+    expect(item.itemStyle).toBeUndefined()
+  })
+
+  it("adds legend rows, and height, when the chart is narrow", () => {
+    const names = Array.from({ length: 30 }, (_, i) => `carrier number ${i}`)
+    const option = () => ({
+      legend: { bottom: 0, left: 0, data: names },
+      series: names.map((name) => ({ type: "bar", name, data: [1] })),
+    })
+    const wide = bindFigure({ option: option(), height: 360 }, plain, { width: 1200 })
+    const narrow = bindFigure({ option: option(), height: 360 }, plain, { width: 320 })
+    expect(narrow.legendHeight).toBeGreaterThan(wide.legendHeight)
+    expect(narrow.height).toBe(360 + narrow.legendHeight)
+  })
+
+  it("renames maps to content hashes", () => {
+    const geojson = { type: "FeatureCollection", features: [] }
+    const out = bindFigure({ option: { geo: { map: "basemap" }, series: [] }, maps: { basemap: geojson } }, plain)
+    const [hashed] = Object.keys(out.maps)
+    expect(hashed).toMatch(/^map-/)
+    expect((out.option.geo as { map: string }).map).toBe(hashed)
   })
 })

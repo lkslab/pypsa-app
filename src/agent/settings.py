@@ -62,3 +62,13 @@ class AgentSettings(BaseSettings):
         ),
         json_schema_extra={"category": _CATEGORY},
     )
+    drain_grace: float = Field(
+        default=25.0,
+        ge=0,
+        description=(
+            "Seconds a shutting-down agent waits for in-flight turns to finish "
+            "before cancelling them, which must fit inside the container's stop "
+            "grace period."
+        ),
+        json_schema_extra={"category": _CATEGORY},
+    )

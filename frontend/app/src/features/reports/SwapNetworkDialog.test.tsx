@@ -12,8 +12,8 @@ import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Editor } from "@tiptap/core"
-import type { NetworkResponse, ReportResponse } from "@/lib/api/client"
-import { LIST_META, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import type { NetworkEntry, ReportResponse } from "@/lib/api/client"
+import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { editorMarkdown } from "./doc/editor"
 import { plotNetworks, swapPlotNetwork } from "./swap-network"
 import { SwapNetworkDialog } from "./SwapNetworkDialog"
@@ -36,14 +36,11 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
   ...partial,
 })
 
-const network = (id: string, name: string): NetworkResponse => ({
-  id,
-  filename: `${name}.nc`,
+const network = (path: string, name: string): NetworkEntry => ({
+  path,
   name,
-  created_at: "2026-01-01T00:00:00Z",
-  project_id: "p1",
-  effective_role: "editor",
-  record_missing: false,
+  state: "ready",
+  origin: "workflow",
 })
 
 const puts = () => http.requests.filter((r) => r.method === "PUT")
@@ -91,10 +88,7 @@ beforeEach(() => {
 describe("SwapNetworkDialog, wired to the report's live editor", () => {
   it("preselects the sole referenced network and applies the swap", async () => {
     http.route("/api/v1/reports/r1", report())
-    http.route("/api/v1/networks/", {
-      data: [network("n1", "Base"), network("n2", "Scenario B")],
-      meta: { ...LIST_META, count: 2, total: 2 },
-    })
+    http.route("/api/v1/projects/p1/networks", { data: [network("n1", "Base"), network("n2", "Scenario B")] })
     renderHarness()
 
     await waitFor(() => expect(screen.getByRole("combobox", { name: "From network" })).toHaveTextContent("Base"))
@@ -132,14 +126,13 @@ describe("SwapNetworkDialog, wired to the report's live editor", () => {
     await waitFor(() => expect(screen.getByTestId("live-markdown")).toHaveTextContent('network="n1"'))
   })
 
-  it("shows the raw id when the referenced network isn't in the project's list, and resolves it by direct lookup", async () => {
+  it("shows the raw id when the referenced network isn't in the project's listing", async () => {
     http.route("/api/v1/reports/r1", report({ markdown: '::plot{kind="capacity" network="foreign"}' }))
-    http.route("/api/v1/networks/", { data: [], meta: LIST_META })
-    http.route("/api/v1/networks/foreign", network("foreign", "Foreign Net"))
+    http.route("/api/v1/projects/p1/networks", { data: [] })
     renderHarness()
 
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "From network" })).toHaveTextContent("Foreign Net"),
+      expect(screen.getByRole("combobox", { name: "From network" })).toHaveTextContent("foreign"),
     )
   })
 })

@@ -33,7 +33,7 @@ class Divergence:
     `query` holds the `StatisticsQuery` options bar `metric` and `networks`,
     exactly as the parity case builds them. `reason` names the pypsa doc line or
     sibling metric that contradicts pypsa's behaviour, `issue` the
-    `lkstrp/PyPSA` Forgejo number when one is filed. `documented` asserts the
+    `lkstrp/PyPSA` Forgejo issue tracking the quirk. `documented` asserts the
     engine's own value.
     """
 
@@ -42,10 +42,25 @@ class Divergence:
     fixture: str
     query: dict[str, Any]
     reason: str
-    issue: int | None = None
+    issue: int
     documented: Callable[[StatisticsFrame, Fixture], None] = field(
         default=lambda _frame, _fixture: None, compare=False
     )
+
+
+# The `lkstrp/PyPSA` Forgejo issue of each quirk family, one per generator.
+_ISSUES: dict[str, int] = {
+    "expanded_storage": 156,
+    "dynamic_efficiency": 157,
+    "nan_empty_port_efficiency": 158,
+    "bus_carrier_regex": 159,
+    "curtailment_series_only": 160,
+    "period_weighting": 161,
+    "system_cost_fom": 162,
+    "prices_per_period": 163,
+    "price_scenarios": 164,
+    "price_load_weighting": 165,
+}
 
 
 def _expanded_storage(fixture: str) -> Divergence:
@@ -81,6 +96,7 @@ def _expanded_storage(fixture: str) -> Divergence:
             "`optimal_capacity` and `installed_capacity`, the two it is computed "
             "from, document and accept it. The engine applies `storage` to both."
         ),
+        issue=_ISSUES["expanded_storage"],
         documented=documented,
     )
 
@@ -114,6 +130,7 @@ def _dynamic_efficiency(metric: str, slug: str, query: dict[str, Any]) -> Diverg
             "write), so the static value is gone. The engine uses the "
             "attribute default for such a port."
         ),
+        issue=_ISSUES["dynamic_efficiency"],
         documented=documented,
     )
 
@@ -149,6 +166,7 @@ def _nan_empty_port_efficiency(metric: str) -> Divergence:
             "for neither, so both read as the default and the engine counts "
             "`p_nom * 1` at such a port."
         ),
+        issue=_ISSUES["nan_empty_port_efficiency"],
         documented=documented,
     )
 
@@ -184,6 +202,7 @@ def _bus_carrier_regex(metric: str, fixture: str, regex: str) -> Divergence:
             "string up among the network's bus carriers and raises ValueError "
             "on a regex. The engine matches the regex like every other metric."
         ),
+        issue=_ISSUES["bus_carrier_regex"],
         documented=documented,
     )
 
@@ -247,6 +266,7 @@ def _curtailment_series_only(
             "an asset without a series (a dispatchable generator at 1 p.u.) "
             "counts its whole unused headroom. The engine follows the docstring."
         ),
+        issue=_ISSUES["curtailment_series_only"],
         documented=documented,
     )
 
@@ -284,6 +304,7 @@ def _period_weighting(metric: str, slug: str, query: dict[str, Any]) -> Divergen
             "metrics is not the objective on a multi-period network. The "
             "engine weights it like its siblings."
         ),
+        issue=_ISSUES["period_weighting"],
         documented=documented,
     )
 
@@ -322,6 +343,7 @@ def _system_cost_fom(slug: str, query: dict[str, Any]) -> Divergence:
             "`capex` and `opex` (see `fom-period-weighting`). The engine adds the "
             "weighted `fom`, so it sums to the objective."
         ),
+        issue=_ISSUES["system_cost_fom"],
         documented=documented,
     )
 
@@ -536,6 +558,7 @@ def _prices_per_period(slug: str, query: dict[str, Any]) -> Divergence:
             "dimension; the periods' prices combine into pypsa's value with "
             "each period's weight sum."
         ),
+        issue=_ISSUES["prices_per_period"],
         documented=_periods_summed(query),
     )
 
@@ -641,6 +664,7 @@ def _price_scenarios(slug: str, fixture: str, query: dict[str, Any]) -> Divergen
             "prices and every sibling metric keep one value per scenario. "
             "The engine keeps the scenario dimension."
         ),
+        issue=_ISSUES["price_scenarios"],
         documented=documented,
     )
 
@@ -667,6 +691,7 @@ def _price_load_weighting(fixture: str) -> Divergence:
             "silently means `time`. The engine weights each scenario's bus "
             "by that scenario's own withdrawal."
         ),
+        issue=_ISSUES["price_load_weighting"],
         documented=documented,
     )
 

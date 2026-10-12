@@ -24,7 +24,7 @@ is a skip.
 from collections.abc import Iterable
 from typing import Any
 
-from pypsa_app.backend.referee.bundle import ConfigChange, ModelName
+from pypsa_app.backend.referee.bundle import ConfigChange
 from pypsa_app.backend.referee.verdict import Verdict
 
 Leaf = tuple[str, Any]
@@ -375,7 +375,7 @@ def _check_cost_leaf(addr: str, leaf: str, value: Any, verdict: Verdict) -> None
 
 
 def check_config_semantics(
-    model: ModelName,
+    model: str,
     changes: list[tuple[str, ConfigChange]],
     default_cfg: dict[str, Any] | None,
 ) -> Verdict:

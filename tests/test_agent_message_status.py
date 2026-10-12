@@ -20,7 +20,10 @@ def _message(db: Session, status: MessageStatus) -> AgentMessage:
     db.add(session)
     db.flush()
     message = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status=status
+        session_id=session.id,
+        role="assistant",
+        parts={},
+        status=status,
     )
     db.add(message)
     db.commit()

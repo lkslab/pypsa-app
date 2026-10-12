@@ -34,15 +34,15 @@ from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
-from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.reports.cell_runs import ReportRunRegistry
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from runner.settings import VmSettings
 from runner.vmhost import kvm_available
+from tests.helpers import reaper
 
-# Shared workdir-store fixtures (workdir and promotion tests).
+# Shared workdir-store fixtures (workdir tests).
 pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
 
 # Repo root, used to resolve the default guest test image path below.
@@ -73,6 +73,15 @@ def _kvm_skip_reason() -> str | None:
     if _is_path_like(image) and not Path(image).exists():
         return f"guest test image not found: {image}"
     return None
+
+
+def pytest_configure() -> None:
+    """Unwind on SIGTERM/SIGHUP, in the controller and every xdist worker alike.
+
+    The default handlers skip fixture teardown and atexit, which leaks the
+    Prefect harness server of a killed run.
+    """
+    reaper.unwind_on_termination()
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -430,6 +439,7 @@ def _prefect_harness() -> Iterator[None]:
     subprocesses (`prefect_serve`) exports what it needs itself.
     """
     import prefect.settings
+    from prefect.server.api.server import SubprocessASGIServer
     from prefect.testing.utilities import prefect_test_harness
 
     storage = Path(os.environ["PREFECT_HOME"]) / "storage"
@@ -439,7 +449,16 @@ def _prefect_harness() -> Iterator[None]:
             updates={prefect.settings.PREFECT_LOCAL_STORAGE_PATH: str(storage)}
         ),
     ):
-        yield
+        # The harness registers its server as the default instance. Read the pid
+        # only now, since start() may respawn the process.
+        server = SubprocessASGIServer._instances[None].server_process
+        watchdog = reaper.watch(server.pid) if server else None
+        try:
+            yield
+        finally:
+            if watchdog:
+                watchdog.kill()
+                watchdog.wait()
 
 
 @pytest.fixture(autouse=True)
@@ -527,12 +546,21 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     }
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-flow")
 
-    async def _submit_in_thread(name, parameters=None, tags=None, **_):
+    by_key: dict[str, object] = {}
+
+    async def _submit_in_thread(
+        name, parameters=None, tags=None, idempotency_key=None, **_
+    ):
         flow = flows_by_path[str(name)]
         async with get_client() as client:
+            if idempotency_key in by_key:
+                # Prefect hands back the first submission's run, in its current state.
+                return await client.read_flow_run(by_key[idempotency_key])
             flow_run = await client.create_flow_run(
                 flow, parameters=parameters, tags=tags
             )
+        if idempotency_key is not None:
+            by_key[idempotency_key] = flow_run.id
         # The flow engine must see the harness's settings context, which
         # plain threads do not inherit.
         ctx = contextvars.copy_context()
@@ -583,8 +611,7 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         # Empty by default: a test that needs a backend registers it on this
         # same instance (app.state.backend_registry), mirroring create_app.
         app.state.backend_registry = BackendRegistry()
-        app.state.turns = TurnRegistry()
-        app.state.report_runs = ReportRunRegistry()
+        app.state.turn_log = MemoryTurnLog()
         for router, prefix in routers:
             app.include_router(router, prefix=prefix)
 

@@ -75,7 +75,6 @@ beforeEach(() => {
   })
   fetchStub.route("/api/v1/projects/A/contents", {
     ...EMPTY_CONTENTS,
-    networks: [{ id: "n1", name: "Base case" }],
     runs: [RUN],
   })
   fetchStub.route("/api/v1/projects/A/workflow", {
@@ -118,7 +117,7 @@ describe("workspace page routing", () => {
     const router = renderAt("/projects/A")
     expect(useTabStore.getState().activeProjectId).toBe("A")
 
-    act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
+    act(() => useTabStore.getState().open({ kind: "network", path: "n1" }))
     await within(editorTabStrip()).findByRole("tab")
 
     await act(async () => {
@@ -134,7 +133,7 @@ describe("workspace page routing", () => {
     const router = renderAt("/projects/A")
     expect(useTabStore.getState().activeProjectId).toBe("A")
 
-    act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
+    act(() => useTabStore.getState().open({ kind: "network", path: "n1" }))
     await within(editorTabStrip()).findByRole("tab")
 
     await act(async () => {
@@ -169,7 +168,7 @@ describe("workspace page routing", () => {
     })
     const router = renderAt("/projects/A")
 
-    act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
+    act(() => useTabStore.getState().open({ kind: "network", path: "n1" }))
     await within(editorTabStrip()).findByRole("tab")
 
     await act(async () => {
@@ -187,7 +186,7 @@ describe("workspace page routing", () => {
   it("shows not found for a run the project does not hold and nobody can read", async () => {
     fetchStub.route("/api/v1/runs/r9", { detail: "Run not found" }, 404)
     const router = renderAt("/projects/A")
-    act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
+    act(() => useTabStore.getState().open({ kind: "network", path: "n1" }))
     await within(editorTabStrip()).findByRole("tab")
 
     await act(async () => {
@@ -203,7 +202,7 @@ describe("workspace page routing", () => {
     const router = renderAt("/projects/A")
     expect(useTabStore.getState().activeProjectId).toBe("A")
 
-    act(() => useTabStore.getState().open({ kind: "network", networkId: "n1" }))
+    act(() => useTabStore.getState().open({ kind: "network", path: "n1" }))
     await within(editorTabStrip()).findByRole("tab")
 
     await act(async () => {

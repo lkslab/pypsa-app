@@ -1,11 +1,13 @@
 """What the workdir and run tools do, behind the agents that call them.
 
 The consultant keeps only the workflow tools (materialize the checkout,
-read a file) and the two that hand a run's outputs to the app (promote a
-network, attach a figure); the results analyst runs its scripts and writes
-its charts from here. The workflow checkout is read-only to every tool:
-commands run with it mounted read-only and the one write tool lands under
-the app dir, so a run's inputs change only through the bundle.
+read a file) and the one that hands a run's chart to the app (attach a
+figure); the results analyst runs its scripts and writes its charts from
+here, the diagnostician runs the shell and the dry run. One module so every
+agent calls the same code and the executor seam is crossed in one place.
+The workflow checkout is read-only to every tool: commands run with it
+mounted read-only and the one write tool lands under the app dir, so a
+run's inputs change only through the bundle.
 """
 
 import logging
@@ -13,6 +15,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import quote
 
 import httpx
 from pydantic_ai import ModelRetry
@@ -266,23 +269,24 @@ async def monitor_impl(
     return {"error": _back_channel_error(response)}
 
 
-async def query_network_impl(deps: TurnDeps, network: str, sql: str) -> dict[str, Any]:
+async def query_network_impl(deps: TurnDeps, path: str, sql: str) -> dict[str, Any]:
     """Run a read-only SQL SELECT against a network's record through the app.
 
-    A refused query comes back as `{"error": ...}` rather than raised: a
-    model exploring the schema guesses a few view names, and a raised retry
-    past the tool's one allowed attempt would fail the whole turn.
+    A refused query is a `ModelRetry` naming the app's detail (an unknown
+    view name comes back listing the views), so a model exploring the schema
+    gets another go within the tool's retry budget.
     """
     try:
         response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/networks/{network}/query",
+            f"{deps.app_base_url}/api/v1/agent/networks/query",
             headers=_headers(deps),
-            json={"sql": sql},
+            json={"path": path, "sql": sql},
         )
     except httpx.HTTPError as e:
-        return {"error": f"Could not query the network: {e}"}
+        msg = f"Could not query the network: {e}"
+        raise ModelRetry(msg) from e
     if not response.is_success:
-        return {"error": back_channel_error(response)}
+        raise ModelRetry(back_channel_error(response))
     return json_dict(response)
 
 
@@ -375,29 +379,6 @@ async def write_file_impl(
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     return {"path": path, "bytes_written": len(data)}
-
-
-async def promote_network_impl(
-    deps: TurnDeps, path: str, run_id: str | None = None
-) -> dict[str, Any]:
-    """Promote a produced network file into a project network through the app."""
-    try:
-        response = await send(
-            deps,
-            "POST",
-            project_path(deps, "/promote"),
-            json={"path": path, "run_id": run_id},
-        )
-    except BackChannelError as e:
-        return await error_result(deps, e)
-    body = json_dict(response)
-    return {
-        "network_id": body["id"],
-        # Must match the ref grammar in backend/utils/refs.py.
-        "ref": f':network{{id="{body["id"]}"}}',
-        "name": body["name"] or "",
-        "rename_note": body.get("rename_note"),
-    }
 
 
 async def fetch_assumptions_catalogue(
@@ -510,7 +491,8 @@ _NETWORK_TIMEOUT = httpx.Timeout(600.0, connect=10.0)
 
 
 async def list_networks_impl(deps: TurnDeps) -> list[dict[str, Any]]:
-    """The project's networks with their ids, names, solved flags and shape."""
+    """The project's networks with their record paths, names, solved flags
+    and shape."""
     response = await deps.http.get(
         f"{deps.app_base_url}/api/v1/agent/networks", headers=_headers(deps)
     )
@@ -519,7 +501,7 @@ async def list_networks_impl(deps: TurnDeps) -> list[dict[str, Any]]:
 
 
 async def network_statistics_impl(
-    deps: TurnDeps, network_ids: list[str], specs: list[dict[str, Any]]
+    deps: TurnDeps, paths: list[str], specs: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """Run pypsa statistics over project networks through the app.
 
@@ -531,7 +513,7 @@ async def network_statistics_impl(
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/networks/statistics",
             headers=_headers(deps),
-            json={"network_ids": network_ids, "specs": specs},
+            json={"paths": paths, "specs": specs},
             timeout=_NETWORK_TIMEOUT,
         )
     except httpx.HTTPError as e:
@@ -543,7 +525,7 @@ async def network_statistics_impl(
 
 async def draw_network_comparison_impl(  # noqa: PLR0913
     deps: TurnDeps,
-    network_ids: list[str],
+    paths: list[str],
     *,
     kind: str,
     name: str,
@@ -561,7 +543,7 @@ async def draw_network_comparison_impl(  # noqa: PLR0913
     delta against the reference. A refused draw comes back as a retry.
     """
     body: dict[str, Any] = {
-        "network_ids": network_ids,
+        "paths": paths,
         "kind": kind,
         "name": name,
         "title": title,
@@ -589,7 +571,7 @@ async def draw_network_comparison_impl(  # noqa: PLR0913
 
 async def draw_network_figure_impl(  # noqa: PLR0913
     deps: TurnDeps,
-    network_id: str,
+    path: str,
     *,
     kind: str,
     name: str,
@@ -620,9 +602,10 @@ async def draw_network_figure_impl(  # noqa: PLR0913
         body["bus_carrier"] = bus_carrier
     if resample is not None:
         body["resample"] = resample
+    quoted_path = quote(path, safe="/")
     try:
         response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/networks/{network_id}/figures",
+            f"{deps.app_base_url}/api/v1/agent/networks/{quoted_path}/figures",
             headers=_headers(deps),
             json=body,
             timeout=_NETWORK_TIMEOUT,

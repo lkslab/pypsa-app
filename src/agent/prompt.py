@@ -90,16 +90,22 @@ def project_instructions_text(
     workflow: str | None,
     status: WorkflowStatus = "absent",
     error: str | None = None,
+    model: str | None = None,
+    *,
+    profiled: bool = True,
 ) -> str:
     """The sentence that tells the model about a session's project checkout.
 
     `status` is the backend's workflow status at turn start and picks the
     clause that says what to do about the checkout: nothing when ready, wait
     while a clone is in flight, relay the reason when the last one failed,
-    request one otherwise.
+    request one otherwise. An unprofiled checkout (`model` known, `profiled`
+    False) appends the block that says the knowledge base does not cover it.
     """
     if status == "ready":
-        checkout = TREE.render("checkout", workflow=workflow or "")
+        checkout = TREE.render(
+            "checkout", workflow=workflow or "", model=model or workflow or ""
+        )
         clause = ""
     elif status == "cloning":
         checkout = TREE.render("checkout-cloning")
@@ -110,13 +116,16 @@ def project_instructions_text(
     else:
         checkout = TREE.render("no-checkout")
         clause = " " + TREE.render("workflow-absent")
-    return TREE.render("project", root=str(root), checkout=checkout, clause=clause)
+    text = TREE.render("project", root=str(root), checkout=checkout, clause=clause)
+    if model is not None and not profiled:
+        text = f"{text}\n\n{TREE.render('unprofiled', model=model)}"
+    return text
 
 
 def _network_line(network: ProjectNetwork) -> str:
     parts = [
         "solved" if network.solved else "not solved",
-        f"from run {network.source_run_id}" if network.source_run_id else "brought in",
+        f"from run {network.run_id}" if network.run_id else "brought in",
     ]
     if network.new_since_reply:
         parts.append("new since your last reply")
@@ -127,7 +136,7 @@ def _network_line(network: ProjectNetwork) -> str:
     if network.countries:
         parts.append("countries: " + ", ".join(network.countries))
     name = network.name or "unnamed"
-    return f"- {name} ({network.id}): " + "; ".join(parts)
+    return f"- {name} ({network.path}): " + "; ".join(parts)
 
 
 def landing_text(project: ProjectDirInfo) -> str:
@@ -141,7 +150,7 @@ def landing_text(project: ProjectDirInfo) -> str:
         if project.specs is not None
         else "specs.yaml not readable"
     )
-    runs = sorted({n.source_run_id for n in project.networks if n.source_run_id})
+    runs = sorted({n.run_id for n in project.networks if n.run_id})
     if runs:
         lines.append(TREE.render("state-study", runs=", ".join(runs)))
     elif project.networks:
@@ -217,6 +226,8 @@ def instruction_blocks(deps: TurnDeps) -> list[str]:
                 project.workflow_url,
                 project.workflow_status,
                 project.workflow_error,
+                project.workflow_model,
+                profiled=project.profiled,
             )
         )
         if len(deps.backends) > 1:

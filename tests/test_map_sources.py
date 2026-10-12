@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass, replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -21,14 +20,12 @@ import pypsa
 import pytest
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.api.routes.project_networks import router as networks_router
 from pypsa_app.backend.kernel.record import (
     ComponentNotFoundError,
     write_network_record,
 )
 from pypsa_app.backend.kernel.record_views import RecordSQL, record_sql
-from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.map.catalog import (
     _static_entry,
     network_map_sources,
@@ -42,10 +39,15 @@ from pypsa_app.backend.services.statistics.sources import (
     weight_crumb_threshold,
 )
 from pypsa_app.backend.services.statistics.time import Window
-from tests.helpers.networks import drop_record_rows, solved, write_record_network
+from tests.helpers.networks import (
+    RecordedNetwork,
+    drop_record_rows,
+    solved,
+    write_record_network,
+)
 
 if TYPE_CHECKING:
-    import uuid
+    from pathlib import Path
 
     import httpx
     from fastapi import FastAPI
@@ -954,26 +956,23 @@ def test_an_output_source_on_an_unsolved_record_is_unknown(record_path: Path) ->
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/networks"))
+    return app_factory((networks_router, "/projects"))
 
 
 @dataclass(frozen=True)
 class SourcesClient:
     client: TestClient
-    network_id: uuid.UUID
+    record: RecordedNetwork
 
     def sources(self) -> httpx.Response:
-        return self.client.get(f"/networks/{self.network_id}/map/sources")
+        return self.record.get(self.client, "map/sources")
 
     def values(self, **params: Any) -> httpx.Response:
-        path = f"/networks/{self.network_id}/map/values"
-        return self.client.get(path, params=params)
+        return self.record.get(self.client, "map/values", **params)
 
 
-def _record_path_of(network_id: uuid.UUID) -> Path:
-    with new_session() as db:
-        row = db.get(Network, network_id)
-        return Path(row.record_path)
+def _record_path_of(record: RecordedNetwork) -> Path:
+    return record.record_dir
 
 
 @pytest.fixture
@@ -985,14 +984,14 @@ def http_client(app: FastAPI, tmp_path: Path) -> SourcesClient:
     test can assert the HTTP body equals the service's own return value
     rather than re-deriving expectations by hand.
     """
-    network_id = write_record_network(solved(_dispatch_network()), tmp_path)
-    return SourcesClient(TestClient(app), network_id)
+    record = write_record_network(solved(_dispatch_network()), tmp_path)
+    return SourcesClient(TestClient(app), record)
 
 
 def test_the_sources_endpoint_returns_the_service_catalog(
     http_client: SourcesClient,
 ) -> None:
-    expected = network_map_sources(_record_path_of(http_client.network_id))
+    expected = network_map_sources(_record_path_of(http_client.record))
 
     res = http_client.sources()
 
@@ -1004,7 +1003,7 @@ def test_the_values_endpoint_returns_the_service_payload(
     http_client: SourcesClient,
 ) -> None:
     expected = network_source_values(
-        _record_path_of(http_client.network_id),
+        _record_path_of(http_client.record),
         "Bus",
         "marginal_price",
         step=None,
@@ -1024,7 +1023,7 @@ def test_the_values_endpoint_passes_through_step_and_window(
     start = pd.Timestamp("2024-01-01T00:00:00")
     end = pd.Timestamp("2024-01-01T01:00:00")
     expected = network_source_values(
-        _record_path_of(http_client.network_id),
+        _record_path_of(http_client.record),
         "Link",
         "p0",
         step="snapshot",
@@ -1049,25 +1048,21 @@ def test_the_values_endpoint_passes_through_step_and_window(
 
 
 def test_a_missing_record_is_a_404_on_sources(http_client: SourcesClient) -> None:
-    with new_session() as db:
-        row = db.get(Network, http_client.network_id)
-        shutil.rmtree(row.record_path)
+    shutil.rmtree(http_client.record.record_dir)
 
     res = http_client.sources()
 
     assert res.status_code == 404, res.text
-    assert res.json()["detail"] == "Network record not found"
+    assert res.json()["detail"] == "Network not found"
 
 
 def test_a_missing_record_is_a_404_on_values(http_client: SourcesClient) -> None:
-    with new_session() as db:
-        row = db.get(Network, http_client.network_id)
-        shutil.rmtree(row.record_path)
+    shutil.rmtree(http_client.record.record_dir)
 
     res = http_client.values(component="Bus", source="p")
 
     assert res.status_code == 404, res.text
-    assert res.json()["detail"] == "Network record not found"
+    assert res.json()["detail"] == "Network not found"
 
 
 def test_an_unknown_component_is_a_404_through_http(

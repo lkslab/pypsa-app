@@ -439,7 +439,7 @@ async def test_reconcile_queued_row_past_queue_age_cap_with_no_worker_fails(
         db.commit()
         run_id = run.id
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert len(callbacks) == 1
     assert callbacks[0].payload == {"run_id": str(run_id), "status": "FAILED"}
@@ -451,6 +451,31 @@ async def test_reconcile_queued_row_past_queue_age_cap_with_no_worker_fails(
     async with get_client() as client:
         flow_run = await client.read_flow_run(flow_run_id)
     assert flow_run.state_type in (StateType.CANCELLING, StateType.CANCELLED)
+
+
+async def test_queue_age_sweep_leaves_a_once_heartbeating_stale_row_to_the_probe(
+    app_factory,
+) -> None:
+    """A QUEUED row that heartbeated (its flow started, waiting on a lock or VM
+    slot) and went stale is rule 1's probe business, not the queue-age sweep's:
+    only a row whose flow never started has no heartbeat."""
+    app_factory(run_max_queue_age=5, run_max_duration=100_000)
+    flow_run_id = _new_flow_run()
+    with new_session() as db:
+        run = add_run(db, run_id=flow_run_id, status=RunStatus.QUEUED)
+        now = datetime.now(UTC).replace(tzinfo=None)
+        run.created_at = now - timedelta(seconds=10)
+        run.heartbeat_at = now - timedelta(seconds=600)
+        db.commit()
+        run_id = run.id
+
+    callbacks = await reconcile.sweep_stuck_runs()
+
+    assert callbacks == []
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row.status == RunStatus.QUEUED
+        assert row.status_reason is None
 
 
 async def test_reconcile_queued_row_past_cap_untouched_with_another_fresh_worker(
@@ -472,7 +497,7 @@ async def test_reconcile_queued_row_past_cap_untouched_with_another_fresh_worker
         db.commit()
         queued_id = queued.id
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -497,7 +522,7 @@ async def test_reconcile_queued_row_past_cap_with_own_fresh_heartbeat_is_not_fai
         db.commit()
         run_id = run.id
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -525,7 +550,7 @@ async def test_reconcile_fresh_heartbeat_queued_row_keeps_another_queued_row_ali
         db.commit()
         stuck_id = stuck.id
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -566,7 +591,10 @@ async def test_reconcile_queued_and_its_only_stale_worker_both_force_terminal(
         db.commit()
         queued_id, running_id = queued.id, running.id
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = [
+        *await reconcile.reconcile_runs(),
+        *await reconcile.sweep_stuck_runs(),
+    ]
 
     assert {cb.payload["run_id"]: cb.payload["status"] for cb in callbacks} == {
         str(queued_id): "FAILED",
@@ -600,7 +628,7 @@ async def test_reconcile_running_row_past_duration_cap_with_fresh_heartbeat_time
         db.commit()
         run_id = run.id
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert len(callbacks) == 1
     assert callbacks[0].payload == {"run_id": str(run_id), "status": "FAILED"}
@@ -629,7 +657,7 @@ async def test_reconcile_running_row_without_started_at_is_never_timed_out(
         db.commit()
         run_id = run.id
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -659,6 +687,7 @@ async def test_reconcile_running_row_past_duration_cap_with_stale_heartbeat_cras
         db.commit()
         run_id = run.id
 
+    assert await reconcile.sweep_stuck_runs() == []  # stale: not the sweep's row
     callbacks = await reconcile.reconcile_runs()
 
     assert len(callbacks) == 1
@@ -680,8 +709,8 @@ async def test_reconcile_forced_terminal_row_is_excluded_from_the_next_pass(
         db.commit()
         run_id = run.id
 
-    first = await reconcile.reconcile_runs()
-    second = await reconcile.reconcile_runs()
+    first = await reconcile.sweep_stuck_runs()
+    second = await reconcile.sweep_stuck_runs()
 
     assert len(first) == 0  # no callback_url, but still forced FAILED
     assert second == []
@@ -728,10 +757,45 @@ async def test_reconcile_cancel_failure_for_one_id_does_not_drop_others(
 
     monkeypatch.setattr(reconcile, "cancel_prefect_run", _flaky)
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert {cb.payload["run_id"] for cb in callbacks} == {str(id_a), str(id_b)}
     assert set(cancelled) == {id_a, id_b}
+
+
+# --- the claimed pass: a lease on next_check_at -------------------------------
+
+
+async def test_reconcile_skips_a_row_another_pass_has_leased(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.COMPLETED)
+    run = add_run(db, run_id=flow_run_id, status=RunStatus.RUNNING)
+    run.next_check_at = utcnow() + timedelta(seconds=60)
+    db.commit()
+
+    await reconcile.reconcile_runs()
+
+    with new_session() as fresh:
+        assert fresh.get(Run, run.id).status == RunStatus.RUNNING
+
+
+async def test_reconcile_restamps_its_rows_half_an_interval_out(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "run_sync_interval", 10.0)
+    flow_run_id = _new_flow_run()
+    await _set_state(flow_run_id, StateType.RUNNING)
+    run = add_run(db, run_id=flow_run_id, status=RunStatus.RUNNING)
+    run.heartbeat_at = utcnow()
+    db.commit()
+
+    await reconcile.reconcile_runs()
+
+    with new_session() as fresh:
+        wait = fresh.get(Run, run.id).next_check_at - utcnow()
+    assert timedelta(seconds=2) < wait <= timedelta(seconds=5.5)
 
 
 # --- probe-and-adopt: re-adoption after a worker restart ----------------------
@@ -1197,7 +1261,7 @@ async def test_reconcile_does_not_overwrite_a_row_settled_between_select_and_wri
         callback_url="http://listener.invalid/hook",
     )
 
-    real_select = reconcile._select_non_terminal_ids
+    real_select = reconcile._claim_due_ids
 
     def _select_then_settle() -> list[uuid.UUID]:
         ids = real_select()
@@ -1209,7 +1273,7 @@ async def test_reconcile_does_not_overwrite_a_row_settled_between_select_and_wri
             fresh.commit()
         return ids
 
-    monkeypatch.setattr(reconcile, "_select_non_terminal_ids", _select_then_settle)
+    monkeypatch.setattr(reconcile, "_claim_due_ids", _select_then_settle)
 
     callbacks = await reconcile.reconcile_runs()
 
@@ -1253,16 +1317,16 @@ async def _timed_out_run(
 async def test_reconcile_race_with_a_cancel_leaves_the_row_cancelled(
     app_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A cancel commits between the pass's select and its write: the guard
+    """A cancel commits between the sweep's select and its write: the guard
     loses, so no callback, no job stop and no Prefect cancel."""
     app_factory(run_max_queue_age=100_000, run_max_duration=5)
     with new_session() as db:
         run, _ = await _timed_out_run(db)
         run_id = run.id
     fake = install_fake_backend(monkeypatch, FakeComputeBackend([]))
-    real = reconcile._reconcile_row
+    real = reconcile.transition
 
-    def _cancel_then_decide(*args, **kwargs):
+    def _cancel_then_transition(*args, **kwargs):
         with new_session() as other:
             row = other.get(Run, run_id)
             row.status = RunStatus.CANCELLED
@@ -1270,9 +1334,9 @@ async def test_reconcile_race_with_a_cancel_leaves_the_row_cancelled(
             other.commit()
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(reconcile, "_reconcile_row", _cancel_then_decide)
+    monkeypatch.setattr(reconcile, "transition", _cancel_then_transition)
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert callbacks == []
     assert fake.cancelled == []
@@ -1296,7 +1360,7 @@ async def test_reconcile_duration_timeout_stops_the_job_and_keeps_the_lease(
     released: list[uuid.UUID] = []
     monkeypatch.setattr(reconcile, "release_lease", released.append)
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert len(callbacks) == 1
     assert fake.cancelled == [str(run_id)]
@@ -1363,7 +1427,10 @@ async def test_reconcile_local_sentinel_in_server_mode_never_gets_a_cancel(
     )
     monkeypatch.setattr(reconcile, "release_lease", lambda _lease: None)
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = [
+        *await reconcile.reconcile_runs(),
+        *await reconcile.sweep_stuck_runs(),
+    ]
 
     assert len(callbacks) == 3
     assert fake.cancelled == []
@@ -1407,6 +1474,7 @@ async def test_reconcile_no_worker_and_record_lost_never_cancel_the_job(
         no_worker_id, lost_id = no_worker.id, lost.id
 
     await reconcile.reconcile_runs()
+    await reconcile.sweep_stuck_runs()
 
     assert fake.cancelled == []
     assert set(released) == {no_worker_lease, lost_lease}
@@ -1443,18 +1511,18 @@ async def test_reconcile_no_worker_loses_to_a_launch_that_started_the_run(
         run.concurrency_lease_id = lease_id
         db.commit()
         run_id = run.id
-    real = reconcile._reconcile_row
+    real = reconcile.transition
 
-    def _start_then_decide(*args, **kwargs):
+    def _start_then_transition(*args, **kwargs):
         with new_session() as other:
             row = other.get(Run, run_id)
             row.status = RunStatus.RUNNING
             other.commit()
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(reconcile, "_reconcile_row", _start_then_decide)
+    monkeypatch.setattr(reconcile, "transition", _start_then_transition)
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert callbacks == []
     assert released == []
@@ -1486,7 +1554,7 @@ async def test_reconcile_stop_failure_for_one_id_does_not_drop_the_others(
 
     monkeypatch.setattr(reconcile, "stop_job", _flaky_stop)
 
-    callbacks = await reconcile.reconcile_runs()
+    callbacks = await reconcile.sweep_stuck_runs()
 
     assert {cb.payload["run_id"] for cb in callbacks} == {str(id_a), str(id_b)}
     assert set(stopped) == {id_a, id_b}
@@ -1545,6 +1613,7 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
     )
     app_factory(
         mode="server",
+        redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         backends_file=str(backends_path),
     )
@@ -1597,6 +1666,7 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backe
     )
     app_factory(
         mode="server",
+        redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         backends_file=str(backends_path),
     )
@@ -1638,6 +1708,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
     the registry ends up empty."""
     app_factory(
         mode="server",
+        redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
     )
     with new_session() as db:
@@ -1700,6 +1771,7 @@ def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
     run container needed."""
     app_factory(
         mode="server",
+        redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         run_runtime="unsafe-process",
     )
@@ -1741,6 +1813,7 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_run_runtime_di
     absent-name deactivation a removed backends-file entry gets."""
     app_factory(
         mode="server",
+        redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
         run_runtime="unsafe-process",
     )
@@ -1798,7 +1871,12 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
     default path (unset setting), a caller who names a path this way
     almost certainly typoed it or forgot to mount it."""
     missing_path = tmp_path / "does-not-exist.yaml"
-    app_factory(mode="server", ratelimit_enabled=False, backends_file=str(missing_path))
+    app_factory(
+        mode="server",
+        redis_url="redis://localhost:6379/0",
+        ratelimit_enabled=False,
+        backends_file=str(missing_path),
+    )
     monkeypatch.setattr(
         main_module,
         "get_cache_service",

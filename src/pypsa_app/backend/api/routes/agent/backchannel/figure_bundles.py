@@ -12,14 +12,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, UploadFile
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
-from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
     require_editor,
 )
-from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.agent import (
     AgentDrawFigureRequest,
     AgentDrawnFigureResponse,
@@ -29,7 +27,6 @@ from pypsa_app.backend.schemas.figures import (
     AgentFigureBundleDetail,
     AgentFigureBundleListed,
     AgentFigureBundleResponse,
-    FigureMetaResponse,
 )
 from pypsa_app.backend.services.agent.figure_draw import draw_and_store
 from pypsa_app.backend.services.agent.figure_templates import GUIDANCE
@@ -39,11 +36,12 @@ from pypsa_app.backend.services.figures.bundles import (
     FigureMeta,
     create_bundle,
     figure_directive,
+    figure_meta_response,
     list_session_bundles,
     read_bundle,
     replace_figure_json,
+    resolve_figure_networks,
 )
-from pypsa_app.backend.services.networks.queries import resolve_figure_networks
 
 router = APIRouter()
 
@@ -51,7 +49,6 @@ router = APIRouter()
 @router.post("/project-figures", status_code=201)
 def create_project_figure_bundle(
     context: Annotated[TurnContext, Depends(require_editor)],
-    db: Annotated[Session, Depends(get_db)],
     file: UploadFile,
     meta: Annotated[str, Form()],
     script: Annotated[str, Form(max_length=SCRIPT_MAX_CHARS)] = "",
@@ -79,7 +76,7 @@ def create_project_figure_bundle(
                 for e in exc.errors(include_url=False)
             ]
         ) from exc
-    networks = resolve_figure_networks(db, context.project.id, body.networks)
+    networks = resolve_figure_networks(context.project, body.networks)
     figure_json = file.file.read(FIGURE_JSON_MAX_BYTES + 1)
     figure_id = create_bundle(
         context.project,
@@ -172,7 +169,7 @@ def get_project_figure_bundle(
     return AgentFigureBundleDetail(
         figure_id=bundle.figure_id,
         script=bundle.script,
-        meta=FigureMetaResponse(**bundle.meta.model_dump()),
+        meta=figure_meta_response(context.project, bundle.meta),
     )
 
 

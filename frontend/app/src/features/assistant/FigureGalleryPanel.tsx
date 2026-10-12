@@ -18,7 +18,8 @@ import type { FigureSpec, FigureStyle } from "@/components/chart"
 import type { AgentGalleryRow, AgentGalleryVariant } from "@/lib/api/client"
 import { useFigureGallery } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
-import { useFocusedNetworkId } from "@/stores/tabs"
+import { useParams } from "react-router"
+import { useFocusedNetworkPath } from "@/stores/tabs"
 import { FigureCardView } from "./FigureCardView"
 
 type GalleryRow = AgentGalleryRow
@@ -97,8 +98,9 @@ function GallerySection({ row, figureStyle }: { row: GalleryRow; figureStyle: Fi
 
 export function FigureGalleryPanel() {
   const { data: rows, isLoading, error, refetch } = useFigureGallery()
-  const networkId = useFocusedNetworkId()
-  const { colorFor, nameFor } = useCarrierColors(networkId)
+  const { projectId } = useParams()
+  const networkPath = useFocusedNetworkPath()
+  const { colorFor, nameFor } = useCarrierColors(projectId, networkPath)
   const style = useMemo(() => ({ colorFor, nameFor }), [colorFor, nameFor])
 
   return (

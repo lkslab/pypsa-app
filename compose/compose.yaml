@@ -182,7 +182,7 @@ services:
       start_period: 30s
 
   # Assistant + execution host: serves the assistant (/turns, /titles, /decisions) and
-  # hosts runner's per-call execution (/figures/run, /cells/run) for backend features,
+  # hosts runner's per-call execution (/figures/run, /cell-runs) for backend features,
   # since this container holds /dev/kvm. Reached by the API through the service name (AGENT_SERVICE_URL
   # above), with no published port, unauthenticated /turns has no business being
   # reachable off-stack. Egress from this container deliberately reaches the app, the
@@ -198,7 +198,11 @@ services:
         # compose commands never need it, the Dockerfile requires it at build time.
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
     container_name: pypsa-app-agent
-    command: ["watchfiles", "--filter", "python", "uvicorn agent.main:app --host 0.0.0.0 --port 8000", "/app/src"]
+    # Room for the agent's own 25s drain of in-flight turns before SIGKILL.
+    stop_grace_period: 30s
+    # watchfiles SIGINTs uvicorn and kills it after --sigint-timeout (default 5s): sized
+    # past the drain so the stop grace period, not watchfiles, is the limit.
+    command: ["watchfiles", "--filter", "python", "--sigint-timeout", "28", "uvicorn agent.main:app --host 0.0.0.0 --port 8000", "/app/src"]
     environment:
       # Only the agent runs the turn loop in server mode, so it alone exports
       # assistant traces. An empty passthrough counts as unset, leaving tracing
@@ -211,10 +215,8 @@ services:
     volumes:
     - ../src:/app/src
     # The agent execs in the project tree, at the absolute path the app hands it per turn.
+    # Records live in each workdir, so this one mount exposes them at their absolute path.
     - ../data/projects:/data/projects
-    # Network records the exec tools and the figure runner read (never write), at the
-    # same absolute path the app's own record_path stores.
-    - ../data/networks:/data/networks:ro
     healthcheck:
       test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
       interval: 10s

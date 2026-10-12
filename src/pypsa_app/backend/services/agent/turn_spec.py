@@ -7,10 +7,7 @@ adds what the spec still lacks -- the resolved model and API key, a freshly
 minted turn token, the app's own base URL, the exec and knowledge blocks --
 and returns the typed ``agent_contract.schemas.TurnRequest`` the agent service's wire
 contract defines. This module is a leaf. It must not import ``monitors``,
-``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``,
-since ``tasks/flows.py`` imports ``exec_payload`` and ``project_networks_payload``
-from here directly, and a lazy-import workaround for that edge is exactly what
-the module split away from ``turns.py`` removes.
+``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``.
 """
 
 from __future__ import annotations
@@ -22,17 +19,22 @@ from typing import TYPE_CHECKING, Any
 from agent_contract.schemas import TurnRequest
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.workdir import live_run
-from pypsa_app.backend.models import Project, User
+from pypsa_app.backend.models import AgentSession, Project, User
 from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.llm import (
     allowed_models,
     decision_model,
     resolve_connection,
 )
-from pypsa_app.backend.services.networks.queries import list_project_networks
+from pypsa_app.backend.services.agent.retitle import title_plan
+from pypsa_app.backend.services.networks.store import (
+    optional_network,
+    scan_project_networks,
+)
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workflows.profile import resolve_workflow
 
 if TYPE_CHECKING:
     import uuid
@@ -132,11 +134,7 @@ def _roles_block(model: str | None, db: Session) -> dict[str, dict[str, Any]]:
 
 
 def exec_payload() -> dict[str, Any] | None:
-    """The turn payload's `exec` block, absent when exec is disabled instance-wide.
-
-    Shared with the figure-regeneration flow, which needs the same block to
-    hand the agent service's `/figures/run` route.
-    """
+    """The turn payload's `exec` block, absent when exec is disabled instance-wide."""
     if not settings.agent_exec_active:
         return None
     return {
@@ -149,18 +147,24 @@ def exec_payload() -> dict[str, Any] | None:
     }
 
 
-def project_networks_payload(
-    db: Session, project_id: uuid.UUID
-) -> list[dict[str, str]]:
-    """A project's present networks (record on disk), as the agent-facing list.
+def project_networks_payload(project: Project) -> list[dict[str, str]]:
+    """A project's ready networks keyed by record path, as the agent-facing list.
 
-    Shared with the figure-regeneration flow, which needs the same list to
-    hand a bundle's script its read-only record mounts.
+    Shared with the report cell runs, which need the same list for a script's
+    read-only record mounts. A converting or failed source has no record yet
+    and is left out.
     """
-    return [
-        {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
-        for n in list_project_networks(db, project_id)
-    ]
+    payload: list[dict[str, str]] = []
+    for entry in scan_project_networks(project, live=True).entries:
+        if entry.state != "ready":
+            continue
+        # A record deleted since the scan drops its entry, not the payload.
+        record = optional_network(project, entry.path)
+        if record is not None:
+            payload.append(
+                {"path": entry.path, "name": entry.name, "record_path": str(record)}
+            )
+    return payload
 
 
 def _project_block(
@@ -241,6 +245,13 @@ def build_turn_request(
     the async caller, since a clone still landing is known only to Prefect's
     client; None reads as absent.
     """
+    session = db.get(AgentSession, spec.session_id)
+    if session is None:
+        msg = "Session not found"
+        raise AgentServiceError(404, msg)
+    resolved = resolve_workflow(spec.workflow_url or default_workflow_url())
+    profile = resolved.profile
+    knowledge_model = profile.knowledge_model if profile is not None else None
     return TurnRequest(
         session_id=str(spec.session_id),
         message_id=str(spec.message_id),
@@ -255,14 +266,20 @@ def build_turn_request(
         app={
             "base_url": resolve_app_url(),
             "turn_token": mint_scoped_credential(
-                spec.user_id, spec.project_id, spec.message_id
+                spec.user_id, spec.project_id, spec.message_id, kind="turn"
             ),
         },
         exec=exec_payload(),
-        project=_project_block(db, spec, workflow),
-        knowledge={"root": str(settings.knowledge_path)},
+        project=_project_block(db, spec, workflow)
+        | {
+            "workflow_model": (resolved.model_id if spec.workflow_url else None),
+            "profiled": spec.workflow_url is not None and profile is not None,
+        },
+        knowledge={"root": str(settings.knowledge_path), "model": knowledge_model},
         backends=backends_payload(db, spec.user_id),
         local_mode=settings.is_local,
+        timeout=float(settings.agent_turn_timeout),
+        title=title_plan(db, session),
     )
 
 

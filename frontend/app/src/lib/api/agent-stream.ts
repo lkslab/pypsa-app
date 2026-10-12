@@ -1,12 +1,18 @@
-/** Typed SSE stream of one agent turn.
+/** Typed SSE stream of one agent turn, resumed by cursor.
  *
- * The server replays the whole turn buffer on every connect, so accumulated
- * state resets on open. That makes native EventSource reconnects safe.
+ * Every server event carries `id: <seq>`, so the browser's native EventSource
+ * reconnect sends `Last-Event-ID` and the server resumes strictly after it.
+ * Accumulated state therefore survives a reconnect and only the missed events
+ * fold in. A fresh join mid-turn opens with a `snapshot` of the parts folded
+ * so far, which replaces local state without firing tool effects (those calls
+ * ran before this viewer joined). `done` is always the last event and closes
+ * the source; a `title` event, when there is one, arrives before it.
  */
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import type {
   ChangeCardPart,
+  ChartPart,
   CustomFigurePart,
   FigurePart,
   MessagePart,
@@ -19,7 +25,7 @@ import { keys } from "./queries/keys"
 import { toolEffectKeys, type ToolEffectContext } from "./tool-effects"
 
 /** Invalidates every key in the list. Shared by the tool-effects table and
- * the custom-figure event, so both stale caches the same way. */
+ * the stream's own events, so both stale caches the same way. */
 function invalidateAll(qc: QueryClient, keyList: readonly (readonly unknown[])[]) {
   for (const key of keyList) void qc.invalidateQueries({ queryKey: key })
 }
@@ -93,7 +99,7 @@ export function useAgentTurn(
     setConfigError(false)
     setStatus("streaming")
     // One fired set per message id, deliberately not cleared in `onopen`: a
-    // reconnect replays the whole buffer from the top, and a tool-result this
+    // resume can redeliver a tool-result around the cursor, and one this
     // client already applied the table for must not re-fire it.
     const firedToolIds = new Set<string>()
 
@@ -112,12 +118,6 @@ export function useAgentTurn(
 
     // Counts the browser's own reconnect attempts instead of recreating the source.
     let reconnects = 0
-    // Set on `done`. The server holds the stream open to run titling, so the
-    // turn's end and the stream's end are separate events.
-    let turnDone = false
-    // Set once an error or cancel ended the turn. No `title` follows those,
-    // so the terminal `done` can close at once.
-    let failed = false
 
     // Parses one event's JSON. On failure it errors out and returns null so
     // the caller can bail.
@@ -133,15 +133,15 @@ export function useAgentTurn(
     }
 
     source.onopen = () => {
-      // Full replay follows, drop anything from the previous connection.
+      // A reconnect resumes after Last-Event-ID, so state is kept.
       reconnects = 0
-      partsRef.current = []
-      dirty = false
-      setParts([])
-      setUsage(null)
-      setError(null)
-      setConfigError(false)
     }
+    source.addEventListener("snapshot", (e) => {
+      const data = parse<{ parts: MessagePart[] }>(e, "snapshot")
+      if (!data) return
+      partsRef.current = data.parts
+      publish()
+    })
     source.addEventListener("text-delta", (e) => {
       const data = parse<{ delta: string }>(e, "text-delta")
       if (!data) return
@@ -182,8 +182,8 @@ export function useAgentTurn(
         toolName ??= part.name
         return { ...part, summary: data.summary }
       })
-      // Apply the tool-effects table once per call id: a reconnect replays the
-      // whole buffer, including tool-results this client already handled.
+      // Apply the tool-effects table once per call id: a resume can redeliver
+      // a tool-result this client already handled.
       if (toolName && ctxRef.current && !firedToolIds.has(data.id)) {
         firedToolIds.add(data.id)
         invalidateAll(qcRef.current, toolEffectKeys(toolName, ctxRef.current))
@@ -265,6 +265,24 @@ export function useAgentTurn(
       ])
       dirty = true
     })
+    source.addEventListener("chart", (e) => {
+      const data = parse<Omit<ChartPart, "type">>(e, "chart")
+      if (!data) return
+      const part: ChartPart = {
+        type: "chart",
+        chart_id: data.chart_id,
+        project_id: data.project_id,
+        title: data.title,
+        directive: data.directive,
+      }
+      // A repeat under the same chart_id replaces that chart in place.
+      const replaces = partsRef.current.some((p) => p.type === "chart" && p.chart_id === data.chart_id)
+      partsRef.current = replaces
+        ? partsRef.current.map((p) => (p.type === "chart" && p.chart_id === data.chart_id ? part : p))
+        : [...partsRef.current, part]
+      invalidateAll(qcRef.current, [keys.projectCharts(data.project_id)])
+      dirty = true
+    })
     source.addEventListener("usage", (e) => {
       const data = parse<AgentUsage>(e, "usage")
       if (!data) return
@@ -275,12 +293,6 @@ export function useAgentTurn(
       // browser retries on its own, so just count it, unless the source is
       // already closed or the reconnect cap is hit, then error at once.
       if (!e.data) {
-        // After `done`, the server closing the stream is the normal end of a
-        // turn without a `title` event, so end quietly instead of reconnecting.
-        if (turnDone) {
-          source.close()
-          return
-        }
         if (source.readyState === EventSource.CLOSED || ++reconnects > MAX_RECONNECTS) {
           source.close()
           setError("Connection to the assistant was lost.")
@@ -290,7 +302,6 @@ export function useAgentTurn(
       }
       const data = parse<{ kind?: string; message: string; status?: number | null }>(e, "error")
       if (!data) return
-      failed = true
       if (data.kind === "cancelled") {
         setStatus("cancelled")
         return
@@ -306,14 +317,7 @@ export function useAgentTurn(
     source.addEventListener("done", () => {
       publish()
       setStatus((s) => (s === "streaming" ? "done" : s))
-      // Keep the source open: a first exchange follows `done` with a `title`
-      // event once titling lands, and the server closes the stream after it.
-      // A failed or cancelled turn gets no `title`, so it closes at once.
-      if (failed) {
-        source.close()
-        return
-      }
-      turnDone = true
+      source.close()
     })
     source.addEventListener("title", (e) => {
       const data = parse<{ session_title: string | null; project_name: string | null; project_id: string }>(
@@ -327,7 +331,6 @@ export function useAgentTurn(
         projectName: data.project_name,
         projectId: data.project_id,
       })
-      source.close()
     })
 
     return () => {

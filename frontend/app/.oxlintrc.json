@@ -84,13 +84,6 @@
       }
     },
     {
-      "files": ["src/components/niko-table/**"],
-      "rules": {
-        "react/only-export-components": "off",
-        "react-hooks/exhaustive-deps": "off"
-      }
-    },
-    {
       // slashCommandsFor and matchSlashCommands are pure helpers ChatPane and
       // this file's own tests both need, kept beside the SlashMenu component
       // they exist for rather than split into a helper-only file.
@@ -136,11 +129,10 @@
     },
     {
       // Vendored, re-pulled from upstream. components/ui is the discovery
-      // source, not a policed target. niko-table and ai-elements are
-      // third-party. Same three dirs design-lint.sh skips.
+      // source, not a policed target. ai-elements is third-party. Same two
+      // dirs design-lint.sh skips.
       "files": [
         "src/components/ui/**",
-        "src/components/niko-table/**",
         "src/features/assistant/ai-elements/**"
       ],
       "rules": {
@@ -165,6 +157,7 @@
         "**/features/assistant/FigureCard.tsx",
         "**/features/assistant/FigureCardView.tsx",
         "**/features/assistant/FigureGalleryPanel.tsx",
+        "**/features/charts/ChartView.tsx",
         "**/features/runs/detail/JobTimeline.tsx",
         "**/components/ComponentValue.tsx"
       ],

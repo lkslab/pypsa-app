@@ -5,10 +5,10 @@
  * follows the runs polling. Renders nothing off a project route or while the
  * sidebar is collapsed.
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react"
-import { Ban, ChevronDown, ChevronRight, CircleAlert, FileText, Pencil, Plus, Trash2 } from "lucide-react"
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react"
+import { Ban, ChevronDown, ChevronRight, CircleAlert, FileText, Plus, Trash2 } from "lucide-react"
 import { matchPath, useLocation } from "react-router"
-import { EmptyList, Row } from "@/components/list-rows"
+import { EmptyList } from "@/components/list-rows"
 import { DateTime } from "@/components/date-time"
 import { RunStatusDot } from "@/components/run-status"
 import { PypsaIcon } from "@/components/PypsaIcon"
@@ -19,14 +19,16 @@ import {
   createProjectReport,
   isTerminalRun,
   useActiveRunCount,
-  usePendingImports,
   useProject,
   useProjectContents,
+  useProjectNetworks,
   useProjectRuns,
 } from "@/lib/api/queries"
+import { networkFolder } from "@/lib/network-path"
 import { useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
 import { runLabel } from "@/lib/run-label"
+import type { NetworkEntry } from "@/lib/api/client"
 import { useAuth } from "@/stores/auth"
 import { activeEntry, focusedGroup, openTab, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { showDialog } from "@/stores/dialogs"
@@ -123,7 +125,7 @@ const runMenu = (id: string, status: string, label: string): RowMenuItem[] => [
 
 const linkRefOf = (d: TabDescriptor): LinkRef | null =>
   d.kind === "network"
-    ? { kind: "network", id: d.networkId }
+    ? { kind: "network", id: d.path }
     : d.kind === "report"
       ? { kind: "report", id: d.reportId }
       : d.kind === "run"
@@ -134,12 +136,28 @@ const sameRef = (a: LinkRef | null, b: LinkRef) => a?.kind === b.kind && a.id ==
 
 const NO_IDS: string[] = []
 
+/** The folders workflows and uploads write networks to, listed first and in this order. */
+const KNOWN_FOLDERS = ["results/networks", "resources/networks", "networks"]
+
+/** Entries grouped by folder: the known folders first, any other alphabetically, each keeping listing order. */
+function orderNetworks(entries: NetworkEntry[]): NetworkEntry[] {
+  const rank = (folder: string) => {
+    const i = KNOWN_FOLDERS.indexOf(folder)
+    return i === -1 ? KNOWN_FOLDERS.length : i
+  }
+  return [...entries].sort((a, b) => {
+    const fa = networkFolder(a.path)
+    const fb = networkFolder(b.path)
+    return rank(fa) - rank(fb) || (fa < fb ? -1 : fa > fb ? 1 : 0)
+  })
+}
+
 export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { pathname } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
   const { data } = useProjectContents(projectId)
   const { data: project } = useProject(projectId)
-  const pending = usePendingImports(projectId)
+  const networksQuery = useProjectNetworks(projectId)
   const { runsEnabled } = useAuth()
   const runsQuery = useProjectRuns(projectId, runsEnabled)
   const open = useOpenInProject(projectId)
@@ -150,7 +168,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const pins = useWorkspaceLayout((s) => (projectId ? s.pins[projectId] : undefined))
   const togglePin = useWorkspaceLayout((s) => s.togglePin)
   const prunePins = useWorkspaceLayout((s) => s.prunePins)
-  const linkNetworks = data?.networks
+  const linkNetworks = networksQuery.data?.data
   const linkReports = data?.reports
   const index = useMemo(() => buildLinkIndex(linkNetworks ?? [], linkReports ?? []), [linkNetworks, linkReports])
 
@@ -159,10 +177,13 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const runsList = runsQuery.data
   const runsComplete = !!runsList && runsList.meta.total <= runsList.data.length
   useEffect(() => {
-    if (!projectId || !linkNetworks || !linkReports) return
-    prunePins(projectId, "network", new Set(linkNetworks.map((n) => n.id)))
+    if (!projectId || !linkNetworks) return
+    prunePins(projectId, "network", new Set(linkNetworks.map((n) => n.path)))
+  }, [projectId, linkNetworks, prunePins])
+  useEffect(() => {
+    if (!projectId || !linkReports) return
     prunePins(projectId, "report", new Set(linkReports.map((r) => r.id)))
-  }, [projectId, linkNetworks, linkReports, prunePins])
+  }, [projectId, linkReports, prunePins])
   useEffect(() => {
     if (!projectId || !runsEnabled || !runsQuery.isSuccess || !runsList || !runsComplete) return
     prunePins(projectId, "run", new Set(runsList.data.map((r) => r.id)))
@@ -170,7 +191,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
 
   if (!expanded || !projectId) return null
 
-  const networks = data?.networks ?? []
+  const networks = orderNetworks(networksQuery.data?.data ?? [])
   const reports = data?.reports ?? []
   const runs = (runsQuery.data?.data ?? []).map((r) => ({ run: r, label: runLabel(r.configfile, r.workflow) }))
 
@@ -216,17 +237,10 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
     ]
   }
 
-  const pendingRows = pending.map((p) => (
-    <Row
-      key={p.key}
-      disabled
-      link={rowLinkState(source, index, { kind: "network", id: p.key })}
-      icon={<Spinner delay={0} className="size-3.5" />}
-      label={p.label}
-      subtitle="Importing…"
-      title={p.label}
-    />
-  ))
+  // Over unpinned rows only: a pinned row carries no heading, so the folder's first unpinned row must.
+  const pinnedNetworks = pinnedSet("network")
+  const firstOfFolder = new Map<string, string>()
+  for (const n of networks.filter((n) => !pinnedNetworks.has(n.path))) if (!firstOfFolder.has(networkFolder(n.path))) firstOfFolder.set(networkFolder(n.path), n.path)
 
   const editable = !!project && canEdit(project.effective_role)
 
@@ -261,9 +275,9 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
               active={key === activeKey}
               onClick={() => open(desc)}
               trailing={
-                r.network_ids.length > 0 && (
-                  <span aria-label={`${r.network_ids.length} networks`} className="text-2xs text-muted-foreground">
-                    {r.network_ids.length}
+                r.network_paths.length > 0 && (
+                  <span aria-label={`${r.network_paths.length} networks`} className="text-2xs text-muted-foreground">
+                    {r.network_paths.length}
                   </span>
                 )
               }
@@ -282,50 +296,79 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
 
       <Category
         title="Networks"
-        count={pending.length + networks.length}
+        count={networks.length}
         action={
           editable && (
             <CategoryAction
-              label="Import network"
+              label="Upload network"
               onClick={() => showDialog({ kind: "uploadNetwork", projectId })}
             />
           )
         }
       >
-        {section(
-          "network",
-          networks,
-          (n) => n.id,
-          (n, pin) => {
-          const desc: TabDescriptor = { kind: "network", networkId: n.id }
-          const key = tabKey(desc)
-          const label = n.name ?? n.id
-          return (
-            <ExplorerRow
-              key={key}
-              {...linkProps({ kind: "network", id: n.id })}
-              {...pin}
-              active={key === activeKey}
-              onClick={() => open(desc)}
-              menu={
-                editable
-                  ? [
-                      {
-                        label: "Rename",
-                        icon: Pencil,
-                        onSelect: () => showDialog({ kind: "renameNetwork", id: n.id, name: n.name ?? null }),
-                      },
-                      deleteItem(() => showDialog({ kind: "deleteNetwork", id: n.id, label })),
-                    ]
-                  : undefined
-              }
-              icon={<PypsaIcon className="size-3.5 shrink-0 text-muted-foreground" />}
-              label={label}
-              title={label}
-            />
+        {networksQuery.isError ? (
+          <EmptyList>Could not load networks.</EmptyList>
+        ) : (
+          section(
+            "network",
+            networks,
+            (n) => n.path,
+            (n, pin) => {
+              const desc: TabDescriptor = { kind: "network", path: n.path }
+              const key = tabKey(desc)
+              const folder = networkFolder(n.path)
+              // Headings go only on unpinned rows: pinned rows float above every group.
+              const heading = !pin.pin.pinned && firstOfFolder.get(folder) === n.path && (
+                <div
+                  key={`folder-${folder}`}
+                  className="truncate px-3 pt-1 font-mono text-2xs text-muted-foreground"
+                  title={folder || "project root"}
+                >
+                  {folder || "/"}
+                </div>
+              )
+              const deletable = editable && n.origin === "upload"
+              const menu = deletable
+                ? [deleteItem(() => showDialog({ kind: "deleteNetwork", projectId, path: n.path, label: n.name }))]
+                : undefined
+              const row =
+                n.state === "ready" ? (
+                  <ExplorerRow
+                    key={key}
+                    {...linkProps({ kind: "network", id: n.path })}
+                    {...pin}
+                    active={key === activeKey}
+                    onClick={() => open(desc)}
+                    menu={menu}
+                    icon={<PypsaIcon className="size-3.5 shrink-0 text-muted-foreground" />}
+                    label={n.name}
+                    title={n.name}
+                  />
+                ) : (
+                  <ExplorerRow
+                    key={key}
+                    disabled
+                    menu={n.state === "failed" ? menu : undefined}
+                    icon={
+                      n.state === "converting" ? (
+                        <Spinner delay={0} className="size-3.5" />
+                      ) : (
+                        <CircleAlert className="size-3.5 shrink-0 text-destructive" />
+                      )
+                    }
+                    label={n.name}
+                    subtitle={n.state === "converting" ? "Converting…" : (n.error ?? "Conversion failed")}
+                    title={n.state === "failed" ? (n.error ?? n.path) : n.path}
+                  />
+                )
+              return (
+                <Fragment key={key}>
+                  {heading}
+                  {row}
+                </Fragment>
+              )
+            },
           )
-        },
-          pendingRows,
         )}
       </Category>
 

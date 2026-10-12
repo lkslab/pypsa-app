@@ -14,17 +14,15 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network
+from pypsa_app.backend.api.routes.project_networks import router as networks_router
 from tests.helpers.networks import (
+    RecordedNetwork,
     dispatch_network,
     solved,
     write_record_network,
 )
 
 if TYPE_CHECKING:
-    import uuid
     from pathlib import Path
 
     import httpx
@@ -34,17 +32,16 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory((networks_router, "/networks"))
+    return app_factory((networks_router, "/projects"))
 
 
 @dataclass(frozen=True)
 class SnapshotsClient:
     client: TestClient
-    network_id: uuid.UUID
+    record: RecordedNetwork
 
     def get(self) -> httpx.Response:
-        path = f"/networks/{self.network_id}/map/snapshots"
-        return self.client.get(path)
+        return self.record.get(self.client, "map/snapshots")
 
     def fetch(self) -> dict[str, Any]:
         res = self.get()
@@ -52,8 +49,7 @@ class SnapshotsClient:
         return res.json()
 
     def frames(self, **params: Any) -> dict[str, Any]:
-        path = f"/networks/{self.network_id}/map/frames"
-        res = self.client.get(path, params=params)
+        res = self.record.get(self.client, "map/frames", **params)
         assert res.status_code == 200, res.text
         return res.json()
 
@@ -93,9 +89,9 @@ def test_an_integer_snapshot_axis_is_not_datetime_and_horizon_spans_its_values(
     app: FastAPI, tmp_path: Path
 ) -> None:
     solved_network = solved(dispatch_network(snapshots=pd.RangeIndex(10, 16)))
-    network_id = write_record_network(solved_network, tmp_path)
+    record = write_record_network(solved_network, tmp_path)
 
-    client = SnapshotsClient(TestClient(app), network_id)
+    client = SnapshotsClient(TestClient(app), record)
     body = client.fetch()
 
     assert body["datetime"] is False
@@ -116,11 +112,9 @@ def test_an_integer_snapshot_axis_lists_its_index_values(
 
 
 def test_a_missing_record_is_a_404(dispatched: Dispatched) -> None:
-    with new_session() as db:
-        row = db.get(Network, dispatched.solved.network_id)
-        shutil.rmtree(row.record_path)
+    shutil.rmtree(dispatched.solved.record.record_dir)
 
     res = dispatched.solved.get()
 
     assert res.status_code == 404, res.text
-    assert res.json()["detail"] == "Network record not found"
+    assert res.json()["detail"] == "Network not found"

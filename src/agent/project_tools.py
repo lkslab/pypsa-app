@@ -7,8 +7,8 @@ queue an app-owned Prefect clone or read a listing over it, so they need a
 project but no exec config; `read_file` reads the checkout and waits for
 both. Nothing here is held back by the study's stage: materializing the
 checkout and reading its files are needed from the first scoping turn on.
-The study skill brings its own tools (`promote_network`, `attach_figure`,
-`show_assumptions`) beside this floor; the report tools
+The study skill brings its own tools (`attach_figure`, `show_assumptions`)
+beside this floor; the report tools
 (the `core` toolset in `agent.tools`) sit next to it. `add_backend`
 (local mode only, no project needed) also lives here so a cluster can be
 registered before any study is loaded.
@@ -31,7 +31,6 @@ from agent.workdir import (
     read_file_impl,
     workflow_status_impl,
 )
-from agent_contract.knowledge import Model
 
 project_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -65,10 +64,10 @@ async def workspace_enabled(
 async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
     """List the project's energy system networks.
 
-    Each entry carries the network's id and name, whether it is solved (holds
-    optimisation results), the run that produced it when a study run did,
-    its snapshots (count, start, end, frequency), its bus carriers and the
-    countries it covers.
+    Each entry carries the network's record path and name, whether it is
+    solved (holds optimisation results), the run that produced it when a
+    study run did, its snapshots (count, start, end, frequency), its bus
+    carriers and the countries it covers.
     """
     return await list_networks_impl(ctx.deps)
 
@@ -87,13 +86,13 @@ async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
 @project_toolset.tool(prepare=project_present)
 async def clone_workflow(
     ctx: RunContext[TurnDeps],
-    model: Model | None = None,
+    model: str | None = None,
     url: str | None = None,
     ref: str | None = None,
 ) -> dict[str, Any]:
     """Clone a workflow into the project directory to work on.
 
-    Pass `model` (a catalog model id, e.g. pypsa-eur) or `url` (an http(s)
+    Pass `model` (a profiled model id, e.g. pypsa-eur) or `url` (an http(s)
     git URL), never both; omit both for the app's default workflow. The
     clone runs in the background under a monitor that wakes this session
     when it lands, so end your turn after calling it; {"status": "ready"}
@@ -133,7 +132,7 @@ async def monitor(
 
 @project_toolset.tool(prepare=project_present)
 async def query_network(
-    ctx: RunContext[TurnDeps], network: str, sql: str
+    ctx: RunContext[TurnDeps], path: str, sql: str
 ) -> dict[str, Any]:
     """Run a read-only SQL SELECT against a network's record.
 
@@ -147,10 +146,10 @@ async def query_network(
     rather than selecting every row, since one value can run to tens of KB.
     Component tables are views named `static_<Component>` (`static_Bus`,
     `static_Generator`); `SHOW TABLES` lists every view, and an unknown name
-    comes back as an error listing them. network is the network's id from
-    list_networks.
+    comes back as an error listing them. path is the network's record path
+    from list_networks.
     """
-    return await query_network_impl(ctx.deps, network, sql)
+    return await query_network_impl(ctx.deps, path, sql)
 
 
 # Rows of a statistics table the model sees; the back channel sends no more
@@ -234,7 +233,7 @@ async def statistics(  # noqa: PLR0913 - one parameter per query option
 
     The same engine as pypsa's n.statistics, with snapshot and period
     weightings applied, so quote it instead of summing by hand. networks are
-    ids from list_networks (all in this project). Returns metric, unit,
+    record paths from list_networks (all in this project). Returns metric, unit,
     columns, rows (the first 200), total_rows and truncated; narrow with
     groupby or filters when truncated is true.
 
@@ -245,7 +244,7 @@ async def statistics(  # noqa: PLR0913 - one parameter per query option
     prices.
 
     groupby names the grouping columns from bus, bus_carrier, carrier,
-    country, location, name, sector, unit; omit it for the metric's default
+    country, location, name, unit; omit it for the metric's default
     (usually carrier) and pass false to keep every asset. carrier,
     bus_carrier, at_port (a port number or "all") and components filter the
     assets. groupby_time is "sum", "mean" or "none" (one row per snapshot)

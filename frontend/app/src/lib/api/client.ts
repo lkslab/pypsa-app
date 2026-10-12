@@ -2,8 +2,9 @@ import createClient, { type Middleware } from "openapi-fetch"
 import type { components, paths } from "./schema"
 
 export type Schemas = components["schemas"]
-export type NetworkResponse = Schemas["NetworkResponse"]
-export type NetworkListResponse = Schemas["NetworkListResponse"]
+export type NetworkEntry = Schemas["NetworkEntry"]
+export type NetworkDetail = Schemas["NetworkDetail"]
+export type ProjectNetworkListResponse = Schemas["ProjectNetworkListResponse"]
 export type ComponentDataResponse = Schemas["ComponentDataResponse"]
 export type TaskQueuedResponse = Schemas["TaskQueuedResponse"]
 export type TaskStatusResponse = Schemas["TaskStatusResponse"]
@@ -92,6 +93,9 @@ export type PlotKindsResponse = Schemas["PlotKindsResponse"]
 export type PlotParamFieldInfo = Schemas["PlotParamFieldInfo"]
 export type FigureMetaResponse = Schemas["FigureMetaResponse"]
 export type FigureListItemResponse = Schemas["FigureListItemResponse"]
+export type ChartResponse = Schemas["ChartResponse"]
+export type ChartSpec = Schemas["ChartSpec"]
+export type ChartListItem = Schemas["ChartListItem"]
 export type WorkflowStatusResponse = Schemas["WorkflowStatusResponse"]
 export type RatingRequest = Schemas["RatingRequest"]
 export type FeedbackContext = Schemas["FeedbackContext"]
@@ -110,6 +114,7 @@ export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 export type FigurePart = Extract<MessagePart, { type: "figure" }>
 export type PlotPart = Extract<MessagePart, { type: "plot" }>
 export type CustomFigurePart = Extract<MessagePart, { type: "custom-figure" }>
+export type ChartPart = Extract<MessagePart, { type: "chart" }>
 
 export class ApiError extends Error {
   status: number

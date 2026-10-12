@@ -26,6 +26,7 @@ from pypsa_app.backend.services.agent.staging import (
     needs_staging,
     stage_submission,
 )
+from pypsa_app.backend.services.projects.workflow import effective_profile
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -81,7 +82,7 @@ def read_session_artifact(project: Project, session_id: uuid.UUID, name: str) ->
     if name == "bundle.yaml":
         msg = "bundle.yaml does not exist yet"
         raise ArtifactError(msg)
-    scaffold = specs_scaffold()
+    scaffold = specs_scaffold(effective_profile(project))
     path.write_text(scaffold)
     return scaffold
 
@@ -127,7 +128,7 @@ def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict
     project = session.project
     sdir = session_dir(project, session.id)
     if name == "specs.yaml":
-        return check_specs(sdir, stage)
+        return check_specs(sdir, stage, effective_profile(project))
     parsed, parse_verdict = check_bundle(text)
     if parsed is None:
         return parse_verdict
@@ -147,6 +148,7 @@ def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict
         layers=staging.layers,
         consumers=staging.texts(),
         bundle_files=staging.bundle_texts(),
+        profile=effective_profile(project),
     )
     if staging_verdict is not None:
         verdict.merge(staging_verdict)
@@ -207,4 +209,4 @@ def check_artifacts(session: AgentSession, stage: Stage) -> Verdict:
     first read."""
     read_artifact(session, SPECS)
     sdir = session_dir(session.project, session.id)
-    return check_specs(sdir, stage)
+    return check_specs(sdir, stage, effective_profile(session.project))

@@ -1,13 +1,14 @@
 import type { ReactNode } from "react"
 import { FileText } from "lucide-react"
-import { isTerminalRun, useRun } from "@/lib/api/queries"
-import type { NetworkResponse, ReportResponse, RunResponse } from "@/lib/api/client"
+import { isTerminalRun, useNetworkDetail, useProjectNetworks, useRun } from "@/lib/api/queries"
+import type { ReportResponse, RunResponse } from "@/lib/api/client"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunProgress, RunStatusDot } from "@/components/run-status"
-import { formatBytes, formatDate, formatDuration, formatRelative } from "@/lib/format"
+import { formatDate, formatDuration, formatRelative } from "@/lib/format"
 import { runLabel } from "@/lib/run-label"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { useTick } from "@/lib/use-tick"
+import type { NetworkRefEntity } from "./kinds"
 
 /** One key/value line in a hover card's detail grid, a fixed-width label and a flexible value. */
 function KvRow({ label, children }: { label: string; children: ReactNode }) {
@@ -32,6 +33,8 @@ export function RunCard({ entity: run }: { entity: RunResponse }) {
   const running = run.status === "RUNNING"
   const terminal = isTerminalRun(run.status)
   useTick(running)
+  const networks = useProjectNetworks(run.project_id)
+  const fromRun = networks.data?.data.filter((n) => n.run_id === run.id).length
 
   const subtitle = running
     ? `Run · Running${run.started_at ? ` · ${formatDuration(run.started_at)}` : ""}`
@@ -58,29 +61,30 @@ export function RunCard({ entity: run }: { entity: RunResponse }) {
             {`${run.git_sha.slice(0, 7)}${run.git_dirty ? " (dirty)" : ""}`}
           </KvRow>
         )}
-        <KvRow label="Networks">{`${run.networks.length} imported`}</KvRow>
+        {fromRun != null && <KvRow label="Networks">{`${fromRun} produced`}</KvRow>}
       </div>
     </>
   )
 }
 
-export function NetworkCard({ entity: network }: { entity: NetworkResponse }) {
-  const sourceRun = useRun(network.source_run_id ?? undefined)
-  const snapshots = network.dimensions?.timesteps.count
-  const buses = network.components_count?.Bus
-  const totalComponents = network.components_count
+export function NetworkCard({ entity: entry }: { entity: NetworkRefEntity }) {
+  const sourceRun = useRun(entry.run_id ?? undefined)
+  const { data: network } = useNetworkDetail(entry.projectId, entry.state === "ready" ? entry.path : undefined)
+  const snapshots = network?.dimensions?.timesteps.count
+  const buses = network?.components_count?.Bus
+  const totalComponents = network?.components_count
     ? Object.values(network.components_count).reduce((sum, n) => sum + n, 0)
     : undefined
 
   return (
     <>
-      <CardTitle icon={<PypsaIcon className="size-3.5" />} label={network.name || network.filename} />
-      <div className="text-xs text-muted-foreground">{`Network · ${formatBytes(network.record_size)}`}</div>
+      <CardTitle icon={<PypsaIcon className="size-3.5" />} label={entry.name} />
+      <div className="text-xs text-muted-foreground">{`Network · ${entry.path}`}</div>
       <div className="flex flex-col gap-1">
         {snapshots != null && <KvRow label="Snapshots">{snapshots}</KvRow>}
         {buses != null && <KvRow label="Buses">{buses}</KvRow>}
         {totalComponents != null && <KvRow label="Components">{totalComponents}</KvRow>}
-        {network.source_run_id && (
+        {entry.run_id && (
           <KvRow label="From run">
             {sourceRun.isPending
               ? "…"
@@ -102,7 +106,9 @@ function excerptLine(lines: string[]): string | undefined {
 export function ReportCard({ entity: report }: { entity: ReportResponse }) {
   const lines = report.markdown.split("\n").map((line) => line.trim())
   const sections = lines.filter((line) => line.startsWith("## ")).length
-  const figures = lines.filter((line) => line.startsWith("::plot") || line.startsWith("::figure")).length
+  const figures = lines.filter(
+    (line) => line.startsWith("::plot") || line.startsWith("::figure") || line.startsWith("::chart"),
+  ).length
   const excerpt = excerptLine(lines)
 
   return (

@@ -6,7 +6,6 @@
 import type { TabKindDescriptor } from "@/components/shell/tab-kind"
 import type { RunResponse } from "@/lib/api/client"
 import { isTerminalRun, useProject } from "@/lib/api/queries"
-import { canEdit } from "@/lib/roles"
 import { useTabEntry, useTabField } from "@/stores/tab-context"
 import { ConfigTab } from "./detail/ConfigTab"
 import { JobsTab } from "./detail/JobsTab"
@@ -43,9 +42,7 @@ function OutputsSection({ entity: run }: { entity: RunResponse }) {
     <OutputsTab
       projectId={run.project_id}
       runId={run.id}
-      networks={run.networks}
       live={!isTerminalRun(run.status)}
-      canPromote={canEdit(run.effective_role)}
     />
   )
 }

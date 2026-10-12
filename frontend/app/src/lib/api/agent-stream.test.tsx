@@ -1,8 +1,9 @@
 /**
- * useAgentTurn replays the whole turn on every connect. Its real behaviour is
- * invisible until a turn actually streams or a connection blips. That behaviour
- * covers folding events into ordered parts, resetting on reconnect, and telling
- * a cancel apart from a failure and from a transport drop.
+ * useAgentTurn resumes by cursor: a reconnect keeps its state and folds only
+ * the resumed events, a fresh mid-turn join starts from a snapshot. Its real
+ * behaviour is invisible until a turn actually streams or a connection blips.
+ * That covers folding events into ordered parts, resuming, and telling a
+ * cancel apart from a failure and from a transport drop.
  */
 import { act, renderHook } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -249,6 +250,30 @@ describe("useAgentTurn", () => {
     ])
   })
 
+  it("folds a chart event into a chart part, replacing a repeat of the same chart_id", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const source = MockEventSource.last()
+    const event = {
+      chart_id: "c1",
+      project_id: "p1",
+      title: "Capacity",
+      directive: '::chart{id="c1"}',
+      lint: null,
+    }
+
+    act(() => {
+      source.emitOpen()
+      source.emit("chart", event)
+      source.emit("chart", { ...event, title: "Capacity v2" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([
+      { type: "chart", chart_id: "c1", project_id: "p1", title: "Capacity v2", directive: '::chart{id="c1"}' },
+    ])
+  })
+
   it("replaces a figure part with the same figure_id instead of appending a duplicate chip", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
@@ -294,22 +319,22 @@ describe("useAgentTurn", () => {
       source.emitOpen()
       source.emit("plot", {
         kind: "capacity",
-        network_id: "n1",
+        network: "results/a.record",
         params: {},
-        directive: "::plot{kind=capacity network=n1}",
+        directive: "::plot{kind=capacity network=results/a.record}",
       })
       source.emit("plot", {
         kind: "capacity",
-        network_id: "n1",
+        network: "results/a.record",
         params: {},
-        directive: "::plot{kind=capacity network=n1}",
+        directive: "::plot{kind=capacity network=results/a.record}",
       })
       vi.advanceTimersByTime(200)
     })
 
     expect(result.current.parts).toEqual([
-      { type: "plot", kind: "capacity", network_id: "n1", params: {}, directive: "::plot{kind=capacity network=n1}" },
-      { type: "plot", kind: "capacity", network_id: "n1", params: {}, directive: "::plot{kind=capacity network=n1}" },
+      { type: "plot", kind: "capacity", network: "results/a.record", params: {}, directive: "::plot{kind=capacity network=results/a.record}" },
+      { type: "plot", kind: "capacity", network: "results/a.record", params: {}, directive: "::plot{kind=capacity network=results/a.record}" },
     ])
   })
 
@@ -426,14 +451,6 @@ describe("useAgentTurn", () => {
       expect(fireTool("attach_figure")).toEqual([keys.projectFigures("p1")])
     })
 
-    it("invalidates both network lists and the project's contents for promote_network", () => {
-      expect(fireTool("promote_network")).toEqual([
-        keys.networks(),
-        keys.adminNetworks(),
-        keys.projectContents("p1"),
-      ])
-    })
-
     it("invalidates this session for monitor", () => {
       expect(fireTool("monitor")).toEqual([keys.agentSession("s1")])
     })
@@ -459,7 +476,7 @@ describe("useAgentTurn", () => {
       invalidateSpy.mockRestore()
     })
 
-    it("applies a tool-result's row only once when a reconnect replays the same buffer", () => {
+    it("applies a tool-result's row only once when a resume redelivers it", () => {
       vi.useFakeTimers()
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
       renderHook(() => useAgentTurn("s1", "m1", ctx), { wrapper })
@@ -467,23 +484,18 @@ describe("useAgentTurn", () => {
 
       act(() => {
         source.emitOpen()
-        source.emit("tool-call", { id: "t1", name: "promote_network", args: {} })
-        source.emit("tool-result", { id: "t1", name: "promote_network", summary: "ok" })
+        source.emit("tool-call", { id: "t1", name: "create_figure", args: {} })
+        source.emit("tool-result", { id: "t1", name: "create_figure", summary: "ok" })
         vi.advanceTimersByTime(200)
       })
-      expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([
-        keys.networks(),
-        keys.adminNetworks(),
-        keys.projectContents("p1"),
-      ])
+      expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([keys.projectFigures("p1")])
       invalidateSpy.mockClear()
 
-      // A reconnect replays the whole buffer from the top - the fired-ids set
-      // survives `onopen`, so the same call id must not invalidate again.
+      // A resume redelivers the result - the fired-ids set survives `onopen`,
+      // so the same call id must not invalidate again.
       act(() => {
         source.emitOpen()
-        source.emit("tool-call", { id: "t1", name: "promote_network", args: {} })
-        source.emit("tool-result", { id: "t1", name: "promote_network", summary: "ok" })
+        source.emit("tool-result", { id: "t1", name: "create_figure", summary: "ok" })
         vi.advanceTimersByTime(200)
       })
       expect(invalidateSpy).not.toHaveBeenCalled()
@@ -711,7 +723,7 @@ describe("useAgentTurn", () => {
     expect(source.closed).toBe(true)
   })
 
-  it("drops the previous connection's parts on reconnect open", () => {
+  it("keeps parts and usage across a reconnect and appends only the resumed events", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
@@ -724,11 +736,76 @@ describe("useAgentTurn", () => {
     })
     act(() => {
       source.emitOpen()
+      source.emit("text-delta", { delta: "def" })
       vi.advanceTimersByTime(200)
     })
 
-    expect(result.current.parts).toEqual([])
-    expect(result.current.usage).toBeNull()
+    expect(result.current.parts).toEqual([{ type: "text", text: "abcdef" }])
+    expect(result.current.usage).toEqual({ input_tokens: 1, output_tokens: 2 })
+  })
+
+  it("renders the snapshot parts on a fresh mid-turn join, then folds the tail", () => {
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const ctx: ToolEffectContext = { sessionId: "s1", projectId: "p1" }
+    const { result } = renderHook(() => useAgentTurn("s1", "m1", ctx), { wrapper })
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("snapshot", {
+        parts: [
+          { type: "text", text: "so far " },
+          { type: "tool-call", id: "t1", name: "promote_network", args: {}, summary: "ok" },
+        ],
+      })
+    })
+    expect(result.current.parts).toHaveLength(2)
+    // The snapshot's calls ran before this viewer joined: no effects.
+    expect(invalidateSpy).not.toHaveBeenCalled()
+
+    act(() => {
+      source.emit("text-delta", { delta: "more" })
+      vi.advanceTimersByTime(200)
+    })
+    expect(result.current.parts).toEqual([
+      { type: "text", text: "so far " },
+      { type: "tool-call", id: "t1", name: "promote_network", args: {}, summary: "ok" },
+      { type: "text", text: "more" },
+    ])
+    invalidateSpy.mockRestore()
+  })
+
+  it("applies titles on a title event before done, and done closes the source", () => {
+    vi.useFakeTimers()
+    queryClient.setQueryData(keys.agentSession("s1"), { id: "s1", name: null })
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emit("text-delta", { delta: "hi" })
+      source.emit("title", { session_title: "A title", project_name: null, project_id: "p1" })
+    })
+    expect(source.closed).toBe(false)
+    expect(queryClient.getQueryData<{ name: string }>(keys.agentSession("s1"))?.name).toBe("A title")
+
+    act(() => source.emit("done", {}))
+    expect(source.closed).toBe(true)
+    expect(result.current.status).toBe("done")
+  })
+
+  it("ends cancelled on an error of kind cancelled followed by done", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emit("error", { kind: "cancelled", message: "Cancelled" })
+      source.emit("done", {})
+    })
+
+    expect(result.current.status).toBe("cancelled")
+    expect(source.closed).toBe(true)
   })
 
   it("stays idle and opens no connection without a session or message id", () => {
@@ -738,7 +815,7 @@ describe("useAgentTurn", () => {
     expect(MockEventSource.instances).toHaveLength(0)
   })
 
-  it("finishes on done, holds the stream for a title, and closes quietly on the server's drop", () => {
+  it("finishes on done and closes the source", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
@@ -750,16 +827,7 @@ describe("useAgentTurn", () => {
 
     expect(result.current.status).toBe("done")
     expect(result.current.parts).toEqual([{ type: "text", text: "hi" }])
-    // A `title` event may still follow, so the source stays open until the
-    // server ends the stream.
-    expect(source.closed).toBe(false)
-
-    act(() => {
-      source.emit("error")
-    })
-
     expect(source.closed).toBe(true)
-    expect(result.current.status).toBe("done")
     expect(result.current.error).toBeNull()
   })
 

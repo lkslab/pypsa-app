@@ -14,7 +14,7 @@
  * does; picking a kind resets `params` to `{}` in the same `updateAttributes`
  * call, since a param name means something kind-specific (or nothing) to
  * another kind. The project's own network list comes from
- * `useProjectContents(activeProjectId)`, read once per render rather than
+ * `useProjectNetworks(activeProjectId)`, read once per render rather than
  * reactively, the same non-reactive read `useTabStore.getState()` gives any
  * one-off lookup.
  */
@@ -22,7 +22,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts, EChartsOption } from "@/components/chart"
 import type { PlotRender } from "@/lib/api/client"
-import { usePlotKinds, useProjectContents } from "@/lib/api/queries"
+import { usePlotKinds, useProjectNetworks } from "@/lib/api/queries"
 import { useTabStore } from "@/stores/tabs"
 import { PlotChart } from "./PlotChart"
 import { ChartPill } from "./ChartPill"
@@ -52,11 +52,11 @@ export function PlotNodeView({
   selected,
 }: ReactNodeViewProps) {
   const attrs = node.attrs as PlotAttrs
-  const networkId = attrs.network ?? ""
+  const network = attrs.network ?? ""
 
   const { data: kindsData } = usePlotKinds()
   const projectId = useTabStore.getState().activeProjectId
-  const { data: contents } = useProjectContents(projectId ?? undefined)
+  const { data: listing } = useProjectNetworks(projectId ?? undefined)
   const stacked = useStacked()
   const [chart, setChart] = useState<ECharts | null>(null)
   const [option, setOption] = useState<EChartsOption | null>(null)
@@ -168,7 +168,7 @@ export function PlotNodeView({
                 onParamChange,
                 effectiveChart: lastChartRef.current,
                 network: attrs.network,
-                networks: contents?.networks ?? [],
+                networks: (listing?.data ?? []).filter((n) => n.state === "ready").map((n) => ({ id: n.path, name: n.name })),
                 onKindChange,
                 onNetworkChange,
                 defaultOpen: attrs.fresh,
@@ -179,7 +179,7 @@ export function PlotNodeView({
         )}
         <PlotChart
           kind={attrs.kind ?? ""}
-          networkId={networkId}
+          network={network}
           params={attrs.params ?? {}}
           frame={frame}
           width={width}

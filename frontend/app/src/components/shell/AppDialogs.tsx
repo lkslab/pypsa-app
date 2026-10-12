@@ -13,9 +13,6 @@ import { useDialogStore } from "@/stores/dialogs"
 const UploadNetworkDialog = lazy(() =>
   import("@/features/networks/dialogs").then((m) => ({ default: m.UploadNetworkDialog })),
 )
-const RenameNetworkDialog = lazy(() =>
-  import("@/features/networks/dialogs").then((m) => ({ default: m.RenameNetworkDialog })),
-)
 const DeleteNetworkConfirm = lazy(() =>
   import("@/features/networks/confirms").then((m) => ({ default: m.DeleteNetworkConfirm })),
 )
@@ -36,6 +33,9 @@ const DiscardEditsConfirm = lazy(() =>
 )
 const InsertFigureDialog = lazy(() =>
   import("@/features/reports/InsertFigureDialog").then((m) => ({ default: m.InsertFigureDialog })),
+)
+const InsertChartDialog = lazy(() =>
+  import("@/features/reports/InsertChartDialog").then((m) => ({ default: m.InsertChartDialog })),
 )
 const OpenLocalDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.OpenLocalDialog })),
@@ -84,9 +84,6 @@ export function AppDialogs() {
           projectId={open.projectId}
         />
       )}
-      {open?.kind === "renameNetwork" && (
-        <RenameNetworkDialog id={open.id} name={open.name} open onOpenChange={onOpenChange} />
-      )}
       {open?.kind === "deleteNetwork" && (
         <DeleteNetworkConfirm request={open} onOpenChange={onOpenChange} />
       )}
@@ -106,6 +103,14 @@ export function AppDialogs() {
       )}
       {open?.kind === "insertFigure" && (
         <InsertFigureDialog
+          projectId={open.projectId}
+          insert={open.insert}
+          open
+          onOpenChange={onOpenChange}
+        />
+      )}
+      {open?.kind === "insertChart" && (
+        <InsertChartDialog
           projectId={open.projectId}
           insert={open.insert}
           open

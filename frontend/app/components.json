@@ -19,7 +19,6 @@
   },
   "iconLibrary": "lucide",
   "registries": {
-    "@niko-table": "https://niko-table.com/r/{name}.json",
     "@diceui": "https://diceui.com/r/{style}/{name}.json"
   }
 }

@@ -3,10 +3,10 @@
 
 `render_plot` validates and normalizes `params` first, then routes the actual
 compute - which opens the record's SQL door - through `cache.cached_render`,
-so a cache hit never touches the record. `render_batch` fans a list of
-resolved specs out to `render_plot`, isolating each spec's `DomainError` into
-its own result entry rather than failing the whole batch. `kind_infos` is the
-discovery payload, deriving each param field's shape straight off the kind's
+so a cache hit reads only the manifest for the record's version. `render_batch`
+fans a list of resolved specs out to `render_plot`, isolating each spec's
+`DomainError` into its own result entry rather than failing the whole batch.
+`kind_infos` is the discovery payload, deriving each param field's shape off the kind's
 own pydantic model rather than a hand-maintained manifest, so a new kind only
 has to define its model.
 """
@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast, get_args, get_o
 import pydantic
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.record import record_version
 from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.plots import all_kinds, get_kind
 from pypsa_app.backend.services.plots.base import (
@@ -41,7 +42,6 @@ from pypsa_app.backend.utils.serializers import clean_float
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
-    from uuid import UUID
 
     import pandas as pd
 
@@ -64,7 +64,7 @@ class ResolvedBatchSpec(TypedDict):
     key: str
     kind: str
     params: dict[str, Any]
-    network_id: UUID
+    network: str
     record_path: Path | None
 
 
@@ -101,10 +101,7 @@ def render_plot(
     normalized_params = parsed.model_dump(mode="json")
 
     def _compute() -> RenderResult:
-        # Only reached on a cache miss - a hit must never touch the record,
-        # so this existence check and the door it guards both live here.
-        if not record_path.exists():
-            raise RecordMissingError
+        # Only reached on a cache miss, so a hit never opens the SQL door.
         with record_sql(record_path) as sql:
             require_flat_record(sql)
             if kind.needs_results and not (sql.outputs & RESULT_OUTPUTS):
@@ -131,7 +128,13 @@ def render_plot(
             frame_defaults=frame_defaults,
         )
 
-    return cached_render(record_path, kind_name, normalized_params, compute=_compute)
+    try:
+        version = record_version(record_path)
+    except OSError as exc:
+        raise RecordMissingError from exc
+    return cached_render(
+        record_path, version, kind_name, normalized_params, compute=_compute
+    )
 
 
 def render_batch(specs: list[ResolvedBatchSpec]) -> dict[str, BatchItemResult]:
@@ -170,7 +173,7 @@ def render_batch(specs: list[ResolvedBatchSpec]) -> dict[str, BatchItemResult]:
 _ESCAPE_TARGET = {"\\": "\\\\", '"': '\\"', "\n": "\\n"}
 
 
-def plot_directive(kind: str, network_id: UUID, params: Mapping[str, Any]) -> str:
+def plot_directive(kind: str, network: str, params: Mapping[str, Any]) -> str:
     """The `::plot{...}` directive text the agent can quote back in a message.
 
     Matches the frontend's `formatAttrs` grammar (`directive-attrs.ts`)
@@ -191,7 +194,7 @@ def plot_directive(kind: str, network_id: UUID, params: Mapping[str, Any]) -> st
     figure's caption rather than into `params`). Left as-is - renaming the
     kind's own param would be the wrong fix for a frontend naming clash.
     """
-    attrs = {"kind": kind, "network": str(network_id)}
+    attrs = {"kind": kind, "network": network}
     attrs.update(
         {key: _stringify(value) for key, value in params.items() if value is not None}
     )

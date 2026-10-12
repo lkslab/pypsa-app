@@ -1,1 +1,1 @@
-"""Network import, loading, promotion and the read-only query door."""
+"""Network records: the store, loading, statistics, export and the query door."""

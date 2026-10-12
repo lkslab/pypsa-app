@@ -62,15 +62,13 @@ SOLVED_SET = [*UNSOLVED_SET, "energy_flows", "dispatch"]
 def _listing(*, solved: bool) -> list[dict]:
     return [
         {
-            "id": NETWORK_ID,
+            "path": NETWORK_ID,
             "name": "mine",
             "solved": solved,
-            "source_run_id": None,
+            "run_id": None,
             "snapshots": {"count": 8760, "start": None, "end": None, "freq": "h"},
             "bus_carriers": ["AC"],
             "countries": ["DE"],
-            "created_at": None,
-            "record_missing": False,
         }
     ]
 
@@ -86,7 +84,7 @@ OTHER_ID = "33333333-3333-3333-3333-333333333333"
 
 def _mock_pair(*, other_solved: bool = True) -> respx.Route:
     """Two networks: `mine` solved, `other` as asked."""
-    other = {**_listing(solved=other_solved)[0], "id": OTHER_ID, "name": "other"}
+    other = {**_listing(solved=other_solved)[0], "path": OTHER_ID, "name": "other"}
     return respx.get(f"{BASE}/networks").mock(
         return_value=httpx.Response(200, json=[*_listing(solved=True), other])
     )
@@ -100,10 +98,8 @@ def _mock_compare() -> respx.Route:
             json=_drawn(
                 body,
                 networks=[
-                    {"id": i, "label": label, "solved": True}
-                    for i, label in zip(
-                        body["network_ids"], ["mine", "other"], strict=True
-                    )
+                    {"path": p, "label": label, "solved": True}
+                    for p, label in zip(body["paths"], ["mine", "other"], strict=True)
                 ],
                 summary={
                     "unit": "GW",
@@ -211,7 +207,7 @@ def _sweep(kinds: list[str], *, gaps: list[str] | None = None):
             info,
             "NetworkBrief",
             {
-                "network_ids": [NETWORK_ID],
+                "network_paths": [NETWORK_ID],
                 "names": [info_part["networks"][0]["name"]],
                 "solved": info_part["all_solved"],
                 "figures": [
@@ -244,7 +240,7 @@ async def test_an_unsolved_network_gets_the_two_structural_charts(
 
     with network_agent.override(model=FunctionModel(_sweep(UNSOLVED_SET))):
         brief = await run_network_analyst(
-            deps, network_ids=[NETWORK_ID], usage=RunUsage()
+            deps, network_paths=[NETWORK_ID], usage=RunUsage()
         )
 
     assert isinstance(brief, NetworkBrief)
@@ -270,7 +266,7 @@ async def test_a_solved_network_gets_the_flows_and_the_dispatch_too(
 
     with network_agent.override(model=FunctionModel(_sweep(SOLVED_SET))):
         brief = await run_network_analyst(
-            deps, network_ids=[NETWORK_ID], usage=RunUsage()
+            deps, network_paths=[NETWORK_ID], usage=RunUsage()
         )
 
     assert isinstance(brief, NetworkBrief)
@@ -308,7 +304,7 @@ async def test_a_solved_only_kind_is_refused_locally_on_an_unsolved_network(
 
     with network_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_network_analyst(
-            deps, network_ids=[NETWORK_ID], usage=RunUsage()
+            deps, network_paths=[NETWORK_ID], usage=RunUsage()
         )
 
     assert isinstance(outcome, NetworkFailure)
@@ -340,7 +336,7 @@ async def test_a_draw_before_get_network_is_refused(deps: TurnDeps) -> None:
         return _final(info, "NetworkFailure", {"error": "nothing drawn"})
 
     with network_agent.override(model=FunctionModel(model_fn)):
-        await run_network_analyst(deps, network_ids=[NETWORK_ID], usage=RunUsage())
+        await run_network_analyst(deps, network_paths=[NETWORK_ID], usage=RunUsage())
 
     assert seen["refusal"] == {"error": "Call get_network first."}
 
@@ -370,7 +366,7 @@ async def test_a_refused_draw_is_retried_with_the_finding(deps: TurnDeps) -> Non
             info,
             "NetworkBrief",
             {
-                "network_ids": [NETWORK_ID],
+                "network_paths": [NETWORK_ID],
                 "names": ["mine"],
                 "solved": False,
                 "gaps": ["capacity map: no bus has coordinates"],
@@ -380,7 +376,7 @@ async def test_a_refused_draw_is_retried_with_the_finding(deps: TurnDeps) -> Non
 
     with network_agent.override(model=FunctionModel(model_fn)):
         brief = await run_network_analyst(
-            deps, network_ids=[NETWORK_ID], usage=RunUsage()
+            deps, network_paths=[NETWORK_ID], usage=RunUsage()
         )
 
     assert isinstance(brief, NetworkBrief)
@@ -405,7 +401,7 @@ async def test_an_unknown_network_is_reported(deps: TurnDeps) -> None:
 
     with network_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_network_analyst(
-            deps, network_ids=["nope"], usage=RunUsage()
+            deps, network_paths=["nope"], usage=RunUsage()
         )
 
     assert outcome == NetworkFailure(error="not in this project")
@@ -413,9 +409,9 @@ async def test_an_unknown_network_is_reported(deps: TurnDeps) -> None:
 
 
 async def test_an_empty_network_id_fails_without_a_model(deps: TurnDeps) -> None:
-    outcome = await run_network_analyst(deps, network_ids=[""], usage=RunUsage())
+    outcome = await run_network_analyst(deps, network_paths=[""], usage=RunUsage())
 
-    assert outcome == NetworkFailure(error="no network id given")
+    assert outcome == NetworkFailure(error="no network path given")
 
 
 @respx.mock
@@ -430,7 +426,7 @@ async def test_the_request_and_the_specs_frame_the_analyst(deps: TurnDeps) -> No
 
     with network_agent.override(model=FunctionModel(model_fn)):
         await run_network_analyst(
-            deps, network_ids=[NETWORK_ID], request="the cost split", usage=RunUsage()
+            deps, network_paths=[NETWORK_ID], request="the cost split", usage=RunUsage()
         )
 
     prompt = seen["prompt"]
@@ -449,7 +445,7 @@ async def test_an_unreadable_specs_leaves_the_framing_out(deps: TurnDeps) -> Non
         return _final(info, "NetworkFailure", {"error": "stop"})
 
     with network_agent.override(model=FunctionModel(model_fn)):
-        await run_network_analyst(deps, network_ids=[NETWORK_ID], usage=RunUsage())
+        await run_network_analyst(deps, network_paths=[NETWORK_ID], usage=RunUsage())
 
     assert "no specs readable" in seen["prompt"]
 
@@ -544,7 +540,7 @@ def _set_sweep(comparisons: list[str], kinds: list[str]):
             info,
             "NetworkBrief",
             {
-                "network_ids": [NETWORK_ID, OTHER_ID],
+                "network_paths": [NETWORK_ID, OTHER_ID],
                 "names": [n["name"] for n in info_part["networks"]],
                 "solved": info_part["all_solved"],
                 "figures": [],
@@ -568,17 +564,17 @@ async def test_a_set_is_compared_then_the_reference_is_charted(deps: TurnDeps) -
 
     with network_agent.override(model=FunctionModel(_set_sweep(comparisons, own))):
         brief = await run_network_analyst(
-            deps, network_ids=[NETWORK_ID, OTHER_ID], usage=RunUsage()
+            deps, network_paths=[NETWORK_ID, OTHER_ID], usage=RunUsage()
         )
 
     assert isinstance(brief, NetworkBrief)
-    assert brief.network_ids == [NETWORK_ID, OTHER_ID]
+    assert brief.network_paths == [NETWORK_ID, OTHER_ID]
     assert brief.names == ["mine", "other"]
     assert brief.solved is True
     assert brief.headline_numbers["deltas_gw"] == {"other": {"wind": 2.5}}
     posted = [json.loads(c.request.content) for c in compare.calls]
     assert [b["kind"] for b in posted] == comparisons
-    assert all(b["network_ids"] == [NETWORK_ID, OTHER_ID] for b in posted)
+    assert all(b["paths"] == [NETWORK_ID, OTHER_ID] for b in posted)
     # The reference's own charts go to the reference alone.
     assert [json.loads(c.request.content)["kind"] for c in figures.calls] == own
     assert all(
@@ -623,7 +619,7 @@ async def test_a_comparison_is_refused_locally_for_one_network_or_before_get_net
         return _final(info, "NetworkFailure", {"error": "stop"})
 
     with network_agent.override(model=FunctionModel(model_fn)):
-        await run_network_analyst(deps, network_ids=[NETWORK_ID], usage=RunUsage())
+        await run_network_analyst(deps, network_paths=[NETWORK_ID], usage=RunUsage())
 
     assert seen["early"] == {"error": "Call get_network first."}
     assert seen["alone"] == {
@@ -657,7 +653,7 @@ async def test_a_cost_comparison_is_refused_locally_with_an_unsolved_member(
 
     with network_agent.override(model=FunctionModel(model_fn)):
         await run_network_analyst(
-            deps, network_ids=[NETWORK_ID, OTHER_ID], usage=RunUsage()
+            deps, network_paths=[NETWORK_ID, OTHER_ID], usage=RunUsage()
         )
 
     assert seen["refusal"] == {
@@ -680,7 +676,7 @@ async def test_a_set_prompt_names_the_networks_and_the_reference(
 
     with network_agent.override(model=FunctionModel(model_fn)):
         await run_network_analyst(
-            deps, network_ids=[NETWORK_ID, OTHER_ID], usage=RunUsage()
+            deps, network_paths=[NETWORK_ID, OTHER_ID], usage=RunUsage()
         )
 
     assert seen["prompt"].startswith(
@@ -704,7 +700,7 @@ async def test_a_missing_member_of_a_set_is_reported(deps: TurnDeps) -> None:
 
     with network_agent.override(model=FunctionModel(model_fn)):
         await run_network_analyst(
-            deps, network_ids=[NETWORK_ID, OTHER_ID], usage=RunUsage()
+            deps, network_paths=[NETWORK_ID, OTHER_ID], usage=RunUsage()
         )
 
     assert seen["info"] == {"error": f"network {OTHER_ID} is not in this project"}
@@ -866,7 +862,7 @@ async def test_a_request_is_profiled_then_grouped_then_drawn_with_variants(
             info,
             "NetworkBrief",
             {
-                "network_ids": [NETWORK_ID, OTHER_ID],
+                "network_paths": [NETWORK_ID, OTHER_ID],
                 "names": ["mine", "other"],
                 "solved": True,
                 "figures": [
@@ -884,7 +880,7 @@ async def test_a_request_is_profiled_then_grouped_then_drawn_with_variants(
     with network_agent.override(model=FunctionModel(model_fn)):
         brief = await run_network_analyst(
             deps,
-            network_ids=[NETWORK_ID, OTHER_ID],
+            network_paths=[NETWORK_ID, OTHER_ID],
             request="a time series of gas consumption",
             usage=RunUsage(),
         )

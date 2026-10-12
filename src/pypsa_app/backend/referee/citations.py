@@ -12,8 +12,12 @@ from pathlib import Path
 from typing import Any
 
 from agent_contract import knowledge
-from agent_contract.knowledge import CARRIER_BOOKS, KnowledgeError
-from pypsa_app.backend.referee.bundle import Justification, ModelName
+from agent_contract.knowledge import (
+    CARRIER_BOOKS,
+    KnowledgeError,
+    Model,
+)
+from pypsa_app.backend.referee.bundle import Justification
 from pypsa_app.backend.referee.verdict import Verdict
 
 METHODS_BOOK = "methods"
@@ -57,7 +61,7 @@ def check_anchor(
 def resolve_carrier_section(
     addr: str,
     jb: Justification,
-    model: ModelName,
+    model: Model,
     knowledge_root: Path,
     verdict: Verdict,
     workflow_sha: str | None = None,
@@ -102,7 +106,7 @@ def resolve_carrier_section(
 def resolve_method_section(
     addr: str,
     jb: Justification,
-    model: ModelName,
+    model: Model,
     knowledge_root: Path,
     verdict: Verdict,
     workflow_sha: str | None = None,

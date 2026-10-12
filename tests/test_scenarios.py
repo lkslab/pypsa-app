@@ -27,7 +27,9 @@ from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
+    project_dir,
     read_report_file,
+    scan_networks,
 )
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import (
@@ -37,7 +39,6 @@ from pypsa_app.backend.models import (
     AgentSession,
     MonitorKind,
     MonitorState,
-    Network,
     Project,
     Report,
     RuntimeSetting,
@@ -50,6 +51,7 @@ from pypsa_app.backend.services.figures.bundles import (
     create_bundle,
     read_bundle,
 )
+from pypsa_app.backend.services.networks.store import require_network
 from pypsa_app.backend.services.projects.project import create_project
 from pypsa_app.backend.services.reports.report import create_report
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -122,28 +124,15 @@ def source(
         )
         ids["project_id"] = project.id
 
-        network_id = uuid.uuid4()
-        record = (
-            settings_module.settings.networks_path / str(owner.id) / str(network_id)
-        )
-        record.parent.mkdir(parents=True, exist_ok=True)
-        write_network_record(sample_network, record)
-        network = Network(
-            id=network_id,
-            project_id=project.id,
-            filename="eur_mini.nc",
-            record_path=str(record),
-            name="eur_mini",
-        )
-        db.add(network)
-        db.commit()
-        ids["network_id"] = network_id
+        network_path = "networks/eur_mini.record"
+        write_network_record(sample_network, project_dir(project) / network_path)
+        ids["network_path"] = network_path
 
         figure_id = create_bundle(
             project,
             figure_json=FIGURE_JSON.read_bytes(),
             script="",
-            meta=FigureMeta(title="Hourly price", networks=[network_id]),
+            meta=FigureMeta(title="Hourly price", networks=[network_path]),
         )
         ids["figure_id"] = figure_id
 
@@ -247,9 +236,9 @@ def test_the_recording_is_portable_data(
     assert rows.project["id"] == str(source["project_id"])
     assert "path" not in rows.project
     assert "user_id" not in rows.sessions[0].session
-    # Scenario-relative, never absolute.
-    assert rows.networks[0]["record_path"] == f"networks/{source['network_id']}"
-    assert (dest / "networks" / str(source["network_id"])).is_dir()
+    # A network is a record dir, mirrored under records/ at its own
+    # workdir-relative path -- no row of its own.
+    assert (dest / "records" / source["network_path"]).is_dir()
     assert (dest / "app_dir" / "reports" / f"{source['report_id']}.md").is_file()
     assert (
         dest / "app_dir" / "figures" / str(source["figure_id"]) / "figure.json"
@@ -278,13 +267,10 @@ def test_a_restore_into_another_data_dir_reads_back_through_the_app(
         assert project.name == "Scenario: Bob mid-way"
         assert [m.user_id for m in project.members] == [local_user.id]
 
-        network = db.get(Network, source["network_id"])
-        assert network is not None
-        assert Path(network.record_path).is_relative_to(
-            target / "networks" / str(local_user.id)
-        )
-        assert network.record_missing is False
-        assert network.record_size
+        record_dir = require_network(project, str(source["network_path"]))
+        assert record_dir == project_dir(project) / source["network_path"]
+        assert record_dir.is_dir()
+        assert any(record_dir.iterdir())
 
         report = db.get(Report, source["report_id"])
         assert report is not None
@@ -322,11 +308,12 @@ def test_restoring_again_replaces_the_earlier_restore(
     project_id = _restore(dest)
 
     with new_session() as db:
-        assert db.scalars(select(Project)).all()[0].id == project_id
+        project = db.scalars(select(Project)).all()[0]
+        assert project.id == project_id
         sessions = db.scalars(select(AgentSession)).all()
         assert len(sessions) == 1
         assert len(sessions[0].messages) == 3
-        assert len(db.scalars(select(Network)).all()) == 1
+        assert len(scan_networks(project).records) == 1
         assert len(db.scalars(select(Report)).all()) == 1
 
 
@@ -472,9 +459,9 @@ def test_a_scenario_built_from_another_gets_its_own_ids(
     assert first_id not in (second / ROWS_FILE).read_text()
     project_json = json.loads((second / "app_dir" / "project.json").read_text())
     assert project_json["project_id"] == second_id
-    network = read_rows(second).networks[0]
-    assert network["id"] != str(source["network_id"])
-    assert (second / network["record_path"]).is_dir()
+    # A network is a record dir, not a row, so it carries no id of its own
+    # to renumber; it travels at the same workdir-relative path either way.
+    assert (second / "records" / source["network_path"]).is_dir()
 
     ids = {_restore(first), _restore(second)}
     assert {str(i) for i in ids} == {first_id, second_id}

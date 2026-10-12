@@ -29,6 +29,8 @@ import {
   useDeleteProject,
   useProject,
   useProjectContents,
+  useProjectNetworks,
+  useOpenNetworkFile,
   useRegisterProject,
   useUpdateProject,
 } from "@/lib/api/queries"
@@ -42,16 +44,18 @@ interface DialogProps {
 }
 
 /**
- * Adopt a checkout that already exists. Registration is synchronous and
- * offline, so unlike a clone this waits for its answer before closing. A
- * network file on disk goes through the Import network dialog instead.
+ * Adopt a checkout, or open a network file as a new project. Both are synchronous
+ * and offline, so unlike a clone this waits for its answer before closing.
  */
 export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
   const registerProject = useRegisterProject()
+  const openFile = useOpenNetworkFile()
+  const busy = registerProject.isPending || openFile.isPending
 
   const confirm = (pick: ChooserPick) => {
-    if (pick.kind !== "dir") return
-    registerProject.mutate({ path: pick.path }, { onSuccess: () => onOpenChange(false) })
+    const close = () => onOpenChange(false)
+    if (pick.kind === "dir") registerProject.mutate({ path: pick.path }, { onSuccess: close })
+    else openFile.mutate(pick.path, { onSuccess: close })
   }
 
   return (
@@ -60,14 +64,14 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
         <DialogHeader>
           <DialogTitle>Import project</DialogTitle>
           <DialogDescription>
-            Import a workflow checkout as a project. Nothing is copied or changed. A network file
-            goes through Import network instead.
+            Pick a workflow checkout to import as a project, or a network file (.nc, .h5, .xlsx)
+            to open as a new project. Nothing next to the original is copied or changed.
           </DialogDescription>
         </DialogHeader>
         <FileChooser
-          select="dir"
-          confirmLabel="Open"
-          busy={registerProject.isPending}
+          select="any"
+          confirmLabel="Import"
+          busy={busy}
           onConfirm={confirm}
           footerStart={
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
@@ -286,11 +290,12 @@ export function DeleteProjectDialog({
 }) {
   const { data: project } = useProject(projectId)
   const { data: contents } = useProjectContents(projectId)
+  const { data: networks } = useProjectNetworks(projectId)
   const remove = useDeleteProject()
 
   const groups = [
-    { label: "network", items: (contents?.networks ?? []).map((n) => n.name || n.id) },
-    { label: "run", items: (contents?.runs ?? []).map((r) => r.workflow) },
+    { label: "network", items: (networks?.data ?? []).map((n) => n.name) },
+        { label: "run", items: (contents?.runs ?? []).map((r) => r.workflow) },
     { label: "report", items: (contents?.reports ?? []).map((r) => r.name) },
     { label: "chat", items: (contents?.sessions ?? []).map((s) => s.name) },
   ].filter((g) => g.items.length > 0)

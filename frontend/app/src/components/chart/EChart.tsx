@@ -25,8 +25,14 @@ export function EChart({
   onInit,
   onOptionSet,
   onError,
+  layout = true,
 }: {
   option: EChartsOption
+  /**
+   * Run the option through `layoutOption`'s band layout. A bound stored chart
+   * (`bindFigure`) lays out its own bottom legend and passes `false`.
+   */
+  layout?: boolean
   /**
    * GeoJSON maps the option's geo component names, registered before the
    * option applies. ECharts keeps a registration for the page's lifetime, so
@@ -103,13 +109,13 @@ export function EChart({
         if (!echarts.getMap(name)) echarts.registerMap(name, geojson as Parameters<typeof echarts.registerMap>[1])
       }
       // The screen-reader default sits before the spread so a spec's own `aria` wins.
-      chart.setOption({ ...HOUSE_DEFAULTS, aria: { enabled: true }, ...layoutOption(option) }, true)
+      chart.setOption({ ...HOUSE_DEFAULTS, aria: { enabled: true }, ...(layout ? layoutOption(option) : option) }, true)
     } catch (error) {
       onErrorRef.current?.(error instanceof Error ? error.message : String(error))
       return
     }
     onOptionSetRef.current?.(chart)
-  }, [option, maps, isDark, echarts])
+  }, [option, maps, isDark, echarts, layout])
 
   // Nothing to draw into until the module has loaded and the init effect above has run.
   if (!echarts) return null

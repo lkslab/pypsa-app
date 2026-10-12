@@ -66,7 +66,7 @@ async def project_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
     """Hide clone_workflow, list_workflow_configs, run_config, query_network,
-    list_plots and render_plot unless the turn has a project.
+    list_plots, render_plot and list_networks unless the turn has a project.
 
     Unlike the other exec tools, none of these needs an exec config to be
     safe to expose. clone_workflow, list_workflow_configs and run_config

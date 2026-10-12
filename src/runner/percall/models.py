@@ -20,7 +20,7 @@ class ExecConfig(BaseModel):
 class ProjectNetworkInfo(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    id: str
+    path: str
     name: str
     record_path: str
 

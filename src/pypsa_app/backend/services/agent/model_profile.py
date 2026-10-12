@@ -31,7 +31,8 @@ import yaml
 from pydantic import BaseModel
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.referee.bundle import Invocation, ModelName, VerifyStage
+from pypsa_app.backend.referee.bundle import Invocation
+from pypsa_app.backend.workflows.profile import VerifyStage
 
 _PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_.]+)\}")
 _MISSING = object()
@@ -46,7 +47,7 @@ class ProfileError(DomainError):
 class ModelProfile(BaseModel):
     """One model's execution profile."""
 
-    model: ModelName
+    model: str
     targets: list[str]
     verify: dict[VerifyStage, str]
     # Layer zero of every fold: deployment facts, never study decisions.
@@ -193,7 +194,7 @@ def scenario_config(cfg: Mapping[str, Any], name: str) -> dict[str, Any]:
 _EUR_COMPOSED = "resources/{run.name}/networks/composed_{planning_horizons}.nc"
 _EUR_SOLVED = "results/{run.name}/networks/solved_{planning_horizons}.nc"
 
-PROFILES: dict[ModelName, ModelProfile] = {
+PROFILES: dict[str, ModelProfile] = {
     "pypsa-eur": ModelProfile(
         model="pypsa-eur",
         # The network heads only, never `all`: the default target drags the
@@ -228,7 +229,7 @@ PROFILES: dict[ModelName, ModelProfile] = {
 }
 
 
-def load_profile(model: ModelName) -> ModelProfile:
+def load_profile(model: str) -> ModelProfile:
     """The model's execution profile."""
     profile = PROFILES.get(model)
     if profile is None:

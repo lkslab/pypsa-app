@@ -41,13 +41,14 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.monitors import Delivery
-from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog, TurnLog
 from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
 )
 from pypsa_app.backend.tasks import tick
 from pypsa_app.backend.tasks.serving import LocalPrefect
+from tests.helpers.agent import capture_turn_specs
 from tests.helpers.flows import new_flow_run
 
 if TYPE_CHECKING:
@@ -106,6 +107,33 @@ def _sleep_after(n: int):
     return _fake
 
 
+# --- jitter -------------------------------------------------------------------
+
+
+async def test_tick_sleeps_are_jittered_within_bounds(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sleeps: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def _record(delay: float) -> None:
+        sleeps.append(delay)
+        if len(sleeps) > 50:
+            raise asyncio.CancelledError
+        await real_sleep(0)
+
+    monkeypatch.setattr(tick, "reap", lambda: None)
+    monkeypatch.setattr(tick.asyncio, "sleep", _record)
+
+    with pytest.raises(asyncio.CancelledError):
+        await tick.run_tick_loop(
+            interval=10, health=tick.TickHealth(), log=MemoryTurnLog(), reconcile=False
+        )
+
+    assert all(8.0 <= delay <= 12.0 for delay in sleeps)
+    assert len(set(sleeps)) > 1
+
+
 # --- phase ordering and isolation --------------------------------------------
 
 
@@ -118,6 +146,10 @@ async def test_tick_runs_phases_in_order(
         calls.append("reconcile")
         return []
 
+    async def _sweep() -> list[PendingCallback]:
+        calls.append("sweep")
+        return []
+
     async def _evaluate() -> None:
         calls.append("evaluate")
 
@@ -125,17 +157,44 @@ async def test_tick_runs_phases_in_order(
         calls.append("claim")
         return []
 
+    monkeypatch.setattr(tick, "reap", lambda: calls.append("reap"))
     monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick, "sweep_stuck_runs", _sweep)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
 
     with pytest.raises(asyncio.CancelledError):
         await tick.run_tick_loop(
-            interval=0, health=tick.TickHealth(), turns=TurnRegistry()
+            interval=0, health=tick.TickHealth(), log=MemoryTurnLog()
         )
 
-    assert calls == ["reconcile", "evaluate", "claim"]
+    assert calls == ["reap", "reconcile", "sweep", "evaluate", "claim"]
+
+
+async def test_failed_reap_counts_once_and_later_phases_still_run(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def _reap() -> None:
+        msg = "boom-reap"
+        raise RuntimeError(msg)
+
+    async def _reconcile() -> list[PendingCallback]:
+        calls.append("reconcile")
+        return []
+
+    monkeypatch.setattr(tick, "reap", _reap)
+    monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
+    health = tick.TickHealth()
+
+    with pytest.raises(asyncio.CancelledError):
+        await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
+
+    assert calls == ["reconcile"]
+    assert health.consecutive_failures == 1
 
 
 async def test_tick_without_runs_still_evaluates_monitors(
@@ -161,7 +220,7 @@ async def test_tick_without_runs_still_evaluates_monitors(
 
     with pytest.raises(asyncio.CancelledError):
         await tick.run_tick_loop(
-            interval=0, health=tick.TickHealth(), turns=TurnRegistry(), reconcile=False
+            interval=0, health=tick.TickHealth(), log=MemoryTurnLog(), reconcile=False
         )
 
     assert calls == ["evaluate", "claim"]
@@ -189,7 +248,7 @@ async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
 
     with pytest.raises(asyncio.CancelledError):
         await tick.run_tick_loop(
-            interval=0, health=tick.TickHealth(), turns=TurnRegistry()
+            interval=0, health=tick.TickHealth(), log=MemoryTurnLog()
         )
 
     assert calls == ["evaluate"]
@@ -214,7 +273,7 @@ async def test_tick_monitor_failure_does_not_skip_resume_delivery_for_claimed(
     def _claim() -> list[Delivery]:
         return [delivery]
 
-    async def _start_resume_turn(d: Delivery, _turns: TurnRegistry) -> None:
+    async def _start_resume_turn(d: Delivery, _log: TurnLog) -> None:
         delivered.append(d)
 
     monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
@@ -225,7 +284,7 @@ async def test_tick_monitor_failure_does_not_skip_resume_delivery_for_claimed(
 
     with pytest.raises(asyncio.CancelledError):
         await tick.run_tick_loop(
-            interval=0, health=tick.TickHealth(), turns=TurnRegistry()
+            interval=0, health=tick.TickHealth(), log=MemoryTurnLog()
         )
 
     assert delivered == [delivery]
@@ -264,7 +323,7 @@ async def test_tick_multiple_failed_phases_increment_health_once(
     health = tick.TickHealth()
 
     with pytest.raises(asyncio.CancelledError):
-        await tick.run_tick_loop(interval=0, health=health, turns=TurnRegistry())
+        await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
 
     assert health.consecutive_failures == 1
     assert health.total_failures == 1
@@ -282,7 +341,7 @@ async def test_tick_logs_warning_below_escalation_threshold(
         caplog.at_level(logging.WARNING, logger=tick.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await tick.run_tick_loop(interval=0, health=health, turns=TurnRegistry())
+        await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
 
     assert health.consecutive_failures == below_threshold
     assert health.total_failures == below_threshold
@@ -305,7 +364,7 @@ async def test_tick_escalates_at_threshold(
         caplog.at_level(logging.WARNING, logger=tick.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await tick.run_tick_loop(interval=0, health=health, turns=TurnRegistry())
+        await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
 
     assert health.consecutive_failures == threshold
     assert health.escalated is True
@@ -342,7 +401,7 @@ async def test_tick_recovers_after_failures_resets_counter(
         caplog.at_level(logging.INFO, logger=tick.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await tick.run_tick_loop(interval=0, health=health, turns=TurnRegistry())
+        await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
 
     assert health.consecutive_failures == 0
     assert health.total_failures == failures_before_recovery
@@ -389,9 +448,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         message="watching",
     )
 
-    turn_calls: list[object] = []
-    turns = TurnRegistry()
-    monkeypatch.setattr(turns, "start", lambda spec: turn_calls.append(spec))
+    turn_calls = capture_turn_specs(monkeypatch)
 
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
 
@@ -403,7 +460,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         await tick.run_tick_loop(
             interval=0,
             health=tick.TickHealth(),
-            turns=turns,
+            log=MemoryTurnLog(),
         )
 
     assert len(turn_calls) == 1
@@ -427,7 +484,7 @@ def test_lifespan_exposes_tick_health_on_app_state(app_factory) -> None:
     syncs the configured backends into the DB and loads them into
     app.state.backend_registry (local mode's sentinel here, since the unit
     suite always runs with the runs deps installed), and exposes the turn
-    registry and the local-serving object every route/health check reaches
+    log and the local-serving object every route/health check reaches
     through app.state too."""
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
@@ -436,7 +493,7 @@ def test_lifespan_exposes_tick_health_on_app_state(app_factory) -> None:
         pass
 
     assert isinstance(real_app.state.tick_health, tick.TickHealth)
-    assert isinstance(real_app.state.turns, TurnRegistry)
+    assert isinstance(real_app.state.turn_log, MemoryTurnLog)
     assert isinstance(real_app.state.local_prefect, LocalPrefect)
 
     registry = real_app.state.backend_registry

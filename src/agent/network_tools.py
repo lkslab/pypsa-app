@@ -30,20 +30,20 @@ async def _project_present(
 
 @network_toolset.tool(prepare=_project_present)
 async def plot_network(
-    ctx: RunContext[TurnDeps], network_ids: list[str], request: str | None = None
+    ctx: RunContext[TurnDeps], network_paths: list[str], request: str | None = None
 ) -> dict[str, Any]:
     """Chart one or several of the project's networks with the app's standard figures.
 
-    A nested analyst reads the networks by id and has the app draw the basic
-    set: the model's structure (what converts into what), capacity by
-    carrier, and for a solved network the energy flows and the dispatch over
-    time. The app's map lens in the network's tab shows capacity on a map, so
-    the set leaves that out; a request naming a map gets it. With several
-    ids the analyst compares them, capacity by carrier across the set and
-    the annual cost across the set when all are solved, then draws the first
-    network's own charts; the first id is the reference the deltas are
-    against. Returns the figures, each with its id, caption, headline and
-    gist ready for `edit_report`, headline_numbers, gaps and a
+    A nested analyst reads the networks by record path and has the app draw
+    the basic set: the model's structure (what converts into what), capacity
+    by carrier, and for a solved network the energy flows and the dispatch
+    over time. The app's map lens in the network's tab shows capacity on a
+    map, so the set leaves that out; a request naming a map gets it. With
+    several paths the analyst compares them, capacity by carrier across the
+    set and the annual cost across the set when all are solved, then draws
+    the first network's own charts; the first path is the reference the
+    deltas are against. Returns the figures, each with its id, caption,
+    headline and gist ready for `edit_report`, headline_numbers, gaps and a
     plain_summary. The charts show in the chat as they are drawn; tell the
     user the numbers plainly with their units and file the significant
     ones in Findings in the same turn. Dispatch on the user's own ask for
@@ -54,8 +54,8 @@ async def plot_network(
     answered from the network list.
 
     Args:
-        network_ids: The networks' ids, from the project's network list, the
-            reference first.
+        network_paths: The networks' record paths, from the project's
+            network list, the reference first.
         request: One chart or answer the user asked for instead of the basic
             set, in words (a cost split or the total cost, energy by
             carrier, prices over a week, a sanity check of the result, a
@@ -65,7 +65,7 @@ async def plot_network(
         return {"error": _NO_MODEL}
     outcome = await run_network_analyst(
         ctx.deps,
-        network_ids=network_ids,
+        network_paths=network_paths,
         request=request,
         usage=ctx.usage,
         parent_id=ctx.tool_call_id,

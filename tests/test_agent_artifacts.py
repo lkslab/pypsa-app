@@ -88,7 +88,7 @@ def add_user(
 
 
 def _add_project(db: Session, owner: User) -> Project:
-    project = Project(name="p")
+    project = Project(name="p", workflow_url="https://github.com/lkslab/pypsa-eur")
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
@@ -133,6 +133,44 @@ def test_get_specs_scaffolds_and_creates_session_dir(
     assert r.status_code == 200, r.text
     assert 'schema_version: "1"' in r.json()["content"]
     assert (session_dir(project, session.id) / "specs.yaml").is_file()
+
+
+def test_specs_scaffold_differs_between_profiled_and_unprofiled_projects(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    profiled = _add_project(db, user)
+    unprofiled = _add_project(db, user)
+    unprofiled.workflow_url = "http://gitserver/workflow.git"
+    db.commit()
+    scaffolds = []
+    for project in (profiled, unprofiled):
+        materialize(project)
+        token, _session = mint_turn(db, user, project)
+        scaffolds.append(_get(agent_client, token, "specs.yaml").json()["content"])
+
+    assert scaffolds[0] != scaffolds[1]
+    assert "countries" in scaffolds[1]
+    assert "countries" in scaffolds[0]
+    flag = "REQUIRED before BUNDLE READY"
+    assert flag in scaffolds[0].split("countries", 1)[1].splitlines()[0]
+    assert flag not in scaffolds[1].split("countries", 1)[1].splitlines()[0]
+
+
+def test_specs_scaffold_before_the_clone_takes_the_default_profile(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    project.workflow_url = None
+    db.commit()
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    content = _get(agent_client, token, "specs.yaml").json()["content"]
+
+    flag = "REQUIRED before BUNDLE READY"
+    assert flag in content.split("countries", 1)[1].splitlines()[0]
 
 
 def test_get_missing_bundle_is_422(agent_client: TestClient, db: Session) -> None:
@@ -398,7 +436,7 @@ def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -
     turn = session.messages[0]
 
     stranger = add_user(db)
-    forged_token = mint_scoped_credential(stranger.id, project.id, turn.id)
+    forged_token = mint_scoped_credential(stranger.id, project.id, turn.id, kind="turn")
 
     r = _get(agent_client, forged_token, "specs.yaml")
 

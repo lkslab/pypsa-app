@@ -9,7 +9,7 @@ from platformdirs import user_data_dir
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from pypsa_app.backend.workflow_catalog import get_entry
+from pypsa_app.backend.workflows.profile import get_profile
 from runner.settings import VmSettings
 
 logger = logging.getLogger(__name__)
@@ -95,7 +95,7 @@ class Settings(BaseSettings):
     default_workflow: str = Field(
         default="pypsa-eur",
         description=(
-            "Workflow the agent clones when a project has none: a catalog "
+            "Workflow the agent clones when a project has none: a profiled "
             "model id or an http(s) git URL."
         ),
         json_schema_extra={"category": "Application"},
@@ -103,8 +103,8 @@ class Settings(BaseSettings):
     default_workflow_ref: str | None = Field(
         default=None,
         description=(
-            "Ref used only when default_workflow is a raw URL; a catalog id "
-            "always uses the catalog's pinned ref."
+            "Ref used only when default_workflow is a raw URL; a profiled id "
+            "always uses the profile's pinned ref."
         ),
         json_schema_extra={"category": "Application"},
     )
@@ -113,11 +113,6 @@ class Settings(BaseSettings):
     def data_dir_path(self) -> Path:
         """Computed absolute path to data directory"""
         return Path(self.data_dir).resolve()
-
-    @property
-    def networks_path(self) -> Path:
-        """Computed path to networks directory"""
-        return self.data_dir_path / "networks"
 
     @property
     def projects_path(self) -> Path:
@@ -451,14 +446,6 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"category": "Runs"},
     )
-    workflow_default_config: str = Field(
-        default="config/config.default.yaml",
-        description=(
-            "Workflow-relative path of the stock default config used for "
-            "semantic config diffs."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
 
     @property
     def backends_file_path(self) -> Path:
@@ -622,6 +609,11 @@ class Settings(BaseSettings):
     )
 
     @property
+    def report_run_job_timeout(self) -> int:
+        """The outer bound on one report run, past the driver's own timeout."""
+        return self.report_run_timeout + 30
+
+    @property
     def agent_enabled(self) -> bool:
         """The assistant needs both a service to call and a secret to sign with."""
         return bool(self.agent_service_url and self.agent_service_secret)
@@ -651,6 +643,17 @@ class Settings(BaseSettings):
         description=(
             "Time-to-live in seconds for the plot registry's Redis cache "
             "entries, keyed by record, plot kind and params."
+        ),
+        json_schema_extra={
+            "server_only": True,
+            "category": "Redis",
+            "depends_on": "redis_url",
+        },
+    )
+    chart_cache_ttl: int = Field(
+        default=86400,
+        description=(
+            "Time-to-live in seconds for the chart render Redis cache entries."
         ),
         json_schema_extra={
             "server_only": True,
@@ -688,7 +691,7 @@ class Settings(BaseSettings):
         default="60/minute;600/hour",
         description=(
             "Rate limit for the app's expensive synchronous routes "
-            "(network export, plot render and batch)."
+            "(network export, statistics and chart renders)."
         ),
         json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )
@@ -883,7 +886,7 @@ class Settings(BaseSettings):
         # is_http_git_url (utils.validation) imports settings at module scope,
         # so calling it here would circular-import during construction.
         # Inlined with urllib.parse instead.
-        if get_entry(self.default_workflow) is not None:
+        if get_profile(self.default_workflow) is not None:
             return self
         parsed = urllib.parse.urlparse(self.default_workflow)
         if parsed.scheme in ("http", "https") and parsed.netloc:

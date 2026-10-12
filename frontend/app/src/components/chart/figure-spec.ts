@@ -1,29 +1,48 @@
 /**
- * Binds an assistant-authored figure.json (option plus data kept beside it,
- * never inline) into a concrete ECharts option. The stored option is the
- * agent's words: series names and category values are carrier ids. This is
- * the one place that turns a dataset id into rows, a carrier id into its
- * colour, and an id into the display name the reader sees (legend, axis,
- * tooltip, labels) without renaming anything in the option, so the id keeps
- * driving the colour binding. Plain module, no React or DOM, so the headless
- * gallery renderer imports it as-is.
+ * Binds a stored chart spec into a concrete ECharts option: dataset rows, carrier
+ * colours and display names, with the raw ids kept in the option. No React or DOM,
+ * so the headless gallery renderer imports it.
  */
 import type { ECharts, EChartsOption } from "echarts"
-import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout.ts"
+import { inkOn } from "@/lib/registry/colour"
+import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout"
 
 export interface FigureSpec {
-  version: 1
+  version?: 1
   option: Record<string, unknown>
-  datasets: Record<string, { columns: string[]; rows: unknown[][] }>
+  /** Data kept beside the option, by dataset id. A stored chart inlines its data and carries none. */
+  datasets?: Record<string, { columns: string[]; rows: unknown[][] }>
   /** The chart slot height in px the figure asks the card for. */
   height?: number
   /** GeoJSON FeatureCollections the option's geo component and map series name. */
   maps?: Record<string, unknown>
+  /** Which frame columns sit on x and the series split: names the dimension of category axis labels. */
+  encoding?: { x?: string | null; series?: string | null; time?: boolean } | null
+}
+
+/** The theme's chrome and ramps, one block of `chart-tokens.json`. */
+export interface ChartTheme {
+  categorical: string[]
+  sequential: string[]
+  diverging: string[]
+  ink: string
+  muted: string
+  grid: string
+  axis: string
+  /** A map's land fill and its hairline border; the sea is the page ground. */
+  land: string
+  landBorder: string
+  /** The card ground a treemap's level bands and gaps take, so they sit on the page instead of glaring white. */
+  surface: string
 }
 
 export interface FigureStyle {
-  colorFor: (name: string) => string | undefined
-  nameFor: (name: string) => string
+  /** A colour for a raw id, `dimension` being the colorKey's (absent for a bare name). */
+  colorFor: (name: string, dimension?: string) => string | undefined
+  /** The display name for a raw id; the id itself when nothing names it better. */
+  nameFor: (name: string, dimension?: string) => string
+  /** Chrome colours and ramps. Absent: the option keeps ECharts' own. */
+  theme?: ChartTheme
 }
 
 export interface FigureLayout {
@@ -49,11 +68,19 @@ interface DatasetEntry {
   [key: string]: unknown
 }
 
+interface ColorKey {
+  dimension: string
+  value: string
+}
+
 interface StyledItem {
   name?: string
+  colorKey?: ColorKey
   itemStyle?: { color?: unknown; [key: string]: unknown }
   /** A treemap sector's carriers. */
   children?: unknown
+  label?: { color?: unknown; [key: string]: unknown }
+  upperLabel?: { color?: unknown; [key: string]: unknown }
   [key: string]: unknown
 }
 
@@ -69,6 +96,7 @@ interface SeriesEntry extends StyledItem {
   links?: unknown
   map?: string
   datasetId?: unknown
+  colorKey?: ColorKey
   encode?: unknown
   xAxisIndex?: unknown
   yAxisIndex?: unknown
@@ -77,6 +105,7 @@ interface SeriesEntry extends StyledItem {
 /** A graph edge; the conversion graph names the bus carrier each one touches. */
 interface GraphLink {
   carrier?: unknown
+  colorKey?: ColorKey
   lineStyle?: { color?: unknown; [key: string]: unknown }
   [key: string]: unknown
 }
@@ -104,18 +133,98 @@ function hasOwnColor(series: SeriesEntry): boolean {
 }
 
 /**
+ * Colours every series in `seriesValue` (a single entry or an array, as
+ * ECharts' own `option.series` accepts) whose `name` resolves through
+ * `colorFor` and carries no colour of its own. Mutates each series entry in
+ * place. Shared by `bindFigure` below and
+ * `bindPlotOption` (`@/features/reports/bind-option`), so an assistant
+ * figure and a report chart colour their series by exactly the same rule.
+ */
+export function colorSeriesByName(
+  seriesValue: unknown,
+  colorFor: (name: string) => string | undefined,
+): void {
+  for (const series of asList<SeriesEntry>(seriesValue)) {
+    if (!series.name || hasOwnColor(series)) continue
+    const color = colorFor(series.name as string)
+    if (!color) continue
+    series.itemStyle = { ...series.itemStyle, color }
+  }
+}
+
+/**
  * Colours each named data item (pie slices, sankey nodes, per-carrier bars,
  * treemap leaves) that has none of its own. A treemap sector's `children`
  * are visited even when the sector header carries a colour of its own.
  */
-function colourItems(items: unknown, colorFor: FigureStyle["colorFor"]) {
+const LABEL_DARK = "#0b0b0b"
+const LABEL_LIGHT = "#ffffff"
+
+function colourItems(items: unknown, colorFor: FigureStyle["colorFor"], inkOnFill = false) {
   for (const item of asList<StyledItem>(items)) {
     if (!item || typeof item !== "object") continue
-    if (item.children !== undefined) colourItems(item.children, colorFor)
+    if (item.children !== undefined) colourItems(item.children, colorFor, inkOnFill)
     if (!item.name || item.itemStyle?.color !== undefined) continue
-    const color = colorFor(item.name)
-    if (color) item.itemStyle = { ...item.itemStyle, color }
+    const color = item.colorKey ? colorFor(item.colorKey.value, item.colorKey.dimension) : colorFor(item.name)
+    if (!color) continue
+    item.itemStyle = { ...item.itemStyle, color }
+    // Leaf labels sit on their fill and take the ink that reads on it; a group header
+    // is drawn on the page ground, so it keeps the theme ink (`applyTheme`).
+    const ink = inkOnFill && item.children === undefined ? inkOn(color, LABEL_DARK, LABEL_LIGHT) : null
+    if (ink && item.label?.color === undefined) item.label = { ...item.label, color: ink }
   }
+}
+
+/** A readable tick for any magnitude: exponent form where decimals would print noise or run long. */
+export function formatTick(value: number): string {
+  if (value === 0) return "0"
+  const abs = Math.abs(value)
+  if (abs < 1e-4 || abs >= 1e6) return value.toExponential(1).replace(/\.0e/, "e").replace("e+", "e")
+  return value.toLocaleString("en-US", { maximumFractionDigits: 4 })
+}
+
+/** Whether any data item (or a treemap child of one) names its own colorKey. */
+function itemsCarryColorKey(items: unknown): boolean {
+  return asList<StyledItem>(items).some(
+    (item) => !!item && typeof item === "object" && (item.colorKey !== undefined || itemsCarryColorKey(item.children)),
+  )
+}
+
+/**
+ * Which dimension each raw name belongs to: what the style's `nameFor` needs
+ * to tell a carrier from a network. Read off every colorKey, then off the
+ * category axes' members (the encoding names what x and the series carry).
+ */
+function collectDimensions(option: Record<string, unknown>, encoding: FigureSpec["encoding"]): Map<string, string> {
+  const dims = new Map<string, string>()
+  const note = (name: unknown, dimension: string | null | undefined) => {
+    if (typeof name === "string" && dimension && !dims.has(name)) dims.set(name, dimension)
+  }
+  const visit = (items: unknown) => {
+    for (const item of asList<StyledItem>(items)) {
+      if (!item || typeof item !== "object") continue
+      if (item.colorKey) note(item.name, item.colorKey.dimension)
+      visit(item.children)
+    }
+  }
+  const series = asList<SeriesEntry>(option.series)
+  for (const entry of series) {
+    if (entry.colorKey) note(entry.name, entry.colorKey.dimension)
+    visit(entry.data)
+  }
+  const heatmap = series.some((entry) => entry.type === "heatmap")
+  const members = (axis: AxisEntry, dimension: string | null | undefined) => {
+    if (axis.type !== "category" || !Array.isArray(axis.data)) return
+    for (const entry of axis.data as unknown[]) {
+      note(entry && typeof entry === "object" ? (entry as { value?: unknown }).value : entry, dimension)
+    }
+  }
+  // Heatmaps carry time on x and the series on y; every other chart's category
+  // axis holds x's members, on whichever axis (horizontal bars use y).
+  const categories = encoding?.time ? undefined : encoding?.x
+  for (const axis of asList<AxisEntry>(option.xAxis)) members(axis, heatmap ? undefined : categories)
+  for (const axis of asList<AxisEntry>(option.yAxis)) members(axis, heatmap ? encoding?.series : categories)
+  return dims
 }
 
 /**
@@ -127,7 +236,7 @@ function colourItems(items: unknown, colorFor: FigureStyle["colorFor"]) {
 function materialisePie(series: SeriesEntry, spec: FigureSpec) {
   const datasetId = series.datasetId
   if (series.data !== undefined || typeof datasetId !== "string") return
-  const bound = spec.datasets[datasetId]
+  const bound = spec.datasets?.[datasetId]
   if (!bound) return
   const encode = (series.encode ?? {}) as { itemName?: unknown; value?: unknown }
   const column = (key: unknown, fallback: number) => {
@@ -145,12 +254,7 @@ function materialisePie(series: SeriesEntry, spec: FigureSpec) {
 }
 
 /** A short stable name for a map's content, so identical maps share one ECharts registration. */
-/**
- * ECharts wraps a label only at spaces, so a hyphenated word wider than the
- * label's width breaks mid-word ("Combined-C / ycle Gas"). Put a line break
- * after each hyphen of a word that would not fit; short names stay whole.
- * The width estimate is the usual sans-serif average of 0.55 em per glyph.
- */
+/** Breaks a hyphenated word that would not fit `width` after its hyphens, since ECharts wraps only at spaces. */
 export function breakAtHyphens(name: string, width: number | undefined, fontSize: number): string {
   if (width === undefined || !name.includes("-")) return name
   const fits = (text: string) => text.length * fontSize * 0.55 <= width
@@ -201,12 +305,7 @@ interface TooltipParams {
   data?: unknown
 }
 
-/**
- * The numbers of one point: the encoded value dimensions of a dataset row, or
- * the value itself. Under an axis-triggered tooltip the header already carries
- * the axis value, so a point on a numeric x axis (a year, a share of hours)
- * shows its y alone.
- */
+/** The numbers of one point; under an axis trigger the header already carries a numeric x. */
 function pointValues(p: TooltipParams, axisTriggered = false): unknown[] {
   const value = p.value
   if (!Array.isArray(value)) return [value]
@@ -265,15 +364,7 @@ function itemDetail(p: TooltipParams): string {
   return data && typeof data === "object" && typeof data.detail === "string" ? data.detail : ""
 }
 
-/**
- * Renders a tooltip the way ECharts' default does (a header, one marker
- * line per series), but with display names for every id and the value
- * axis unit beside the number, so ids never reach the reader. Under an axis
- * trigger a line names its series alone: the item name is the axis value the
- * header already shows (a timestamp, a category). A template the figure
- * carried ("{b}: {c} TWh ({d}%)") is honoured with the same substitutions,
- * since it names the unit the client cannot know.
- */
+/** A tooltip with display names and the value axis unit beside each number; a figure-carried template keeps its own unit. */
 function tooltipFormatter(
   template: string | undefined,
   unitFor: (p: TooltipParams) => string,
@@ -317,48 +408,91 @@ function tooltipFormatter(
   }
 }
 
-/**
- * Colours every series in `seriesValue` (a single entry or an array, as
- * ECharts' own `option.series` accepts) whose `name` resolves through
- * `colorFor` and carries no colour of its own. Mutates each series entry in
- * place. Shared by `bindFigure` below and
- * `bindPlotOption` (`@/features/reports/bind-option`), so an assistant
- * figure and a report chart colour their series by exactly the same rule.
- */
-export function colorSeriesByName(
-  seriesValue: unknown,
-  colorFor: (name: string) => string | undefined,
-): void {
-  for (const series of asList<SeriesEntry>(seriesValue)) {
-    if (!series.name) continue
-    const hasOwnColor =
-      series.color !== undefined ||
-      series.itemStyle?.color !== undefined ||
-      series.lineStyle?.color !== undefined ||
-      series.areaStyle?.color !== undefined
-    if (hasOwnColor) continue
-    const color = colorFor(series.name)
-    if (!color) continue
-    series.itemStyle = { ...series.itemStyle, color }
+type Styled = Record<string, unknown>
+
+/** Fills `key` of `box` with `color` unless the option already coloured it. */
+function tint(box: Styled, key: string, color: string) {
+  const current = (box[key] ?? {}) as Styled
+  if (current.color === undefined) box[key] = { ...current, color }
+}
+
+/** A treemap's level bands and the gaps between cells (the border colour) take the card ground, the header text the theme ink. */
+function themeTreemap(entry: Styled, theme: ChartTheme) {
+  tint(entry, "upperLabel", theme.ink)
+  const ground = (box: Styled) => {
+    const style = (box.itemStyle ?? {}) as Styled
+    if (style.color === undefined) style.color = theme.surface
+    if (style.borderColor === undefined) style.borderColor = theme.surface
+    box.itemStyle = style
   }
+  ground(entry)
+  for (const level of asList<Styled>(entry.levels)) ground(level)
 }
 
 /**
- * Deep-copies the option, fills every `dataset[i]` that has an `id` and no
- * `source` from `datasets[id]`, colours every series (and named data item)
- * that carries no colour of its own, installs display-name formatters (the
- * legend, category axes, and the labels of pies, sankeys and treemaps),
- * renames the maps to content hashes for a shared ECharts registration and
- * lays the bottom legend out for `layout.width` (the chat column's when
- * unknown), growing the height by the rows it needs.
+ * The theme's chrome: ink for text and legends, muted axis labels and names,
+ * hairline grid and axis lines, and the ramp a heatmap's visualMap colours by
+ * (`colorKey.value` names which: sequential, or diverging once data crosses zero).
  */
+function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
+  tint(option, "textStyle", theme.ink)
+  for (const axis of [...asList<Styled>(option.xAxis), ...asList<Styled>(option.yAxis)]) {
+    tint(axis, "axisLabel", theme.muted)
+    tint(axis, "nameTextStyle", theme.muted)
+    const line = (axis.axisLine ?? {}) as Styled
+    tint(line, "lineStyle", theme.axis)
+    axis.axisLine = line
+    const split = (axis.splitLine ?? {}) as Styled
+    tint(split, "lineStyle", theme.grid)
+    axis.splitLine = split
+  }
+  for (const legend of asList<Styled>(option.legend)) tint(legend, "textStyle", theme.ink)
+  // Land is a step off the ground, not ECharts' mid-grey, and the border a hairline.
+  for (const geo of asList<Styled>(option.geo)) {
+    const item = (geo.itemStyle ?? {}) as Styled
+    if (item.areaColor === undefined) item.areaColor = theme.land
+    if (item.borderColor === undefined) item.borderColor = theme.landBorder
+    if (item.borderWidth === undefined) item.borderWidth = 0.5
+    geo.itemStyle = item
+  }
+  // A sankey names its nodes beside the bars, on the page ground.
+  for (const entry of asList<Styled>(option.series)) {
+    if (entry.type === "sankey") tint(entry, "label", theme.ink)
+    if (entry.type === "treemap") themeTreemap(entry, theme)
+  }
+  for (const map of asList<Styled & { colorKey?: ColorKey }>(option.visualMap)) {
+    const ramp = map.colorKey?.value === "diverging" ? theme.diverging : theme.sequential
+    const inRange = (map.inRange ?? {}) as Styled
+    if (inRange.color === undefined) map.inRange = { ...inRange, color: ramp }
+    // The colourbar reads the controller's range, which falls back to inRange: pin it to the same ramp as the cells.
+    const controller = (map.controller ?? {}) as Styled
+    const controllerRange = (controller.inRange ?? {}) as Styled
+    if (controllerRange.color === undefined) {
+      map.controller = { ...controller, inRange: { ...controllerRange, color: (map.inRange as Styled).color } }
+    }
+    tint(map, "textStyle", theme.muted)
+  }
+}
+
+/** A visualMap's end labels: thousands separators, then the unit the spec names. */
+function formatVisualMaps(option: Record<string, unknown>) {
+  for (const map of asList<Styled & { unit?: unknown }>(option.visualMap)) {
+    const unit = typeof map.unit === "string" && map.unit !== "" ? ` ${map.unit}` : ""
+    delete map.unit
+    if (map.formatter === undefined) map.formatter = (value: number) => `${formatNumber(value)}${unit}`
+  }
+}
+
+/** Binds `spec` for `style` and `layout.width`, returning the option, maps and the grown height. */
 export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureLayout = {}): BoundFigure {
   const option = structuredClone(spec.option)
-  const { colorFor, nameFor } = style
+  const { colorFor } = style
+  const dims = collectDimensions(option, spec.encoding)
+  const nameFor = (name: string) => style.nameFor(name, dims.get(name))
 
   for (const dataset of asList<DatasetEntry>(option.dataset)) {
     if (!dataset.id || dataset.source !== undefined) continue
-    const bound = spec.datasets[dataset.id]
+    const bound = spec.datasets?.[dataset.id]
     if (!bound) throw new Error(`figure references unknown dataset "${dataset.id}"`)
     // Intentionally aliases `bound`'s rows/columns arrays rather than deep-
     // cloning them: `option` itself is a fresh structuredClone above, so
@@ -368,8 +502,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     dataset.source = [bound.columns, ...bound.rows]
   }
 
-  // Maps: ECharts keeps registrations for the page's lifetime with no way to
-  // drop one, so the name is the content's hash and identical maps share it.
+  // ECharts cannot drop a map registration, so identical maps share a content hash.
   const maps: Record<string, unknown> = {}
   const renamed = new Map<string, string>()
   for (const [name, geojson] of Object.entries(spec.maps ?? {})) {
@@ -385,11 +518,15 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   for (const entry of series) {
     if (entry.type === "map" && entry.map && renamed.has(entry.map)) entry.map = renamed.get(entry.map)
     if (entry.type === "pie") materialisePie(entry, spec)
-    const perItem = entry.type === "pie" || entry.type === "sankey" || entry.colorBy === "data"
+    const perItem =
+      entry.type === "pie" ||
+      entry.type === "sankey" ||
+      entry.colorBy === "data" ||
+      itemsCarryColorKey(entry.data)
     if (perItem) {
-      colourItems(entry.data, colorFor)
+      colourItems(entry.data, colorFor, entry.type === "treemap")
     } else if (entry.name && !hasOwnColor(entry)) {
-      const color = colorFor(entry.name)
+      const color = entry.colorKey ? colorFor(entry.colorKey.value, entry.colorKey.dimension) : colorFor(entry.name)
       if (color) {
         entry.itemStyle = { ...entry.itemStyle, color }
         if (entry.type === "line") {
@@ -398,20 +535,24 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
         }
       }
     }
-    if (entry.type === "graph") {
-      // Conversion graph: nodes are filled by sector server-side; every
-      // edge names the bus carrier it touches and takes that carrier's colour.
-      for (const link of asList<GraphLink>(entry.links)) {
-        if (typeof link.carrier !== "string" || link.lineStyle?.color !== undefined) continue
-        const color = colorFor(link.carrier)
-        if (color) link.lineStyle = { ...link.lineStyle, color }
-      }
+    // Edges of a graph or sankey name the carrier they carry: a colorKey, or the older `carrier`.
+    for (const link of asList<GraphLink>(entry.links)) {
+      if (link.lineStyle?.color !== undefined) continue
+      const color = link.colorKey
+        ? colorFor(link.colorKey.value, link.colorKey.dimension)
+        : typeof link.carrier === "string"
+          ? colorFor(link.carrier)
+          : undefined
+      if (color) link.lineStyle = { ...link.lineStyle, color }
     }
-    const named = entry.type === "pie" || entry.type === "sankey" || entry.type === "treemap"
-    if (named && entry.label?.formatter === undefined) {
+    const named =
+      entry.type === "pie" || entry.type === "sankey" || entry.type === "treemap" || entry.type === "graph"
+    // A bare `{b}` template is the raw id: bind it to the display name like an unset formatter.
+    const rawTemplate = (formatter: unknown) => formatter === undefined || formatter === "{b}"
+    if (named && rawTemplate(entry.label?.formatter)) {
       entry.label = { ...entry.label, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
     }
-    if (entry.type === "treemap" && entry.upperLabel?.formatter === undefined) {
+    if (entry.type === "treemap" && rawTemplate(entry.upperLabel?.formatter)) {
       entry.upperLabel = { ...entry.upperLabel, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
     }
   }
@@ -432,6 +573,9 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     return ids?.length ? ids.map(nameFor).join(", ") : ""
   }
   for (const axis of axes) {
+    if ((axis.type === "value" || axis.type === "log") && axis.axisLabel?.formatter === undefined) {
+      axis.axisLabel = { ...axis.axisLabel, formatter: (value: number) => formatTick(value) }
+    }
     if (axis.type === "category" && axis.axisLabel?.formatter === undefined) {
       const label = axis.axisLabel as { width?: unknown; fontSize?: unknown } | undefined
       const width = typeof label?.width === "number" ? label.width : undefined
@@ -451,11 +595,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     }
   }
 
-  // The unit of a point is the name of the value axis its series reads: its
-  // y axis, or its x axis when the y is categorical (horizontal bars). A
-  // point that names no series falls back to the first named value axis, y
-  // axes first so a named numeric x axis (a share of hours) is never taken
-  // for the unit.
+  // Unit is the name of the value axis the series reads, y axes first so a named numeric x axis never wins.
   const xAxes = asList<AxisEntry>(option.xAxis)
   const yAxes = asList<AxisEntry>(option.yAxis)
   const isValue = (a: AxisEntry | undefined) => a !== undefined && (a.type === "value" || a.type === "log")
@@ -487,6 +627,9 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     const template = typeof tooltip.formatter === "string" ? tooltip.formatter : undefined
     tooltip.formatter = tooltipFormatter(template, unitFor, nameFor, noteFor)
   }
+
+  formatVisualMaps(option)
+  if (style.theme) applyTheme(option, style.theme)
 
   // Light house defaults for a model-authored option that set none.
   if (option.grid === undefined && (option.xAxis !== undefined || option.yAxis !== undefined)) {
