@@ -103,7 +103,6 @@ export const ChatMessage = memo(function ChatMessage({
         </div>
         {(view.parts as ExtendedPart[]).map((part, i) => {
           if (part.type === "tool-call" || part.type === "tool-approval") return null
-          if (part.type === "compaction") return null
           if (part.type === "reasoning")
             return (
               <Reasoning key={i} content={part.content} streaming={view.status === "streaming"} />

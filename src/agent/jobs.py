@@ -88,22 +88,36 @@ async def _compact(
     """Queue the `compaction` event when the turn ended over `COMPACT_AT_TOKENS`.
 
     Summarises only the history the turn received, so the turn itself stays the
-    raw tail. A timeout within `budget` seconds pushes nothing and the next turn retries.
+    raw tail. A timeout within `budget` seconds pushes nothing and the next turn
+    retries.
     """
     if run.messages is None or all(
         isinstance(entry, SummaryEntry) for entry in request.history
     ):
         return
-    history = to_history(request.history)
-    new = ModelMessagesTypeAdapter.validate_python(run.messages)
-    if context_tokens(history + new) < COMPACT_AT_TOKENS:
+    try:
+        history = to_history(request.history)
+        new = ModelMessagesTypeAdapter.validate_python(run.messages)
+        over = context_tokens(history + new) >= COMPACT_AT_TOKENS
+    except Exception:
+        logger.warning(
+            "Compaction skipped, history unreadable",
+            exc_info=True,
+            extra={"session_id": request.session_id},
+        )
+        return
+    if not over:
         return
     try:
         text = await asyncio.wait_for(
             summarize(request.roles, history, session_id=request.session_id), budget
         )
     except TimeoutError:
-        logger.warning("Compaction timed out", extra={"session_id": request.session_id})
+        logger.warning(
+            "Compaction timed out",
+            exc_info=True,
+            extra={"session_id": request.session_id},
+        )
         return
     if text is not None:
         pusher.put("compaction", {"summary": text})
@@ -176,7 +190,9 @@ async def run_turn_job(
                 )
                 run.outcome = "error"
                 pusher.put("error", {"kind": "provider", "message": "Turn failed"})
-        if run.outcome == "complete":
+        if run.outcome == "complete" and not (
+            pusher.gone.is_set() or pusher.cancelled.is_set()
+        ):
             budget = min(
                 COMPACTION_TIMEOUT,
                 pusher.deadline - loop.time() - COMPACTION_MARGIN,
