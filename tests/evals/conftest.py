@@ -13,7 +13,7 @@ directory, and the ini ``addopts`` deselects that marker so a plain
 every marked item at collection time (before any fixture runs a migration or
 opens a socket), so `-m eval` alone still reports real skips instead of
 racing a turn against an unconfigured provider. One test in
-`test_figure_prompts.py` is deliberately exempted from the `eval` mark (by
+`test_chart_prompts.py` is deliberately exempted from the `eval` mark (by
 name, below) so it keeps running in the default suite: it is the structural
 proof that the other cases stay out.
 """
@@ -86,8 +86,8 @@ def app(app_factory) -> "FastAPI":
     back-channel; local mode never needs the agent-service URL, but the
     token signing key is unconditional, the same as every other in-process
     agent test that actually runs a turn. The projects router is mounted
-    too, with the charts router, so a case can fetch a created chart back to
-    check what it rendered.
+    too, with the charts router, so a case can re-render a created chart's
+    definition to check what it draws.
     """
     return app_factory(
         (agent_router, AGENT_PREFIX),

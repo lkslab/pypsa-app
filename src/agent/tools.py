@@ -249,7 +249,10 @@ async def statistics_impl(
     query: StatisticsParams,
 ) -> dict[str, Any]:
     """Post a statistics query through the back channel, rows capped."""
-    body = {"networks": networks, **query.model_dump(exclude_unset=True, mode="json")}
+    body = {
+        "networks": networks,
+        "query": query.model_dump(exclude_unset=True, mode="json"),
+    }
     result = await back_channel(deps, "POST", "/agent/statistics", json=body)
     if "error" in result:
         return result

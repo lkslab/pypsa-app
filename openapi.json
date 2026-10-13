@@ -2436,11 +2436,10 @@
     "type": "object"
    },
    "ChartPart": {
-    "description": "A stored chart a turn created, drawn live from its recipe in chat.",
+    "description": "A chart a turn created: its definition, drawn live in chat.",
     "properties": {
-     "chart_id": {
-      "title": "Chart Id",
-      "type": "string"
+     "definition": {
+      "$ref": "#/components/schemas/ChartDefinition"
      },
      "directive": {
       "title": "Directive",
@@ -2463,8 +2462,8 @@
     },
     "required": [
      "type",
-     "chart_id",
      "project_id",
+     "definition",
      "title",
      "directive"
     ],

@@ -54,7 +54,7 @@ ALWAYS_ON_TOOLS = {
     "list_networks",
     "list_topics",
     "get_policy_coverage",
-    "list_recipes",
+    "list_chart_sources",
     "create_chart",
 }
 
@@ -577,7 +577,7 @@ async def test_results_tools_wait_for_post_oracle_under_the_study(
 
     shown = stage == "post-oracle"
     assert ("close_study" in names) is shown
-    assert {"list_recipes", "create_chart"} <= names
+    assert {"list_chart_sources", "create_chart"} <= names
 
 
 @pytest.mark.parametrize("stage", STAGES)

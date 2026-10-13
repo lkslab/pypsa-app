@@ -10,6 +10,7 @@ from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunSta
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
+from pypsa_app.backend.services.charts.definition import ChartDefinition
 from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
 from pypsa_app.backend.utils.refs import report_ref, run_ref
 
@@ -73,11 +74,11 @@ class ChangeCardPart(BaseModel):
 
 
 class ChartPart(BaseModel):
-    """A stored chart a turn created, drawn live from its recipe in chat."""
+    """A chart a turn created: its definition, drawn live in chat."""
 
     type: Literal["chart"]
-    chart_id: str
     project_id: UUID
+    definition: ChartDefinition
     title: str
     directive: str
 

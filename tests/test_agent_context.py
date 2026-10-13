@@ -195,7 +195,7 @@ def test_packaged_tree_study_is_a_skill_with_its_own_toolsets() -> None:
     assert "due figure" not in study.body
     assert "edit_report" in TREE.system
     assert "### <headline>" in TREE.system
-    assert '::chart{id="..."}' in TREE.system
+    assert "::chart{...}" in TREE.system
     assert "::chart" in study.body
 
 
@@ -248,7 +248,6 @@ def test_tree_has_no_dead_surface() -> None:
         "gap_assessment",
         "schema_version",
         "usable",
-        "get_recipe",
         "ensure_baseline",
         "resolution_variant",
         "energy_brockhaus",

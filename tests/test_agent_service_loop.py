@@ -1077,13 +1077,20 @@ async def test_create_chart_emits_chart_event(tmp_path: Path) -> None:
     project_id = "dead0000-0000-0000-0000-000000000000"
     project_dir = tmp_path / "projects" / project_id
     project_dir.mkdir(parents=True)
-    chart_id = "deadbeef-0000-0000-0000-000000000000"
-    directive = f'::chart{{id="{chart_id.replace("-", "")}"}}'
-    route = respx.post("http://app:8000/api/v1/agent/charts").mock(
+    definition = {
+        "source": "statistics",
+        "form": "bar",
+        "query": {"metric": "optimal_capacity"},
+        "networks": ["n1"],
+    }
+    directive = '::chart{source="statistics" networks="n1"}'
+    route = respx.post("http://app:8000/api/v1/charts/render").mock(
         return_value=httpx.Response(
-            201,
+            200,
             json={
-                "chart_id": chart_id,
+                "definition": definition,
+                "spec": {},
+                "networks": [],
                 "directive": directive,
                 "title": "Capacity mix",
                 "lint": None,
@@ -1093,9 +1100,7 @@ async def test_create_chart_emits_chart_event(tmp_path: Path) -> None:
 
     async def stream_model(messages, info: AgentInfo):
         if len(messages) == 1:
-            args = json.dumps(
-                {"recipe": "statistics", "networks": ["n1"], "params": {}}
-            )
+            args = json.dumps({"source": "statistics", "networks": ["n1"]})
             yield {0: DeltaToolCall(name="create_chart", json_args=args)}
         else:
             yield "Here is the chart."
@@ -1123,7 +1128,8 @@ async def test_create_chart_emits_chart_event(tmp_path: Path) -> None:
 
     created = next(d for n, d in events if n == "chart")
     assert route.called
-    assert created["chart_id"] == chart_id
+    assert created["definition"] == definition
+    assert "spec" not in created
     assert created["project_id"] == project_id
     assert created["title"] == "Capacity mix"
     assert created["directive"] == directive
