@@ -6,7 +6,11 @@ import, so the backend can validate a session's skills without loading the tree.
 
 from __future__ import annotations
 
+from typing import Literal, get_args
+
 # The model-facing skill loader's tool name. A skill cannot be named this.
 LOAD_TOOL_NAME = "load_skill"
-STUDY_SKILL = "study"
-SKILL_NAMES: frozenset[str] = frozenset({STUDY_SKILL})
+# One literal per skill: OpenAPI carries it as the enum.
+SkillName = Literal["study"]
+STUDY_SKILL: SkillName = "study"
+SKILL_NAMES: frozenset[str] = frozenset(get_args(SkillName))

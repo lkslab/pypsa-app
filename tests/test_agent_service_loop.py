@@ -13,7 +13,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from agent.context import TREE
-from agent.loop import turn_events
+from agent.loop import _turn_deps, turn_events
 from agent.tools import agent
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import (
@@ -63,6 +63,7 @@ def _request(
     instructions: str | None = None,
     skills: list[str] | None = None,
     monitors: MonitorContext | None = None,
+    invoked_skills: list[str] | None = None,
 ) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
@@ -72,6 +73,7 @@ def _request(
         history=history or [],
         instructions=instructions,
         skills=skills or [],
+        invoked_skills=invoked_skills or [],
         monitors=monitors,
         roles={
             "chat": ModelConfig(
@@ -437,6 +439,21 @@ async def test_unknown_skill_is_dropped_with_a_warning(
     record = next(r for r in caplog.records if r.levelno == logging.WARNING)
     assert record.session_id == "s1"
     assert record.skill == "gone"
+
+
+def test_turn_request_rejects_invoked_skills_outside_skills() -> None:
+    with pytest.raises(ValueError, match="invoked_skills"):
+        _request(skills=[], invoked_skills=["study"])
+    assert _request(skills=["study"], invoked_skills=["study"]).invoked_skills == [
+        "study"
+    ]
+
+
+def test_loop_drops_an_invoked_skill_the_tree_does_not_carry() -> None:
+    request = _request(skills=["study", "gone"], invoked_skills=["study", "gone"])
+    deps = _turn_deps(request, httpx.AsyncClient(), None)
+    assert deps.skills == {"study"}
+    assert deps.invoked_skills == frozenset({"study"})
 
 
 STUDY_TOOLS = {"write_artifact", "submit_bundle", "check_artifacts"}

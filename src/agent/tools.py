@@ -191,9 +191,13 @@ def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
     Registered first, so the prefix stays byte-stable: every skill is listed
     on every request, loaded or not.
     """
-    del ctx
+    invoked = ctx.deps.invoked_skills
     lines = [TREE.render("skill-catalog")]
-    lines += [f"- {skill.name}: {skill.description}" for skill in TREE.skills]
+    lines += [
+        f"- {skill.name}{' [invoked by the user]' if skill.name in invoked else ''}: "
+        f"{skill.description}"
+        for skill in TREE.skills
+    ]
     return f"{TREE.prompt(TREE.default)}\n" + "\n".join(lines)
 
 

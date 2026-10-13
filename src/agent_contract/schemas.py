@@ -127,6 +127,8 @@ class TurnRequest(BaseModel):
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
     skills: list[str] = Field(default_factory=list)
+    # Skills the user invoked this turn; a subset of `skills`.
+    invoked_skills: list[str] = Field(default_factory=list)
     monitors: MonitorContext | None = None
     # A role left out falls back to `chat`, which is required.
     roles: dict[str, ModelConfig]
@@ -140,6 +142,14 @@ class TurnRequest(BaseModel):
     # The api's `agent_turn_timeout`, which the agent's job enforces.
     timeout: float = 300.0
     title: TitlePlan | None = None
+
+    @model_validator(mode="after")
+    def _check_invoked_skills(self) -> Self:
+        extra = set(self.invoked_skills) - set(self.skills)
+        if extra:
+            msg = f"invoked_skills not in skills: {sorted(extra)}"
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _check_roles(self) -> Self:
