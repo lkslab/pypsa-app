@@ -1,4 +1,4 @@
-"""`delegate` runs a subagent in-process under the turn, seen through `turn_events`."""
+"""`run_subagent` runs a subagent in-process, seen through `turn_events`."""
 
 import asyncio
 import json
@@ -23,17 +23,12 @@ from agent.subagents import (
     DelegationFailure,
     SubagentDeps,
     define,
-    delegate,
-    render_prompt,
+    run_subagent,
 )
 from agent.tools import agent
 from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
-
-
-class HelperInput(BaseModel):
-    task: str
 
 
 class HelperOutput(BaseModel):
@@ -61,7 +56,7 @@ class _Probe:
 PROBE = _Probe()
 
 
-async def look(ctx: RunContext[SubagentDeps[HelperInput]], where: str) -> str:
+async def look(ctx: RunContext[SubagentDeps], where: str) -> str:
     PROBE.inside += 1
     PROBE.entered += 1
     PROBE.peak = max(PROBE.peak, PROBE.inside)
@@ -80,7 +75,6 @@ async def look(ctx: RunContext[SubagentDeps[HelperInput]], where: str) -> str:
 HELPER = define(
     load_tree(FIXTURES / "valid"),
     "helper",
-    input_type=HelperInput,
     output_type=HelperOutput,
     toolsets=[FunctionToolset([look])],
 )
@@ -89,13 +83,13 @@ HELPER = define(
 async def call_helper(
     ctx: RunContext[TurnDeps], task: str
 ) -> HelperOutput | DelegationFailure:
-    result = await delegate(HELPER, HelperInput(task=task), ctx)
+    result = await run_subagent(HELPER, task, ctx)
     return result.output if isinstance(result, Delegated) else result
 
 
 async def call_helpers(ctx: RunContext[TurnDeps], n: int) -> list[str]:
     results = await asyncio.gather(
-        *(delegate(HELPER, HelperInput(task=str(i)), ctx) for i in range(n))
+        *(run_subagent(HELPER, str(i), ctx) for i in range(n))
     )
     return [
         r.status if isinstance(r, DelegationFailure) else r.output.answer
@@ -104,7 +98,7 @@ async def call_helpers(ctx: RunContext[TurnDeps], n: int) -> list[str]:
 
 
 async def call_helper_forever(ctx: RunContext[TurnDeps]) -> str:
-    result = await delegate(HELPER, HelperInput(task="forever"), ctx)
+    result = await run_subagent(HELPER, "forever", ctx)
     return str(result)
 
 
@@ -259,10 +253,10 @@ async def test_one_start_and_one_end_with_matching_ids() -> None:
     assert start["id"] == end["id"]
     assert start["agent"] == "helper"
     assert start["parent_id"] == call["id"]
-    assert start["input"] == {"task": "dig"}
+    assert start["input"] == {"brief": "dig"}
     assert end["agent"] == "helper"
     assert end["parent_id"] == call["id"]
-    assert end["input"] == {"task": "dig"}
+    assert end["input"] == {"brief": "dig"}
     assert end["started_at"]
     order = [n for n, _ in events]
     assert order.index("delegation-start") < order.index("delegation-end")
@@ -392,15 +386,6 @@ async def test_history_holds_the_delegating_call_and_not_the_childs_transcript()
     assert "look" not in tool_names
     assert "final_result" not in tool_names
     assert "found" in json.dumps(history["messages"])
-
-
-def test_render_prompt_lists_only_the_fields_the_caller_set() -> None:
-    class Wide(BaseModel):
-        a: str
-        b: int = 3
-
-    assert render_prompt(Wide(a="x")) == "a: x"
-    assert render_prompt(Wide(a="x", b=4)) == "a: x\nb: 4"
 
 
 @respx.mock

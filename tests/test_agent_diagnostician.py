@@ -1,4 +1,4 @@
-"""The diagnostician subagent and its `diagnose_run` wrapper, via `turn_events`."""
+"""The diagnostician subagent behind the generic `delegate` tool, via `turn_events`."""
 
 import json
 from collections.abc import AsyncIterator
@@ -23,7 +23,7 @@ from agent_contract.schemas import (
     TurnRequest,
 )
 from runner.percall.executor import ExecResult
-from tests.helpers.agent import tool_names
+from tests.helpers.agent import tool_description, tool_names
 
 RUN_ID = "run-1"
 RUN_URL = f"http://app:8000/api/v1/agent/runs/{RUN_ID}"
@@ -67,6 +67,12 @@ class RecordingExecutor:
         (cwd / path).write_text(content, encoding="utf-8")
 
 
+def final_tool(info: AgentInfo, kind: str) -> str:
+    """The output tool for `kind`: a union output registers one tool per member."""
+    (name,) = [t.name for t in info.output_tools if t.name.endswith(kind)]
+    return name
+
+
 def seen_configfile(messages: list[ModelMessage]) -> str:
     """The `configfile` the child read from its get_run_status result."""
     for m in messages:
@@ -81,11 +87,15 @@ class Script:
     """How the scripted child behaves."""
 
     child = "fix"  # fix | loop
+    live = False  # the child finds a live run
+    agent = "diagnostician"  # what the parent hands `delegate`
     salvage = "answer"  # answer | text
-    returned: Any = None  # what `diagnose_run` handed the parent
+    returned: Any = None  # what `delegate` handed the parent
 
 
 SCRIPT = Script()
+STATUS_ARGS = json.dumps({"run_id": RUN_ID})
+BRIEF = f"Diagnose run {RUN_ID}, it failed in the solve rule."
 
 
 async def _model(
@@ -109,13 +119,29 @@ async def _model(
                 "plain_summary": "The diagnosis was cut short.",
             }
             yield {
-                0: DeltaToolCall(name="final_result", json_args=json.dumps(diagnosis))
+                0: DeltaToolCall(
+                    name=final_tool(info, "Diagnosis"),
+                    json_args=json.dumps(diagnosis),
+                )
             }
     elif "dry_run" in names:
         if SCRIPT.child == "loop":
-            yield {0: DeltaToolCall(name="get_run_status", json_args="{}")}
+            yield {0: DeltaToolCall(name="get_run_status", json_args=STATUS_ARGS)}
         elif returns == 0:
-            yield {0: DeltaToolCall(name="get_run_status", json_args="{}")}
+            yield {0: DeltaToolCall(name="get_run_status", json_args=STATUS_ARGS)}
+        elif SCRIPT.live:
+            outcome = {
+                "outcome": "not_diagnosable",
+                "run_id": RUN_ID,
+                "status": "RUNNING",
+                "reason": "the run has not finished",
+            }
+            yield {
+                0: DeltaToolCall(
+                    name=final_tool(info, "NotDiagnosable"),
+                    json_args=json.dumps(outcome),
+                )
+            }
         elif returns == 1:
             args = {
                 "path": "config/config.yaml",
@@ -137,12 +163,16 @@ async def _model(
                 "plain_summary": "The solver ran out of time.",
             }
             yield {
-                0: DeltaToolCall(name="final_result", json_args=json.dumps(diagnosis))
+                0: DeltaToolCall(
+                    name=final_tool(info, "Diagnosis"),
+                    json_args=json.dumps(diagnosis),
+                )
             }
     elif returns == 0:
         yield {
             0: DeltaToolCall(
-                name="diagnose_run", json_args=json.dumps({"run_id": RUN_ID})
+                name="delegate",
+                json_args=json.dumps({"agent": SCRIPT.agent, "brief": BRIEF}),
             )
         }
     else:
@@ -150,7 +180,7 @@ async def _model(
             p.content
             for m in messages
             for p in m.parts
-            if isinstance(p, ToolReturnPart) and p.tool_name == "diagnose_run"
+            if isinstance(p, ToolReturnPart) and p.tool_name == "delegate"
         )
         yield "diagnosed"
 
@@ -221,7 +251,7 @@ def _results(events: list[tuple[str, dict[str, Any]]], name: str) -> list[dict]:
 async def test_parent_result_summary_carries_the_diagnosis(workdir: Path) -> None:
     events = await _run(workdir, RecordingExecutor())
 
-    (result,) = [d for d in _results(events, "diagnose_run") if "agent" not in d]
+    (result,) = [d for d in _results(events, "delegate") if "agent" not in d]
     assert CAUSE in result["summary"]
     assert "dry_run_ok" in result["summary"]
     (end,) = [d for n, d in events if n == "delegation-end"]
@@ -261,14 +291,12 @@ async def test_dry_run_is_a_dryrun_job_of_snakemake_n(workdir: Path) -> None:
 
 
 @respx.mock
-async def test_child_events_are_tagged_under_the_diagnose_run_call(
+async def test_child_events_are_tagged_under_the_delegate_call(
     workdir: Path,
 ) -> None:
     events = await _run(workdir, RecordingExecutor())
 
-    call = next(
-        d for n, d in events if n == "tool-call" and d["name"] == "diagnose_run"
-    )
+    call = next(d for n, d in events if n == "tool-call" and d["name"] == "delegate")
     child = [
         d
         for n, d in events
@@ -308,9 +336,10 @@ async def test_a_failed_salvage_yields_a_failed_delegation(workdir: Path) -> Non
 
 
 @respx.mock
-async def test_diagnose_run_refuses_a_live_run_without_delegating(
+async def test_a_live_run_yields_not_diagnosable_from_the_child(
     workdir: Path,
 ) -> None:
+    SCRIPT.live = True
     respx.get(RUN_URL).mock(
         return_value=httpx.Response(200, json={"run_id": RUN_ID, "status": "RUNNING"})
     )
@@ -318,10 +347,45 @@ async def test_diagnose_run_refuses_a_live_run_without_delegating(
     with agent.override(model=FunctionModel(stream_function=_model)):
         events = [e async for e in turn_events(_request(workdir), executor=executor)]
 
-    (result,) = [d for d in _results(events, "diagnose_run") if "agent" not in d]
-    assert "still RUNNING" in result["summary"]
-    assert not [n for n, _ in events if n == "delegation-end"]
-    assert not executor.runs
+    (end,) = [d for n, d in events if n == "delegation-end"]
+    assert end["status"] == "succeeded"
+    assert end["output"]["outcome"] == "not_diagnosable"
+    assert end["output"]["status"] == "RUNNING"
+    assert SCRIPT.returned["outcome"] == "not_diagnosable"
+
+
+@respx.mock
+async def test_an_unknown_agent_errors_without_delegating(workdir: Path) -> None:
+    SCRIPT.agent = "nobody"
+    events = await _run(workdir, RecordingExecutor())
+
+    (result,) = [d for d in _results(events, "delegate") if "agent" not in d]
+    assert "unknown agent nobody" in result["summary"]
+    assert "diagnostician" in result["summary"]
+    assert not [n for n, _ in events if n == "delegation-start"]
+
+
+@respx.mock
+async def test_delegation_start_carries_the_brief(workdir: Path) -> None:
+    events = await _run(workdir, RecordingExecutor())
+
+    (start,) = [d for n, d in events if n == "delegation-start"]
+    assert start["input"] == {"brief": BRIEF}
+
+
+async def test_the_delegate_description_lists_the_catalog(tmp_path: Path) -> None:
+    async with httpx.AsyncClient() as http:
+        deps = TurnDeps(
+            app_base_url="http://app:8000",
+            turn_token="tok",
+            http=http,
+            exec_config=_exec_config(),
+            project=ProjectDirInfo(
+                project_id="p1", workflow_url="http://repo", workdir=str(tmp_path)
+            ),
+        )
+        description = await tool_description(deps, "delegate")
+    assert f"- diagnostician: {REGISTRY['diagnostician'].description}" in description
 
 
 @pytest.mark.parametrize(
@@ -329,11 +393,11 @@ async def test_diagnose_run_refuses_a_live_run_without_delegating(
     [
         (True, True, "http://repo", True),
         (False, True, "http://repo", False),
-        (True, True, None, False),
+        (True, True, None, True),
         (True, False, None, False),
     ],
 )
-async def test_diagnose_run_gate(
+async def test_delegate_gate(
     *,
     exec_on: bool,
     project_on: bool,
@@ -354,7 +418,7 @@ async def test_diagnose_run_gate(
             exec_config=_exec_config() if exec_on else None,
             project=project,
         )
-        assert ("diagnose_run" in await tool_names(deps)) is visible
+        assert ("delegate" in await tool_names(deps)) is visible
 
 
 def test_the_packaged_tree_lists_exactly_the_diagnostician() -> None:
