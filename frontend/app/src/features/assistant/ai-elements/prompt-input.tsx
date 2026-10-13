@@ -1,12 +1,26 @@
 import { ArrowUp, Mic, Plus, Square } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { FormEvent, KeyboardEvent, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import { Toggle } from "@/components/ui/toggle"
+import type { SkillName } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
+import { parseSkillCommand, SKILL_NAMES, SKILLS } from "../skills"
+
+/** What one send carries: the text and the skill the user invoked with it. */
+export interface PromptMessage {
+  content: string
+  skill: SkillName | null
+}
 
 interface PromptInputProps {
-  onSubmit: (text: string) => void
+  onSubmit: (message: PromptMessage) => void
+  /** The pending skill invocation for the next send, owned by the parent so a failed send keeps it armed. */
+  skill: SkillName | null
+  onSkillChange: (skill: SkillName | null) => void
+  /** Skills the session already has loaded, which nothing unloads. */
+  loadedSkills?: readonly SkillName[]
   status: "ready" | "streaming"
   onStop: () => void
   value: string
@@ -27,6 +41,9 @@ interface PromptInputProps {
  */
 function PromptInput({
   onSubmit,
+  skill,
+  onSkillChange,
+  loadedSkills = [],
   status,
   onStop,
   value,
@@ -38,7 +55,23 @@ function PromptInput({
   modelSlot,
 }: PromptInputProps) {
   const streaming = status === "streaming"
-  const canSubmit = !disabled && !streaming && value.trim().length > 0
+  const canSubmit = !disabled && !streaming && (value.trim().length > 0 || skill !== null)
+
+  // The slash menu: open while the whole input is one leading `/token` that
+  // still prefixes a skill. Escape closes it until the text changes again.
+  const token = /^\/(\S*)$/.exec(value)?.[1]
+  const matches =
+    token === undefined ? [] : SKILL_NAMES.filter((name) => name.startsWith(token.toLowerCase()))
+  const [dismissedFor, setDismissedFor] = useState<string | null>(null)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const menuOpen = matches.length > 0 && dismissedFor !== value && !streaming
+  const active = Math.min(activeIndex, Math.max(matches.length - 1, 0))
+
+  function pick(name: SkillName) {
+    onSkillChange(name)
+    onChange("")
+    textareaRef.current?.focus()
+  }
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const wasDisabled = useRef(false)
@@ -55,7 +88,10 @@ function PromptInput({
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!canSubmit) return
-    onSubmit(value.trim())
+    // `/study rest` typed out without picking from the menu parses the same way.
+    const parsed = parseSkillCommand(value.trim())
+    if (parsed) onSubmit({ content: parsed.rest.trim(), skill: parsed.skill })
+    else onSubmit({ content: value.trim(), skill })
   }
 
   // Native autoFocus only acts at mount; a kept-mounted pane gaining it later needs a nudge.
@@ -66,12 +102,56 @@ function PromptInput({
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // IME candidate selection also fires Enter, so let composition finish first.
     if (event.nativeEvent.isComposing) return
+    if (menuOpen) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault()
+        const step = event.key === "ArrowDown" ? 1 : -1
+        setActiveIndex((active + step + matches.length) % matches.length)
+        return
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault()
+        pick(matches[active])
+        return
+      }
+      if (event.key === "Escape") {
+        event.preventDefault()
+        setDismissedFor(value)
+        return
+      }
+    }
     if (event.key !== "Enter" || event.shiftKey || event.defaultPrevented) return
     submit(event)
   }
 
   return (
     <div className={cn("relative", className)}>
+      {menuOpen && (
+        <div
+          role="listbox"
+          aria-label="Skills"
+          className="absolute inset-x-0 bottom-full z-10 mb-2 flex flex-col gap-0.5 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {matches.map((name, i) => (
+            <button
+              key={name}
+              type="button"
+              role="option"
+              aria-selected={i === active}
+              // mousedown would blur the textarea before the click lands
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pick(name)}
+              className={cn(
+                "flex items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-sm",
+                i === active && "bg-muted",
+              )}
+            >
+              <span className="font-medium">{SKILLS[name].label}</span>
+              <span className="text-xs text-muted-foreground">{SKILLS[name].description}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <form
         data-slot="ai-prompt-input"
         onSubmit={submit}
@@ -85,7 +165,10 @@ function PromptInput({
           disabled={disabled}
           placeholder={placeholder}
           autoFocus={autoFocus}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            setActiveIndex(0)
+            onChange(event.target.value)
+          }}
           onKeyDown={handleKeyDown}
           className="max-h-48 min-h-8 resize-none border-transparent bg-transparent px-2 py-1.5 text-sm focus-visible:border-transparent focus-visible:ring-0 md:text-sm dark:bg-transparent"
         />
@@ -110,6 +193,24 @@ function PromptInput({
           >
             <Mic />
           </Button>
+          {SKILL_NAMES.map((name) => {
+            const loaded = loadedSkills.includes(name)
+            const label = SKILLS[name].label
+            return (
+              <Toggle
+                key={name}
+                size="sm"
+                variant="outline"
+                aria-label={loaded ? `${label} on` : label}
+                pressed={loaded || skill === name}
+                disabled={loaded || disabled}
+                onPressedChange={(on) => onSkillChange(on ? name : null)}
+                className="rounded-full text-muted-foreground"
+              >
+                {loaded ? `${label} on` : label}
+              </Toggle>
+            )
+          })}
           <div className="ml-auto flex items-center gap-1">
             {modelSlot}
             {streaming ? (

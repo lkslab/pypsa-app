@@ -8,11 +8,12 @@
  * pulling in the barrel's lazily-split `ProjectAssistantPanel`.
  */
 import { create } from "zustand"
+import type { SkillName } from "@/lib/api/client"
 
 export interface FirstChatHandoff {
   projectId: string
   sessionId: string
-  message: string
+  message: { content: string; skill: SkillName | null }
 }
 
 interface FirstChatHandoffStore {

@@ -10,6 +10,7 @@ import {
   unwrapVoid,
   type AgentSessionCreate,
   type AgentSessionResponse,
+  type SkillName,
   type ProjectListResponse,
   type ProjectResponse,
 } from "../client"
@@ -184,18 +185,26 @@ export function useDeleteAgentSession() {
   })
 }
 
+/** One user message, with the skill the user invoked alongside it (null for none). */
+export interface OutgoingMessage {
+  content: string
+  skill: SkillName | null
+}
+
 export function useSendAgentMessage(sessionId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (content: string) =>
+    mutationFn: async ({ content, skill }: OutgoingMessage) =>
       unwrap(
         await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
           params: { path: { session_id: sessionId } },
-          body: { content },
+          body: { content, skill },
         }),
       ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+      // The send may have loaded the skill into the session.
+      qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
     },
     onError: showApiError,
   })
