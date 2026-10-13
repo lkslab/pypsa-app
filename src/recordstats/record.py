@@ -5,9 +5,7 @@ itself owns. This is the read side's only door to `datarecord`: it opens a
 record and refuses a stale or malformed one as a `RecordReadError`, never as
 whatever datarecord, duckdb or narwhals happened to raise underneath.
 
-Each call opens its own in-memory DuckDB connection. Connections are cheap,
-carry the record root they were opened against, and a shared one would need a
-lock the read path does not otherwise want.
+Each call opens its own in-memory DuckDB connection, so none is shared across threads.
 """
 
 from __future__ import annotations

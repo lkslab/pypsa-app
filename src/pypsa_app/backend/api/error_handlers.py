@@ -1,4 +1,4 @@
-"""The two exception handlers every deployment answers errors through."""
+"""The exception handlers every deployment answers errors through."""
 
 import logging
 from http import HTTPStatus
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 def install_exception_handlers(app: FastAPI) -> None:
-    """Register the DomainError handler and the catch-all, in that order."""
+    """Register the DomainError, RecordStatsError and catch-all handlers."""
 
     @app.exception_handler(DomainError)
     async def domain_error_handler(

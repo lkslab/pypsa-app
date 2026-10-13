@@ -919,12 +919,9 @@ def place_upload_source(
 ) -> Path:
     """Put `source` beside its record under a hidden name, for `publish_upload_source`.
 
-    The file waits as a dot-prefixed sibling of `source_rel`, which no scan or
-    listing sees, so nothing can queue a conversion of it before its record is
-    published. `link` hardlinks it, only right for app-owned staging: a user's
-    file is copied, since a write to the project's file through a shared inode
-    would reach the original. A hardlink that cannot be made falls back to a
-    copy. Returns the placed file, nothing left behind on failure.
+    The dot-prefixed name keeps scans from queueing a conversion before the
+    record is published. `link` hardlinks, only safe for app-owned staging, else
+    the file is copied. Nothing is left behind on failure.
     """
     final = _resolve_visible(project_dir(project), source_rel, must_exist=False)
     final.parent.mkdir(parents=True, exist_ok=True)
@@ -947,7 +944,7 @@ def place_upload_source(
 def publish_upload_source(project: Project, placed: Path, source_rel: str) -> None:
     """Move the file `place_upload_source` returned to its final name `source_rel`.
 
-    A rename, so its inode and stat, which the record's stamp holds, are kept.
+    A rename, so the inode and stat the record's stamp holds survive.
     """
     final = _resolve_visible(project_dir(project), source_rel, must_exist=False)
     placed.replace(final)

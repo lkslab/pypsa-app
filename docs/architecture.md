@@ -124,7 +124,7 @@ PyPSA App
 
 - `backchannel_deps.py`: Scoped-credential dependencies every agent back-channel route takes.
 - `deps.py`: FastAPI dependencies
-- `error_handlers.py`: The two exception handlers every deployment answers errors through.
+- `error_handlers.py`: The exception handlers every deployment answers errors through.
 
 ### src/pypsa_app/backend/api/routes
 

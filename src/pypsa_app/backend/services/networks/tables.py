@@ -57,12 +57,8 @@ def component_page(  # noqa: PLR0913
 ) -> ComponentPage:
     """One page of `component`'s static table, read out of the record at `record_path`.
 
-    Filtering, sorting and the slice are all pushed into the frame, so the only
-    rows that leave the parquet files are the page itself plus the count behind
-    `total`. A component table never loads the network.
-
-    Static means non-varying, an attribute that varies over a snapshot lives in
-    the record's long frames and is no column here.
+    Filtering, sorting and the slice run in the frame, never on a loaded network.
+    Static means non-varying, so time-varying attributes are no column here.
 
     Raises `ComponentNotFoundError` for a component type the record does not hold.
     """
@@ -128,8 +124,7 @@ def _component_page(  # noqa: PLR0913
 def _search_expr(columns: list[str], search: str) -> nw.Expr:
     """Case-insensitive substring match on any of `columns`, read as text.
 
-    Non-regex, so a user typing `[` searches for a bracket. A null column reads
-    as no match rather than as a null that would drop the row.
+    Non-regex, so `[` searches for a bracket. A null column is no match.
     """
     needle = search.lower()
     return reduce(
@@ -148,9 +143,8 @@ def _search_expr(columns: list[str], search: str) -> nw.Expr:
 def _sliced(frame: nw.LazyFrame[Any], offset: int, limit: int) -> nw.LazyFrame[Any]:
     """`frame` narrowed to the `offset`/`limit` window, still unexecuted.
 
-    narwhals' lazy API has `head` but no offset, and taking `offset + limit`
-    rows to throw the first `offset` away reads the whole table on a deep page.
-    Every frame a record hands over is DuckDB-backed, so its own LIMIT is there.
+    narwhals has no lazy offset, and `head(offset + limit)` reads the whole
+    table on a deep page. Record frames are DuckDB-backed, so its LIMIT is used.
     """
     relation = cast("DuckDBPyRelation", frame.to_native())
     return cast(
