@@ -451,3 +451,13 @@ def test_invoking_an_already_loaded_skill_only_adds_the_mark(db: Session) -> Non
 
     assert session.skills == ["study"]
     assert spec.invoked_skills == ("study",)
+
+
+def test_a_first_message_with_a_skill_still_titles_the_session(db: Session) -> None:
+    session = _session(db, _user(db))
+    open_interactive_turn(
+        db, session, "Plan a German grid study", uuid.uuid4(), skill="study"
+    )
+    db.refresh(session)
+    assert session.name != DEFAULT_SESSION_NAME
+    assert session.name == "Plan a German grid study"

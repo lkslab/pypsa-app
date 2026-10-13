@@ -86,6 +86,7 @@ def open_spec(
     *,
     prompt: str,
     message_id: uuid.UUID,
+    skill: str | None = None,
 ) -> TurnSpec:
     """Insert ``prompt_row`` and a fresh streaming assistant row under
     ``message_id``, and build the ``TurnSpec`` that pair opens.
@@ -95,6 +96,9 @@ def open_spec(
     pair). A concurrent turn already streaming in this session hits the
     partial unique index on this flush, mapped here to ``TurnInProgressError``
     after a rollback. The caller never sees a raw ``IntegrityError``.
+
+    A ``skill`` is loaded and marked invoked on the session after the flush, so
+    the session row is locked after the message rows, the order finalize takes.
 
     ``prompt_row.id`` is assigned up front, before ``monitor_context`` runs, so
     any settled monitor it claims inline is stamped with that id as its
@@ -113,7 +117,9 @@ def open_spec(
         heartbeat_at=db_now(),
     )
     db.add_all([prompt_row, assistant_row])
-    return _flush_and_assemble(db, session, prompt_row.id, prompt, message_id)
+    return _flush_and_assemble(
+        db, session, prompt_row.id, prompt, message_id, skill=skill
+    )
 
 
 def _flush_and_assemble(
@@ -122,6 +128,7 @@ def _flush_and_assemble(
     prompt_id: uuid.UUID,
     prompt: str,
     message_id: uuid.UUID,
+    skill: str | None = None,
 ) -> TurnSpec:
     """Flush the pending rows and build the spec for the turn they open.
 
@@ -133,6 +140,9 @@ def _flush_and_assemble(
     except IntegrityError as exc:
         db.rollback()
         raise TurnInProgressError from exc
+    if skill is not None:
+        invoke_skill(db, session.id, skill)
+        db.flush()  # the refresh below would discard the pending mark
     db.refresh(session)
 
     project = session.project
@@ -166,7 +176,8 @@ def open_interactive_turn(
     Refuses a disabled assistant or a session already mid-turn. Titles a
     still-default-named session from its first message, then defers to
     ``open_spec`` for the shared insert-and-assemble core, and commits. A
-    ``skill`` is loaded and marked invoked first, so this turn's spec carries it.
+    ``skill`` is loaded and marked invoked inside ``open_spec``, so this turn's
+    spec carries it.
     """
     _require_ready(db)
 
@@ -175,7 +186,6 @@ def open_interactive_turn(
 
     parts: list[dict[str, str]] = []
     if skill is not None:
-        invoke_skill(db, session.id, skill)
         parts.append({"type": "skill", "name": skill})
     if content.strip() or skill is None:
         parts.append({"type": "text", "text": content})
@@ -185,7 +195,12 @@ def open_interactive_turn(
         parts={"version": 1, "parts": parts},
     )
     spec = open_spec(
-        db, session, prompt_row, prompt=prompt_text(prompt_row), message_id=message_id
+        db,
+        session,
+        prompt_row,
+        prompt=prompt_text(prompt_row),
+        message_id=message_id,
+        skill=skill,
     )
     db.commit()
     return spec
