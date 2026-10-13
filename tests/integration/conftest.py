@@ -422,8 +422,7 @@ def run_turn(
     timeout: float,
     skill: str | None = None,
 ) -> Turn:
-    """Post one user message (invoking `skill` when given) and poll until the
-    assistant's reply stops streaming."""
+    """Post one user message, invoking `skill` if given, and poll for the reply."""
     body = (
         {"content": content} if skill is None else {"content": content, "skill": skill}
     )

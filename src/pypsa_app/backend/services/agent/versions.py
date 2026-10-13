@@ -31,7 +31,7 @@ def text_of(message: AgentMessage) -> str:
 
 
 def prompt_text(message: AgentMessage) -> str:
-    """A user row's prompt: its text, or `/<skill>` for a bare invocation."""
+    """A user row's prompt, `/<skill>` for a bare invocation."""
     text = text_of(message)
     if text:
         return text

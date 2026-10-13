@@ -16,7 +16,7 @@ export interface PromptMessage {
 
 interface PromptInputProps {
   onSubmit: (message: PromptMessage) => void
-  /** The pending skill invocation for the next send, owned by the parent so a failed send keeps it armed. */
+  /** The pending skill for the next send, kept by the parent so a failed send stays armed. */
   skill: SkillName | null
   onSkillChange: (skill: SkillName | null) => void
   /** Skills the session already has loaded, which nothing unloads. */
@@ -57,8 +57,7 @@ function PromptInput({
   const streaming = status === "streaming"
   const canSubmit = !disabled && !streaming && (value.trim().length > 0 || skill !== null)
 
-  // The slash menu: open while the whole input is one leading `/token` that
-  // still prefixes a skill. Escape closes it until the text changes again.
+  // The slash menu opens while the input is one leading `/token` prefixing a skill, and Escape closes it until the text changes.
   const token = /^\/(\S*)$/.exec(value)?.[1]
   const matches =
     token === undefined ? [] : SKILL_NAMES.filter((name) => name.startsWith(token.toLowerCase()))

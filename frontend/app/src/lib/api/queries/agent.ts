@@ -185,7 +185,7 @@ export function useDeleteAgentSession() {
   })
 }
 
-/** One user message, with the skill the user invoked alongside it (null for none). */
+/** One user message, with the skill invoked alongside it, or null. */
 export interface OutgoingMessage {
   content: string
   skill: SkillName | null

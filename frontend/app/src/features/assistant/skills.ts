@@ -1,7 +1,4 @@
-/**
- * The skills a user can invoke directly: the UI copy per skill, and the
- * leading `/<skill>` command parser the composer shares with its menu.
- */
+/** The skills a user can invoke directly, with the `/<skill>` parser the composer and its menu share. */
 import type { SkillName } from "@/lib/api/client"
 
 /** Keyed by the API's `SkillName`, so a new backend skill fails `tsc` until it is labelled here. */
@@ -19,9 +16,8 @@ export function isSkillName(name: string): name is SkillName {
 }
 
 /**
- * A leading `/<known skill>` followed by whitespace or the end of the text.
- * `rest` is what follows, with the separating whitespace dropped. Anything
- * else (an unknown name, a mid-text slash, `/studyx`) is plain text, null.
+ * A leading `/<known skill>` then whitespace or the end of the text, else null.
+ * `rest` is the text after it.
  */
 export function parseSkillCommand(text: string): { skill: SkillName; rest: string } | null {
   const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text)

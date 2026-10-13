@@ -127,7 +127,7 @@ class TurnRequest(BaseModel):
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
     skills: list[str] = Field(default_factory=list)
-    # Skills the user invoked this turn; a subset of `skills`.
+    # The subset of `skills` the user invoked.
     invoked_skills: list[str] = Field(default_factory=list)
     monitors: MonitorContext | None = None
     # A role left out falls back to `chat`, which is required.

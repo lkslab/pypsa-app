@@ -172,7 +172,6 @@ class AgentSessionResponse(BaseModel):
     model: str | None
     project_id: UUID
     instructions: str | None = None
-    # Loaded skills, and the subset the user invoked directly.
     skills: list[SkillName] = Field(default_factory=list)
     invoked_skills: list[SkillName] = Field(default_factory=list)
     # The report this session's saves land in: bound at creation, or set
@@ -267,7 +266,7 @@ class AgentMessageResponse(BaseModel):
 
 class AgentMessageCreate(BaseModel):
     content: str = Field(max_length=32_000)
-    # A skill to force into the session with this message; content may then be blank.
+    # A skill to load with this message, which lets content be blank.
     skill: SkillName | None = None
 
     @model_validator(mode="after")

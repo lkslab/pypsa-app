@@ -115,10 +115,7 @@ def record_loads(
 
 
 def invoke_skill(db: Session, session_id: UUID, skill: str) -> None:
-    """Load ``skill`` and mark it user-invoked on the session. Caller commits.
-
-    Re-reads the row under a lock; an already-loaded skill only gains the mark.
-    """
+    """Load ``skill`` and mark it user-invoked on the session. Caller commits."""
     session = _locked_session(db, session_id)
     if session is None:
         return

@@ -10,7 +10,7 @@ from typing import Literal, get_args
 
 # The model-facing skill loader's tool name. A skill cannot be named this.
 LOAD_TOOL_NAME = "load_skill"
-# One literal per skill: OpenAPI carries it as the enum.
+# One literal per skill, so OpenAPI carries it as an enum.
 SkillName = Literal["study"]
 STUDY_SKILL: SkillName = "study"
 SKILL_NAMES: frozenset[str] = frozenset(get_args(SkillName))

@@ -97,8 +97,8 @@ def open_spec(
     partial unique index on this flush, mapped here to ``TurnInProgressError``
     after a rollback. The caller never sees a raw ``IntegrityError``.
 
-    A ``skill`` is loaded and marked invoked on the session after the flush, so
-    the session row is locked after the message rows, the order finalize takes.
+    A ``skill`` is invoked after the flush, so the session row locks after the
+    message rows, as finalize does.
 
     ``prompt_row.id`` is assigned up front, before ``monitor_context`` runs, so
     any settled monitor it claims inline is stamped with that id as its
@@ -175,9 +175,7 @@ def open_interactive_turn(
 
     Refuses a disabled assistant or a session already mid-turn. Titles a
     still-default-named session from its first message, then defers to
-    ``open_spec`` for the shared insert-and-assemble core, and commits. A
-    ``skill`` is loaded and marked invoked inside ``open_spec``, so this turn's
-    spec carries it.
+    ``open_spec`` for the shared insert-and-assemble core, and commits.
     """
     _require_ready(db)
 
