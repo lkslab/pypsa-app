@@ -47,6 +47,9 @@ class Encoding(BaseModel):
     x: str | None = None
     series: str | None = None
     time: bool = False
+    # The facet column. Compilers read it; it never leaves the server, so the
+    # public encoding and its schema stay as they were.
+    facet: str | None = Field(default=None, exclude=True)
 
 
 class ChartData(BaseModel):
