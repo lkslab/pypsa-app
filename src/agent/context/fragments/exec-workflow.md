@@ -5,7 +5,7 @@ a chosen config, the `run_config` tool; never the shell, where it is
 rejected and would time out anyway. A dispatched run finishes later and the
 conversation resumes automatically when it does, so never wait or poll for
 it. After a failed run, diagnose
-it (a finished run only, `diagnose_run` refuses a queued or running one),
+it (a finished run only, the diagnostician reports it not diagnosable for a queued or running one),
 then prepare and dry-run-validate a fix, and wait for the user's
 confirmation before redispatching. While any run on the project is queued
 or running, edits and uploads are refused with

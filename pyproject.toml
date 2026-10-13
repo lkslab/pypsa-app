@@ -111,7 +111,7 @@ dev = [
     "coverage>=7.14.1,<8",
     "pre-commit>=4.6.0",
     "respx>=0.22,<0.24",
-    # Mechanical enforcement of the import-direction rules CLAUDE.md states in
+    # Mechanical enforcement of the import-direction rules AGENTS.md states in
     # prose, run as a pre-commit hook over [tool.importlinter] below.
     "import-linter>=2.3,<3",
     # runner's standalone logger plugin builds on this
@@ -217,7 +217,7 @@ exclude_also = [
 ]
 
 [tool.importlinter]
-# The import-direction rules CLAUDE.md states in prose, made mechanical.
+# The import-direction rules AGENTS.md states in prose, made mechanical.
 # Run via the local `lint-imports` pre-commit hook. grimp (the graph builder
 # behind this) parses every .py under these three packages, including the
 # knowledge submodule's standalone scripts under

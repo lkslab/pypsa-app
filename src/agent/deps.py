@@ -34,6 +34,8 @@ class TurnDeps:
     project: ProjectDirInfo | None = None
     instructions: str | None = None
     skills: set[str] = field(default_factory=set)
+    # The subset of `skills` the user invoked, read only by the catalog.
+    invoked_skills: frozenset[str] = frozenset()
     executor: Executor = field(default_factory=LocalExecutor)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None

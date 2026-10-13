@@ -91,6 +91,7 @@ def _turn_deps(
     request: TurnRequest, http: httpx.AsyncClient, executor: Executor | None
 ) -> TurnDeps:
     """The `TurnDeps` a turn runs with."""
+    skills = _loaded_skills(request)
     return TurnDeps(
         app_base_url=request.app.base_url.rstrip("/"),
         turn_token=request.app.turn_token,
@@ -98,7 +99,8 @@ def _turn_deps(
         exec_config=request.exec,
         project=request.project,
         instructions=request.instructions,
-        skills=_loaded_skills(request),
+        skills=skills,
+        invoked_skills=frozenset(request.invoked_skills) & skills,
         knowledge=request.knowledge,
         monitors=request.monitors,
         backends=request.backends,

@@ -407,6 +407,10 @@ class AgentSession(Base):
     instructions: Mapped[str | None] = mapped_column(Text, default=None)
     # Reassign, never mutate in place: a plain JSON column does not track mutation.
     skills: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    # The subset of `skills` the user invoked directly. Reassign, never mutate in place.
+    invoked_skills: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
     # When a close-study last dropped the study skill. A turn that began before
     # it must not re-add the skill when it persists its own loads.
     study_closed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)

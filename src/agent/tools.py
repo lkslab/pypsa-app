@@ -30,6 +30,7 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
 
+from agent import diagnostician as _diagnostician  # noqa: F401 registers the subagent
 from agent.artifact_tools import artifact_toolset
 from agent.back_channel import WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME
 from agent.back_channel import (
@@ -67,6 +68,9 @@ from agent.skill_tools import skill_toolset, toolsets_in_effect
 from agent.subagents import (
     DELEGATING_TOOL_NAMES,
     REGISTRY,
+    DelegationFailure,
+    dump_output,
+    run_subagent,
     toolset_tool_names,
     verify_registry,
 )
@@ -105,6 +109,33 @@ if TOOLSETS.keys() != TOOLSET_NAMES:
     raise RuntimeError(msg)
 
 verify_registry(TREE, REGISTRY, DELEGATING_TOOL_NAMES)
+
+
+async def delegate(ctx: RunContext[TurnDeps], agent: str, brief: str) -> dict[str, Any]:
+    """Run the named subagent on `brief`; its description is built below."""
+    spec = REGISTRY.get(agent)
+    if spec is None:
+        return {"error": f"unknown agent {agent}; known: {', '.join(sorted(REGISTRY))}"}
+    result = await run_subagent(spec, brief, ctx)
+    if isinstance(result, DelegationFailure):
+        return result.model_dump(mode="json")
+    output = dump_output(result.output)
+    return {**output, "partial": True} if result.partial else output
+
+
+_DELEGATE_DESCRIPTION = (
+    "Hand a self-contained job to a specialist subagent that runs inside this "
+    "turn and returns a typed result. `brief` is prose: name everything the "
+    "specialist needs (ids, paths, what you want back), because it sees nothing "
+    "of this conversation. The result carries `partial: true` when the "
+    "specialist's request budget cut it short, or "
+    '`{"status": "failed", "reason": ...}` on failure; an unknown agent name '
+    'returns `{"error": ...}` listing the known agents. Agents:\n'
+    + "\n".join(f"- {spec.name}: {spec.description}" for spec in TREE.subagents())
+)
+core_toolset.add_function(
+    delegate, prepare=_exec_enabled, description=_DELEGATE_DESCRIPTION
+)
 
 
 def _every_tool_name() -> set[str]:
@@ -155,12 +186,17 @@ agent: Agent[TurnDeps, str] = Agent(
 def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
     """The primary's root prose and body, then the skill catalog.
 
-    Registered first, so the prefix stays byte-stable: every skill is listed
-    on every request, loaded or not.
+    Registered first, so the prefix stays stable except for the
+    `[invoked by the user]` mark: every skill is listed on every request,
+    loaded or not.
     """
-    del ctx
+    invoked = ctx.deps.invoked_skills
     lines = [TREE.render("skill-catalog")]
-    lines += [f"- {skill.name}: {skill.description}" for skill in TREE.skills]
+    lines += [
+        f"- {skill.name}{' [invoked by the user]' if skill.name in invoked else ''}: "
+        f"{skill.description}"
+        for skill in TREE.skills
+    ]
     return f"{TREE.prompt(TREE.default)}\n" + "\n".join(lines)
 
 

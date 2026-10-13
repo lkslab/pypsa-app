@@ -2552,6 +2552,8 @@ export interface components {
         AgentMessageCreate: {
             /** Content */
             content: string;
+            /** Skill */
+            skill?: "study" | null;
         };
         /**
          * AgentMessageParts
@@ -2559,7 +2561,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"])[];
             /**
              * Version
              * @default 1
@@ -2915,6 +2917,8 @@ export interface components {
             id: string;
             /** Instructions */
             instructions?: string | null;
+            /** Invoked Skills */
+            invoked_skills?: "study"[];
             /** Live Message Id */
             live_message_id?: string | null;
             /** Model */
@@ -2930,6 +2934,8 @@ export interface components {
             project_id: string;
             /** Report Id */
             report_id?: string | null;
+            /** Skills */
+            skills?: "study"[];
             /**
              * Updated At
              * Format: date-time
@@ -4909,6 +4915,22 @@ export interface components {
             instance_visible: boolean;
             /** Member Lookup */
             member_lookup: boolean;
+        };
+        /**
+         * SkillPart
+         * @description A skill the user invoked directly, shown as a chip on their message.
+         */
+        SkillPart: {
+            /**
+             * Name
+             * @constant
+             */
+            name: "study";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "skill";
         };
         /**
          * SnapshotWindow

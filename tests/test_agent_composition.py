@@ -16,6 +16,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.loop import turn_events
+from agent.skill_tools import toolsets_in_effect
 from agent.subagents import REGISTRY, toolset_tool_names
 from agent.tools import (
     TOOLSETS,
@@ -158,6 +159,64 @@ def test_default_agent_instructions_start_with_system_and_list_skills(
     assert TREE.render("skill-catalog") in text
     assert f"- study: {TREE.skill('study').description}" in text
     assert "Agents the user can switch to" not in text
+
+
+def test_catalog_marks_an_invoked_skill_and_only_that_one(
+    http: httpx.AsyncClient,
+) -> None:
+    desc = TREE.skill("study").description
+    plain = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
+    invoked = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        skills={"study"},
+        invoked_skills=frozenset({"study"}),
+    )
+
+    plain_text = agent_instructions(run_context(plain))
+    invoked_text = agent_instructions(run_context(invoked))
+
+    assert f"- study: {desc}" in plain_text
+    assert "- study [invoked by the user]" not in plain_text
+    assert f"- study [invoked by the user]: {desc}" in invoked_text
+    assert (
+        invoked_text.replace("- study [invoked by the user]:", "- study:") == plain_text
+    )
+
+
+def test_catalog_without_invocation_is_byte_identical_to_the_unmarked_listing(
+    http: httpx.AsyncClient,
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000", turn_token="tok", http=http, skills={"study"}
+    )
+    expected = f"{TREE.prompt(TREE.default)}\n" + "\n".join(
+        [TREE.render("skill-catalog")]
+        + [f"- {s.name}: {s.description}" for s in TREE.skills]
+    )
+    assert agent_instructions(run_context(deps)) == expected
+
+
+async def test_user_invocation_leaves_toolsets_and_bodies_unchanged(
+    project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    def make(invoked: frozenset[str]) -> TurnDeps:
+        return TurnDeps(
+            app_base_url="http://app:8000",
+            turn_token="tok",
+            http=http,
+            project=project,
+            skills={"study"},
+            invoked_skills=invoked,
+        )
+
+    loaded, invoked = make(frozenset()), make(frozenset({"study"}))
+    assert toolsets_in_effect(loaded) == toolsets_in_effect(invoked)
+    assert skill_instructions(run_context(loaded)) == skill_instructions(
+        run_context(invoked)
+    )
+    assert await tool_names(loaded) == await tool_names(invoked)
 
 
 def test_skill_instructions_carry_only_loaded_bodies(

@@ -1,8 +1,6 @@
-"""The `runs` toolset: `diagnose_run` over the diagnostician, and `add_backend`.
+"""The `runs` toolset: `add_backend`, which registers a cluster from an ssh alias.
 
-Importing it registers the diagnostician and names `diagnose_run` a delegating
-tool. `add_backend` registers a cluster from an ssh alias and shows up only in
-local mode.
+It shows up only in local mode.
 """
 
 from typing import Any
@@ -11,53 +9,10 @@ from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.back_channel import BackChannelError, back_channel, error_result, send
-from agent.deps import TurnDeps, json_dict
-from agent.diagnostician import DIAGNOSTICIAN, RunInput
-from agent.exec_tools import TERMINAL_RUN_STATUSES
-from agent.subagents import DELEGATING_TOOL_NAMES, DelegationFailure, delegate
-
-DELEGATING_TOOL_NAMES.add("diagnose_run")
-
-
-async def _diagnose_enabled(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide `diagnose_run` unless the turn has exec, a project and a workflow."""
-    deps = ctx.deps
-    active = (
-        deps.exec_config is not None
-        and deps.project is not None
-        and bool(deps.project.workflow_url)
-    )
-    return tool_def if active else None
-
+from agent.back_channel import back_channel
+from agent.deps import TurnDeps
 
 runs_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
-
-
-@runs_toolset.tool(prepare=_diagnose_enabled)
-async def diagnose_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
-    """Diagnose a failed run: its cause, evidence and a dry-run-checked config fix.
-
-    Returns the diagnosis, carrying `partial: true` when the request budget cut
-    it short, or `{"status": "failed", "reason": ...}` on failure. A run that has
-    not finished is refused.
-    """
-    try:
-        body = json_dict(await send(ctx.deps, "GET", f"/agent/runs/{run_id}"))
-    except BackChannelError as e:
-        return await error_result(ctx.deps, e)
-    if body.get("status") not in TERMINAL_RUN_STATUSES:
-        return {
-            "error": f"run {run_id} is still {body.get('status')}; "
-            "wait for it to finish before diagnosing"
-        }
-    result = await delegate(DIAGNOSTICIAN, RunInput(run_id=run_id), ctx)
-    if isinstance(result, DelegationFailure):
-        return result.model_dump(mode="json")
-    diagnosis = result.output.model_dump(mode="json")
-    return {**diagnosis, "partial": True} if result.partial else diagnosis
 
 
 async def _local_mode_only(
