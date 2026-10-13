@@ -545,3 +545,24 @@ def test_option_has_no_title(tmp_path: Path) -> None:
     )
 
     assert "title" not in body["option"]
+
+
+def test_heatmap_orders_x_by_given_steps_not_first_appearance() -> None:
+    from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
+    from pypsa_app.backend.services.charts.spec import Encoding
+
+    # the first series misses "a" and "b", so first appearance would read c, a, b
+    frame = pd.DataFrame(
+        {
+            "step": ["c", "a", "b", "c"],
+            "member": ["m1", "m2", "m2", "m2"],
+            "value": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    drawn = heatmap(
+        frame, Encoding(x="step", series="member"), None, steps=["a", "b", "c"]
+    )
+    assert drawn.option["xAxis"]["data"] == ["a", "b", "c"]
+    cells = {tuple(c[:2]): c[2] for c in drawn.option["series"][0]["data"]}
+    assert cells[(2, 0)] == 1.0
+    assert cells[(0, 1)] == 2.0

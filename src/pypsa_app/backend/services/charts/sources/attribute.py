@@ -6,7 +6,7 @@ contributes nothing instead of poisoning the aggregate.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, Literal, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
@@ -283,7 +283,8 @@ def _time_frame(
     rows: list[dict[str, object]],
     *,
     is_datetime: bool,
-) -> pd.DataFrame:
+) -> tuple[pd.DataFrame, list[Any]]:
+    """The frame, and the full step order (the frame may miss steps)."""
     window = Window(
         is_datetime=is_datetime,
         step=_resolve_step(sql, params.step, is_datetime=is_datetime),
@@ -303,7 +304,7 @@ def _time_frame(
     steps = steps_meta["start"]
     columns = [STEP, MEMBER, "value"] if form == "heatmap" else [STEP, "value"]
     if not steps or not member_names:
-        return pd.DataFrame(columns=columns)
+        return pd.DataFrame(columns=columns), []
     if form == "heatmap":
         frame = _heatmap_frame(
             steps,
@@ -315,7 +316,8 @@ def _time_frame(
         )
     else:
         frame = _line_frame(steps, step_values, how=how)
-    return _typed_steps(frame, is_datetime=is_datetime)
+    order = _typed_steps(pd.DataFrame({STEP: list(steps)}), is_datetime=is_datetime)
+    return _typed_steps(frame, is_datetime=is_datetime), list(order[STEP])
 
 
 _NOISE_RELATIVE = 1e-9
@@ -342,7 +344,8 @@ def _zero_noise(frame: pd.DataFrame) -> pd.DataFrame:
 
 def _attribute_frame(
     sql: RecordSQL, params: AttributeQuery, form: str
-) -> tuple[pd.DataFrame, Encoding, str | None]:
+) -> tuple[pd.DataFrame, Encoding, str | None, list[Any] | None]:
+    """The frame, its encoding and unit, and the heatmap's step order."""
     resolved = resolve_source(sql, params.component, params.attribute)
     if resolved.dtype == "categorical":
         msg = f"categorical attribute '{params.attribute}' cannot be charted"
@@ -358,14 +361,15 @@ def _attribute_frame(
     rows = member_rows(sql, params.component, resolved, member_names)
     if form == "bar":
         frame = _member_frame(sql, params, resolved, member_names, rows)
-        return frame, Encoding(x=MEMBER), resolved.unit
+        return frame, Encoding(x=MEMBER), resolved.unit, None
     is_datetime = sql.snapshot_is_timestamp
-    frame = _time_frame(
+    frame, steps = _time_frame(
         sql, params, form, resolved, member_names, rows, is_datetime=is_datetime
     )
     series = MEMBER if form == "heatmap" else None
     frame = _zero_noise(frame)
-    return frame, Encoding(x=STEP, series=series, time=is_datetime), resolved.unit
+    enc = Encoding(x=STEP, series=series, time=is_datetime)
+    return frame, enc, resolved.unit, steps
 
 
 class AttributeSource:
@@ -390,13 +394,13 @@ class AttributeSource:
         """Build the attribute frame from the one record and compile it."""
         params = cast("AttributeQuery", query)  # parse_definition validated it
         with record_sql(records[0]) as sql:
-            frame, enc, unit = _attribute_frame(sql, params, form)
+            frame, enc, unit, steps = _attribute_frame(sql, params, form)
         if form == "bar":
             drawn = bars(frame, enc, unit, stacked=False)
         elif form == "line":
             drawn = lines(frame, enc, unit, area=False)
         else:
-            drawn = heatmap(frame, enc, unit)
+            drawn = heatmap(frame, enc, unit, steps=steps)
         return ChartSpec(
             source=self.name,
             form=form,

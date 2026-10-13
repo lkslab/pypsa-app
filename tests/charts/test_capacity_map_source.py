@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
+import pypsa
 import pytest
 
 from pypsa_app.backend.kernel.record import write_network_record
@@ -61,7 +63,7 @@ def test_pie_sums_equal_engine_per_bus_capacity(
             metric=metric,
             networks=f.networks,
             groupby=["bus"],
-            filters=StatisticsFilters(components=["Generator", "StorageUnit", "Store"]),
+            filters=StatisticsFilters(components=["Generator", "StorageUnit"]),
         ),
         f.records,
     ).frame
@@ -102,9 +104,7 @@ def test_pies_carry_no_line_capacity(stats_fixtures: FixtureStore) -> None:
                 metric="installed_capacity",
                 networks=f.networks,
                 groupby=["carrier"],
-                filters=StatisticsFilters(
-                    components=["Generator", "StorageUnit", "Store"]
-                ),
+                filters=StatisticsFilters(components=["Generator", "StorageUnit"]),
             ),
             f.records,
         ).frame["carrier"]
@@ -135,14 +135,13 @@ def test_carrier_param_filters_slices(stats_fixtures: FixtureStore) -> None:
 
 
 def test_buses_without_coordinates_are_noted(tmp_path: Path) -> None:
-    record = sited_record(tmp_path, {"a0": (10.0, 50.0), "a2": (11.0, 51.0)})
+    record = sited_record(tmp_path, {"a0": (10.0, 50.0)})
     spec = render_spec(
         "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
     ).model_dump()
     drawn = pies(spec)
-    assert set(drawn) == {"a0", "a2"}  # h0 holds a store but sits nowhere
-    assert len(spec["notes"]) == 1
-    assert "without coordinates" in spec["notes"][0]
+    assert set(drawn) == {"a0"}  # a2 holds a storage unit but sits nowhere
+    assert any("without coordinates" in n for n in spec["notes"])
 
 
 def test_no_coordinates_at_all_is_refused(tmp_path: Path) -> None:
@@ -162,3 +161,31 @@ def test_unplaced_buses_at_the_origin_are_not_drawn(
     # storage_hvdc leaves every bus at pypsa's default 0, 0
     with pytest.raises(ChartRenderError, match="coordinates"):
         render(stats_fixtures, "storage_hvdc")
+
+
+def test_stores_are_not_sliced_and_are_noted(tmp_path: Path) -> None:
+    record = sited_record(
+        tmp_path, {"a0": (10.0, 50.0), "a2": (11.0, 51.0), "h0": (12.0, 52.0)}
+    )
+    spec = render_spec(
+        "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
+    ).model_dump()
+    slices = {c for p in pies(spec).values() for c in p}
+    assert "hydrogen storage" not in slices
+    assert "h0" not in pies(spec)
+    assert any("store" in n and "left out" in n for n in spec["notes"])
+
+
+def test_link_only_network_gets_the_link_refusal(tmp_path: Path) -> None:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "DC"])
+    n.add("Bus", ["a0", "a1"], carrier="AC", x=[10.0, 11.0], y=[50.0, 51.0])
+    n.add("Link", "dc1", bus0="a0", bus1="a1", carrier="DC", p_nom=20.0)
+    record = tmp_path / "links"
+    write_network_record(n, record)
+    with pytest.raises(
+        ChartRenderError, match="only generators and storage units"
+    ) as e:
+        render_spec("capacity_map", {}, [record], ["n"])
+    assert "unsolved" not in str(e.value)

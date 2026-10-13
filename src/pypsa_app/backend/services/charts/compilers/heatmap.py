@@ -14,6 +14,8 @@ from pypsa_app.backend.services.charts.compilers.axes import (
 from pypsa_app.backend.services.charts.compilers.frames import label, number
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from pypsa_app.backend.services.charts.spec import Encoding
 
 ROW_PX = 28
@@ -34,17 +36,28 @@ def _tick_labels(raw_steps: pd.Series) -> list[str] | None:
     return out if len(set(out)) == len(out) else None
 
 
-def heatmap(frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
+def heatmap(
+    frame: pd.DataFrame,
+    enc: Encoding,
+    unit: str | None,
+    *,
+    steps: Sequence[Any] | None = None,
+) -> Drawn:
     """One cell per (time step, series value) with a value.
 
     The visualMap carries `colorKey: {dimension: "value", value: ...}`
     instead of colours: `sequential` for non-negative data, `diverging` once
-    the data crosses zero, and the client applies the theme's ramp.
+    the data crosses zero, and the client applies the theme's ramp. `steps`, when
+    given, fixes the x order; otherwise it is the frame's own order, sorted for
+    timestamps and numbers.
     """
     assert enc.x is not None  # noqa: S101
-    raw_steps = frame[enc.x].drop_duplicates()
-    if pd.api.types.is_datetime64_any_dtype(raw_steps) or pd.api.types.is_numeric_dtype(
-        raw_steps
+    raw_steps = (
+        pd.Series(list(steps)) if steps is not None else frame[enc.x].drop_duplicates()
+    )
+    if steps is None and (
+        pd.api.types.is_datetime64_any_dtype(raw_steps)
+        or pd.api.types.is_numeric_dtype(raw_steps)
     ):
         raw_steps = raw_steps.sort_values()
     steps = [label(v) for v in raw_steps]

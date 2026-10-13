@@ -78,22 +78,26 @@ def _mass_bus_carriers(record: Path) -> dict[str, str]:
 
 def _edges(
     rows: list[tuple[str, str, str, float]],
-) -> tuple[list[Edge], dict[str, str], int]:
+) -> tuple[list[Edge], dict[str, str], int, tuple[int, float]]:
     """Edges from `(kind, carrier, bus_carrier, value)` rows, the raw carrier behind
-    each renamed node, and the count of bus-own link ports.
+    each renamed node, the count of bus-own link ports, and the count and total
+    of the rows dropped under the noise floor.
     """
     edges: list[Edge] = []
     raw: dict[str, str] = {}
     own_ports = 0
+    noise_count, noise_total = 0, 0.0
     floor = _NOISE * sum(abs(v) for *_, v in rows)
     for kind, carrier, bus_carrier, value in rows:
         if abs(value) <= floor:
+            noise_count += 1
+            noise_total += abs(value)
             continue
         node = carrier
         if kind == "storage":
             node = f"{carrier} net {'discharge' if value > 0 else 'charge'}"
         elif kind == "passive" and value < 0:
-            node = f"{carrier} losses"
+            node = f"{carrier} {'net ' if carrier != bus_carrier else ''}losses"
         elif carrier == bus_carrier:
             if kind == "link":
                 own_ports += 1
@@ -103,7 +107,7 @@ def _edges(
             raw[node] = carrier
         source, target = (node, bus_carrier) if value > 0 else (bus_carrier, node)
         edges.append(Edge(source, target, abs(value), carrier))
-    return edges, raw, own_ports
+    return edges, raw, own_ports, (noise_count, noise_total)
 
 
 class SankeySource:
@@ -157,7 +161,7 @@ class SankeySource:
             msg = "the network has no energy flow to draw"
             raise ChartRenderError(msg)
         bus_carriers = {b for _, _, b, _ in rows}
-        edges, raw, own_ports = _edges(rows)
+        edges, raw, own_ports, (noise_count, noise_total) = _edges(rows)
         notes: list[str] = []
         if mass:
             listed = ", ".join(f"{c} ({u})" for c, u in sorted(mass.items()))
@@ -175,11 +179,14 @@ class SankeySource:
                 raise ChartRenderError(msg)
         total = sum(e.value for e in edges)
         small = [e for e in edges if e.value < params.threshold * total]
-        if small:
+        if small or noise_count:
             edges = [e for e in edges if e not in small]
+            left_out = sum(e.value for e in small) + noise_total
             notes.append(
-                f"{len(small)} flows under {params.threshold:.1%} of the total "
-                f"flow left out ({sum(e.value for e in small):g}"
+                f"{len(small) + noise_count} flows under "
+                f"{f'{params.threshold:.1%}' if params.threshold else f'{_NOISE:g}'}"
+                " of the total "
+                f"flow left out ({left_out:g}"
                 f"{' ' + unit if unit else ''})"
             )
         if not edges:

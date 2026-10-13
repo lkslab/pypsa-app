@@ -184,7 +184,7 @@ def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
         ("passive", "AC", "AC", -4.0),  # a line's loss, not an AC load
         ("passive", "DC", "DC", -1.0),
     ]
-    edges, raw, own_ports = sankey_source._edges(rows)
+    edges, raw, own_ports, _noise = sankey_source._edges(rows)
     drawn = {(e.source, e.target): e.value for e in edges}
     assert drawn == {
         ("gas supply", "gas"): 5.0,
@@ -208,7 +208,7 @@ def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
 
 def test_same_name_generator_and_load_do_not_cancel() -> None:
     rows = [("rest", "heat", "heat", 5.0), ("rest", "heat", "heat", -3.0)]
-    edges, _raw, _ports = sankey_source._edges(rows)
+    edges, _raw, _ports, _noise = sankey_source._edges(rows)
     assert {(e.source, e.target): e.value for e in edges} == {
         ("heat supply", "heat"): 5.0,
         ("heat", "heat load"): 3.0,
@@ -287,3 +287,40 @@ def test_several_periods_or_scenarios_are_refused(stats_fixtures: FixtureStore) 
         render(stats_fixtures, "multi_period")
     with pytest.raises(ChartRenderError, match="several scenarios"):
         render(stats_fixtures, "stochastic_network")
+
+
+def test_cross_carrier_line_loss_reads_net_losses() -> None:
+    rows = [("passive", "AC line", "AC", -4.0), ("passive", "AC", "AC", -1.0)]
+    edges, raw, _ports, _noise = sankey_source._edges(rows)
+    drawn = {(e.source, e.target): e.value for e in edges}
+    assert drawn == {("AC", "AC line net losses"): 4.0, ("AC", "AC losses"): 1.0}
+    assert raw["AC line net losses"] == "AC line"
+
+
+def test_noise_floor_rows_are_counted() -> None:
+    rows = [("rest", "wind", "AC", 100.0), ("rest", "solar", "AC", 1e-12)]
+    edges, _raw, _ports, noise = sankey_source._edges(rows)
+    assert len(edges) == 1
+    assert noise[0] == 1
+    assert noise[1] == pytest.approx(1e-12)
+
+
+def test_noise_floor_row_is_in_the_left_out_note(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "carrier": ["wind", "solar"],
+            "bus_carrier": ["AC", "AC"],
+            "value": [100.0, 1e-12],
+        }
+    )
+    monkeypatch.setattr(
+        aggregate,
+        "compute_statistics",
+        lambda _q, _r: StatisticsFrame(frame, "MWh", ("carrier", "bus_carrier")),
+    )
+    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0)
+    assert any("flows under" in n and "left out" in n for n in spec["notes"]), spec[
+        "notes"
+    ]

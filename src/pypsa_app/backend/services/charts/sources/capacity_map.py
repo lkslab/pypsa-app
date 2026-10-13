@@ -1,7 +1,8 @@
 """The `capacity_map` source: capacity by carrier as a pie at every bus.
 
-Buses without coordinates are not drawn (noted). Only generation and storage are
-queried, since line and link ratings are transmission.
+Buses without coordinates are not drawn (noted). Only generators and storage units
+are queried: line and link ratings are transmission or conversion, and a store's
+capacity is energy, not power.
 """
 
 from __future__ import annotations
@@ -26,9 +27,11 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from recordstats.vocabulary import Metric
 
-_SITED = ("Generator", "StorageUnit", "Store")
-"""The components whose capacity is generation or storage at a bus."""
+
+_SITED = ("Generator", "StorageUnit")
+"""The components whose capacity is MW at a bus; a Store is MWh, so not drawn."""
 
 
 class CapacityMapQuery(BaseModel):
@@ -64,6 +67,21 @@ def _coordinates(record: Path) -> dict[str, tuple[float, float]]:
     return located
 
 
+def _stores_left_out(
+    records: Sequence[Path], network_ids: Sequence[str], metric: Metric
+) -> int:
+    """How many stores have positive capacity (and so are not drawn)."""
+    frame, _unit = pair_frame(
+        metric,
+        ("bus", "carrier"),
+        records,
+        network_ids,
+        components=("Store",),
+        allow_empty=True,
+    )
+    return int((frame["value"] > 0).sum())
+
+
 class CapacityMapSource:
     """Capacity of one network as pies on a map."""
 
@@ -93,7 +111,16 @@ class CapacityMapSource:
             components=_SITED,
             allow_empty=True,
         )
+        stores = _stores_left_out(records, network_ids, params.metric)
+        sited = not frame.empty
         frame = frame[frame["value"] > 0]
+        if not sited:
+            msg = (
+                "the capacity map draws only generators and storage units, and "
+                "this network has none; links are conversion or transmission, "
+                "so they are not drawn"
+            )
+            raise ChartRenderError(msg)
         if frame.empty and params.metric == "optimal_capacity":
             msg = (
                 "no optimal capacity to draw: the network looks unsolved, so "
@@ -139,6 +166,11 @@ class CapacityMapSource:
             if dropped
             else []
         )
+        if stores:
+            notes.append(
+                f"{stores} store(s) left out: store capacity is energy (MWh), "
+                "the pies are power (MW)"
+            )
         names = {c for pie in pies for c in pie.capacity}
         return ChartSpec(
             source=self.name,
