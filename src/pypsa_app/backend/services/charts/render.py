@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.schemas.charts import ChartLint
 from pypsa_app.backend.services.charts.cache import cached_spec
+from pypsa_app.backend.services.charts.compilers.facets import MAX_PANELS
 from pypsa_app.backend.services.charts.definition import query_model
 from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.spec import ChartRenderError
@@ -47,21 +48,38 @@ def cache_dump(definition: ChartDefinition) -> dict[str, Any]:
         "form": definition.form,
         "query": query.model_dump(mode="json"),
         "networks": list(definition.networks),
+        "facet": definition.facet,
     }
 
 
-def chart_lint(spec: ChartSpec) -> ChartLint:
-    """What `spec` draws, so the agent can check it before citing it."""
+def chart_lint(spec: ChartSpec, facet: str | None = None) -> ChartLint:
+    """What `spec` draws, so the agent can check it before citing it.
+
+    `facet` is the definition's: the cached spec's encoding never carries it.
+    """
     series = spec.option.get("series", [])
     points = sum(len(s.get("data", [])) for s in series)
     enc = spec.encoding
+    x = enc.x if enc else None
+    split = enc.series if enc else None
+    names = {s.get("name", f"#{i}") for i, s in enumerate(series)}
+    notes = list(spec.notes)
+    panels = 1
+    if facet is not None:
+        panels = len(spec.option.get("grid", [])) or 1
+        notes.append(
+            f"{panels} panels by {facet} (at most {MAX_PANELS}); "
+            f"each panel: x={x}, series={split}"
+        )
     return ChartLint(
-        x=enc.x if enc else None,
-        series=enc.series if enc else None,
-        series_count=len(series),
+        x=x,
+        series=split,
+        series_count=len(names),
         points=points,
         unit=spec.unit,
-        notes=list(spec.notes),
+        notes=notes,
+        facet=facet,
+        panels=panels,
     )
 
 

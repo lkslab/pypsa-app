@@ -17,7 +17,7 @@ __all__ = [
 
 
 class ChartRenderRequest(BaseModel):
-    """A chart to draw: `{source, form, query, networks}` plus the project.
+    """A chart to draw: `{source, form, query, networks, facet}` plus the project.
 
     `form` and `query` are validated by the service, which knows the source.
     """
@@ -29,6 +29,7 @@ class ChartRenderRequest(BaseModel):
     form: str | None = None
     query: dict[str, Any] = Field(default_factory=dict)
     networks: list[str]
+    facet: str | None = None
 
 
 class ChartNetwork(BaseModel):
@@ -47,6 +48,8 @@ class ChartLint(BaseModel):
     points: int
     unit: str | None
     notes: list[str]
+    facet: str | None
+    panels: int
 
 
 class ChartRenderResponse(BaseModel):

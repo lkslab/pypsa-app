@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, VALUE
 from pypsa_app.backend.services.charts.sources.attribute import AttributeQuery
 from pypsa_app.backend.services.charts.sources.capacity_map import CapacityMapQuery
 from pypsa_app.backend.services.charts.sources.conversion_graph import (
@@ -56,6 +57,7 @@ class FormRule:
     description: str
     max_networks: int
     needs_time: bool = False
+    facets: bool = False
 
 
 FORMS: dict[Source, dict[str, FormRule]] = {
@@ -64,15 +66,19 @@ FORMS: dict[Source, dict[str, FormRule]] = {
             "Bars: time (or the first groupby column) on x, the next dimension "
             "as series.",
             MAX_NETWORKS,
+            facets=True,
         ),
-        "stacked_bar": FormRule("Bars with the series stacked.", MAX_NETWORKS),
-        "line": FormRule("Lines of the statistic.", MAX_NETWORKS),
-        "area": FormRule("Stacked areas of the statistic.", MAX_NETWORKS),
+        "stacked_bar": FormRule(
+            "Bars with the series stacked.", MAX_NETWORKS, facets=True
+        ),
+        "line": FormRule("Lines of the statistic.", MAX_NETWORKS, facets=True),
+        "area": FormRule("Stacked areas of the statistic.", MAX_NETWORKS, facets=True),
         "duration_curve": FormRule(
             "Each series sorted descending over the share of snapshots "
             f"(0-100 %). {_TIME_NEEDED}",
             MAX_NETWORKS,
             needs_time=True,
+            facets=True,
         ),
         "heatmap": FormRule(
             f"Time on x, one row per series value, colour by value. {_TIME_NEEDED}",
@@ -137,6 +143,7 @@ class ChartDefinition(BaseModel):
     form: str
     query: dict[str, Any]
     networks: list[str]
+    facet: str | None = None
 
 
 def query_model(source: Source) -> type[BaseModel]:
@@ -145,7 +152,11 @@ def query_model(source: Source) -> type[BaseModel]:
 
 
 def parse_definition(
-    source: str, form: str | None, query: dict[str, Any], networks: list[str]
+    source: str,
+    form: str | None,
+    query: dict[str, Any],
+    networks: list[str],
+    facet: str | None = None,
 ) -> ChartDefinition:
     """Validate a chart request into a `ChartDefinition`, else a `ChartRenderError`.
 
@@ -179,12 +190,31 @@ def parse_definition(
             f"network(s), got {len(networks)}"
         )
         raise ChartRenderError(msg)
+    if facet is not None:
+        _check_facet(known, chosen, facet)
     return ChartDefinition(
         source=known,
         form=chosen,
         query=validated.model_dump(mode="json", exclude_unset=True),
         networks=[PurePosixPath(p).as_posix() for p in networks],
+        facet=facet,
     )
+
+
+def _check_facet(source: Source, form: str, facet: str) -> None:
+    faceting = [name for name, rule in FORMS[source].items() if rule.facets]
+    if not faceting:
+        msg = f"source {source!r} draws no facets"
+        raise ChartRenderError(msg)
+    if form not in faceting:
+        msg = (
+            f"source {source!r} form {form!r} draws no facets; "
+            f"facets work on {source}'s forms {faceting}"
+        )
+        raise ChartRenderError(msg)
+    if facet in (*TIME_COLUMNS, VALUE):
+        msg = f"facet {facet!r} is a time column; chart time on x instead"
+        raise ChartRenderError(msg)
 
 
 def _default_form(source: Source) -> str:

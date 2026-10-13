@@ -20,4 +20,6 @@ def default_title(definition: ChartDefinition) -> str:
     head = _words(str(subject)) if subject else _words(definition.source)
     suffix = _SUFFIX.get(definition.form)
     text = f"{head} {suffix}" if suffix else head
+    if definition.facet:
+        text = f"{text} by {_words(definition.facet)}"
     return text[:1].upper() + text[1:]

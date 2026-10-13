@@ -43,6 +43,7 @@ class ChartFormInfo(BaseModel):
     description: str
     max_networks: int
     needs_time: bool
+    facets: bool
 
 
 class ChartSourceInfo(BaseModel):
@@ -66,6 +67,7 @@ def source_infos() -> list[ChartSourceInfo]:
                     description=rule.description,
                     max_networks=rule.max_networks,
                     needs_time=rule.needs_time,
+                    facets=rule.facets,
                 )
                 for name, rule in FORMS[source.name].items()
             ],
@@ -83,5 +85,5 @@ def render_definition(
     """Draw `definition` over `records`, aligned with `network_ids`."""
     query = query_model(definition.source).model_validate(definition.query)
     return SOURCES[definition.source].render(
-        definition.form, query, records, network_ids
+        definition.form, query, records, network_ids, facet=definition.facet
     )

@@ -53,7 +53,9 @@ def render_chart_route(
     project = resolve_body_project(
         db, user, body.project_id, ProjectRole.VIEWER, request=request
     )
-    definition = parse_definition(body.source, body.form, body.query, body.networks)
+    definition = parse_definition(
+        body.source, body.form, body.query, body.networks, body.facet
+    )
     rendered = render_chart(project, definition)
     return ChartRenderResponse(
         definition=rendered.definition,
@@ -61,5 +63,5 @@ def render_chart_route(
         networks=[ChartNetwork(**n) for n in rendered.networks],
         title=default_title(rendered.definition),
         directive=chart_directive(rendered.definition),
-        lint=chart_lint(rendered.spec),
+        lint=chart_lint(rendered.spec, rendered.definition.facet),
     )

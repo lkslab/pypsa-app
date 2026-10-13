@@ -67,7 +67,7 @@ def _all_zero(series: list[dict[str, Any]]) -> bool:
 def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get(case.fixture)
     spec = render_spec(
-        case.source, case.query, f.records, f.networks, case.form
+        case.source, case.query, f.records, f.networks, case.form, case.facet
     ).model_dump()
 
     payload = json.dumps(spec)  # raises on anything unserialisable
