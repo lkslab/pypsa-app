@@ -29,7 +29,7 @@ a command's inputs (which writes VM-shadowed scratch). That is the single write
 policy. Under `microvm` the VM mount table enforces it, so a path the policy
 refuses is also a path the VM cannot write. Agent tools never write a project path
 with host Python. The backchannel routes and the marked public routes (e.g. close-study) are the
-app-side writers (reports, artifacts, figures, bundles, study closing), acting for the
+app-side writers (reports, artifacts, bundles, study closing), acting for the
 agent with the credential's scope.
 
 ## Agent credential
@@ -108,7 +108,6 @@ nothing equivalent.
 | `GET` | `/api/v1/agent/reports` | `GET /api/v1/reports/` | Session-bound: the session's own report |
 | `POST` | `/api/v1/agent/reports` | `POST /api/v1/reports/` | Session-bound: the session owns its report |
 | `POST` | `/api/v1/agent/reports/edit` | `PUT /api/v1/reports/{report_id}` | Session-bound: edits the session's report in place |
-| `POST` | `/api/v1/agent/figures` | - | Session-bound: figures live in the session directory |
 | `GET` | `/api/v1/agent/workdir/live-run` | - | Session-bound: reports whether the session can cancel the blocking run |
 | `POST` | `/api/v1/agent/bundle/submit` | - | Session-bound: gates the session's bundle and dispatches it as the session's run |
 | `POST` | `/api/v1/agent/networks/query` | - | Agent-only data: SQL over a network record |

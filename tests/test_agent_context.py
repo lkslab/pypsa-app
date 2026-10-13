@@ -181,7 +181,6 @@ def test_packaged_tree_has_one_primary_assistant() -> None:
         "knowledge",
         "policy",
         "chart",
-        "figure",
         "runs",
     )
 

@@ -53,14 +53,12 @@ logger = logging.getLogger(__name__)
 # Event name -> (part type, fields copied from the event data). These events
 # all just wrap a tool's back-channel reference into a display part.
 REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
     "chart": ("chart", ("chart_id", "project_id", "title", "directive")),
     "report-ref": ("report-ref", ("report_id", "name")),
 }
 # Event name -> the key identifying the document it points at. A repeat
 # event with the same key replaces the earlier part.
 REF_KEYS = {
-    "figure": "figure_id",
     "chart": "chart_id",
     "report-ref": "report_id",
 }
@@ -111,7 +109,7 @@ def fold_parts(
 
     Adjacent text deltas merge, a tool-result fills its tool-call's summary by
     id, a reference event appends (or replaces the part sharing its
-    ``figure_id``/``report_id``), and the change card appends.
+    ``chart_id``/``report_id``), and the change card appends.
     """
     out = list(parts)
     for entry in entries:

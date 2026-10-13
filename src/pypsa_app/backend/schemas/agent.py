@@ -72,16 +72,6 @@ class ChangeCardPart(BaseModel):
     to_tree: str
 
 
-class FigurePart(BaseModel):
-    """A figure a turn stored under the session, rendered inline in chat."""
-
-    type: Literal["figure"]
-    figure_id: str
-    name: str
-    caption: str = ""
-    media_type: str
-
-
 class ChartPart(BaseModel):
     """A stored chart a turn created, drawn live from its recipe in chat."""
 
@@ -106,7 +96,6 @@ MessagePart = Annotated[
     | RunRefPart
     | TaskRefPart
     | ChangeCardPart
-    | FigurePart
     | ChartPart
     | ReportRefPart,
     Field(discriminator="type"),
@@ -408,13 +397,6 @@ class AgentWorkflowClonedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
     monitor_id: UUID
-
-
-class AgentFigureCreatedResponse(BaseModel):
-    figure_id: str
-    name: str
-    caption: str
-    media_type: str
 
 
 class AgentLiveRunResponse(BaseModel):

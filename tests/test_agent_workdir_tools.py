@@ -1595,7 +1595,6 @@ EXEC_TOOLS = {
     "edit_file",
     "snakemake",
     "get_run_status",
-    "attach_figure",
     "diagnose_run",
 }
 

@@ -170,7 +170,6 @@ Endpoints the agent service calls with a scoped credential.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
-- `figures.py`: Agent figure storage: session-scoped `.png`/`.svg` uploads.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
 - `networks.py`: Agent ad hoc SQL query over a network record.
 - `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
@@ -272,7 +271,7 @@ Accounts: authentication, user management and account emails.
 
 ### src/pypsa_app/backend/services/agent
 
-Agent-facing services: sessions, turns, figures, reports, artifacts.
+Agent-facing services: sessions, turns, reports, artifacts.
 
 - `artifacts.py`: Artifact service: specs.yaml and bundle.yaml (session-dir files).
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
@@ -282,7 +281,6 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `endpoint.py`: Where the backend reaches the agent service.
 - `errors.py`: Agent-session errors shared across modules.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
-- `figures.py`: Figures a turn drops into chat.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
 - `local_process.py`: The local-mode agent: one supervised subprocess serving over a Unix socket.
@@ -471,7 +469,6 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
-- `figure_tools.py`: The plain static-image attach: `attach_figure` posts a project-dir `.png`/`.svg` straight through as a session-scoped chat figure. Needs both an exec config and a project, the same gating as the other exec tools.
 - `jobs.py`: Detached jobs: a turn or cell run executes on the agent, not on its request.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.

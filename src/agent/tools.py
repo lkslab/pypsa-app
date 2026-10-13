@@ -56,7 +56,6 @@ from agent.exec_tools import (
     snakemake_impl,
     write_file_impl,
 )
-from agent.figure_tools import figure_toolset
 from agent.knowledge_tools import knowledge_toolset
 from agent.policy_tools import policy_toolset
 from agent.project_dir import exec_enabled as _exec_enabled
@@ -92,7 +91,6 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "knowledge": knowledge_toolset,
     "policy": policy_toolset,
     "chart": chart_toolset,
-    "figure": figure_toolset,
     "runs": runs_toolset,
     "artifact": artifact_toolset,
     "bundle": bundle_toolset,
@@ -302,7 +300,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     The working-directory and clone guidance applies whenever a project
     exists, exec on or off, since clone_workflow only queues an app-owned
     clone, and the chart guide too, since the chart tools need no exec. The
-    code-execution workflow lines (dispatch, attach_figure) only apply when
+    code-execution workflow lines (dispatch) only apply when
     the turn also carries an exec config. The study skill's body
     (`skills/study/SKILL.md`) carries the .pypsa-app/ artifact-tools clause
     instead. The backends list shows

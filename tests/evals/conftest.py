@@ -123,7 +123,7 @@ async def live_base_url(
 ) -> AsyncIterator[str]:
     """Serve `app` on a real loopback socket, its URL as the base for the client.
 
-    The model's own tool calls (`write_file`, `attach_figure`, ...) are real
+    The model's own tool calls (`write_file`, `edit_file`, ...) are real
     `httpx` requests the turn makes back to `app_base_url` -- `agent/loop.py`
     opens its own `httpx.AsyncClient` with the default network transport, not
     an ASGI one, the same as production. An in-process ASGI transport has

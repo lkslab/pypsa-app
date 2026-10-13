@@ -9,7 +9,7 @@ from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
@@ -40,11 +40,6 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
 )
 from pypsa_app.backend.services.agent.feedback import ratings_for_session
-from pypsa_app.backend.services.agent.figures import (
-    FIGURE_MEDIA,
-    FigureError,
-    figure_path,
-)
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
     create_session as create_session_row,
@@ -193,34 +188,6 @@ def list_messages(
             response.version_index, response.version_count = versions[message.id]
         responses.append(response)
     return responses
-
-
-@router.get("/sessions/{session_id}/figures/{figure_id:path}")
-def get_agent_figure(
-    session_id: uuid.UUID,
-    figure_id: str,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-) -> FileResponse:
-    """Serve a figure a turn stored under this session, owner only like its messages.
-
-    Sandboxed on an opaque origin so an agent-authored `<script>` in the HTML
-    or SVG cannot read the app's cookies or DOM. SVG needs the same sandbox
-    as HTML since a directly opened SVG runs its scripts too.
-    """
-    session = get_own_session(db, user, session_id)
-    path = figure_path(session.project, session.id, figure_id)
-    if not path.is_file():
-        msg = "Figure not found"
-        raise FigureError(msg, status_code=404)
-    media_type = FIGURE_MEDIA[path.suffix]
-    headers = {
-        "Content-Disposition": "inline",
-        "X-Content-Type-Options": "nosniff",
-    }
-    if media_type in ("text/html", "image/svg+xml"):
-        headers["Content-Security-Policy"] = "sandbox allow-scripts"
-    return FileResponse(path, media_type=media_type, headers=headers)
 
 
 @router.get("/sessions/{session_id}/artifacts/check")

@@ -484,32 +484,17 @@ def test_fold_does_not_mutate_its_input() -> None:
     assert out == [{"type": "text", "text": "ab"}]
 
 
-def test_fold_figure_event_into_figure_part() -> None:
+def test_fold_ignores_a_figure_event() -> None:
     data = {
-        "figure_id": "1-capacity_mix/figure.png",
+        "figure_id": "abc123.png",
         "name": "Chart",
         "caption": "a caption",
         "media_type": "image/png",
     }
-    assert _fold(("figure", data)) == [{"type": "figure", **data}]
 
+    out = _fold(("text-delta", {"delta": "before"}), ("figure", data))
 
-def test_fold_replaces_figure_part_with_same_figure_id() -> None:
-    def fig(caption: str) -> tuple[str, dict[str, Any]]:
-        return (
-            "figure",
-            {
-                "figure_id": "1-chart.json",
-                "name": "Chart",
-                "caption": caption,
-                "media_type": "application/json",
-            },
-        )
-
-    out = _fold(("text-delta", {"delta": "before"}), fig("v1"), fig("v2"))
-
-    assert [p["type"] for p in out] == ["text", "figure"]
-    assert out[1]["caption"] == "v2"
+    assert out == [{"type": "text", "text": "before"}]
 
 
 def test_fold_chart_event_into_a_chart_part() -> None:

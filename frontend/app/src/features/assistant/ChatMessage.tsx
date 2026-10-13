@@ -5,8 +5,6 @@ import {
   ChevronRight,
   CircleStop,
   Copy,
-  Download,
-  ExternalLink,
   Info,
   RotateCw,
   TriangleAlert,
@@ -25,15 +23,13 @@ import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
 import { ReferenceChip } from "@/components/references/ReferenceChip"
-import type { FigurePart, MessagePart } from "@/lib/api/client"
+import type { MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
-import { cn } from "@/lib/utils"
 import { ChangeCard } from "@/features/changes"
 import { TurnFeedback } from "@/features/feedback"
 import { useAuth } from "@/stores/auth"
 import { RunChip } from "@/features/runs"
-import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
 import { ChatChart } from "./ChatChart"
 import { TaskChip } from "./TaskChip"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
@@ -101,7 +97,6 @@ export const ChatMessage = memo(function ChatMessage({
             <PartView
               key={i}
               part={part}
-              sessionId={view.sessionId}
               hideTrailing={view.status === "streaming" && i === lastTextIndex}
             />
           )
@@ -326,14 +321,12 @@ function TurnActions({
   )
 }
 
-/** Text, change cards and figures. Tool calls are grouped a level up. */
+/** Text, change cards, reports and charts. Tool calls are grouped a level up. */
 function PartView({
   part,
-  sessionId,
   hideTrailing,
 }: {
   part: Exclude<MessagePart, { type: "tool-call" }>
-  sessionId: string
   /** While the turn is still streaming, hides a trailing fragment of the last text part
    * that could still turn into a reference chip once more tokens arrive. */
   hideTrailing?: boolean
@@ -343,8 +336,6 @@ function PartView({
       return <Response>{hideTrailing ? hideTrailingRef(part.text) : part.text}</Response>
     case "change-card":
       return <ChangeCard part={part} />
-    case "figure":
-      return <FigureView sessionId={sessionId} part={part} />
     case "report-ref":
       return (
         <div>
@@ -356,52 +347,6 @@ function PartView({
     default:
       return null
   }
-}
-
-/** A session figure a tool attached to the turn, a static `.png`/`.svg` file, rendered inline
- * in the same `ChartFrame` chrome a report chart gets, image media types only. A chat bubble
- * can render one too narrow to read, so a hover pill styled like `ChartPill` also links out to
- * the full-size figure and offers a download, both plain `IconButton`s since there is no
- * ECharts instance backing this to drive `ChartPill` itself. */
-function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {
-  if (!part.media_type.startsWith("image/")) return null
-
-  const src = `/api/v1/agent/sessions/${sessionId}/figures/${part.figure_id}`
-  return (
-    <div className="group/chart relative">
-      <div
-        className={cn(CHART_PILL_ROOT_CLASSES, CHART_PILL_HOVER_REVEAL_CLASSES)}
-      >
-        <IconButton
-          label="Open"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-full"
-          render={<a href={src} target="_blank" rel="noreferrer" />}
-        >
-          <ExternalLink />
-        </IconButton>
-        <IconButton
-          label="Download"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-full"
-          render={<a href={src} download />}
-        >
-          <Download />
-        </IconButton>
-      </div>
-      <ChartFrame
-        frame={{}}
-        defaults={{ title: part.name, caption: part.caption }}
-        selected={false}
-        editable={false}
-        onFrameChange={() => {}}
-      >
-        <img src={src} alt={part.name} className="max-w-full" />
-      </ChartFrame>
-    </div>
-  )
 }
 
 /** Empty summary means running while streaming, incomplete only if the turn stopped or failed. */

@@ -47,7 +47,7 @@ STUDY_TOOLS = {
 }
 
 # One always-visible tool per always-on toolset (core, knowledge, policy,
-# chart, figure), each needing whatever capability its own gate
+# chart), each needing whatever capability its own gate
 # demands (a project, an exec config, a knowledge config), never the study
 # agent.
 ALWAYS_ON_TOOLS = {
@@ -577,7 +577,6 @@ async def test_results_tools_wait_for_post_oracle_under_the_study(
 
     shown = stage == "post-oracle"
     assert ("close_study" in names) is shown
-    assert ("attach_figure" in names) is shown
     assert {"list_recipes", "create_chart"} <= names
 
 
@@ -592,7 +591,6 @@ async def test_results_tools_show_without_the_study_at_any_stage(
 
     names = await tool_names(deps)
 
-    assert "attach_figure" in names
     assert "close_study" not in names
 
 
@@ -602,7 +600,7 @@ async def test_results_tools_stay_hidden_with_exec_off(
     for study in (True, False):
         deps = _stage_deps(http, project, None, stage="post-oracle", study=study)
         names = await tool_names(deps)
-        assert {"close_study", "attach_figure"} & names == set()
+        assert "close_study" not in names
 
 
 def test_stage_line_shows_with_study_and_stage(

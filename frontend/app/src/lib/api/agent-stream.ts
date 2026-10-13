@@ -10,7 +10,7 @@
  */
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import type { ChangeCardPart, ChartPart, FigurePart, MessagePart, ReportRefPart, ToolCallPart } from "./client"
+import type { ChangeCardPart, ChartPart, MessagePart, ReportRefPart, ToolCallPart } from "./client"
 import { applyGeneratedTitles } from "./queries/agent"
 import { keys } from "./queries/keys"
 import { toolEffectKeys, type ToolEffectContext } from "./tool-effects"
@@ -190,18 +190,6 @@ export function useAgentTurn(
       // view is stale too.
       const projectId = ctxRef.current?.projectId
       if (projectId) invalidateAll(qcRef.current, [keys.projectWorkdirRoot(projectId)])
-      dirty = true
-    })
-    source.addEventListener("figure", (e) => {
-      const data = parse<Omit<FigurePart, "type">>(e, "figure")
-      if (!data) return
-      const part: FigurePart = { type: "figure", ...data }
-      // An edit re-attaches under the same figure_id: replace that chip in
-      // place instead of appending a second one.
-      const replaces = partsRef.current.some((p) => p.type === "figure" && p.figure_id === data.figure_id)
-      partsRef.current = replaces
-        ? partsRef.current.map((p) => (p.type === "figure" && p.figure_id === data.figure_id ? part : p))
-        : [...partsRef.current, part]
       dirty = true
     })
     source.addEventListener("report-ref", (e) => {

@@ -15,6 +15,5 @@ redispatch in the same turn only when the user already asked for that;
 after a failed run, still wait for confirmation. The app converts every
 network file a run produces (.nc, .h5 or .xlsx) into a record next to it, so
 a solved network needs no import step: `list_networks` shows it by its
-project-relative path once its state is ready. `attach_figure` shows a `.png` or `.svg` file from the
-project directory in the chat as a static image; a chart instead follows
+project-relative path once its state is ready. A chart follows
 the chart guide below, through `create_chart`.
