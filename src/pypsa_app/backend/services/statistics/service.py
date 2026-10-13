@@ -15,10 +15,12 @@ from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003 - pydantic resolves it at runtime
 
 import pandas as pd
+from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.errors import DomainError
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
+from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -42,11 +44,24 @@ class StatisticsResultTooLargeError(DomainError):
         )
 
 
-class StatisticsRequest(StatisticsQuery):
-    """`StatisticsQuery` as the HTTP surfaces take it: `networks` are record
-    paths inside the workdir of `project_id`."""
+class StatisticsRequest(BaseModel):
+    """What the public route takes: the `query` a statistics chart carries, over
+    `networks`, record paths inside the workdir of `project_id`."""
+
+    model_config = ConfigDict(extra="forbid")
 
     project_id: UUID
+    networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
+    query: StatisticsParams
+
+
+def statistics_query(networks: list[str], params: StatisticsParams) -> StatisticsQuery:
+    """The engine's `StatisticsQuery`: `params` as the caller set them over `networks`.
+
+    The metric-specific refusals (an option the metric does not take) raise here
+    as `StatisticsQueryError`, which the app maps to 422.
+    """
+    return StatisticsQuery(networks=networks, **params.model_dump(exclude_unset=True))
 
 
 @dataclass(frozen=True)
