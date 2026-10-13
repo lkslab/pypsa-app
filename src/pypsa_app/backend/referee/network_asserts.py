@@ -144,6 +144,26 @@ def _check_citation(
     _evaluate_asserts(applicable, label, ctx.scope, verdict)
 
 
+def _load_network(record_path: Path | None, verdict: Verdict) -> object | None:
+    """Open the record as a network, or record why it cannot be and return None."""
+    if record_path is None or not record_path.is_dir():
+        verdict.fail("network-missing", "the network has no current record")
+        return None
+    # Lazy: the kernel pulls in the whole record stack, and the referee
+    # otherwise stays import-light.
+    from pypsa_app.backend.kernel.record import (  # noqa: PLC0415
+        RecordBuildError,
+        build_network,
+    )
+    from recordstats.errors import RecordReadError  # noqa: PLC0415
+
+    try:
+        return build_network(record_path)
+    except (RecordBuildError, RecordReadError) as e:
+        verdict.fail("network-unreadable", e.detail)
+        return None
+
+
 def check_network_asserts(
     bundle: Bundle,
     record_path: Path | None,
@@ -178,21 +198,8 @@ def check_network_asserts(
         return verdict
     _, np, pd = modules
 
-    if record_path is None or not record_path.is_dir():
-        verdict.fail("network-missing", "the network has no current record")
-        return verdict
-    # Lazy: the kernel pulls in the whole record stack, and the referee
-    # otherwise stays import-light.
-    from pypsa_app.backend.kernel.record import (  # noqa: PLC0415
-        RecordBuildError,
-        build_network,
-    )
-    from recordstats.errors import RecordReadError  # noqa: PLC0415
-
-    try:
-        n = build_network(record_path)
-    except (RecordBuildError, RecordReadError) as e:
-        verdict.fail("network-unreadable", e.detail)
+    n = _load_network(record_path, verdict)
+    if n is None:
         return verdict
     ctx = _Context(
         model=knowledge_model,

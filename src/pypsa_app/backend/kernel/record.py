@@ -98,7 +98,7 @@ class TransientRecordError(RecordError):
     """A record could not be written for a reason that may pass, so it is retried."""
 
 
-_TRANSIENT_DETAIL = "the record could not be written; it will be retried"
+_TRANSIENT_DETAIL = "the record could not be written"
 
 
 class RecordBuildError(RecordError):

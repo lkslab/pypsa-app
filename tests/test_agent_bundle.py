@@ -1234,6 +1234,37 @@ def test_settle_bundle_run_unconverted_network_fails_network_missing(
     )
 
 
+def test_settle_bundle_run_stale_record_fails_network_missing(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    sdir = create_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    _place_network(project, "results/networks/prepared.nc")
+    source = project_dir(project) / "results/networks/prepared.nc"
+    stat = source.stat()
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        1,
+        run,
+        verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
+    )
+
+    settle_bundle_run(db, run)
+
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "fail"
+    assert any(f["code"] == "network-missing" for f in manifest["findings"])
+
+
 def test_settle_bundle_run_no_network_at_all_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:

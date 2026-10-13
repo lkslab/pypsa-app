@@ -85,3 +85,14 @@ def test_every_metric_pair_runs_on_the_pair_fixtures() -> None:
         and (metric, fixture, grouper) not in EXCLUDED_PAIRS
     ]
     assert not missing, f"(metric, fixture, grouper) pair uncovered: {missing}"
+
+
+def test_excluded_pairs_are_reasoned_and_not_covered() -> None:
+    covered = {
+        (c.metric, c.fixture, g)
+        for c in CASES
+        for g in [(c.query(stand_in(c.fixture)).get("groupby") or [None])[0]]
+        if len(c.query(stand_in(c.fixture)).get("groupby") or []) == 2
+    }
+    assert all(reason.strip() for reason in EXCLUDED_PAIRS.values())
+    assert covered.isdisjoint(EXCLUDED_PAIRS)

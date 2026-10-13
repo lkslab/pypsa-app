@@ -10,6 +10,7 @@ one path finalize, registration, the scan and upload share.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import time
 from dataclasses import dataclass, field
@@ -36,6 +37,7 @@ from pypsa_app.backend.kernel.record import (
     record_version,
 )
 from pypsa_app.backend.kernel.workdir import (
+    NetworkNotFoundError,
     ScannedRecord,
     ScannedSource,
     SourceVerdict,
@@ -63,6 +65,9 @@ _UNREADABLE_DETAIL = "the network file could not be read"
 CONVERSION_RETRY_DELAYS = (60.0, 300.0)
 MAX_CONVERSION_ATTEMPTS = 3
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+# A record younger than this is never swept as an orphan: an upload publishes its
+# record a moment before its source is renamed into place.
+ORPHAN_GRACE_SECONDS = 60.0
 
 
 class NetworkNotDeletableError(DomainError):
@@ -151,6 +156,8 @@ def _is_orphan(
     """
     stamp = record.stamp
     if stamp is None:
+        return False
+    if time.time() - int(record.version) / 1e9 < ORPHAN_GRACE_SECONDS:
         return False
     if stamp.source_path is None:
         return record.path not in source_records
@@ -246,6 +253,26 @@ def _started_ns(run: Run | None) -> int | None:
     return (started - _EPOCH) // timedelta(microseconds=1) * 1000
 
 
+def _attempts_made(verdict: SourceVerdict | None, size: int, mtime_ns: int) -> int:
+    """Transient attempts already recorded for this stat of the source."""
+    if verdict is None or (verdict.size, verdict.mtime_ns) != (size, mtime_ns):
+        return 0
+    return verdict.attempts if verdict.transient else 0
+
+
+def _known_origin(project: Project, rel: str) -> Literal["converted", "upload"]:
+    """The origin of the source's record, or the one its failure verdict kept.
+
+    A failed conversion discards the stamped record, so the verdict carries the
+    origin for the retry.
+    """
+    verdict = workdir.read_network_state(project).get(rel)
+    if verdict is not None and verdict.origin == "upload":
+        return "upload"
+    existing = read_stamp(workdir.record_dest(project, rel))
+    return "upload" if existing and existing.origin == "upload" else "converted"
+
+
 def _record_failure(
     project: Project,
     rel: str,
@@ -254,16 +281,17 @@ def _record_failure(
     mtime_ns: int,
     detail: str,
     transient: bool,
+    origin: Literal["converted", "upload"],
 ) -> None:
     """Write the verdict for a failed conversion of the source at this stat.
 
     A transient failure schedules a retry, counting the attempts already made
     on this stat; the last allowed attempt, or a permanent failure, is final.
+    The write is skipped when another writer recorded an attempt meanwhile, so
+    one failure is never counted twice.
     """
-    previous = workdir.read_network_state(project).get(rel)
-    attempts = 1
-    if previous and (previous.size, previous.mtime_ns) == (size, mtime_ns):
-        attempts = previous.attempts + 1 if previous.transient else 1
+    made = _attempts_made(workdir.read_network_state(project).get(rel), size, mtime_ns)
+    attempts = made + 1
     transient = transient and attempts < MAX_CONVERSION_ATTEMPTS
     retry_at = (
         time.time() + CONVERSION_RETRY_DELAYS[attempts - 1] if transient else None
@@ -275,11 +303,13 @@ def _record_failure(
             size=size,
             mtime_ns=mtime_ns,
             kind="failed",
-            detail=detail,
+            detail=f"{detail}; it will be retried" if transient else detail,
             transient=transient,
             attempts=attempts,
             retry_at=retry_at,
+            origin=origin,
         ),
+        only_if=lambda stored: _attempts_made(stored, size, mtime_ns) == made,
     )
 
 
@@ -299,10 +329,7 @@ def convert_project_source(
     except OSError:
         return
     workdir.exclude_records(project)
-    existing = read_stamp(workdir.record_dest(project, source_rel))
-    origin: Literal["converted", "upload"] = (
-        "upload" if existing and existing.origin == "upload" else "converted"
-    )
+    origin = _known_origin(project, source_rel)
     run_id = run.id if run and stat.st_mtime_ns >= (_started_ns(run) or 0) else None
     try:
         convert_to_record(
@@ -331,6 +358,7 @@ def convert_project_source(
             mtime_ns=stat.st_mtime_ns,
             detail=detail,
             transient=transient,
+            origin=origin,
         )
         return
     set_source_verdict(project, source_rel, None)
@@ -357,6 +385,7 @@ def mark_interrupted(project: Project, source: ScannedSource) -> None:
         mtime_ns=source.mtime_ns,
         detail=INTERRUPTED_DETAIL,
         transient=True,
+        origin=_known_origin(project, source.path),
     )
 
 
@@ -433,7 +462,9 @@ def delete_network(project: Project, path: str) -> str:
     # sees, but a record deleted ahead of it would resurrect as a converted one.
     if stamp.source_path and workdir.record_rel_for(stamp.source_path) == path:
         workdir.remove_source(project, stamp.source_path)
-    workdir.delete_network_record(project, path)
+    # A sweep that got there first leaves the delete done all the same.
+    with contextlib.suppress(NetworkNotFoundError):
+        workdir.delete_network_record(project, path)
     return PurePosixPath(path).stem
 
 
@@ -558,7 +589,10 @@ def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
             except BaseException:
                 placed.unlink(missing_ok=True)
                 raise
-            workdir.publish_upload_source(project, placed, source_rel)
+            try:
+                workdir.publish_upload_source(project, placed, source_rel, rel)
+            except FileExistsError:
+                continue
             return {"path": rel, "rename_note": stamp.rename_note}
     finally:
         workdir.drop_staged_upload(project, upload_id)

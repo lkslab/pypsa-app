@@ -28,6 +28,7 @@ from pypsa_app.backend.kernel.record import (
 )
 from pypsa_app.backend.kernel.workdir import (
     SourceVerdict,
+    discard_orphan_record,
     place_upload_source,
     project_dir,
     publish_upload_source,
@@ -65,7 +66,11 @@ def app(app_factory) -> FastAPI:
 
 
 @pytest.fixture
-def env(app: FastAPI, db: Session) -> tuple[FastAPI, Project, Path]:
+def env(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> tuple[FastAPI, Project, Path]:
+    # Records here are written a moment before the sweep looks at them.
+    monkeypatch.setattr(store, "ORPHAN_GRACE_SECONDS", 0.0)
     system = db.scalar(select(User).where(User.username == "system"))
     project = add_project(db, system)
     root = project_dir(project)
@@ -435,7 +440,7 @@ def test_an_interrupted_conversion_is_retried(
 
     verdict = read_network_state(project)["study.nc"]
     assert verdict.transient
-    assert verdict.detail == store.INTERRUPTED_DETAIL
+    assert verdict.detail == f"{store.INTERRUPTED_DETAIL}; it will be retried"
     assert verdict.retry_at == 50.0 + store.CONVERSION_RETRY_DELAYS[0]
     monkeypatch.setattr(store.time, "time", lambda: verdict.retry_at)
     due = store.scan_project_networks(project, live=False)
@@ -723,7 +728,7 @@ def test_a_placed_upload_source_is_invisible_until_published(env) -> None:
     assert listing(client, project) == {}
     assert not (root / "networks" / "up.nc").exists()
 
-    publish_upload_source(project, placed, "networks/up.nc")
+    publish_upload_source(project, placed, "networks/up.nc", "networks/up.record")
 
     assert not placed.exists()
     assert [s.path for s in scan_networks(project).sources] == ["networks/up.nc"]
@@ -823,3 +828,224 @@ def test_deleting_a_missing_record_is_404(env) -> None:
     res = TestClient(app).delete(url(project), params={"path": "nope.record"})
 
     assert res.status_code == 404, res.text
+
+
+def _upload_record(project: Project, root: Path) -> str:
+    """A published upload record with its source beside it, as an upload leaves them."""
+    source = write_nc(tiny("up"), root / "networks" / "up.nc")
+    convert_to_record(
+        source,
+        root / "networks" / "up.record",
+        staging_root=root / ".pypsa-app" / "staging",
+        origin="upload",
+        source_path="networks/up.nc",
+        run_id=None,
+        display_name="up.nc",
+        replace=False,
+    )
+    return "networks/up.nc"
+
+
+def test_a_transient_failure_keeps_an_upload_an_upload_across_the_retry(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _app, project, root = env
+    source_rel = _upload_record(project, root)
+    bump_mtime(root / source_rel)
+    _convert_raising(monkeypatch, OSError(28, "No space left on device"), [1.0])
+
+    store.convert_project_source(project, source_rel)
+
+    assert not (root / "networks" / "up.record").exists()
+    assert read_network_state(project)[source_rel].origin == "upload"
+    store.convert_project_source(project, source_rel)
+    stamp = read_stamp(root / "networks" / "up.record")
+    assert stamp is not None
+    assert stamp.origin == "upload"
+
+
+def test_the_retry_note_shows_only_while_a_failure_is_transient(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _app, project, root = env
+    write_nc(tiny(), root / "study.nc")
+    _convert_raising(monkeypatch, OSError("disk full"), [-1.0])
+
+    store.convert_project_source(project, "study.nc")
+    assert read_network_state(project)["study.nc"].detail.endswith("will be retried")
+    for _ in range(store.MAX_CONVERSION_ATTEMPTS - 1):
+        store.convert_project_source(project, "study.nc")
+
+    assert "retried" not in read_network_state(project)["study.nc"].detail
+
+
+def test_a_verdict_write_conditional_on_the_stored_state_is_skipped_when_it_moved(
+    env,
+) -> None:
+    _app, project, _root = env
+    first = SourceVerdict(size=1, mtime_ns=1, kind="failed", attempts=1)
+    set_source_verdict(project, "a.nc", first)
+
+    set_source_verdict(
+        project,
+        "a.nc",
+        SourceVerdict(size=1, mtime_ns=1, kind="failed", attempts=2),
+        only_if=lambda stored: stored is None,
+    )
+
+    assert read_network_state(project)["a.nc"] == first
+
+
+def test_a_fresh_record_is_not_swept_as_an_orphan(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _app, project, root = env
+    monkeypatch.setattr(store, "ORPHAN_GRACE_SECONDS", 60.0)
+    source_rel = _upload_record(project, root)
+    (root / source_rel).unlink()
+
+    assert store.scan_project_networks(project, live=False).orphans == []
+
+    monkeypatch.setattr(store, "ORPHAN_GRACE_SECONDS", 0.0)
+    assert store.scan_project_networks(project, live=False).orphans == [
+        "networks/up.record"
+    ]
+
+
+def test_discarding_an_orphan_keeps_a_record_whose_source_reappeared(env) -> None:
+    _app, project, root = env
+    source_rel = _upload_record(project, root)
+
+    discard_orphan_record(project, "networks/up.record")
+
+    assert (root / source_rel).is_file()
+    assert (root / "networks" / "up.record").is_dir()
+    (root / source_rel).unlink()
+    discard_orphan_record(project, "networks/up.record")
+    assert not (root / "networks" / "up.record").exists()
+
+
+def test_a_failing_orphan_removal_is_logged_not_raised(
+    env, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _app, project, root = env
+    source_rel = _upload_record(project, root)
+    (root / source_rel).unlink()
+
+    def deny(*_args, **_kwargs):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(shutil, "rmtree", deny)
+
+    discard_orphan_record(project, "networks/up.record")
+
+    assert "Orphan record could not be removed" in caplog.text
+
+
+def test_publishing_never_overwrites_a_file_that_appeared_meanwhile(env) -> None:
+    _app, project, root = env
+    staged = write_nc(tiny("up"), root / ".pypsa-app" / "uploads" / "x" / "up.nc")
+    placed = place_upload_source(project, staged, "networks/up.nc", link=True)
+    record = root / "networks" / "up.record"
+    convert_to_record(
+        placed,
+        record,
+        staging_root=root / ".pypsa-app" / "staging",
+        origin="upload",
+        source_path="networks/up.nc",
+        run_id=None,
+        display_name="up.nc",
+        replace=False,
+    )
+    (root / "networks" / "up.nc").write_bytes(b"theirs")
+
+    with pytest.raises(FileExistsError):
+        publish_upload_source(project, placed, "networks/up.nc", "networks/up.record")
+
+    assert (root / "networks" / "up.nc").read_bytes() == b"theirs"
+    assert not placed.exists()
+    assert not record.exists()
+
+
+def test_a_failed_publish_takes_the_placed_source_and_record_with_it(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _app, project, root = env
+    source = write_nc(tiny("up"), root / "networks" / ".hidden-up.nc")
+    convert_to_record(
+        source,
+        root / "networks" / "up.record",
+        staging_root=root / ".pypsa-app" / "staging",
+        origin="upload",
+        source_path="networks/up.nc",
+        run_id=None,
+        display_name="up.nc",
+        replace=False,
+    )
+
+    def boom(*_args, **_kwargs):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(os, "link", boom)
+
+    with pytest.raises(PermissionError):
+        publish_upload_source(project, source, "networks/up.nc", "networks/up.record")
+
+    assert not source.exists()
+    assert not (root / "networks" / "up.record").exists()
+
+
+def test_the_kernel_classifies_a_full_disk_as_transient(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.kernel import record as kernel_record
+
+    _app, _project, root = env
+    source = write_nc(tiny(), root / "study.nc")
+
+    def full(*_args, **_kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(kernel_record, "write_network_record", full)
+
+    with pytest.raises(kernel_record.TransientRecordError):
+        convert_to_record(
+            source,
+            root / "study.record",
+            staging_root=root / ".pypsa-app" / "staging",
+            origin="converted",
+            source_path="study.nc",
+            run_id=None,
+            display_name="study.nc",
+            replace=True,
+        )
+    assert not (root / "study.record").exists()
+    assert list((root / ".pypsa-app" / "staging").iterdir()) == []
+
+
+def test_the_kernel_refuses_an_existing_dest_without_replace(env) -> None:
+    _app, _project, root = env
+    source = write_nc(tiny(), root / "study.nc")
+    (root / "study.record").mkdir()
+
+    with pytest.raises(FileExistsError):
+        convert_to_record(
+            source,
+            root / "study.record",
+            staging_root=root / ".pypsa-app" / "staging",
+            origin="upload",
+            source_path="study.nc",
+            run_id=None,
+            display_name="study.nc",
+            replace=False,
+        )
+
+
+def test_a_record_is_current_right_after_an_upload_publishes(env) -> None:
+    _app, project, root = env
+    _upload_record(project, root)
+
+    listed = store.scan_project_networks(project, live=False)
+
+    assert listed.to_queue == []
+    assert [e.state for e in listed.entries] == ["ready"]

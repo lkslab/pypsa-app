@@ -388,7 +388,7 @@ _SERIES_ONLY_AGREES: dict[str, frozenset[str]] = {
     "ac_dc_meshed": frozenset({"carrier-exact", "carrier-regex"}),
     "comparison": frozenset({"carrier-exact", "carrier-regex"}),
     "model_energy": frozenset({"groupby-country", "groupby-country-carrier"}),
-    "multi_period": frozenset({"groupby-country", "groupby-country-carrier"}),
+    "multi_period": frozenset({"groupby-country"}),
     "scigrid_de": frozenset({"carrier-exact", "carrier-regex", "groupby-country"}),
     "storage_hvdc": frozenset({"carrier-exact", "carrier-regex", "groupby-country"}),
     "stochastic_network": frozenset(
@@ -410,7 +410,7 @@ _ENERGY_METRICS = ("energy_balance", "supply", "withdrawal")
 
 
 def engine_refuses(metric: str, query: dict[str, Any]) -> bool:
-    """Whether the engine refuses this query at construction (pypsa agrees)."""
+    """Whether the engine refuses this query at construction."""
     try:
         StatisticsQuery(metric=metric, networks=["n"], **query)
     except StatisticsQueryError:

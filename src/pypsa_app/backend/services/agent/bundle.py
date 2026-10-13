@@ -389,7 +389,10 @@ def _pick_network(
 def _current_record(project: Project, workdir: Path, relpath: str) -> Path | None:
     """The record converted from the source at `relpath`, only when it was
     converted from the source's current stat."""
-    stat = (workdir / relpath).stat()
+    try:
+        stat = (workdir / relpath).stat()
+    except FileNotFoundError:
+        return None
     source = ScannedSource(
         relpath, stat.st_size, stat.st_mtime_ns, record_rel_for(relpath)
     )

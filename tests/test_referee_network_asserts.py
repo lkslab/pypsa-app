@@ -33,7 +33,7 @@ EUR_MINI = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 
 
 @pytest.fixture(scope="module")
-def NETWORK_PATH(tmp_path_factory: pytest.TempPathFactory) -> Path:  # noqa: N802
+def network_record(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The eur_mini fixture written as a record, what the referee reads."""
     dest = tmp_path_factory.mktemp("eur-mini") / "eur_mini.record"
     write_network_record(pypsa.Network(str(EUR_MINI)), dest)
@@ -69,11 +69,13 @@ def _codes(verdict: Verdict, level: str) -> list[str]:
     return [f.code for f in verdict.findings if f.level == level]
 
 
-def test_wind_l1_citation_passes_and_fails_matching_asserts(NETWORK_PATH: Path) -> None:
+def test_wind_l1_citation_passes_and_fails_matching_asserts(
+    network_record: Path,
+) -> None:
     bundle = _bundle([_config_change()])
 
     verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
+        bundle, network_record, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
     )
 
     assert "assert-pass" in _codes(verdict, "pass")
@@ -83,11 +85,11 @@ def test_wind_l1_citation_passes_and_fails_matching_asserts(NETWORK_PATH: Path) 
     assert "offwind-dc" in fail_messages[0]
 
 
-def test_assert_that_raises_yields_assert_error(NETWORK_PATH: Path) -> None:
+def test_assert_that_raises_yields_assert_error(network_record: Path) -> None:
     bundle = _bundle([_config_change()])
 
     verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
+        bundle, network_record, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
     )
 
     error_messages = [f.msg for f in verdict.findings if f.code == "assert-error"]
@@ -95,21 +97,23 @@ def test_assert_that_raises_yields_assert_error(NETWORK_PATH: Path) -> None:
     assert "AttributeError" in error_messages[0]
 
 
-def test_knowledge_root_none_yields_only_citation_skip(NETWORK_PATH: Path) -> None:
+def test_knowledge_root_none_yields_only_citation_skip(network_record: Path) -> None:
     bundle = _bundle([_config_change()])
 
-    verdict = check_network_asserts(bundle, NETWORK_PATH, "solved", None, "pypsa-eur")
+    verdict = check_network_asserts(bundle, network_record, "solved", None, "pypsa-eur")
 
     assert len(verdict.findings) == 1
     assert verdict.findings[0].level == "skip"
     assert verdict.findings[0].code == "citation-skip"
 
 
-def test_prepared_only_assert_dropped_when_checking_solved(NETWORK_PATH: Path) -> None:
+def test_prepared_only_assert_dropped_when_checking_solved(
+    network_record: Path,
+) -> None:
     bundle = _bundle([_config_change()])
 
     verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
+        bundle, network_record, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
     )
 
     prepared_only = [
@@ -122,11 +126,11 @@ def test_prepared_only_assert_dropped_when_checking_solved(NETWORK_PATH: Path) -
     assert not any(f.code in ("assert-pass", "assert-failed") for f in prepared_only)
 
 
-def test_prepared_stage_picks_up_prepared_only_assert(NETWORK_PATH: Path) -> None:
+def test_prepared_stage_picks_up_prepared_only_assert(network_record: Path) -> None:
     bundle = _bundle([_config_change()])
 
     verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "prepared", KNOWLEDGE_ROOT, "pypsa-eur"
+        bundle, network_record, "prepared", KNOWLEDGE_ROOT, "pypsa-eur"
     )
 
     # At prepared, the solved-only asserts are dropped for the prepared-only
@@ -136,13 +140,13 @@ def test_prepared_stage_picks_up_prepared_only_assert(NETWORK_PATH: Path) -> Non
     assert "assert-error" not in _codes(verdict, "fail")
 
 
-def test_duplicate_citations_evaluate_once(NETWORK_PATH: Path) -> None:
+def test_duplicate_citations_evaluate_once(network_record: Path) -> None:
     bundle = _bundle(
         [_config_change(), _config_change(key="renewable.onwind.potential")]
     )
 
     verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
+        bundle, network_record, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
     )
 
     # Both changes cite the same book, card and rung, so this also covers
@@ -171,7 +175,11 @@ def test_corrupt_record_fails_unreadable(tmp_path: Path) -> None:
     )
 
     assert "network-unreadable" in _codes(verdict, "fail")
-    assert str(tmp_path) not in verdict.findings[-1].msg
+    unreadable = next(f for f in verdict.findings if f.code == "network-unreadable")
+    assert unreadable.msg == (
+        "the stored record is malformed: its manifest could not be read"
+    )
+    assert str(tmp_path) not in unreadable.msg
 
 
 def test_referee_never_loads_a_raw_network() -> None:
@@ -182,7 +190,7 @@ def test_referee_never_loads_a_raw_network() -> None:
     assert offenders == []
 
 
-def test_card_without_asserts_skips(NETWORK_PATH: Path) -> None:
+def test_card_without_asserts_skips(network_record: Path) -> None:
     bundle = _bundle(
         [
             _config_change(
@@ -194,18 +202,18 @@ def test_card_without_asserts_skips(NETWORK_PATH: Path) -> None:
     )
 
     verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
+        bundle, network_record, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
     )
 
     assert "no-asserts" in _codes(verdict, "skip")
     assert verdict.failed is False
 
 
-def test_no_changes_skips(NETWORK_PATH: Path) -> None:
+def test_no_changes_skips(network_record: Path) -> None:
     bundle = _bundle([])
 
     verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
+        bundle, network_record, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
     )
 
     assert _codes(verdict, "skip") == ["no-changes"]
@@ -213,44 +221,46 @@ def test_no_changes_skips(NETWORK_PATH: Path) -> None:
 
 @pytest.mark.parametrize("stage", ["solved", "prepared"])
 def test_unfetched_knowledge_root_yields_only_citation_skip(
-    NETWORK_PATH: Path, tmp_path: Path, stage: str
+    network_record: Path, tmp_path: Path, stage: str
 ) -> None:
     unfetched = tmp_path / "not-fetched-yet"
     bundle = _bundle([_config_change()])
 
-    verdict = check_network_asserts(bundle, NETWORK_PATH, stage, unfetched, "pypsa-eur")  # type: ignore[arg-type]
+    verdict = check_network_asserts(
+        bundle, network_record, stage, unfetched, "pypsa-eur"
+    )  # type: ignore[arg-type]
 
     assert len(verdict.findings) == 1
     assert verdict.findings[0].code == "citation-skip"
 
 
-def test_non_carrier_citation_is_skipped_not_refused(NETWORK_PATH: Path) -> None:
+def test_non_carrier_citation_is_skipped_not_refused(network_record: Path) -> None:
     bundle = _bundle([_config_change(book="specs", card="emissions_target", rung="L0")])
 
     verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
+        bundle, network_record, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
     )
 
     assert "book-not-citable" not in _codes(verdict, "fail")
     assert not _codes(verdict, "fail")
 
 
-def test_non_carrier_citation_is_skipped_with_a_record(NETWORK_PATH: Path) -> None:
+def test_non_carrier_citation_is_skipped_with_a_record(network_record: Path) -> None:
     bundle = _bundle([_config_change(book="specs", card="emissions_target")])
 
     verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
+        bundle, network_record, "solved", KNOWLEDGE_ROOT, "pypsa-eur"
     )
 
     assert "not-a-carrier-citation" in _codes(verdict, "skip")
     assert verdict.failed is False
 
 
-def test_no_knowledge_model_skips(NETWORK_PATH: Path) -> None:
+def test_no_knowledge_model_skips(network_record: Path) -> None:
     bundle = _bundle([_config_change()])
 
     verdict = check_network_asserts(
-        bundle, NETWORK_PATH, "solved", KNOWLEDGE_ROOT, None
+        bundle, network_record, "solved", KNOWLEDGE_ROOT, None
     )
 
     assert verdict.failed is False

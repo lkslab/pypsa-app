@@ -9,6 +9,7 @@ import pytest
 from recordstats.engine import compute_statistics
 from recordstats.errors import StatisticsQueryError
 from recordstats.query import StatisticsQuery
+from recordstats.vocabulary import StatisticsFilters
 from tests.statistics.cases import CASES, Case
 from tests.statistics.divergences import registered
 from tests.statistics.oracle import parity_failure, pypsa_statistics
@@ -30,8 +31,13 @@ def test_parity(case: Case, stats_fixtures: FixtureStore) -> None:
     except StatisticsQueryError:
         # Refused at construction: pypsa must refuse the same request. The
         # unvalidated query only carries the options over to pypsa's kwargs.
+        # The filters are validated alone, so they reach pypsa as a model: an
+        # AttributeError on a raw dict would otherwise pass for a refusal.
+        shaped = dict(options)
+        if "filters" in shaped:
+            shaped["filters"] = StatisticsFilters.model_validate(shaped["filters"])
         raw = StatisticsQuery.model_construct(
-            metric=case.metric, networks=fixture.networks, **options
+            metric=case.metric, networks=fixture.networks, **shaped
         )
         with pytest.raises(Exception):  # noqa: PT011 - any pypsa refusal agrees
             pypsa_statistics(raw, fixture)

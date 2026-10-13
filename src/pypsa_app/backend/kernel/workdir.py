@@ -941,13 +941,26 @@ def place_upload_source(
     return dest
 
 
-def publish_upload_source(project: Project, placed: Path, source_rel: str) -> None:
+def publish_upload_source(
+    project: Project, placed: Path, source_rel: str, record_rel: str
+) -> None:
     """Move the file `place_upload_source` returned to its final name `source_rel`.
 
-    A rename, so the inode and stat the record's stamp holds survive.
+    A hardlink then unlink, so the inode and stat the record's stamp holds
+    survive and a file that appeared at `source_rel` meanwhile is never
+    overwritten. On any failure `placed` is removed and the record just
+    published at `record_rel` is discarded, since a record without its source
+    would be swept as an orphan; a name taken meanwhile is a `FileExistsError`.
     """
     final = _resolve_visible(project_dir(project), source_rel, must_exist=False)
-    placed.replace(final)
+    try:
+        os.link(placed, final)
+    except BaseException:
+        placed.unlink(missing_ok=True)
+        with contextlib.suppress(NetworkNotFoundError):
+            delete_network_record(project, record_rel)
+        raise
+    placed.unlink(missing_ok=True)
 
 
 def remove_source(project: Project, source_rel: str) -> None:
@@ -1060,9 +1073,29 @@ def discard_record(project: Project, source_rel: str) -> None:
 
 
 def discard_orphan_record(project: Project, record_rel: str) -> None:
-    """Remove the record at `record_rel` as a delete does; one already gone is fine."""
-    with contextlib.suppress(NetworkNotFoundError):
+    """Remove the record at `record_rel` as a delete does; one already gone is fine.
+
+    The source is looked at again first: one that has reappeared since the scan
+    (an upload renamed into place after its record) keeps its record. A removal
+    that fails is logged and skipped, so a listing never fails on a sweep.
+    """
+    try:
+        stamp = read_stamp(network_record_dir(project, record_rel))
+        if (
+            stamp is not None
+            and stamp.source_path
+            and os.path.lexists(project_dir(project) / stamp.source_path)
+        ):
+            return
         delete_network_record(project, record_rel)
+    except NetworkNotFoundError:
+        return
+    except OSError:
+        logger.warning(
+            "Orphan record could not be removed",
+            extra={"project_id": str(project.id), "record_path": record_rel},
+            exc_info=True,
+        )
 
 
 def exclude_records(project: Project) -> None:
@@ -1095,6 +1128,9 @@ class SourceVerdict(BaseModel):
     transient: bool = False
     attempts: int = 1
     retry_at: float | None = None
+    # The origin a retry restores, since a failed conversion discards the
+    # stamped record that carried it.
+    origin: Literal["converted", "upload"] = "converted"
 
 
 def _network_state_path(project: Project) -> Path:
@@ -1144,13 +1180,23 @@ def _rewrite_network_state(
 
 
 def set_source_verdict(
-    project: Project, rel: str, verdict: SourceVerdict | None
+    project: Project,
+    rel: str,
+    verdict: SourceVerdict | None,
+    *,
+    only_if: Callable[[SourceVerdict | None], bool] | None = None,
 ) -> None:
-    """Record, or with `None` clear, the verdict on source `rel`."""
-    if verdict is None and rel not in read_network_state(project):
+    """Record, or with `None` clear, the verdict on source `rel`.
+
+    With `only_if`, the write is skipped unless it holds for the verdict stored
+    at the time the state lock is taken.
+    """
+    if only_if is None and verdict is None and rel not in read_network_state(project):
         return
 
     def update(state: dict[str, SourceVerdict]) -> None:
+        if only_if is not None and not only_if(state.get(rel)):
+            return
         if verdict is None:
             state.pop(rel, None)
         else:

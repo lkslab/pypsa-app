@@ -88,7 +88,10 @@ def _convert_into(project: Project, path: Path) -> None:
         except BaseException:
             placed.unlink(missing_ok=True)
             raise
-        workdir.publish_upload_source(project, placed, source_rel)
+        try:
+            workdir.publish_upload_source(project, placed, source_rel, rel)
+        except FileExistsError:
+            continue
         return
 
 
