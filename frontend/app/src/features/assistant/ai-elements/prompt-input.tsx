@@ -2,6 +2,7 @@ import { ArrowUp, Mic, Plus, Square } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type { FormEvent, KeyboardEvent, ReactNode } from "react"
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
 import { Toggle } from "@/components/ui/toggle"
 import type { SkillName } from "@/lib/api/client"
@@ -68,6 +69,7 @@ function PromptInput({
   }
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   const wasDisabled = useRef(false)
   useEffect(() => {
     // The browser drops focus from a textarea that goes disabled (a send's
@@ -120,11 +122,17 @@ function PromptInput({
 
   return (
     <div className={cn("relative", className)}>
-      {menuOpen && (
-        <div
+      <Popover open={menuOpen}>
+        <PopoverContent
+          anchor={formRef}
+          side="top"
+          align="start"
+          sideOffset={8}
+          initialFocus={false}
+          finalFocus={false}
           role="listbox"
           aria-label="Skills"
-          className="absolute inset-x-0 bottom-full z-10 mb-2 flex flex-col gap-0.5 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-md"
+          className="w-(--anchor-width) gap-0.5 p-1"
         >
           {matches.map((name, i) => (
             <button
@@ -144,9 +152,10 @@ function PromptInput({
               <span className="text-xs text-muted-foreground">{SKILLS[name].description}</span>
             </button>
           ))}
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
       <form
+        ref={formRef}
         data-slot="ai-prompt-input"
         onSubmit={submit}
         className="flex flex-col gap-1.5 rounded-2xl border border-border bg-background/80 p-1.5 shadow-sm backdrop-blur focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
@@ -195,11 +204,11 @@ function PromptInput({
                 key={name}
                 size="sm"
                 variant="outline"
+                shape="pill"
                 aria-label={loaded ? `${label} on` : label}
                 pressed={loaded || skill === name}
                 disabled={loaded || disabled}
                 onPressedChange={(on) => onSkillChange(on ? name : null)}
-                className="rounded-full text-muted-foreground"
               >
                 {loaded ? `${label} on` : label}
               </Toggle>
