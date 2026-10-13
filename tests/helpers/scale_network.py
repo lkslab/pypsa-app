@@ -18,6 +18,7 @@ import hashlib
 import json
 from importlib.metadata import distribution, version
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -25,12 +26,16 @@ import pypsa
 
 from pypsa_app.backend.kernel.record import write_network_record
 
+if TYPE_CHECKING:
+    import pytest
+
 __all__ = [
     "SCALE_SEED",
     "SCALE_SNAPSHOTS",
     "build_scale_network",
     "scale_key",
     "scale_record",
+    "scale_record_fixture",
 ]
 
 SCALE_SEED = (
@@ -103,3 +108,13 @@ def scale_record(cache_dir: Path) -> Path:
         dest.parent.mkdir(parents=True, exist_ok=True)
         write_network_record(build_scale_network(), dest)
     return dest
+
+
+def scale_record_fixture(request: pytest.FixtureRequest) -> Path:
+    """The scale record in pytest's cache, shared by the scale gate and the benchmarks.
+
+    Both share the `statistics-scale` cache directory, so the record is built once.
+    """
+    cache = request.config.cache
+    assert cache is not None
+    return scale_record(cache.mkdir("statistics-scale"))

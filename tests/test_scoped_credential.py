@@ -95,7 +95,11 @@ def test_tampered_credential_rejected() -> None:
     token = mint_scoped_credential(
         uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), kind="turn"
     )
-    assert verify_scoped_credential(token[:-2] + "xx") is None
+    # Swap a char mid-signature: the last base64 char carries padding bits, so
+    # changing it can decode to the same bytes and still verify.
+    i = len(token) - 10
+    swapped = "A" if token[i] != "A" else "B"
+    assert verify_scoped_credential(token[:i] + swapped + token[i + 1 :]) is None
 
 
 def test_expired_credential_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
