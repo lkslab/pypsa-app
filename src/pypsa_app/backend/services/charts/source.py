@@ -48,7 +48,7 @@ class ChartSource(Protocol):
     ) -> ChartSpec:
         """Draw `query` as `form` over `records`, aligned with `network_ids`.
 
-        `facet` splits the chart into panels; only sources whose forms facet
-        use it, `parse_definition` refuses it for the rest.
+        `facet` splits the chart into panels, `parse_definition` refuses it
+        for sources whose forms do not facet.
         """
         ...

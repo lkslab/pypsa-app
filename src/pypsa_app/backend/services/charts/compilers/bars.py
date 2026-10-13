@@ -34,9 +34,8 @@ if TYPE_CHECKING:
 def bar_layout(frame: pd.DataFrame, enc: Encoding) -> tuple[list[str], bool]:
     """The category order and horizontal choice `bars` draws `frame` with.
 
-    Many or long categories flip the chart horizontal, biggest on top; time
-    stays vertical in order. With `enc.facet` set the totals add up over the
-    panels, so every panel can draw on the one order.
+    Many or long categories flip the chart horizontal, biggest on top. With
+    `enc.facet` set the totals add up over the panels, so they share one order.
     """
     categories = x_labels(frame, enc)
     horizontal = not enc.time and goes_horizontal(categories)

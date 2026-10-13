@@ -56,9 +56,8 @@ def facet_panels(
 ) -> Drawn:
     """`frame` split on `enc.facet` into one panel per value, on one chart.
 
-    Panels run in `order` when given, else in first-seen order. Each panel is
-    its form's own compile of its slice, drawn on the whole frame's
-    categories; value axes share one rounded extent, so panels compare by eye.
+    Panels run in `order` when given, else first-seen. Value axes share one
+    rounded extent and categories come from the whole frame, so panels compare.
     """
     facet = enc.facet
     if facet is None or facet not in frame.columns:
@@ -182,7 +181,7 @@ def _draw_panel(
 
 
 def _panel_label(cols: int) -> dict[str, Any]:
-    """Category labels that fit a 1/cols-wide panel: tilted, truncated to a slot."""
+    """Category labels that fit a 1/cols-wide panel, tilted and truncated to a slot."""
     return {
         "interval": 0,
         "width": _LABEL_PX // cols,

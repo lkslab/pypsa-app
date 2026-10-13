@@ -55,7 +55,7 @@ def cache_dump(definition: ChartDefinition) -> dict[str, Any]:
 def chart_lint(spec: ChartSpec, facet: str | None = None) -> ChartLint:
     """What `spec` draws, so the agent can check it before citing it.
 
-    `facet` is the definition's: the cached spec's encoding never carries it.
+    `facet` comes from the definition, the cached spec's encoding omits it.
     """
     series = spec.option.get("series", [])
     points = sum(len(s.get("data", [])) for s in series)
