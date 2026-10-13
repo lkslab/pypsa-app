@@ -9,10 +9,11 @@ from pydantic import (
     ConfigDict,
     Field,
     computed_field,
+    field_validator,
     model_validator,
 )
 
-from agent_contract.skills import SkillName
+from agent_contract.skills import SKILL_NAMES, SkillName
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunStatus
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
@@ -174,6 +175,15 @@ class AgentSessionResponse(BaseModel):
     instructions: str | None = None
     skills: list[SkillName] = Field(default_factory=list)
     invoked_skills: list[SkillName] = Field(default_factory=list)
+
+    @field_validator("skills", "invoked_skills", mode="before")
+    @classmethod
+    def _drop_unknown_skills(cls, names: Any) -> Any:
+        # A stored name the tree no longer carries is dropped, as the agent loop does.
+        if not isinstance(names, list):
+            return names
+        return [name for name in names if name in SKILL_NAMES]
+
     # The report this session's saves land in: bound at creation, or set
     # lazily on the session's first write. Null until either happens.
     report_id: UUID | None = None

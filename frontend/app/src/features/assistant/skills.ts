@@ -21,6 +21,7 @@ export function isSkillName(name: string): name is SkillName {
  */
 export function parseSkillCommand(text: string): { skill: SkillName; rest: string } | null {
   const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text)
-  if (!match || !isSkillName(match[1])) return null
-  return { skill: match[1], rest: match[2] ?? "" }
+  const name = match?.[1].toLowerCase()
+  if (!match || !name || !isSkillName(name)) return null
+  return { skill: name, rest: match[2] ?? "" }
 }

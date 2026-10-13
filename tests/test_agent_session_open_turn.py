@@ -82,9 +82,12 @@ def test_open_interactive_turn_while_a_message_streams_raises_and_adds_no_rows(
     db.commit()
 
     with pytest.raises(TurnInProgressError):
-        open_interactive_turn(db, session, "hello", uuid.uuid4())
+        open_interactive_turn(db, session, "hello", uuid.uuid4(), skill="study")
 
     assert len(db.scalars(select(AgentMessage)).all()) == 1
+    db.refresh(session)
+    assert not session.skills
+    assert not session.invoked_skills
 
 
 # --- uq_agent_messages_streaming: the model-level index directly -----------

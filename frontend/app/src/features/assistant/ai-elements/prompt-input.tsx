@@ -5,17 +5,12 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Toggle } from "@/components/ui/toggle"
 import type { SkillName } from "@/lib/api/client"
+import type { OutgoingMessage } from "@/lib/api/queries"
 import { cn } from "@/lib/utils"
 import { parseSkillCommand, SKILL_NAMES, SKILLS } from "../skills"
 
-/** What one send carries: the text and the skill the user invoked with it. */
-export interface PromptMessage {
-  content: string
-  skill: SkillName | null
-}
-
 interface PromptInputProps {
-  onSubmit: (message: PromptMessage) => void
+  onSubmit: (message: OutgoingMessage) => void
   /** The pending skill for the next send, kept by the parent so a failed send stays armed. */
   skill: SkillName | null
   onSkillChange: (skill: SkillName | null) => void
@@ -63,7 +58,7 @@ function PromptInput({
     token === undefined ? [] : SKILL_NAMES.filter((name) => name.startsWith(token.toLowerCase()))
   const [dismissedFor, setDismissedFor] = useState<string | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
-  const menuOpen = matches.length > 0 && dismissedFor !== value && !streaming
+  const menuOpen = matches.length > 0 && dismissedFor !== value && !streaming && !disabled
   const active = Math.min(activeIndex, Math.max(matches.length - 1, 0))
 
   function pick(name: SkillName) {

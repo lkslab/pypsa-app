@@ -188,8 +188,9 @@ agent: Agent[TurnDeps, str] = Agent(
 def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
     """The primary's root prose and body, then the skill catalog.
 
-    Registered first, so the prefix stays byte-stable: every skill is listed
-    on every request, loaded or not.
+    Registered first, so the prefix stays stable except for the
+    `[invoked by the user]` mark: every skill is listed on every request,
+    loaded or not.
     """
     invoked = ctx.deps.invoked_skills
     lines = [TREE.render("skill-catalog")]

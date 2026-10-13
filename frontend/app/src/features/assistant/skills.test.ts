@@ -10,6 +10,10 @@ describe("parseSkillCommand", () => {
     expect(parseSkillCommand("/study")).toEqual({ skill: "study", rest: "" })
   })
 
+  it("matches the name case-insensitively, as the menu does", () => {
+    expect(parseSkillCommand("/Study plan it")).toEqual({ skill: "study", rest: "plan it" })
+  })
+
   it("leaves an unknown skill as plain text", () => {
     expect(parseSkillCommand("/foo bar")).toBeNull()
   })

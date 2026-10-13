@@ -1441,6 +1441,24 @@ describe("ChatPane draft stash", () => {
     render(ui(a))
     expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Not sent")
   })
+
+  it("keeps the typed slash command in the draft when its send is rejected", async () => {
+    const { view, ui, a } = mount("draft-rejected-skill")
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ detail: "A turn is already running" }, 409)
+    await userEvent.type(box, "/study plan it")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path.endsWith(`${a}/messages`)),
+      ).toBe(true),
+    )
+
+    view.unmount()
+    render(ui(a))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("/study plan it")
+  })
 })
 
 describe("ChatPane composer focus", () => {

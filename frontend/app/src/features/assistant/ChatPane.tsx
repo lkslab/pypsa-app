@@ -183,7 +183,6 @@ export function ChatPane({
   // when one lands.
   // The armed skill likewise stays armed until a send lands.
   const submit = (message: OutgoingMessage) => {
-    const { content } = message
     clearChatDraft(draftKey)
     startTurn(
       message,
@@ -192,7 +191,7 @@ export function ChatPane({
         setSkill(null)
       },
       () => {
-        if (peekChatDraft(draftKey) === undefined) stashChatDraft(draftKey, content)
+        if (peekChatDraft(draftKey) === undefined) stashChatDraft(draftKey, input)
       },
     )
   }

@@ -449,9 +449,10 @@ def test_turn_request_rejects_invoked_skills_outside_skills() -> None:
     ]
 
 
-def test_loop_drops_an_invoked_skill_the_tree_does_not_carry() -> None:
+async def test_loop_drops_an_invoked_skill_the_tree_does_not_carry() -> None:
     request = _request(skills=["study", "gone"], invoked_skills=["study", "gone"])
-    deps = _turn_deps(request, httpx.AsyncClient(), None)
+    async with httpx.AsyncClient() as http:
+        deps = _turn_deps(request, http, None)
     assert deps.skills == {"study"}
     assert deps.invoked_skills == frozenset({"study"})
 
