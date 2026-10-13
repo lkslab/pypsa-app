@@ -1,0 +1,68 @@
+# The assistant
+
+Where the assistant runs, where its instructions and knowledge come from, and how a turn flows.
+
+## Where it runs
+
+The assistant runs in both deployment modes. In local mode it is a subprocess the backend spawns
+and supervises (`services/agent/local_process.py`), reached over a private Unix socket with the
+same HTTP surface as the server-mode `agent` container. `services/agent/endpoint.py` says where it
+is.
+
+That process also hosts per-call execution. Runner owns both execution shapes: per-job transports
+and per-call `runner.percall`. The backend reaches per-call execution through
+`services/execution.py`, over HTTP to the agent. The agent is the one stateful tier, a single
+replica.
+
+## Instruction text
+
+`src/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
+constants:
+
+- `SYSTEM.md`, the root.
+- `agents/<name>.md`, agent configs (frontmatter plus body); `assistant` is the one primary.
+- `skills/<name>/SKILL.md`. `study`, the interview method for a project session, is one: the model
+  loads it mid-turn with `load_skill`, and its `allowed-tools` name the toolsets that load widens.
+- `fragments/<name>.md`, composable text that code renders with the values only it has (paths,
+  workflow urls, monitor state).
+
+`src/agent/context.py`'s loader (`load_tree`, the packaged `TREE`) parses and validates the tree at
+import, so a malformed file refuses to boot instead of failing at first use; tests point
+`load_tree` at fixture trees under `tests/fixtures/context/`. `src/agent/tools.py` composes each
+turn's instructions from `TREE` and gates every toolset on one filter: a tool shows up only while
+the turn has not halted and its toolset is named by the primary or a loaded skill
+(`skill_tools.toolsets_in_effect`).
+
+`src/agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
+`run_subagent`, and the boot-time `verify_registry` check against the context tree).
+`run_subagent` is the primitive, and the core `delegate(agent, brief)` tool is the only
+model-facing entry, with no wrapper tools.
+
+`src/agent/policy_tools.py` exposes the country policy registry (`get_policy_coverage`,
+`query_policy`) as two model-facing tools, coverage checked before any table query, so a study's
+Policy Context section cites real targets and rules instead of the model's memory.
+
+## Knowledge base
+
+The knowledge base is the `src/pypsa_app/knowledge` submodule (private `lkslab/zygon-knowledge`),
+shipped as `pypsa_app` package data and read in place at `settings.knowledge_path`. Bump the
+gitlink to ship new knowledge content. `KNOWLEDGE_DIR` overrides the root, for local mode or a
+checkout visible at the same path in the `api` and `agent` containers.
+
+`src/agent_contract/knowledge.py` resolves cards under that root, and the retrieval toolset
+(`src/agent/knowledge_tools.py`) is hidden when the turn carries no knowledge config. The Docker
+image and the wheel refuse to build without the tree (`make knowledge` initialises it; CI uses the
+`KNOWLEDGE_REPO_TOKEN` Actions secret), so unit tests never need it and point at
+`tests/fixtures/knowledge` instead.
+
+## Turns
+
+The api opens a turn (the streaming row commits first), hands the request to the agent
+(`POST /turns`, 202), and the agent runs it detached, pushing numbered events to
+`/agent/turns/{id}/push`. Events land in the turn log (Redis Streams, or memory in local mode), and
+any api replica serves the SSE from it, resuming on `Last-Event-ID`. Cancel is a flag on the row
+that the agent reads off its next push ack.
+
+Report cell runs take the same shape: the api inserts a `report_runs` row (one running per report,
+partial unique index), the agent runs the job detached and pushes to
+`/reports/{id}/runs/{run_id}/push`, and the reaper errors a stale heartbeat.
