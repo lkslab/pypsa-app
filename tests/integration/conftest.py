@@ -415,12 +415,18 @@ class Turn:
 
 
 def run_turn(
-    api: httpx.Client, session_id: str, content: str, *, timeout: float
+    api: httpx.Client,
+    session_id: str,
+    content: str,
+    *,
+    timeout: float,
+    skill: str | None = None,
 ) -> Turn:
-    """Post one user message and poll until the assistant's reply stops streaming."""
-    posted = api.post(
-        f"/api/v1/agent/sessions/{session_id}/messages", json={"content": content}
+    """Post one user message, invoking `skill` if given, and poll for the reply."""
+    body = (
+        {"content": content} if skill is None else {"content": content, "skill": skill}
     )
+    posted = api.post(f"/api/v1/agent/sessions/{session_id}/messages", json=body)
     if posted.status_code != 200:
         pytest.fail(
             f"POST /api/v1/agent/sessions/{session_id}/messages answered "

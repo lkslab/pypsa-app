@@ -74,15 +74,15 @@ describe("useAgentMessages", () => {
 describe("useSendAgentMessage", () => {
   it("posts the content and invalidates that session's messages", async () => {
     const { result, invalidated } = setup(() => useSendAgentMessage("s1"))
-    result.current.mutate("Hello there")
+    result.current.mutate({ content: "Hello there", skill: "study" })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(http.last()).toMatchObject({
       method: "POST",
       path: "/api/v1/agent/sessions/s1/messages",
-      body: { content: "Hello there" },
+      body: { content: "Hello there", skill: "study" },
     })
-    expect(keys(invalidated)).toEqual([`["agent-messages","s1"]`])
+    expect(keys(invalidated)).toEqual([`["agent-messages","s1"]`, `["agent-sessions","detail","s1"]`])
   })
 })
 

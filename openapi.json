@@ -643,9 +643,20 @@
     "properties": {
      "content": {
       "maxLength": 32000,
-      "minLength": 1,
       "title": "Content",
       "type": "string"
+     },
+     "skill": {
+      "anyOf": [
+       {
+        "const": "study",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Skill"
      }
     },
     "required": [
@@ -666,6 +677,7 @@
          "figure": "#/components/schemas/FigurePart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
+         "skill": "#/components/schemas/SkillPart",
          "task-ref": "#/components/schemas/TaskRefPart",
          "text": "#/components/schemas/TextPart",
          "tool-call": "#/components/schemas/ToolCallPart"
@@ -675,6 +687,9 @@
        "oneOf": [
         {
          "$ref": "#/components/schemas/TextPart"
+        },
+        {
+         "$ref": "#/components/schemas/SkillPart"
         },
         {
          "$ref": "#/components/schemas/ToolCallPart"
@@ -1688,6 +1703,14 @@
       ],
       "title": "Instructions"
      },
+     "invoked_skills": {
+      "items": {
+       "const": "study",
+       "type": "string"
+      },
+      "title": "Invoked Skills",
+      "type": "array"
+     },
      "live_message_id": {
       "anyOf": [
        {
@@ -1738,6 +1761,14 @@
        }
       ],
       "title": "Report Id"
+     },
+     "skills": {
+      "items": {
+       "const": "study",
+       "type": "string"
+      },
+      "title": "Skills",
+      "type": "array"
      },
      "updated_at": {
       "format": "date-time",
@@ -6889,6 +6920,27 @@
      "member_lookup"
     ],
     "title": "SharingCapabilities",
+    "type": "object"
+   },
+   "SkillPart": {
+    "description": "A skill the user invoked directly, shown as a chip on their message.",
+    "properties": {
+     "name": {
+      "const": "study",
+      "title": "Name",
+      "type": "string"
+     },
+     "type": {
+      "const": "skill",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "name"
+    ],
+    "title": "SkillPart",
     "type": "object"
    },
    "SnapshotWindow": {

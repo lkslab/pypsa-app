@@ -75,7 +75,7 @@ just run once with `RUN_RUNTIME=unsafe-process` first. microsandbox's own state
 container: restarting `agent` ends every tool-call VM it held and restarting `prefect-worker` ends
 every run VM it held, and the reconcile poller then marks those runs crashed. `RUN_VM_SLOTS` caps
 how many run VMs may exist on the host at once, and doubles as the library's own concurrency cap,
-so there is no separate knob to keep in sync. See `CLAUDE.md`'s Common Commands section for more.
+so there is no separate knob to keep in sync. See `AGENTS.md`'s Commands section for more.
 
 ### Local mode
 

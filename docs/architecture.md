@@ -484,7 +484,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `push.py`: Push a turn's events to the api: numbered, batched and retried.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
-- `runs_tools.py`: The `runs` toolset: `diagnose_run` over the diagnostician, and `add_backend`.
+- `runs_tools.py`: The `runs` toolset: `add_backend`, which registers a cluster from an ssh alias.
 - `settings.py`: The agent service's own environment configuration.
 - `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
 - `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.

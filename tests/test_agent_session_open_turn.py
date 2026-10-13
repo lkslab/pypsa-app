@@ -5,6 +5,7 @@ import uuid
 
 import pytest
 from fastapi import FastAPI
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -17,15 +18,19 @@ from pypsa_app.backend.models import (
     Project,
     ProjectMember,
     ProjectRole,
+    Run,
     TitleSource,
     User,
 )
+from pypsa_app.backend.schemas.agent import AgentMessageCreate
 from pypsa_app.backend.services.agent import session as session_service
 from pypsa_app.backend.services.agent.session import apply_generated_title
+from pypsa_app.backend.services.agent.skills import close_study
 from pypsa_app.backend.services.agent.turn_open import (
     AssistantUnavailableError,
     TurnInProgressError,
     open_interactive_turn,
+    open_regenerate_turn,
 )
 from pypsa_app.backend.settings import settings
 from tests.helpers.agent import seed_first_exchange_session
@@ -77,9 +82,12 @@ def test_open_interactive_turn_while_a_message_streams_raises_and_adds_no_rows(
     db.commit()
 
     with pytest.raises(TurnInProgressError):
-        open_interactive_turn(db, session, "hello", uuid.uuid4())
+        open_interactive_turn(db, session, "hello", uuid.uuid4(), skill="study")
 
     assert len(db.scalars(select(AgentMessage)).all()) == 1
+    db.refresh(session)
+    assert not session.skills
+    assert not session.invoked_skills
 
 
 # --- uq_agent_messages_streaming: the model-level index directly -----------
@@ -328,3 +336,131 @@ def test_a_user_named_session_refuses_generated_titles_forever(db: Session) -> N
     db.refresh(session)
     assert session.name == "My study"
     assert session.title_set_at is None
+
+
+def _user_row(db: Session) -> AgentMessage:
+    return db.scalars(select(AgentMessage).where(AgentMessage.role == "user")).one()
+
+
+def _settle_rows(db: Session) -> None:
+    for message in db.scalars(select(AgentMessage)):
+        message.status = "complete"
+    db.commit()
+
+
+def test_a_skill_post_loads_and_marks_the_skill_on_session_and_spec(
+    db: Session,
+) -> None:
+    session = _session(db, _user(db))
+
+    spec = open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
+
+    assert session.skills == ["study"]
+    assert session.invoked_skills == ["study"]
+    assert spec.skills == ("study",)
+    assert spec.invoked_skills == ("study",)
+    assert spec.prompt == "hi"
+
+
+def test_a_later_plain_turn_still_carries_the_skill_and_its_mark(db: Session) -> None:
+    session = _session(db, _user(db))
+    open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
+    _settle_rows(db)
+
+    spec = open_interactive_turn(db, session, "and now?", uuid.uuid4())
+
+    assert spec.skills == ("study",)
+    assert spec.invoked_skills == ("study",)
+
+
+def test_the_user_row_stores_the_skill_part_and_a_blank_invocation_prompts_slash(
+    db: Session,
+) -> None:
+    session = _session(db, _user(db))
+
+    spec = open_interactive_turn(db, session, "  ", uuid.uuid4(), skill="study")
+
+    assert spec.prompt == "/study"
+    assert _user_row(db).parts["parts"] == [{"type": "skill", "name": "study"}]
+
+
+def test_a_skill_with_text_stores_both_parts(db: Session) -> None:
+    session = _session(db, _user(db))
+
+    open_interactive_turn(db, session, "plan it", uuid.uuid4(), skill="study")
+
+    assert _user_row(db).parts["parts"] == [
+        {"type": "skill", "name": "study"},
+        {"type": "text", "text": "plan it"},
+    ]
+
+
+def test_a_blank_invocation_is_history_as_slash_study(db: Session) -> None:
+    session = _session(db, _user(db))
+    open_interactive_turn(db, session, "", uuid.uuid4(), skill="study")
+    _settle_rows(db)
+
+    spec = open_interactive_turn(db, session, "next", uuid.uuid4())
+
+    assert spec.history[0] == {"kind": "text", "role": "user", "content": "/study"}
+
+
+def test_blank_content_without_a_skill_and_an_unknown_skill_are_refused() -> None:
+    with pytest.raises(ValidationError):
+        AgentMessageCreate(content="   ")
+    with pytest.raises(ValidationError):
+        AgentMessageCreate(content="hi", skill="nope")  # type: ignore[arg-type]
+    assert AgentMessageCreate(content="", skill="study").skill == "study"
+
+
+def test_regenerating_an_invocation_keeps_the_prompt(db: Session) -> None:
+    session = _session(db, _user(db))
+    open_interactive_turn(db, session, "", uuid.uuid4(), skill="study")
+    _settle_rows(db)
+    db.refresh(session)
+    reply = next(m for m in session.messages if m.role == "assistant")
+
+    spec = open_regenerate_turn(db, session, reply.id, uuid.uuid4())
+
+    assert spec.prompt == "/study"
+    assert spec.invoked_skills == ("study",)
+
+
+def test_close_study_clears_both_lists(db: Session) -> None:
+    session = _session(db, _user(db))
+    open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
+    run = Run(
+        id=uuid.uuid4(),
+        project_id=session.project_id,
+        workflow="wf",
+        kind="bundle",
+        agent_session_id=session.id,
+    )
+    db.add(run)
+    db.commit()
+
+    close_study(db, run)
+    db.commit()
+    db.refresh(session)
+
+    assert session.skills == []
+    assert session.invoked_skills == []
+
+
+def test_invoking_an_already_loaded_skill_only_adds_the_mark(db: Session) -> None:
+    session = _session(db, _user(db), skills=["study"])
+
+    spec = open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
+
+    assert session.skills == ["study"]
+    assert spec.invoked_skills == ("study",)
+
+
+def test_a_first_message_with_a_skill_still_titles_the_session(db: Session) -> None:
+    session = _session(db, _user(db))
+    open_interactive_turn(
+        db, session, "Plan a German grid study", uuid.uuid4(), skill="study"
+    )
+    db.refresh(session)
+    assert session.name != DEFAULT_SESSION_NAME
+    assert session.name == "Plan a German grid study"

@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from "react"
 import { X } from "lucide-react"
 import { PromptInput } from "./ai-elements/prompt-input"
 import { Badge } from "@/components/ui/badge"
-import { createAgentSession, showApiError, useCreateProject, useReport } from "@/lib/api/queries"
+import {
+  createAgentSession,
+  showApiError,
+  useCreateProject,
+  useReport,
+  type OutgoingMessage,
+} from "@/lib/api/queries"
+import type { SkillName } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { clearChatDraft, newChatDraftKey, peekChatDraft, stashChatDraft } from "@/stores/chat-drafts"
@@ -30,7 +37,7 @@ export function NewChatComposer({
   onSendingChange,
 }: {
   projectId?: string
-  onStarted: (sessionId: string, firstMessage: string, projectId: string) => void
+  onStarted: (sessionId: string, firstMessage: OutgoingMessage, projectId: string) => void
   onSendingChange?: (sending: boolean) => void
 }) {
   const { agentModels, agent } = useAuth()
@@ -42,6 +49,7 @@ export function NewChatComposer({
     setInput(text)
     if (draftKey) stashChatDraft(draftKey, text)
   }
+  const [skill, setSkill] = useState<SkillName | null>(null)
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   useEffect(() => {
@@ -62,7 +70,7 @@ export function NewChatComposer({
   const boundReportId = focusedReportId && focusedReportId !== dismissedReportId ? focusedReportId : undefined
   const { data: boundReport } = useReport(boundReportId)
 
-  const submit = async (text: string) => {
+  const submit = async (message: OutgoingMessage) => {
     setSending(true)
     let resolvedProjectId = projectId ?? createdProjectId.current ?? undefined
     try {
@@ -75,8 +83,9 @@ export function NewChatComposer({
         ? await createAgentSession(resolvedProjectId, model, boundReportId)
         : await createAgentSession(resolvedProjectId, model)
       setInput("")
+      setSkill(null)
       if (draftKey) clearChatDraft(draftKey)
-      onStarted(session.id, text, resolvedProjectId)
+      onStarted(session.id, message, resolvedProjectId)
     } catch (error) {
       // A failed project create is already reported by that mutation's own
       // onError. resolvedProjectId only lands once that step has succeeded (or
@@ -111,6 +120,8 @@ export function NewChatComposer({
           value={input}
           onChange={changeInput}
           onSubmit={submit}
+          skill={skill}
+          onSkillChange={setSkill}
           status="ready"
           onStop={() => {}}
           disabled={sending || noWorkingModel}
