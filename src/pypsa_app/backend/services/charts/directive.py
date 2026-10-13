@@ -54,12 +54,7 @@ def _json(value: object) -> str:
 def chart_directive(
     definition: ChartDefinition, frame: Mapping[str, str] | None = None
 ) -> str:
-    """The canonical directive line that draws `definition` in a report.
-
-    Attrs run `source`, `form` (omitted for a special source, whose one form is
-    its own name), `networks`, `query` (omitted when empty), then the `frame`
-    attrs `title subtitle caption credit width` that are set.
-    """
+    """The canonical directive line that draws `definition` in a report."""
     attrs: list[tuple[str, str]] = [("source", definition.source)]
     if len(FORMS[definition.source]) > 1:
         attrs.append(("form", definition.form))

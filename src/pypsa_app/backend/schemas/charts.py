@@ -17,11 +17,9 @@ __all__ = [
 
 
 class ChartRenderRequest(BaseModel):
-    """A chart to draw: the flat `{source, form, query, networks}` plus the project.
+    """A chart to draw: `{source, form, query, networks}` plus the project.
 
-    `networks` are record paths in the project's workdir. The source-aware
-    service validates `form` and `query`, so an unknown source lists the known
-    ones.
+    `form` and `query` are validated by the service, which knows the source.
     """
 
     model_config = ConfigDict(extra="forbid")

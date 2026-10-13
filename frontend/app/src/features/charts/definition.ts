@@ -36,8 +36,7 @@ export function canonicalJSON(value: unknown): string {
   )
 }
 
-/** The cache key of a definition: a special's form is resolved to its source, so a chat
- *  definition and a parsed directive of the same chart share one key. */
+/** The cache key of a definition; a special's form resolves to its source, so chat and directive share one key. */
 export function definitionKey(definition: ChartDefinition): string {
   const special = SPECIAL_SOURCES.includes(definition.source)
   const form = special ? definition.source : definition.form

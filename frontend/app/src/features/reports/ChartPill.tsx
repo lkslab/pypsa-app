@@ -3,7 +3,7 @@
  * full-column chart has no width to pick between), PNG and CSV export, Fullscreen, surface-specific
  * `extra` buttons and Delete. `ChartNodeView` mounts it only for a selected node in an
  * editable document and `ChatChart` as a view-only bar; this component is pure props in, the
- * same seam `MapPalette`/`MoreEditor` use. The editable pill also edits the node's directive in place.
+ * same seam `MapPalette`/`MoreEditor` use.
  *
  * `actions.edit` is the report-only bundle: Delete only renders when it's present, so a
  * read-only mount (a bare view-only action bar) gets Download and Fullscreen only.

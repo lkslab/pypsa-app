@@ -35,11 +35,8 @@ def cache_key(
 ) -> str:
     """A stable key over the engine salt, the definition and the ordered records.
 
-    `definition_dump` holds the source, form, the query model's full
-    `model_dump(mode="json")` and the networks, so `{}` and its
-    explicit-defaults equivalent hash alike. Dict key order never matters;
-    record order does, since it is the order networks are drawn.
-    `versions` holds each record's `record_version`, aligned with `record_paths`.
+    `definition_dump` carries the query in full, so `{}` and its explicit
+    defaults hash alike. Record order matters, `versions` aligns with `record_paths`.
     """
     records = [[str(p), v] for p, v in zip(record_paths, versions, strict=True)]
     payload = [ENGINE_SALT, definition_dump, records]
