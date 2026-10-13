@@ -1,6 +1,6 @@
-/** The `FigureStyle` for one stored chart: carrier colours from tokens, record, then hash; other dimensions from the palette. */
+/** The `FigureStyle` for one rendered chart: carrier colours from tokens, record, then hash; other dimensions from the palette. */
 import type { FigureStyle } from "@/components/chart"
-import type { ChartResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/client"
 import { hashColor } from "@/lib/registry/carriers"
 import { CARRIER_TOKENS, chartTheme } from "@/lib/registry/chart-tokens"
 import { liftForDark } from "@/lib/registry/colour"
@@ -52,7 +52,7 @@ function humanize(id: string): string {
   return id.replace(/(^|\s)(\p{L})/gu, (_, space: string, letter: string) => space + letter.toUpperCase())
 }
 
-export function chartStyle(chart: Pick<ChartResponse, "networks" | "spec">, isDark: boolean): FigureStyle {
+export function chartStyle(chart: Pick<ChartRenderResponse, "networks" | "spec">, isDark: boolean): FigureStyle {
   const theme = chartTheme(isDark)
   const records = chart.spec.carriers ?? {}
   const networkNames = new Map<string, string>()

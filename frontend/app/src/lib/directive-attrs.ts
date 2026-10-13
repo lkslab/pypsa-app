@@ -1,36 +1,38 @@
 /**
  * Shared `{key="value" flag=raw}` attrs grammar for the known directives and the
- * unknown-directive fallback. Escaping covers exactly `\`, `"` and newline, the only
- * characters that could break the quoted value or the single-line directive. `parseAttrs`
- * accepts bare unquoted tokens, but `formatAttrs` never produces them, so a round trip
+ * unknown-directive fallback. A value is double-quoted, or single-quoted when it
+ * holds a `"` (the JSON attrs of a chart), escaping `\`, the quote in use and newline,
+ * the same rule as the backend's `chart_directive`. `parseAttrs` accepts either quote and
+ * bare unquoted tokens, but `formatAttrs` never produces bare ones, so a round trip
  * always re-quotes even when the value itself is unchanged.
  */
 
-const ATTR_PATTERN = /([A-Za-z_][\w-]*)=(?:"((?:\\.|[^"\\])*)"|(\S*))/g
-const ESCAPE_TARGET = /[\\"\n]/g
-const UNESCAPE_TARGET = /\\([\\"n])/g
+const ATTR_PATTERN = /([A-Za-z_][\w-]*)=(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|(\S*))/g
 
 function unescapeValue(raw: string): string {
-  return raw.replace(UNESCAPE_TARGET, (_match, char: string) => (char === "n" ? "\n" : char))
+  return raw.replace(/\\([\\"'n])/g, (_match, char: string) => (char === "n" ? "\n" : char))
 }
 
-function escapeValue(raw: string): string {
-  return raw.replace(ESCAPE_TARGET, char => (char === "\n" ? "\\n" : `\\${char}`))
+function quoteValue(raw: string): string {
+  const quote = raw.includes('"') ? "'" : '"'
+  const escaped = raw.replace(/[\\\n]/g, char => (char === "\n" ? "\\n" : "\\\\")).replaceAll(quote, `\\${quote}`)
+  return `${quote}${escaped}${quote}`
 }
 
 /** Parse `{...}` brace content (without the braces) into an attrs record. */
 export function parseAttrs(src: string): Record<string, string> {
   const attrs: Record<string, string> = {}
   for (const match of src.matchAll(ATTR_PATTERN)) {
-    const [, key, quoted, unquoted] = match
-    attrs[key] = quoted !== undefined ? unescapeValue(quoted) : unquoted
+    const [, key, double, single, bare] = match
+    const quoted = double ?? single
+    attrs[key] = quoted !== undefined ? unescapeValue(quoted) : bare
   }
   return attrs
 }
 
-/** Serialize an attrs record back to brace content, always double-quoted. */
+/** Serialize an attrs record back to brace content, always quoted. */
 export function formatAttrs(attrs: Record<string, string>): string {
   return Object.entries(attrs)
-    .map(([key, value]) => `${key}="${escapeValue(value)}"`)
+    .map(([key, value]) => `${key}=${quoteValue(value)}`)
     .join(" ")
 }

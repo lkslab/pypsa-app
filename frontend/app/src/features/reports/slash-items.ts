@@ -23,7 +23,6 @@ import { requestNewChat } from "@/features/assistant"
 import { showDialog } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
 import { CALLOUT_NAME } from "./doc/callout"
-import { CHART_NAME } from "./doc/chart-node"
 import { CELL_LANGUAGE } from "./doc/code-block"
 import { ROW_NAME } from "./doc/row-node"
 
@@ -111,16 +110,14 @@ export const SLASH_ITEMS: SlashItem[] = [
       showDialog({
         kind: "insertChart",
         projectId,
-        insert: (chartId) => {
+        insert: (directive) => {
           // Re-resolved at apply time, not captured in `run`: the dialog awaits a fetch and a
           // pick, and the doc can change under it (`use-report-doc.ts`'s save-conflict path calls `setContent` on this same live editor).
           if (editor.isDestroyed) return
+          const node = editor.markdown?.parse(directive)?.content?.[0]
+          if (!node) return
           const { $from } = editor.state.selection
-          editor
-            .chain()
-            .focus()
-            .insertContentAt({ from: $from.before(), to: $from.after() }, { type: CHART_NAME, attrs: { id: chartId } })
-            .run()
+          editor.chain().focus().insertContentAt({ from: $from.before(), to: $from.after() }, node).run()
         },
       })
     },

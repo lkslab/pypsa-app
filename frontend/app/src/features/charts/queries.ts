@@ -1,32 +1,30 @@
-/** The stored-chart reads: one chart rendered, and a project's chart list. */
+/** The chart read: one inline definition, rendered fresh by the server. */
 import { useQuery } from "@tanstack/react-query"
 import { api, ApiError, unwrap } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries/keys"
-
-/** One canonical id form (lowercase hex, no dashes), so chat and report share a cache entry. */
-const canonicalId = (id: string | undefined) => id?.replaceAll("-", "").toLowerCase()
+import { canonicalJSON, type ChartDefinition } from "./definition"
 
 /**
- * One chart with its rendered spec. A 404 (chart or one of its networks gone)
- * and a 422 (the recipe refuses these params) are definitive answers, so they
- * are not retried; the error's message is the server's own detail.
+ * One definition drawn against a project's current records. A 404 (a network
+ * path is no record) and a 422 (the definition is refused) are definitive
+ * answers, so they are not retried; the error's message is the server's detail.
  */
-export function useChart(chartId: string | undefined) {
+export function useChartRender(projectId: string | undefined, definition: ChartDefinition | null) {
   return useQuery({
-    queryKey: keys.chart(canonicalId(chartId)),
+    queryKey: keys.chartRender(projectId, definition ? canonicalJSON(definition) : undefined),
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/charts/{chart_id}", { params: { path: { chart_id: chartId! } } })),
-    enabled: !!chartId,
+      unwrap(
+        await api.POST("/api/v1/charts/render", {
+          body: {
+            project_id: projectId!,
+            source: definition!.source,
+            form: definition!.form ?? null,
+            query: definition!.query,
+            networks: definition!.networks,
+          },
+        }),
+      ),
+    enabled: !!projectId && !!definition,
     retry: (count, error) => !(error instanceof ApiError && [404, 422].includes(error.status)) && count < 1,
-  })
-}
-
-/** A project's charts, newest first. */
-export function useProjectCharts(projectId: string | undefined) {
-  return useQuery({
-    queryKey: keys.projectCharts(projectId),
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/projects/{project_id}/charts", { params: { path: { project_id: projectId! } } })),
-    enabled: !!projectId,
   })
 }

@@ -198,15 +198,17 @@ describe("useAgentTurn", () => {
     invalidateSpy.mockRestore()
   })
 
-  it("folds a chart event into a chart part, replacing a repeat of the same chart_id", () => {
+  it("folds a chart event into a chart part, replacing a repeat of the same directive", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
+    const definition = { source: "statistics", form: "bar", query: {}, networks: ["a.record"] }
+    const directive = '::chart{source="statistics" form="bar" networks=\'["a.record"]\'}'
     const event = {
-      chart_id: "c1",
       project_id: "p1",
+      definition,
       title: "Capacity",
-      directive: '::chart{id="c1"}',
+      directive,
       lint: null,
     }
 
@@ -218,7 +220,7 @@ describe("useAgentTurn", () => {
     })
 
     expect(result.current.parts).toEqual([
-      { type: "chart", chart_id: "c1", project_id: "p1", title: "Capacity v2", directive: '::chart{id="c1"}' },
+      { type: "chart", project_id: "p1", definition, title: "Capacity v2", directive },
     ])
   })
 

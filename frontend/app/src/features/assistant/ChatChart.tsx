@@ -54,7 +54,8 @@ export function ChatChart({ part }: { part: ChartPart }) {
       />
       {part.title && <div className="mb-1 pr-24 text-sm font-semibold text-foreground">{part.title}</div>}
       <ChartView
-        chartId={part.chart_id}
+        projectId={part.project_id}
+        definition={part.definition}
         onChart={(c, opt) => {
           setChart(c)
           setOption(opt)

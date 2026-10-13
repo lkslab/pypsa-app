@@ -1,11 +1,12 @@
-/** Draws one stored chart live; a refusal shows the server's detail, and frame chrome belongs to the caller. */
+/** Draws one inline definition live; a refusal shows the server's detail, and frame chrome belongs to the caller. */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { bindFigure, EChart, loadEcharts, type BoundFigure, type ECharts, type EChartsOption } from "@/components/chart"
-import type { ChartResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 import { useIsDark } from "@/stores/theme"
 import { chartStyle } from "./chart-style"
-import { useChart } from "./queries"
+import type { ChartDefinition } from "./definition"
+import { useChartRender } from "./queries"
 
 /** Width steps in px: a drag-resize re-binds the figure per step, not per pixel. */
 const WIDTH_BUCKET = 32
@@ -52,16 +53,18 @@ function useMapsRegistered(maps: BoundFigure["maps"] | undefined): { ready: bool
 }
 
 export function ChartView({
-  chartId,
+  projectId,
+  definition,
   className,
   onChart,
 }: {
-  chartId: string
+  projectId: string | undefined
+  definition: ChartDefinition | null
   className?: string
   /** The live instance, its bound option and the response, as they change. */
-  onChart?: (chart: ECharts | null, option: EChartsOption | null, response: ChartResponse | undefined) => void
+  onChart?: (chart: ECharts | null, option: EChartsOption | null, response: ChartRenderResponse | undefined) => void
 }) {
-  const { data, error, isPending } = useChart(chartId)
+  const { data, error, isPending } = useChartRender(projectId, definition)
   const isDark = useIsDark()
   const [ref, width] = useWidth()
   const [chart, setChart] = useState<ECharts | null>(null)

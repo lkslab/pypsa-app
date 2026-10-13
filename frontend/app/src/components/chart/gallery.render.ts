@@ -6,7 +6,7 @@ import * as echarts from "echarts"
 import "echarts/theme/dark"
 import { expect, test } from "vitest"
 import { chartStyle } from "@/features/charts"
-import type { ChartResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/client"
 import { bindFigure, type FigureSpec } from "./figure-spec"
 
 const WIDTH = 900
@@ -23,7 +23,7 @@ interface GalleryDoc {
 
 function renderSvg(doc: GalleryDoc, mode: (typeof MODES)[number]): string {
   const isDark = mode === "dark"
-  const chart = { networks: doc.networks, spec: doc.spec } as unknown as Pick<ChartResponse, "networks" | "spec">
+  const chart = { networks: doc.networks, spec: doc.spec } as unknown as Pick<ChartRenderResponse, "networks" | "spec">
   const bound = bindFigure(doc.spec, chartStyle(chart, isDark), { width: WIDTH })
   for (const [name, geojson] of Object.entries(bound.maps)) {
     echarts.registerMap(name, geojson as Parameters<typeof echarts.registerMap>[1])
