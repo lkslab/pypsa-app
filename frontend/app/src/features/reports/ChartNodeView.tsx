@@ -24,10 +24,10 @@ export function ChartNodeView({
 }: ReactNodeViewProps) {
   const attrs = node.attrs as ChartAttrs
   const projectId = (extension.options as ChartDirectiveOptions).projectId
+  const { source, form, networks, query, title, subtitle, caption, credit, width: rawWidth } = attrs
   const { definition, problem, frame } = useMemo(
-    () => parseChartAttrs(attrs),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [attrs.source, attrs.form, attrs.networks, attrs.query, attrs.title, attrs.subtitle, attrs.caption, attrs.credit, attrs.width],
+    () => parseChartAttrs({ source, form, networks, query, title, subtitle, caption, credit, width: rawWidth }),
+    [source, form, networks, query, title, subtitle, caption, credit, rawWidth],
   )
   const [chart, setChart] = useState<ECharts | null>(null)
   const [option, setOption] = useState<EChartsOption | null>(null)
