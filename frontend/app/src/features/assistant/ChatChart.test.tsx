@@ -90,6 +90,7 @@ describe("ChatChart", () => {
       form: "bar",
       query: { metric: "installed_capacity" },
       networks: [NET],
+      facet: null,
     })
   })
 
