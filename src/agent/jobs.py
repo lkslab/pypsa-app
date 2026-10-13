@@ -6,16 +6,23 @@ import logging
 from collections.abc import Coroutine
 from typing import Any, Literal
 
-from agent.loop import turn_events
+from pydantic_ai.messages import ModelMessagesTypeAdapter
+
+from agent.compaction import COMPACT_AT_TOKENS, context_tokens, summarize
+from agent.loop import to_history, turn_events
 from agent.push import Outcome, Pusher, PushSink
 from agent.title import title_turn
-from agent_contract.schemas import TurnRequest
+from agent_contract.schemas import SummaryEntry, TurnRequest
 from runner.percall.executor import Executor
 
 logger = logging.getLogger(__name__)
 
 # Bounds the titling that delays the final push.
 TITLE_TIMEOUT = 15.0
+# Bounds the summarising that delays the final push.
+COMPACTION_TIMEOUT = 60.0
+# Seconds kept between the end of compaction and the pusher's deadline.
+COMPACTION_MARGIN = 10.0
 # Seconds past the turn timeout the final push may still retry. The turn token
 # lives timeout + 60 from its minting, which precedes the job start by up to the
 # hand-over's 10s request timeout, so 45 keeps the deadline inside it.
@@ -28,6 +35,8 @@ class _Run:
     def __init__(self) -> None:
         self.outcome: Outcome = "complete"
         self.text: list[str] = []
+        # The turn's new messages, from its `history` event.
+        self.messages: list[dict[str, Any]] | None = None
 
 
 async def _forward(
@@ -44,6 +53,8 @@ async def _forward(
                         continue
                     if event == "error":
                         run.outcome = "error"
+                    elif event == "history":
+                        run.messages = data["messages"]
                     elif event == "text-delta" and "agent" not in data:
                         run.text.append(str(data.get("delta", "")))
                     pusher.put(event, data)
@@ -69,6 +80,34 @@ async def _title(request: TurnRequest, run: _Run, pusher: Pusher) -> None:
         logger.warning("Title timed out", extra={"session_id": request.session_id})
     if proposals is not None:
         pusher.put("title", proposals)
+
+
+async def _compact(
+    request: TurnRequest, run: _Run, pusher: Pusher, budget: float
+) -> None:
+    """Queue the `compaction` event when the turn ended over `COMPACT_AT_TOKENS`.
+
+    Summarises exactly the history the turn received, so the turn itself stays
+    the raw tail. Bounded by `budget` seconds; a timeout pushes nothing and the
+    next turn retries.
+    """
+    if run.messages is None or all(
+        isinstance(entry, SummaryEntry) for entry in request.history
+    ):
+        return
+    history = to_history(request.history)
+    new = ModelMessagesTypeAdapter.validate_python(run.messages)
+    if context_tokens(history + new) < COMPACT_AT_TOKENS:
+        return
+    try:
+        text = await asyncio.wait_for(
+            summarize(request.roles, history, session_id=request.session_id), budget
+        )
+    except TimeoutError:
+        logger.warning("Compaction timed out", extra={"session_id": request.session_id})
+        return
+    if text is not None:
+        pusher.put("compaction", {"summary": text})
 
 
 Wait = Literal["gone", "cancelled", "finished"]
@@ -139,7 +178,14 @@ async def run_turn_job(
                 run.outcome = "error"
                 pusher.put("error", {"kind": "provider", "message": "Turn failed"})
         if run.outcome == "complete":
-            await _title(request, run, pusher)
+            budget = min(
+                COMPACTION_TIMEOUT,
+                pusher.deadline - loop.time() - COMPACTION_MARGIN,
+            )
+            await asyncio.gather(
+                _title(request, run, pusher),
+                _compact(request, run, pusher, budget),
+            )
         if not await pusher.finish(run.outcome) and not pusher.gone.is_set():
             logger.warning(
                 "Final push was never acked",
@@ -219,6 +265,7 @@ class Jobs:
 
 
 __all__ = [
+    "COMPACTION_TIMEOUT",
     "DEADLINE_SLACK",
     "TITLE_TIMEOUT",
     "Jobs",

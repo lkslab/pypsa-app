@@ -328,3 +328,23 @@ def test_role_config_falls_back_to_chat() -> None:
     roles = {"chat": chat, "title": title}
     assert role_config(roles, "title") is title
     assert role_config(roles, "subagent:x") is chat
+
+
+def test_a_summary_entry_validates_in_a_turn_request_history() -> None:
+    from agent_contract.schemas import SummaryEntry, TurnRequest
+
+    request = TurnRequest.model_validate(
+        {
+            "session_id": "s",
+            "message_id": "m",
+            "user_id": "u",
+            "prompt": "p",
+            "history": [{"kind": "summary", "content": "gist"}],
+            "roles": {"chat": {"model": "m", "base_url": "http://llm"}},
+            "app": {"base_url": "http://app", "turn_token": "t"},
+            "timeout": 30.0,
+        }
+    )
+    assert request.history == [SummaryEntry(content="gist")]
+    with pytest.raises(ValidationError):
+        SummaryEntry.model_validate({"content": "x", "extra": 1})

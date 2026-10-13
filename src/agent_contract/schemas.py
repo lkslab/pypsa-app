@@ -49,7 +49,18 @@ class RecordedEntry(BaseModel):
     messages: list[dict[str, Any]]
 
 
-HistoryEntry = Annotated[TextEntry | RecordedEntry, Field(discriminator="kind")]
+class SummaryEntry(BaseModel):
+    """A condensed stand-in for the conversation before it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["summary"] = "summary"
+    content: str
+
+
+HistoryEntry = Annotated[
+    TextEntry | RecordedEntry | SummaryEntry, Field(discriminator="kind")
+]
 
 
 Stage = Literal["scoping", "pre-bundle", "post-oracle"]
