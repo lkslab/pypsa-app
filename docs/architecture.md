@@ -130,7 +130,7 @@ PyPSA App
 
 - `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
-- `charts.py`: Charts: stored recipe calls over a project's networks, rendered on read.
+- `charts.py`: Charts: stateless renders of an inline definition over a project's networks.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
 - `project_networks.py`: A project's networks: the listing, and every read keyed by record path.
@@ -169,7 +169,6 @@ Endpoints the agent service calls with a scoped credential.
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission.
-- `charts.py`: Chart creation over a scoped credential: the agent stores a recipe call and gets back the directive to paste, never the spec.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
 - `figures.py`: Agent figure storage: session-scoped `.png`/`.svg` uploads.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
@@ -245,7 +244,7 @@ Pydantic schemas for API request/response models.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
-- `charts.py`: Chart schemas: the stored recipe call and its rendered spec.
+- `charts.py`: Chart schemas: the render request and its response.
 - `common.py`: Common response schemas shared across routes
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `network.py`: Network response schemas
@@ -314,13 +313,12 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
 - `definition.py`: A chart definition: which source draws which form of what query on which networks.
-- `directive.py`: The `::chart{id="..."}` report directive: write and parse.
+- `directive.py`: The inline `::chart{...}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache.
 - `source.py`: The protocol every chart source satisfies.
 - `spec.py`: The rendered chart: a theme-neutral option plus what styles it.
-- `store.py`: Chart rows: create, read, list. A chart is a validated, stored chart call.
 - `titles.py`: A chart's default title, derived from its definition.
 
 ### src/pypsa_app/backend/services/charts/compilers
