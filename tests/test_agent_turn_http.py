@@ -416,7 +416,7 @@ async def test_compaction_folds_history_into_summary_and_tail(
         recorded = turn2.model_messages
     assert "compaction" in _names(frames[1])
 
-    # Turn 3 sees the summary, then turn 2 as recorded; turn 1 is gone.
+    # Turn 3 sees the summary, then turn 2 as recorded.
     history = bodies[2]["history"]
     assert history == [
         {"kind": "summary", "content": "SUMMARY OF THE CHAT"},

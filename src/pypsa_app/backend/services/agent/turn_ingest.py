@@ -114,7 +114,7 @@ def fold_parts(
     Adjacent text deltas merge, a tool-result fills its tool-call's summary by
     id, a reference event appends (or replaces the part sharing its
     ``figure_id``/``report_id``), the change card appends, and a compaction
-    appends a bare marker (the summary lives on the row, never in a part).
+    appends a bare marker.
     """
     out = list(parts)
     for entry in entries:

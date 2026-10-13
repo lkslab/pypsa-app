@@ -87,9 +87,8 @@ async def _compact(
 ) -> None:
     """Queue the `compaction` event when the turn ended over `COMPACT_AT_TOKENS`.
 
-    Summarises exactly the history the turn received, so the turn itself stays
-    the raw tail. Bounded by `budget` seconds; a timeout pushes nothing and the
-    next turn retries.
+    Summarises only the history the turn received, so the turn itself stays the
+    raw tail. A timeout within `budget` seconds pushes nothing and the next turn retries.
     """
     if run.messages is None or all(
         isinstance(entry, SummaryEntry) for entry in request.history

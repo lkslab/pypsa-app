@@ -31,8 +31,7 @@ compaction_agent: Agent[None, str] = Agent(instructions=TREE.render("compaction"
 
 
 def context_tokens(messages: list[ModelMessage]) -> int:
-    """The context size the run ended at: input plus output tokens of the last
-    response, 0 when no response reports usage."""
+    """Input plus output tokens of the last response, 0 when none reports usage."""
     for message in reversed(messages):
         if isinstance(message, ModelResponse) and message.usage.has_values():
             return message.usage.input_tokens + message.usage.output_tokens
@@ -44,12 +43,7 @@ def _content(content: object) -> str:
 
 
 def render_transcript(messages: list[ModelMessage]) -> str:
-    """A plain-text transcript of `messages`.
-
-    Text stays verbatim, a tool call renders as its name plus JSON args and a
-    tool result is cut to `TRANSCRIPT_RESULT_CAP` chars. Plain text, because
-    providers reject tool-use blocks on a request that defines no tools.
-    """
+    """A plain-text transcript, as providers reject tool-use blocks without tools."""
     lines: list[str] = []
     for message in messages:
         if isinstance(message, ModelRequest):
@@ -75,10 +69,7 @@ async def summarize(
     *,
     session_id: str,
 ) -> str | None:
-    """A hand-off summary of `messages`, None on an empty answer or a failure.
-
-    Never raises: a failure logs a WARNING carrying the session id.
-    """
+    """A hand-off summary of `messages`, None on an empty answer or a failure."""
     try:
         model = build_model(role_config(roles, "chat"))
         with telemetry.role_span("compaction"):

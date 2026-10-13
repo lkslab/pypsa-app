@@ -46,7 +46,7 @@ def build_history(session: AgentSession) -> list[dict[str, Any]]:
     prompt, not history, and is dropped regardless of what follows it.
 
     After a compaction, history opens with its summary entry and carries on
-    from the compacting turn's prompt; earlier rows are the summary's job.
+    from the compacting turn's prompt.
     """
     messages = active_messages(session)
     final_prompt_index = max(
