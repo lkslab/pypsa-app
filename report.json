@@ -1,0 +1,58 @@
+[
+ {
+  "route": "/projects/fd3ae0de-64a3-4366-90b4-eb39403b2984",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:18000/projects/fd3ae0de-64a3-4366-90b4-eb39403b2984",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_fd3ae0de_64a3_4366_90b4_eb39403b2984-1280-light.png"
+ },
+ {
+  "route": "/projects/fd3ae0de-64a3-4366-90b4-eb39403b2984",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:18000/projects/fd3ae0de-64a3-4366-90b4-eb39403b2984",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_fd3ae0de_64a3_4366_90b4_eb39403b2984-1280-dark.png"
+ },
+ {
+  "route": "/projects/fd3ae0de-64a3-4366-90b4-eb39403b2984",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:18000/projects/fd3ae0de-64a3-4366-90b4-eb39403b2984",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_fd3ae0de_64a3_4366_90b4_eb39403b2984-375-light.png"
+ },
+ {
+  "route": "/projects/fd3ae0de-64a3-4366-90b4-eb39403b2984",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:18000/projects/fd3ae0de-64a3-4366-90b4-eb39403b2984",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_fd3ae0de_64a3_4366_90b4_eb39403b2984-375-dark.png"
+ }
+]
