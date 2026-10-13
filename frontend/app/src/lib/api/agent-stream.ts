@@ -192,6 +192,10 @@ export function useAgentTurn(
       if (projectId) invalidateAll(qcRef.current, [keys.projectWorkdirRoot(projectId)])
       dirty = true
     })
+    source.addEventListener("compaction", () => {
+      partsRef.current = [...partsRef.current, { type: "compaction" }]
+      dirty = true
+    })
     source.addEventListener("figure", (e) => {
       const data = parse<Omit<FigurePart, "type">>(e, "figure")
       if (!data) return

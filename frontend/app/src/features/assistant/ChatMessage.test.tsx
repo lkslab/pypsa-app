@@ -131,6 +131,34 @@ describe("ChatMessage parts", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
   })
 
+  it("renders the compaction marker after the text and the change card", () => {
+    stubFetch()
+    renderTurn(
+      assistantTurn([
+        { type: "compaction" },
+        { type: "text", text: "All done here" },
+        {
+          type: "change-card",
+          files: [{ path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 }],
+          from_tree: "aaa",
+          to_tree: "bbb",
+        },
+      ]),
+    )
+
+    const marker = screen.getByText("Context compacted")
+    expect(screen.getByText(/now works from a summary of the conversation/)).toBeInTheDocument()
+    for (const before of [screen.getByText("All done here"), screen.getByText("config/config.yaml")]) {
+      expect(before.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
+  it("renders no compaction marker without the part", () => {
+    stubFetch()
+    renderTurn(assistantTurn([{ type: "text", text: "Plain reply" }]))
+    expect(screen.queryByText("Context compacted")).not.toBeInTheDocument()
+  })
+
   const FIGURE_SRC = "/api/v1/agent/sessions/s1/figures/abc123.png"
 
   it("renders an image figure part with its name as the frame title and its caption below the image", () => {
