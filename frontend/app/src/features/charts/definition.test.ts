@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseAttrs } from "@/lib/directive-attrs"
-import { canonicalJSON, chartDirective, definitionKey, parseChartAttrs, parseChartDirective } from "./definition"
+import { CHART_ATTRS, canonicalJSON, chartDirective, definitionKey, parseChartAttrs, parseChartDirective } from "./definition"
 
 const line = (directive: string) => parseAttrs(directive.slice("::chart{".length, -1))
 
@@ -14,6 +14,22 @@ describe("chartDirective / parseChartAttrs", () => {
     const parsed = parseChartAttrs(line(directive))
     expect(parsed.definition).toEqual(definition)
     expect(parsed.frame).toMatchObject({ title: "T", width: "1/2", caption: null })
+  })
+
+  it("writes facet after query and parses it back", () => {
+    const definition = { source: "statistics", form: "bar", query: { metric: "x" }, networks: ["a.record"], facet: "network" }
+    const directive = chartDirective(definition, { title: "T" })
+    expect(directive).toBe(
+      `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' facet="network" title="T"}`,
+    )
+    expect(parseChartAttrs(line(directive)).definition).toEqual(definition)
+    expect(CHART_ATTRS.indexOf("facet")).toBe(CHART_ATTRS.indexOf("query") + 1)
+  })
+
+  it("a node's facet attr reaches the definition", () => {
+    const { definition } = parseChartAttrs({ source: "statistics", form: "bar", networks: '["a"]', query: null, facet: "carrier" })
+    expect(definition?.facet).toBe("carrier")
+    expect(parseChartAttrs({ source: "statistics", networks: '["a"]', facet: null }).definition).not.toHaveProperty("facet")
   })
 
   it("omits the form of a special source and an empty query", () => {

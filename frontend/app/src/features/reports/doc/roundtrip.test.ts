@@ -480,6 +480,14 @@ describe("fidelity regressions (review findings)", () => {
     editor.destroy()
   })
 
+  it("a facet attr reaches the node and round trips", () => {
+    const md = `::chart{source="statistics" form="bar" networks='["a.record"]' facet="network"}`
+    const editor = newReportEditor({ content: md, editable: true })
+    expect(editor.getJSON().content?.[0].attrs?.facet).toBe("network")
+    expect(editorMarkdown(editor)).toBe(md)
+    editor.destroy()
+  })
+
   it("attr values with quotes and backslashes round trip through the editor", () => {
     const md = `::chart{source="statistics" title='say "hi"' caption="a\\\\b"}`
     expect(roundtrip(md)).toBe(md)

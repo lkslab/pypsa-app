@@ -2,7 +2,7 @@
  * A chart as data and its `::chart{...}` directive. `chartDirective` and `parseChartAttrs`
  * mirror the backend's `chart_directive` exactly: attrs run `source`, `form` (omitted for
  * a single-form special source), `networks` (compact JSON), `query`
- * (compact JSON, omitted when empty), then the frame attrs.
+ * (compact JSON, omitted when empty), `facet` (omitted when unset), then the frame attrs.
  */
 import { formatAttrs, parseAttrs } from "@/lib/directive-attrs"
 
@@ -11,6 +11,8 @@ export interface ChartDefinition {
   form?: string | null
   query: Record<string, unknown>
   networks: string[]
+  /** The dimension a chart splits into panels: "network" or "carrier". Absent: one panel. */
+  facet?: string | null
 }
 
 /** The editorial attrs around a chart; none is part of what is drawn. */
@@ -25,7 +27,7 @@ export interface ChartFrameAttrs {
 const FRAME_KEYS = ["title", "subtitle", "caption", "credit", "width"] as const
 
 /** Every named directive attr, in the order the backend writes them: the definition's, then the frame's. */
-export const CHART_ATTRS = ["source", "form", "networks", "query", ...FRAME_KEYS] as const
+export const CHART_ATTRS = ["source", "form", "networks", "query", "facet", ...FRAME_KEYS] as const
 
 /** Sources with one form, which is their own name; the directive leaves `form` off for them. */
 export const SPECIAL_SOURCES: readonly string[] = ["sankey", "cost_treemap", "capacity_map", "conversion_graph"]
@@ -52,6 +54,7 @@ export function chartDirective(definition: ChartDefinition, frame: ChartFrameAtt
   if (definition.form && !SPECIAL_SOURCES.includes(definition.source)) attrs.form = definition.form
   attrs.networks = JSON.stringify(definition.networks)
   if (Object.keys(definition.query).length > 0) attrs.query = JSON.stringify(definition.query)
+  if (definition.facet) attrs.facet = definition.facet
   for (const key of FRAME_KEYS) {
     const value = frame[key]
     if (value) attrs[key] = value
@@ -97,6 +100,7 @@ export function parseChartAttrs(attrs: Record<string, string | null | undefined>
       form: attrs.form || null,
       query: query as Record<string, unknown>,
       networks: networks as string[],
+      ...(attrs.facet ? { facet: attrs.facet } : {}),
     },
     problem: null,
     frame,

@@ -26,7 +26,7 @@ const DEFINITION: ChartDefinition = {
 const RENDERED: ChartRenderResponse = {
   definition: { source: "statistics", form: "bar", query: { metric: "installed_capacity" }, networks: [NET] },
   directive: "::chart{}",
-  lint: { notes: [], points: 1, series: null, series_count: 1, unit: null, x: null },
+  lint: { facet: null, notes: [], panels: 1, points: 1, series: null, series_count: 1, unit: null, x: null },
   networks: [{ id: NET, name: "Base case" }],
   title: "Capacity",
   spec: {
