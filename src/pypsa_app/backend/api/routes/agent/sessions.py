@@ -283,7 +283,7 @@ async def post_message(
     # fetch the provider's model list. start_turn runs it in a worker thread,
     # off the event loop this async route runs on.
     message_id = await start_turn(
-        log, partial(open_interactive_turn, db, session, body.content)
+        log, partial(open_interactive_turn, db, session, body.content, skill=body.skill)
     )
     return TurnStartedResponse(message_id=message_id)
 

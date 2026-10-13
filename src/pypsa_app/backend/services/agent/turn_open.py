@@ -41,13 +41,18 @@ from pypsa_app.backend.services.agent.errors import (
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.session import derive_title
+from pypsa_app.backend.services.agent.skills import invoke_skill
 from pypsa_app.backend.services.agent.turn_ingest import fail_turn
 from pypsa_app.backend.services.agent.turn_spec import (
     TurnRequest,
     TurnSpec,
     build_turn_request,
 )
-from pypsa_app.backend.services.agent.versions import last_prompt, last_reply, text_of
+from pypsa_app.backend.services.agent.versions import (
+    last_prompt,
+    last_reply,
+    prompt_text,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -143,31 +148,45 @@ def _flush_and_assemble(
         model=session.model,
         instructions=session.instructions,
         skills=tuple(session.skills),
+        invoked_skills=tuple(session.invoked_skills),
         monitors=monitor_context(db, session, delivered_message_id=prompt_id),
     )
 
 
 def open_interactive_turn(
-    db: Session, session: AgentSession, content: str, message_id: uuid.UUID
+    db: Session,
+    session: AgentSession,
+    content: str,
+    message_id: uuid.UUID,
+    skill: str | None = None,
 ) -> TurnSpec:
     """The sync block of posting a chat message: validate, persist, and hand
     back the spec the agent request is built from. ``start_turn``'s open step.
 
     Refuses a disabled assistant or a session already mid-turn. Titles a
     still-default-named session from its first message, then defers to
-    ``open_spec`` for the shared insert-and-assemble core, and commits.
+    ``open_spec`` for the shared insert-and-assemble core, and commits. A
+    ``skill`` is loaded and marked invoked first, so this turn's spec carries it.
     """
     _require_ready(db)
 
     if not session.messages and session.name == DEFAULT_SESSION_NAME:
         session.name = derive_title(content) or DEFAULT_SESSION_NAME
 
+    parts: list[dict[str, str]] = []
+    if skill is not None:
+        invoke_skill(db, session.id, skill)
+        parts.append({"type": "skill", "name": skill})
+    if content.strip() or skill is None:
+        parts.append({"type": "text", "text": content})
     prompt_row = AgentMessage(
         session_id=session.id,
         role="user",
-        parts={"version": 1, "parts": [{"type": "text", "text": content}]},
+        parts={"version": 1, "parts": parts},
     )
-    spec = open_spec(db, session, prompt_row, prompt=content, message_id=message_id)
+    spec = open_spec(
+        db, session, prompt_row, prompt=prompt_text(prompt_row), message_id=message_id
+    )
     db.commit()
     return spec
 
@@ -201,7 +220,7 @@ def open_regenerate_turn(
         )
     )
     spec = _flush_and_assemble(
-        db, session, prompt_row.id, text_of(prompt_row), message_id
+        db, session, prompt_row.id, prompt_text(prompt_row), message_id
     )
     db.commit()
     return spec

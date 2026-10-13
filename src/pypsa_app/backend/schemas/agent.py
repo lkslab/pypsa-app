@@ -1,11 +1,18 @@
 """Agent chat schemas. Message parts are a discriminated union like report blocks."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    model_validator,
+)
 
+from agent_contract.skills import SkillName
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunStatus
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
@@ -28,6 +35,13 @@ class ToolCallPart(BaseModel):
     # Set on a subagent's own tool call: its agent name and the parent call id.
     agent: str | None = None
     parent_id: str | None = None
+
+
+class SkillPart(BaseModel):
+    """A skill the user invoked directly, shown as a chip on their message."""
+
+    type: Literal["skill"]
+    name: SkillName
 
 
 class RunRefPart(BaseModel):
@@ -102,6 +116,7 @@ class ReportRefPart(BaseModel):
 
 MessagePart = Annotated[
     TextPart
+    | SkillPart
     | ToolCallPart
     | RunRefPart
     | TaskRefPart
@@ -157,6 +172,9 @@ class AgentSessionResponse(BaseModel):
     model: str | None
     project_id: UUID
     instructions: str | None = None
+    # Loaded skills, and the subset the user invoked directly.
+    skills: list[SkillName] = Field(default_factory=list)
+    invoked_skills: list[SkillName] = Field(default_factory=list)
     # The report this session's saves land in: bound at creation, or set
     # lazily on the session's first write. Null until either happens.
     report_id: UUID | None = None
@@ -248,7 +266,16 @@ class AgentMessageResponse(BaseModel):
 
 
 class AgentMessageCreate(BaseModel):
-    content: str = Field(min_length=1, max_length=32_000)
+    content: str = Field(max_length=32_000)
+    # A skill to force into the session with this message; content may then be blank.
+    skill: SkillName | None = None
+
+    @model_validator(mode="after")
+    def _content_unless_skill(self) -> Self:
+        if self.skill is None and not self.content.strip():
+            msg = "content must not be blank"
+            raise ValueError(msg)
+        return self
 
 
 class TurnStartedResponse(BaseModel):
