@@ -14,6 +14,7 @@ import pytest
 from pypsa_app.backend.services.charts import cache as chart_cache
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.render import render_cached
+from pypsa_app.backend.services.charts.sources import statistics as statistics_source
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 from tests.benchmarks.chart_cases import BENCH_CASES, BenchCase
@@ -28,7 +29,17 @@ _SCALES = ("scale", "small")
 _REPEAT = {"scale": 5, "small": 20}
 _HIT_REPEAT = 50
 _KS = (1, 2, 4, 8)
+# One network has no `network` column to facet by; the render refuses it.
+_FACET_KS = tuple(k for k in _KS if k > 1)
 _MULTI = next(c for c in BENCH_CASES if c.name == "statistics_bar")
+# Not in BENCH_CASES: that set is one per source and form, and this is a facet of one.
+_FACET = BenchCase(
+    "facet_network",
+    "statistics",
+    "stacked_bar",
+    {"metric": "optimal_capacity", "groupby": ["carrier"]},
+    facet="network",
+)
 
 # `cache.redis_hit.*` is left out: it only runs with TEST_REDIS_URL, so a
 # budget for it would never be enforced in the plain job.
@@ -38,6 +49,7 @@ CASE_IDS: tuple[str, ...] = tuple(
     for case in (
         *(f"render.{c.name}" for c in BENCH_CASES),
         *(f"multi.statistics_bar.{k}" for k in _KS),
+        *(f"multi.facet_network.{k}" for k in _FACET_KS),
         *(f"multi.compute.{k}" for k in _KS),
         "cache.hit",
     )
@@ -79,6 +91,44 @@ def test_multi_render(k: int, record_case: tuple[str, Path]) -> None:
             repeat=_REPEAT[scale],
         )
     )
+
+
+def _facet_render(k: int, path: Path) -> Any:
+    ids = [f"net{i}" for i in range(k)]
+    definition = parse_definition(
+        _FACET.source, _FACET.form, _FACET.query, ids, facet=_FACET.facet
+    )
+    return render_cached(definition, [path] * k, ids)
+
+
+@pytest.mark.parametrize("k", _FACET_KS)
+def test_facet_render(k: int, record_case: tuple[str, Path]) -> None:
+    scale, path = record_case
+    check_budget(
+        measure(
+            f"multi.facet_network.{k}.{scale}",
+            lambda: _facet_render(k, path),
+            setup=chart_cache._get_lru.cache_clear,
+            repeat=_REPEAT[scale],
+        )
+    )
+
+
+def test_facet_computes_once(
+    record_case: tuple[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Panels fan out from one frame, so 4 networks cost one compute, not 4."""
+    _, path = record_case
+    calls: list[int] = []
+
+    def spy(query: Any, records: Any) -> Any:
+        calls.append(len(records))
+        return compute_statistics(query, records)
+
+    monkeypatch.setattr(statistics_source, "compute_statistics", spy)
+    chart_cache._get_lru.cache_clear()
+    _facet_render(4, path)
+    assert calls == [4]
 
 
 @pytest.mark.parametrize("k", _KS)
