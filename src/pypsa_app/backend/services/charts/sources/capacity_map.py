@@ -1,4 +1,4 @@
-"""The `capacity_map` recipe: capacity by carrier as a pie at every bus.
+"""The `capacity_map` source: capacity by carrier as a pie at every bus.
 
 Buses without coordinates are not drawn (noted). Only generation and storage are
 queried, since line and link ratings are transmission.
@@ -7,14 +7,18 @@ queried, since line and link ratings are transmission.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, BusPie, geo_pies
-from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
+from pypsa_app.backend.services.charts.spec import (
+    ChartData,
+    ChartRenderError,
+    ChartSpec,
+)
 from recordstats.errors import ComponentNotFoundError
 from recordstats.views import record_sql
 
@@ -27,7 +31,7 @@ _SITED = ("Generator", "StorageUnit", "Store")
 """The components whose capacity is generation or storage at a bus."""
 
 
-class CapacityMapParams(BaseModel):
+class CapacityMapQuery(BaseModel):
     """Which capacity to draw, and for which carriers."""
 
     model_config = ConfigDict(extra="forbid")
@@ -60,28 +64,27 @@ def _coordinates(record: Path) -> dict[str, tuple[float, float]]:
     return located
 
 
-class CapacityMapRecipe:
+class CapacityMapSource:
     """Capacity of one network as pies on a map."""
 
-    name = "capacity_map"
+    name: Final = "capacity_map"
     description = (
         "Capacity of one network as a pie per bus on a map of Europe, sliced "
         "by carrier. metric picks optimal or installed capacity, carrier "
         "keeps some carriers. Buses without coordinates, or at exactly (0, 0), "
         "are not drawn."
     )
-    params_model = CapacityMapParams
-    max_networks = 1
-    lint = False
+    query_model = CapacityMapQuery
 
     def render(
         self,
-        params: BaseModel,
+        form: str,
+        query: BaseModel,
         records: Sequence[Path],
         network_ids: Sequence[str],
     ) -> ChartSpec:
         """Compute the capacity by (bus, carrier), place the buses, compile."""
-        params = cast("CapacityMapParams", params)  # render_recipe validated it
+        params = cast("CapacityMapQuery", query)  # parse_definition validated it
         frame, unit = pair_frame(
             params.metric,
             ("bus", "carrier"),
@@ -138,14 +141,23 @@ class CapacityMapRecipe:
         )
         names = {c for pie in pies for c in pie.capacity}
         return ChartSpec(
-            recipe=self.name,
+            source=self.name,
+            form=form,
             option=drawn.option,
             height=drawn.height,
             maps={BASEMAP: basemap},
             unit=unit,
             notes=notes,
             carriers=carrier_styles(records, names),
+            data=ChartData(
+                columns=["bus", "carrier", "value"],
+                rows=[
+                    [pie.name, carrier, value]
+                    for pie in pies
+                    for carrier, value in pie.capacity.items()
+                ],
+            ),
         )
 
 
-RECIPE = CapacityMapRecipe()
+SOURCE = CapacityMapSource()

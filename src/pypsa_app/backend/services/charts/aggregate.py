@@ -78,7 +78,7 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
         if column in data.columns and (data[column] != data[column].iloc[0]).any():
             msg = (
                 f"the network has several {column}s; this chart draws one "
-                f"total, so use a recipe that keeps {column} as a dimension"
+                f"total, so use a source that keeps {column} as a dimension"
             )
             raise ChartRenderError(msg)
     data = data.assign(**{key: data[key].map(_named) for key in keys})

@@ -1,0 +1,166 @@
+"""Chart definitions: parsing and refusals, the cache key, titles and `spec.data`."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from pypsa_app.backend.services.charts.cache import cache_key
+from pypsa_app.backend.services.charts.definition import FORMS, parse_definition
+from pypsa_app.backend.services.charts.render import cache_dump
+from pypsa_app.backend.services.charts.spec import ChartRenderError
+from pypsa_app.backend.services.charts.titles import default_title
+from tests.charts.gallery_cases import GALLERY_CASES
+from tests.charts.helpers import render_spec
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from tests.statistics.fixtures import FixtureStore
+
+CAPACITY = {"metric": "installed_capacity", "groupby": ["carrier"]}
+
+
+def test_a_missing_form_defaults_per_source() -> None:
+    assert parse_definition("statistics", None, CAPACITY, ["a"]).form == "bar"
+    assert (
+        parse_definition(
+            "attribute", None, {"component": "Link", "attribute": "p"}, ["a"]
+        ).form
+        == "bar"
+    )
+    assert parse_definition("sankey", None, {}, ["a"]).form == "sankey"
+    assert parse_definition("conversion_graph", None, {}, ["a"]).form == (
+        "conversion_graph"
+    )
+
+
+def test_the_query_keeps_only_what_the_caller_set() -> None:
+    definition = parse_definition("sankey", None, {"threshold": 0.05}, ["a"])
+    assert definition.query == {"threshold": 0.05}
+
+
+def test_an_unknown_source_names_the_known_ones() -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        parse_definition("nope", None, {}, ["a"])
+    for name in FORMS:
+        assert name in raised.value.detail
+
+
+def test_an_unknown_form_names_the_sources_forms() -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        parse_definition("statistics", "pie", CAPACITY, ["a"])
+    assert "'pie'" in raised.value.detail
+    for form in FORMS["statistics"]:
+        assert form in raised.value.detail
+    with pytest.raises(ChartRenderError, match="sankey"):
+        parse_definition("sankey", "bar", {}, ["a"])
+
+
+def test_a_second_network_on_a_special_fails() -> None:
+    with pytest.raises(ChartRenderError, match="at most 1 network"):
+        parse_definition("sankey", None, {}, ["a", "b"])
+
+
+def test_nine_networks_on_statistics_fail_and_eight_pass() -> None:
+    nine = [f"n{i}" for i in range(9)]
+    with pytest.raises(ChartRenderError, match="at most 8 network"):
+        parse_definition("statistics", "bar", CAPACITY, nine)
+    assert (
+        parse_definition("statistics", "bar", CAPACITY, nine[:8]).networks == nine[:8]
+    )
+
+
+def test_no_networks_fail() -> None:
+    with pytest.raises(ChartRenderError, match="at least one network"):
+        parse_definition("statistics", "bar", CAPACITY, [])
+
+
+def test_an_invalid_query_field_reports_loc_and_message() -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        parse_definition("statistics", "bar", {"metric": "nope"}, ["a"])
+    assert raised.value.detail.startswith(
+        "invalid query for source 'statistics': metric: "
+    )
+
+
+def test_the_cache_key_ignores_spelled_out_defaults(tmp_path: Path) -> None:
+    bare = parse_definition("sankey", None, {}, ["a"])
+    explicit = parse_definition("sankey", None, {"threshold": 0.01}, ["a"])
+    assert bare.query != explicit.query
+    assert cache_key(cache_dump(bare), [tmp_path], ["1"]) == cache_key(
+        cache_dump(explicit), [tmp_path], ["1"]
+    )
+
+
+def test_the_cache_key_follows_the_network_order(tmp_path: Path) -> None:
+    one, two = tmp_path / "a", tmp_path / "b"
+    ab = parse_definition("statistics", "bar", CAPACITY, ["a", "b"])
+    ba = parse_definition("statistics", "bar", CAPACITY, ["b", "a"])
+    assert cache_key(cache_dump(ab), [one, two], ["1", "1"]) != cache_key(
+        cache_dump(ba), [two, one], ["1", "1"]
+    )
+
+
+def test_the_cache_key_follows_source_form_and_query(tmp_path: Path) -> None:
+    def key(form: str, **extra: object) -> str:
+        definition = parse_definition("statistics", form, {**CAPACITY, **extra}, ["a"])
+        return cache_key(cache_dump(definition), [tmp_path], ["1"])
+
+    assert key("bar") != key("stacked_bar")
+    assert key("bar") != key("bar", drop_zero=False)
+
+
+@pytest.mark.parametrize(
+    ("source", "form", "query", "title"),
+    [
+        ("statistics", "bar", {"metric": "optimal_capacity"}, "Optimal capacity"),
+        ("statistics", "duration_curve", {"metric": "prices"}, "Prices duration curve"),
+        ("statistics", "heatmap", {"metric": "prices"}, "Prices heatmap"),
+        ("attribute", "line", {"component": "Link", "attribute": "p0"}, "P0"),
+        ("sankey", "sankey", {}, "Sankey"),
+    ],
+)
+def test_default_titles(source: str, form: str, query: dict, title: str) -> None:
+    definition = parse_definition(source, form, query, ["a"])
+    assert default_title(definition) == title
+
+
+_DATA_COLUMNS = {
+    ("statistics", "bar"): ["carrier", "value"],
+    ("attribute", "bar"): ["member", "value"],
+    ("attribute", "line"): ["step", "value"],
+    ("attribute", "heatmap"): ["step", "member", "value"],
+    ("sankey", "sankey"): ["source", "target", "value"],
+    ("cost_treemap", "cost_treemap"): ["bus_carrier", "carrier", "value"],
+    ("capacity_map", "capacity_map"): ["bus", "carrier", "value"],
+    ("conversion_graph", "conversion_graph"): ["source", "target", "bus_carrier"],
+}
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        c
+        for c in GALLERY_CASES
+        if (c.source, c.form) in _DATA_COLUMNS and "multi-network" not in c.name
+    ],
+    ids=lambda c: c.name,
+)
+def test_spec_data_columns_per_source(case, stats_fixtures: FixtureStore) -> None:
+    f = stats_fixtures.get(case.fixture)
+    spec = render_spec(case.source, case.query, f.records, f.networks, case.form)
+    assert spec.data is not None
+    assert spec.data.columns == _DATA_COLUMNS[(case.source, case.form)]
+    assert spec.data.rows
+    assert all(len(row) == len(spec.data.columns) for row in spec.data.rows)
+
+
+def test_multi_network_data_carries_the_network_column(
+    stats_fixtures: FixtureStore,
+) -> None:
+    f = stats_fixtures.get("comparison")
+    spec = render_spec("statistics", CAPACITY, f.records, f.networks, "bar")
+    assert spec.data is not None
+    assert spec.data.columns == ["network", "carrier", "value"]

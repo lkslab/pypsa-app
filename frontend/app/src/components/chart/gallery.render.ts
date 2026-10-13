@@ -15,7 +15,8 @@ const MODES = ["light", "dark"] as const
 
 interface GalleryDoc {
   case: string
-  recipe: string
+  source: string
+  form: string
   networks: { id: string; name: string }[]
   spec: FigureSpec
 }
@@ -46,7 +47,7 @@ const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;
 function indexHtml(docs: GalleryDoc[]): string {
   const cells = docs
     .map(
-      (doc) => `<section><h2>${escape(doc.case)} <small>${escape(doc.recipe)}</small></h2>
+      (doc) => `<section><h2>${escape(doc.case)} <small>${escape(doc.source)} / ${escape(doc.form)}</small></h2>
 <div class="pair">${MODES.map((mode) => `<img src="${doc.case}-${mode}.svg" alt="${escape(doc.case)} ${mode}">`).join("")}</div></section>`,
     )
     .join("\n")

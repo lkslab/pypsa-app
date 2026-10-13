@@ -1,33 +1,52 @@
-"""The generic statistics recipe: encoding, compilers and the registry entry point."""
+"""The statistics source: encoding, compilers, its six forms and the registry."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from itertools import pairwise
+from typing import TYPE_CHECKING, Any, get_args
 
 import pandas as pd
 import pytest
 
+from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
+from pypsa_app.backend.services.charts.definition import FORMS, StatisticsForm
 from pypsa_app.backend.services.charts.encoding import (
     MAX_SERIES,
     assign_encoding,
 )
-from pypsa_app.backend.services.charts.registry import (
-    RECIPES,
-    UnknownRecipeError,
-    get_recipe,
-    recipe_infos,
-    render_recipe,
+from pypsa_app.backend.services.charts.registry import SOURCES, source_infos
+from pypsa_app.backend.services.charts.spec import (
+    ENGINE_SALT,
+    ChartRenderError,
+    Encoding,
 )
-from pypsa_app.backend.services.charts.spec import ENGINE_SALT, ChartRenderError
 from recordstats.query import StatisticsFrame, StatisticsQuery
+from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore
 
 
+NO_TIME = 'needs a time axis: set groupby_time="none" or a step'
+BALANCE: dict[str, Any] = {
+    "metric": "energy_balance",
+    "groupby": ["carrier"],
+    "filters": {"bus_carrier": "AC"},
+    "groupby_time": "none",
+}
+
+
 def render(store: FixtureStore, fixture: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Render `params`, whose `kind` entry (if any) names the form."""
+    query = {k: v for k, v in params.items() if k != "kind"}
+    return render_form(store, fixture, params.get("kind"), query)
+
+
+def render_form(
+    store: FixtureStore, fixture: str, form: str | None, query: dict[str, Any]
+) -> dict[str, Any]:
     f = store.get(fixture)
-    return render_recipe("statistics", params, f.records, f.networks).model_dump()
+    return render_spec("statistics", query, f.records, f.networks, form).model_dump()
 
 
 def synthetic(
@@ -250,30 +269,36 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "2"
+    assert ENGINE_SALT == "3"
 
 
-def test_registry_lists_statistics_and_refuses_unknown() -> None:
-    assert next(iter(RECIPES)) == "statistics"
-    assert get_recipe("statistics").lint is True
-    (info,) = [i for i in recipe_infos() if i.name == "statistics"]
-    assert "kind" in info.params_schema["properties"]
-    with pytest.raises(UnknownRecipeError, match="statistics"):
-        get_recipe("nope")
+def test_registry_lists_statistics_with_its_six_forms() -> None:
+    assert next(iter(SOURCES)) == "statistics"
+    (info,) = [i for i in source_infos() if i.name == "statistics"]
+    assert [f.name for f in info.forms] == list(get_args(StatisticsForm))
+    assert {f.name for f in info.forms if f.needs_time} == {"duration_curve", "heatmap"}
+    assert "kind" not in info.query_schema["properties"]
+    assert set(FORMS["statistics"]) == set(get_args(StatisticsForm))
 
 
-def test_render_recipe_validates_params_and_network_count(
-    stats_fixtures: FixtureStore,
-) -> None:
-    f = stats_fixtures.get("ac_dc_meshed")
-    with pytest.raises(ChartRenderError, match="kind"):
-        render_recipe(
-            "statistics", {"metric": "installed_capacity"}, f.records, f.networks
-        )
-    with pytest.raises(ChartRenderError, match="at least one network"):
-        render_recipe(
-            "statistics", {"metric": "installed_capacity", "kind": "bar"}, [], []
-        )
+def test_a_missing_form_defaults_to_bar(stats_fixtures: FixtureStore) -> None:
+    spec = render_form(
+        stats_fixtures,
+        "ac_dc_meshed",
+        None,
+        {"metric": "installed_capacity", "groupby": ["carrier"]},
+    )
+    assert (spec["source"], spec["form"]) == ("statistics", "bar")
+
+
+def test_spec_data_is_the_encoded_frame(stats_fixtures: FixtureStore) -> None:
+    spec = render(
+        stats_fixtures,
+        "ac_dc_meshed",
+        {"metric": "installed_capacity", "groupby": ["carrier"], "kind": "bar"},
+    )
+    assert spec["data"]["columns"] == ["carrier", "value"]
+    assert len(spec["data"]["rows"]) == len(spec["option"]["series"][0]["data"])
 
 
 @pytest.mark.parametrize(
@@ -329,3 +354,126 @@ def test_old_marginal_price_kind(stats_fixtures: FixtureStore) -> None:
     )
     assert spec["encoding"] == {"x": "step", "series": None, "time": True}
     assert spec["notes"] == ["bus_carrier: AC"]
+
+
+# --- duration curve and heatmap forms ----------------------------------------
+
+
+def test_duration_monotone_non_increasing_on_percent_grid(
+    stats_fixtures: FixtureStore,
+) -> None:
+    spec = render_form(stats_fixtures, "ac_dc_meshed", "duration_curve", BALANCE)
+    series = spec["option"]["series"]
+    assert series
+    for s in series:
+        xs = [x for x, _ in s["data"]]
+        ys = [y for _, y in s["data"]]
+        assert xs[0] == 0
+        assert xs[-1] == 100
+        assert len(xs) <= 500
+        assert all(a >= b for a, b in pairwise(ys))
+        assert s["colorKey"] == {"dimension": "carrier", "value": s["name"]}
+    assert len({tuple(x for x, _ in s["data"]) for s in series}) == 1
+
+
+def test_duration_multi_network_gives_per_network_series(
+    stats_fixtures: FixtureStore,
+) -> None:
+    # network + snapshot + a retained single-valued bus_carrier: refused
+    # before single-valued dimensions stopped counting against the slots.
+    spec = render_form(
+        stats_fixtures,
+        "comparison",
+        "duration_curve",
+        {**BALANCE, "groupby": ["bus_carrier"]},
+    )
+    series = spec["option"]["series"]
+    assert len(series) == 2
+    assert [s["colorKey"]["dimension"] for s in series] == ["network", "network"]
+    assert spec["encoding"] == {"x": "snapshot", "series": "network", "time": True}
+    assert "bus_carrier: AC" in spec["notes"]
+    for s in series:
+        ys = [y for _, y in s["data"]]
+        assert all(a >= b for a, b in pairwise(ys))
+
+
+def test_heatmap_cell_count_is_steps_times_members(
+    stats_fixtures: FixtureStore,
+) -> None:
+    spec = render_form(
+        stats_fixtures,
+        "ac_dc_meshed",
+        "heatmap",
+        {
+            "metric": "energy_balance",
+            "groupby": ["carrier"],
+            "filters": {"bus_carrier": "AC"},
+            "step": "D",
+        },
+    )
+    option = spec["option"]
+    steps = option["xAxis"]["data"]
+    members = option["yAxis"]["data"]
+    assert members
+    assert len(option["series"][0]["data"]) == len(steps) * len(members)
+    vm = option["visualMap"]
+    assert vm["colorKey"]["dimension"] == "value"
+    assert vm["colorKey"]["value"] == "diverging"
+    assert vm["min"] == -vm["max"]
+
+
+@pytest.mark.parametrize("form", ["duration_curve", "heatmap"])
+@pytest.mark.parametrize("extra", [{}, {"groupby_time": "none"}])
+def test_static_metric_refused_up_front(
+    stats_fixtures: FixtureStore, form: str, extra: dict[str, Any]
+) -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        render_form(
+            stats_fixtures,
+            "ac_dc_meshed",
+            form,
+            {"metric": "installed_capacity", "groupby": ["carrier"], **extra},
+        )
+    assert raised.value.detail == (
+        "installed_capacity has no time axis; chart a time-resolved metric instead"
+    )
+
+
+@pytest.mark.parametrize("form", ["duration_curve", "heatmap"])
+def test_time_axis_refusal_precedes_dimension_refusal(
+    stats_fixtures: FixtureStore, form: str
+) -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        render_form(
+            stats_fixtures,
+            "comparison",
+            form,
+            {"metric": "energy_balance", "groupby": ["carrier"]},
+        )
+    assert raised.value.detail == NO_TIME
+
+
+def test_heatmap_time_steps_sorted() -> None:
+    frame = pd.DataFrame(
+        {
+            "snapshot": pd.to_datetime(["2030-01-02", "2030-01-01", "2030-01-02"]),
+            "carrier": ["a", "a", "b"],
+            "value": [1.0, 2.0, 3.0],
+        }
+    )
+    drawn = heatmap(frame, Encoding(x="snapshot", series="carrier", time=True), None)
+    steps = drawn.option["xAxis"]["data"]
+    assert steps == sorted(steps)
+    assert len(steps) == 2
+
+
+def test_heatmap_string_steps_keep_first_seen_order() -> None:
+    frame = pd.DataFrame(
+        {
+            "step": ["t1", "t10", "t2", "t1"],
+            "carrier": ["a", "a", "a", "b"],
+            "value": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    drawn = heatmap(frame, Encoding(x="step", series="carrier", time=True), None)
+    assert drawn.option["xAxis"]["data"] == ["t1", "t10", "t2"]

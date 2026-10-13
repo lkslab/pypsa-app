@@ -1,4 +1,4 @@
-"""One param set per chart recipe form, shared by the render benchmarks.
+"""One query per chart source and form, shared by the render benchmarks.
 
 Every set stays under `MAX_ROWS` on the scale record, so time axes bucket by day.
 """
@@ -9,11 +9,12 @@ from typing import Any, NamedTuple
 
 
 class BenchCase(NamedTuple):
-    """One chart to time: its case name, recipe and params."""
+    """One chart to time: its case name, source, form and query."""
 
     name: str
-    recipe: str
-    params: dict[str, Any]
+    source: str
+    form: str
+    query: dict[str, Any]
 
 
 _CAPACITY: dict[str, Any] = {"metric": "optimal_capacity", "groupby": ["carrier"]}
@@ -29,22 +30,23 @@ _BALANCE: dict[str, Any] = {
 }
 
 BENCH_CASES: tuple[BenchCase, ...] = (
-    BenchCase("statistics_bar", "statistics", {**_CAPACITY, "kind": "bar"}),
+    BenchCase("statistics_bar", "statistics", "bar", _CAPACITY),
     BenchCase(
         "statistics_stacked_bar",
         "statistics",
+        "stacked_bar",
         {
             "metric": "optimal_capacity",
             # Stacks 3 series on the scale record; the small one only has AC.
             "groupby": ["carrier", "bus_carrier"],
             "filters": {"bus_carrier": ["AC", "low voltage", "H2"]},
-            "kind": "stacked_bar",
         },
     ),
-    BenchCase("statistics_line", "statistics", {**_BALANCE, "kind": "line"}),
-    BenchCase("statistics_area", "statistics", {**_BALANCE, "kind": "area"}),
+    BenchCase("statistics_line", "statistics", "line", _BALANCE),
+    BenchCase("statistics_area", "statistics", "area", _BALANCE),
     BenchCase(
         "duration_curve",
+        "statistics",
         "duration_curve",
         {
             "metric": "energy_balance",
@@ -53,25 +55,21 @@ BENCH_CASES: tuple[BenchCase, ...] = (
             "groupby_time": "none",
         },
     ),
-    BenchCase("heatmap", "heatmap", {**_BALANCE}),
+    BenchCase("heatmap", "statistics", "heatmap", _BALANCE),
     BenchCase(
         "attribute_members",
         "attribute",
+        "bar",
         {"component": "Link", "attribute": "p_nom"},
     ),
     BenchCase(
         "attribute_time",
         "attribute",
-        {
-            "component": "Link",
-            "attribute": "p0",
-            "over": "time",
-            "chart": "line",
-            "step": "D",
-        },
+        "line",
+        {"component": "Link", "attribute": "p0", "step": "D"},
     ),
-    BenchCase("sankey", "sankey", {}),
-    BenchCase("cost_treemap", "cost_treemap", {}),
-    BenchCase("capacity_map", "capacity_map", {}),
-    BenchCase("conversion_graph", "conversion_graph", {}),
+    BenchCase("sankey", "sankey", "sankey", {}),
+    BenchCase("cost_treemap", "cost_treemap", "cost_treemap", {}),
+    BenchCase("capacity_map", "capacity_map", "capacity_map", {}),
+    BenchCase("conversion_graph", "conversion_graph", "conversion_graph", {}),
 )

@@ -12,18 +12,22 @@ from pypsa_app.backend.api.backchannel_deps import (
     require_editor,
 )
 from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.schemas.charts import AgentChartResponse, ChartCreate, RecipeInfo
+from pypsa_app.backend.schemas.charts import (
+    AgentChartResponse,
+    ChartCreate,
+    ChartSourceInfo,
+)
 from pypsa_app.backend.services.charts.directive import chart_directive
-from pypsa_app.backend.services.charts.registry import recipe_infos
+from pypsa_app.backend.services.charts.registry import source_infos
 from pypsa_app.backend.services.charts.store import create_chart
 
 router = APIRouter()
 
 
 @router.get("/charts/recipes", dependencies=[Depends(get_turn_context)])
-def agent_chart_recipes() -> list[RecipeInfo]:
-    """Every registered recipe with its params schema."""
-    return recipe_infos()
+def agent_chart_recipes() -> list[ChartSourceInfo]:
+    """Every chart source with its forms and query schema."""
+    return source_infos()
 
 
 @router.post("/charts", status_code=201)
@@ -36,7 +40,7 @@ def agent_create_chart(
     created = create_chart(
         db,
         context.project,
-        recipe=body.recipe,
+        source=body.recipe,
         network_ids=body.networks,
         params=body.params,
         user=context.user,

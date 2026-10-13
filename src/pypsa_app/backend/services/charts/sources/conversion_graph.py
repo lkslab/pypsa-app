@@ -1,4 +1,4 @@
-"""The `conversion_graph` recipe: what converts into what, by carrier.
+"""The `conversion_graph` source: what converts into what, by carrier.
 
 Pure topology from the record's connection views, no engine call. A link carrier
 touching a single bus carrier is transmission and left out (noted).
@@ -6,7 +6,7 @@ touching a single bus carrier is transmission and left out (noted).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict
@@ -17,7 +17,11 @@ from pypsa_app.backend.services.charts.compilers.graph import (
     Topology,
     conversion_graph,
 )
-from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
+from pypsa_app.backend.services.charts.spec import (
+    ChartData,
+    ChartRenderError,
+    ChartSpec,
+)
 from recordstats.views import record_sql
 
 if TYPE_CHECKING:
@@ -29,8 +33,8 @@ _MIN_BUS_CARRIERS = 2
 _ATTACHED = ("Generator", "Store", "StorageUnit")
 
 
-class ConversionGraphParams(BaseModel):
-    """The graph takes no parameters."""
+class ConversionGraphQuery(BaseModel):
+    """The graph takes no query fields."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -180,22 +184,34 @@ def topology(record: Path) -> tuple[Topology, list[str]]:
     )
 
 
-class ConversionGraphRecipe:
+def _edges(found: Topology) -> list[list[str | float | None]]:
+    """Each edge the graph draws, as `(source, target, bus carrier)` carriers."""
+    rows: list[list[str | float | None]] = [
+        [carrier, bus, bus] for carrier, bus in found.generators
+    ]
+    for carrier, bus in found.storage:
+        rows += [[bus, carrier, bus], [carrier, bus, bus]]
+    for link in found.links:
+        rows += [[bus, link.carrier, bus] for bus in dict.fromkeys(link.inputs)]
+        rows += [[link.carrier, bus, bus] for bus in dict.fromkeys(link.outputs)]
+    return rows
+
+
+class ConversionGraphSource:
     """Carrier topology of one network as a graph."""
 
-    name = "conversion_graph"
+    name: Final = "conversion_graph"
     description = (
         "What converts into what in one network: bus carriers as hubs, with "
         "the generator, storage and conversion-link carriers between them. "
         "Structure only, no numbers."
     )
-    params_model = ConversionGraphParams
-    max_networks = 1
-    lint = False
+    query_model = ConversionGraphQuery
 
     def render(
         self,
-        params: BaseModel,  # noqa: ARG002
+        form: str,
+        query: BaseModel,  # noqa: ARG002
         records: Sequence[Path],
         network_ids: Sequence[str],  # noqa: ARG002
     ) -> ChartSpec:
@@ -209,12 +225,16 @@ class ConversionGraphRecipe:
             *(link.carrier for link in found.links),
         }
         return ChartSpec(
-            recipe=self.name,
+            source=self.name,
+            form=form,
             option=drawn.option,
             height=drawn.height,
             notes=[*notes, *cap_notes],
             carriers=carrier_styles(records, names),
+            data=ChartData(
+                columns=["source", "target", "bus_carrier"], rows=_edges(found)
+            ),
         )
 
 
-RECIPE = ConversionGraphRecipe()
+SOURCE = ConversionGraphSource()

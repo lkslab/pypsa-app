@@ -1,4 +1,4 @@
-"""The `sankey` recipe: a network's energy balance as flows between carriers.
+"""The `sankey` source: a network's energy balance as flows between carriers.
 
 A member named like its bus carrier gets a node of its own (`<X> supply`, `<X>
 load`, `<X> net discharge`, `<X> net charge`, `<X> losses`) so no flow loops onto
@@ -8,14 +8,18 @@ its own node.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
-from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
+from pypsa_app.backend.services.charts.spec import (
+    ChartData,
+    ChartRenderError,
+    ChartSpec,
+)
 from recordstats.query import COMPONENTS
 from recordstats.views import record_sql
 from recordstats.vocabulary import (
@@ -39,7 +43,7 @@ _NOISE = 1e-9
 Row = tuple[str, str, float]
 
 
-class SankeyParams(BaseModel):
+class SankeyQuery(BaseModel):
     """Which part of the balance to draw."""
 
     model_config = ConfigDict(extra="forbid")
@@ -102,27 +106,26 @@ def _edges(
     return edges, raw, own_ports
 
 
-class SankeyRecipe:
+class SankeySource:
     """Energy balance of one network as a sankey."""
 
-    name = "sankey"
+    name: Final = "sankey"
     description = (
         "Energy flows of one network as a sankey: carriers supplying and "
         "drawing from each bus carrier, summed over the window. bus_carrier "
         "focuses one carrier, threshold drops the smallest flows."
     )
-    params_model = SankeyParams
-    max_networks = 1
-    lint = False
+    query_model = SankeyQuery
 
     def render(
         self,
-        params: BaseModel,
+        form: str,
+        query: BaseModel,
         records: Sequence[Path],
         network_ids: Sequence[str],
     ) -> ChartSpec:
         """Compute the balance, build the edges and compile them."""
-        params = cast("SankeyParams", params)  # render_recipe validated it
+        params = cast("SankeyQuery", query)  # parse_definition validated it
         mass = _mass_bus_carriers(records[0])
         rows: list[tuple[str, str, str, float]] = []
         unit: str | None = None
@@ -192,13 +195,18 @@ class SankeyRecipe:
                 )
         drawn, loop_notes = sankey(edges, keys, unit)
         return ChartSpec(
-            recipe=self.name,
+            source=self.name,
+            form=form,
             option=drawn.option,
             height=drawn.height,
             unit=unit,
             notes=[*notes, *loop_notes],
             carriers=carrier_styles(records, {value for _, value in keys.values()}),
+            data=ChartData(
+                columns=["source", "target", "value"],
+                rows=[[e.source, e.target, e.value] for e in edges],
+            ),
         )
 
 
-RECIPE = SankeyRecipe()
+SOURCE = SankeySource()

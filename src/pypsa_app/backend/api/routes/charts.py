@@ -22,19 +22,22 @@ from pypsa_app.backend.schemas.charts import (
     ChartListItem,
     ChartNetwork,
     ChartResponse,
-    RecipeInfo,
+    ChartSourceInfo,
 )
-from pypsa_app.backend.services.charts.registry import recipe_infos
-from pypsa_app.backend.services.charts.render import render_chart
-from pypsa_app.backend.services.charts.store import create_chart, list_charts
+from pypsa_app.backend.services.charts.registry import source_infos
+from pypsa_app.backend.services.charts.store import (
+    create_chart,
+    list_charts,
+    render_stored,
+)
 
 router = APIRouter()
 
 
 @router.get("/charts/recipes")
-def get_chart_recipes() -> list[RecipeInfo]:
-    """Every registered recipe with its params schema."""
-    return recipe_infos()
+def get_chart_recipes() -> list[ChartSourceInfo]:
+    """Every chart source with its forms and query schema."""
+    return source_infos()
 
 
 @router.get("/charts/{chart_id}", dependencies=[Depends(rate_limit_expensive)])
@@ -46,8 +49,8 @@ def get_chart_route(
     404 for an unknown chart, one whose project the caller holds no role on, or
     one of whose networks is gone.
     """
-    rendered = render_chart(auth.model)
-    chart = rendered.chart
+    rendered = render_stored(auth.model)
+    chart = auth.model
     return ChartResponse(
         id=chart.id,
         project_id=chart.project_id,
@@ -79,7 +82,7 @@ def create_project_chart(
     created = create_chart(
         db,
         auth.model,
-        recipe=body.recipe,
+        source=body.recipe,
         network_ids=body.networks,
         params=body.params,
         user=auth.user,

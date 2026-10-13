@@ -1,4 +1,4 @@
-"""The `attribute` recipe: any component source, over its members or over time.
+"""The `attribute` source: any component attribute, over its members or over time.
 
 `_member_time_varying_values` bypasses `time_varying_values` so a NaN default
 contributes nothing instead of poisoning the aggregate.
@@ -6,22 +6,16 @@ contributes nothing instead of poisoning the aggregate.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 import pandas as pd
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    ValidationInfo,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.spec import (
+    ChartData,
     ChartRenderError,
     ChartSpec,
     Encoding,
@@ -63,17 +57,12 @@ STEP = "step"
 _HOUR_THRESHOLD = 72.0
 _DAY_THRESHOLD = 24.0 * 90.0
 
-_MEMBER_CHARTS = frozenset({"bar"})
-_TIME_CHARTS = frozenset({"line", "heatmap"})
 
+class AttributeQuery(BaseModel):
+    """A component attribute: the form picks members (bar) or time (line, heatmap).
 
-class AttributeParams(BaseModel):
-    """`over="members"` allows `bar`, `over="time"` allows `line` and `heatmap`.
-
-    `chart` defaults per `over` when omitted; an explicit value outside the
-    allowed set is rejected on the `chart` field itself. `component` and
-    `attribute` carry no default, so a missing or blank name fails validation
-    instead of reaching `resolve_source`.
+    `component` and `attribute` carry no default, so a missing or blank name
+    fails validation instead of reaching `resolve_source`.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -85,45 +74,14 @@ class AttributeParams(BaseModel):
         min_length=1,
         description="A numeric attribute of the component: static, input or output.",
     )
-    over: Literal["members", "time"] = Field(
-        default="members",
-        description=(
-            "members: one value per component over the whole horizon (bar). "
-            "time: per step, aggregated over members (line) or the top "
-            "members per step (heatmap)."
-        ),
-    )
-    chart: Literal["line", "bar", "heatmap"] = Field(
-        default="bar",
-        description="over=members: bar. over=time: line or heatmap.",
-    )
     step: Literal["M", "W", "D", "snapshot"] | None = Field(
         default=None,
-        description="Time bucket for over=time; omitted picks one from the horizon.",
+        description="Time bucket for the line and heatmap forms; omitted picks one "
+        "from the horizon.",
     )
     limit: int = Field(
         default=30, ge=1, le=200, description="Top members kept, by absolute value."
     )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _default_chart_from_over(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "chart" not in data:
-            over = data.get("over", "members")
-            data = {**data, "chart": "bar" if over == "members" else "line"}
-        return data
-
-    @field_validator("chart")
-    @classmethod
-    def _check_chart_matches_over(cls, chart: str, info: ValidationInfo) -> str:
-        if "over" not in info.data:
-            return chart
-        over = info.data["over"]
-        allowed = _MEMBER_CHARTS if over == "members" else _TIME_CHARTS
-        if chart not in allowed:
-            msg = f"chart='{chart}' is incompatible with over='{over}'"
-            raise ValueError(msg)
-        return chart
 
 
 def _reduce_over_horizon(
@@ -216,7 +174,7 @@ def _ranked_member_frame(
 
 def _static(
     sql: RecordSQL,
-    params: AttributeParams,
+    params: AttributeQuery,
     resolved: ResolvedSource,
     member_names: list[str],
     rows: list[dict[str, object]],
@@ -231,7 +189,7 @@ def _static(
 
 def _member_frame(
     sql: RecordSQL,
-    params: AttributeParams,
+    params: AttributeQuery,
     resolved: ResolvedSource,
     member_names: list[str],
     rows: list[dict[str, object]],
@@ -318,7 +276,8 @@ def _typed_steps(frame: pd.DataFrame, *, is_datetime: bool) -> pd.DataFrame:
 
 def _time_frame(
     sql: RecordSQL,
-    params: AttributeParams,
+    params: AttributeQuery,
+    form: str,
     resolved: ResolvedSource,
     member_names: list[str],
     rows: list[dict[str, object]],
@@ -342,10 +301,10 @@ def _time_frame(
         step_values = [list(raw) for _ in steps_meta["start"]]
 
     steps = steps_meta["start"]
-    columns = [STEP, MEMBER, "value"] if params.chart == "heatmap" else [STEP, "value"]
+    columns = [STEP, MEMBER, "value"] if form == "heatmap" else [STEP, "value"]
     if not steps or not member_names:
         return pd.DataFrame(columns=columns)
-    if params.chart == "heatmap":
+    if form == "heatmap":
         frame = _heatmap_frame(
             steps,
             member_names,
@@ -382,7 +341,7 @@ def _zero_noise(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _attribute_frame(
-    sql: RecordSQL, params: AttributeParams
+    sql: RecordSQL, params: AttributeQuery, form: str
 ) -> tuple[pd.DataFrame, Encoding, str | None]:
     resolved = resolve_source(sql, params.component, params.attribute)
     if resolved.dtype == "categorical":
@@ -397,56 +356,56 @@ def _attribute_frame(
 
     member_names = members(sql, params.component)
     rows = member_rows(sql, params.component, resolved, member_names)
-    if params.over == "members":
+    if form == "bar":
         frame = _member_frame(sql, params, resolved, member_names, rows)
         return frame, Encoding(x=MEMBER), resolved.unit
     is_datetime = sql.snapshot_is_timestamp
     frame = _time_frame(
-        sql, params, resolved, member_names, rows, is_datetime=is_datetime
+        sql, params, form, resolved, member_names, rows, is_datetime=is_datetime
     )
-    series = MEMBER if params.chart == "heatmap" else None
+    series = MEMBER if form == "heatmap" else None
     frame = _zero_noise(frame)
     return frame, Encoding(x=STEP, series=series, time=is_datetime), resolved.unit
 
 
-class AttributeRecipe:
+class AttributeSource:
     """A component attribute over members or time, via the shared compilers."""
 
-    name = "attribute"
+    name: Final = "attribute"
     description = (
         "Any numeric attribute of a component type (static, input or output). "
-        "over=members: one bar per component over the whole horizon, top "
-        "`limit` by absolute value. over=time: a line of the attribute "
-        "aggregated over components per step, or a heatmap of the top "
-        "`limit` components per step."
+        "bar: one bar per component over the whole horizon, top `limit` by "
+        "absolute value. line: the attribute aggregated over components per "
+        "step. heatmap: the top `limit` components per step."
     )
-    params_model = AttributeParams
-    max_networks = 1
-    lint = False
+    query_model = AttributeQuery
 
     def render(
         self,
-        params: BaseModel,
+        form: str,
+        query: BaseModel,
         records: Sequence[Path],
         network_ids: Sequence[str],  # noqa: ARG002
     ) -> ChartSpec:
         """Build the attribute frame from the one record and compile it."""
-        params = cast("AttributeParams", params)  # render_recipe validated it
+        params = cast("AttributeQuery", query)  # parse_definition validated it
         with record_sql(records[0]) as sql:
-            frame, enc, unit = _attribute_frame(sql, params)
-        if params.chart == "bar":
+            frame, enc, unit = _attribute_frame(sql, params, form)
+        if form == "bar":
             drawn = bars(frame, enc, unit, stacked=False)
-        elif params.chart == "line":
+        elif form == "line":
             drawn = lines(frame, enc, unit, area=False)
         else:
             drawn = heatmap(frame, enc, unit)
         return ChartSpec(
-            recipe=self.name,
+            source=self.name,
+            form=form,
             option=drawn.option,
             height=drawn.height,
             unit=unit,
             encoding=enc,
+            data=ChartData.from_frame(frame),
         )
 
 
-RECIPE = AttributeRecipe()
+SOURCE = AttributeSource()

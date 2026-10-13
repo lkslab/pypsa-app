@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.services.charts.registry import RecipeInfo
+from pypsa_app.backend.services.charts.registry import ChartSourceInfo
 from pypsa_app.backend.services.charts.spec import ChartSpec
 
 __all__ = [
@@ -16,7 +16,7 @@ __all__ = [
     "ChartListItem",
     "ChartNetwork",
     "ChartResponse",
-    "RecipeInfo",
+    "ChartSourceInfo",
 ]
 
 

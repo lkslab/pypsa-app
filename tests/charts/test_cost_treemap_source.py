@@ -1,4 +1,4 @@
-"""The cost treemap recipe: system cost by bus carrier, then carrier."""
+"""The cost treemap source: system cost by bus carrier, then carrier."""
 
 from __future__ import annotations
 
@@ -7,11 +7,12 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import pytest
 
-from pypsa_app.backend.services.charts.recipes import cost_treemap
-from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
+from pypsa_app.backend.services.charts.definition import FORMS
+from pypsa_app.backend.services.charts.sources import cost_treemap
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
+from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 
 def render(store: FixtureStore, fixture: str) -> dict[str, Any]:
     f = store.get(fixture)
-    return render_recipe("cost_treemap", {}, f.records, f.networks).model_dump()
+    return render_spec("cost_treemap", {}, f.records, f.networks).model_dump()
 
 
 def leaves(spec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -31,12 +32,8 @@ def leaves(spec: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def test_registered_before_the_map_recipes_with_one_network() -> None:
-    names = list(RECIPES)
-    assert names.index("sankey") < names.index("cost_treemap")
-    assert names.index("cost_treemap") < names.index("capacity_map")
-    assert RECIPES["cost_treemap"].max_networks == 1
-    assert RECIPES["cost_treemap"].lint is False
+def test_registered_with_one_network() -> None:
+    assert FORMS["cost_treemap"]["cost_treemap"].max_networks == 1
 
 
 @pytest.mark.parametrize("fixture", ["ac_dc_meshed", "storage_hvdc"])
@@ -71,12 +68,12 @@ def test_two_levels_with_color_keys(stats_fixtures: FixtureStore) -> None:
 def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get("comparison")
     with pytest.raises(ChartRenderError, match="at most 1"):
-        render_recipe("cost_treemap", {}, f.records, f.networks)
+        render_spec("cost_treemap", {}, f.records, f.networks)
 
 
 def test_params_are_empty() -> None:
     with pytest.raises(ChartRenderError):
-        render_recipe("cost_treemap", {"x": 1}, [], ["n"])
+        render_spec("cost_treemap", {"x": 1}, [], ["n"])
 
 
 def test_revenues_panel_and_net_total_note(
@@ -91,7 +88,7 @@ def test_revenues_panel_and_net_total_note(
     )
     monkeypatch.setattr(cost_treemap, "pair_frame", lambda *_a, **_k: (frame, "EUR"))
     f = stats_fixtures.get("ac_dc_meshed")
-    spec = render_recipe("cost_treemap", {}, f.records, f.networks).model_dump()
+    spec = render_spec("cost_treemap", {}, f.records, f.networks).model_dump()
     costs, revenues = spec["option"]["series"]
     assert (costs["name"], revenues["name"]) == ("System cost", "Revenues")
 

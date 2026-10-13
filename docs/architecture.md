@@ -308,19 +308,20 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 
 ### src/pypsa_app/backend/services/charts
 
-Charts as recipe calls, rendered to theme-neutral ECharts options.
+Charts as definitions (source, form, query, networks), drawn as ECharts options.
 
 - `aggregate.py`: One statistics query over one network, collapsed onto two grouping columns.
 - `cache.py`: The chart render cache: an in-process LRU in front of the Redis layer.
 - `carriers.py`: Carrier colours and nice names as the records declare them.
+- `definition.py`: A chart definition: which source draws which form of what query on which networks.
 - `directive.py`: The `::chart{id="..."}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
-- `recipe.py`: The recipe protocol every chart recipe satisfies.
-- `registry.py`: The recipe registry: lookup, listing and the one validated render entry point.
-- `render.py`: Rendering a stored chart: records from its networks, through the cache.
+- `registry.py`: The source registry: listing and the one render entry point for a definition.
+- `render.py`: Rendering a chart definition: records from its networks, through the cache.
+- `source.py`: The protocol every chart source satisfies.
 - `spec.py`: The rendered chart: a theme-neutral option plus what styles it.
-- `store.py`: Chart rows: create, read, list. A chart is a validated, stored recipe call.
-- `titles.py`: A chart's default title, derived from its recipe call.
+- `store.py`: Chart rows: create, read, list. A chart is a validated, stored chart call.
+- `titles.py`: A chart's default title, derived from its definition.
 
 ### src/pypsa_app/backend/services/charts/compilers
 
@@ -337,17 +338,16 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 - `sankey.py`: Sankeys: weighted edges between named nodes, loops ended in a `back to` leaf.
 - `treemap.py`: Treemaps: an outer group, its members inside, sized by value.
 
-### src/pypsa_app/backend/services/charts/recipes
+### src/pypsa_app/backend/services/charts/sources
 
-Recipes: one module per chart recipe, each exposing a `RECIPE` instance.
+Sources: one module per chart source, each exposing a `SOURCE` instance.
 
-- `attribute.py`: The `attribute` recipe: any component source, over its members or over time.
-- `capacity_map.py`: The `capacity_map` recipe: capacity by carrier as a pie at every bus.
-- `conversion_graph.py`: The `conversion_graph` recipe: what converts into what, by carrier.
-- `cost_treemap.py`: The `cost_treemap` recipe: system cost by bus carrier, then carrier.
-- `sankey.py`: The `sankey` recipe: a network's energy balance as flows between carriers.
-- `statistics.py`: The generic recipe: any statistics query as a bar, stacked bar, line or area.
-- `views.py`: Two views of the generic statistics: the duration curve and the heatmap.
+- `attribute.py`: The `attribute` source: any component attribute, over its members or over time.
+- `capacity_map.py`: The `capacity_map` source: capacity by carrier as a pie at every bus.
+- `conversion_graph.py`: The `conversion_graph` source: what converts into what, by carrier.
+- `cost_treemap.py`: The `cost_treemap` source: system cost by bus carrier, then carrier.
+- `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
+- `statistics.py`: The `statistics` source: any statistics query, drawn as one of six forms.
 
 ### src/pypsa_app/backend/services/map
 

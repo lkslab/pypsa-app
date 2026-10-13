@@ -1,4 +1,4 @@
-"""The capacity map recipe: a pie per bus, sized by the engine's capacity."""
+"""The capacity map source: a pie per bus, sized by the engine's capacity."""
 
 from __future__ import annotations
 
@@ -9,13 +9,14 @@ import pytest
 
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, basemap
-from pypsa_app.backend.services.charts.recipes.capacity_map import _coordinates
-from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
+from pypsa_app.backend.services.charts.definition import FORMS
+from pypsa_app.backend.services.charts.sources.capacity_map import _coordinates
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 from recordstats.views import record_sql
 from recordstats.vocabulary import StatisticsFilters
+from tests.charts.helpers import render_spec
 from tests.helpers.networks import sited_network
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 
 def render(store: FixtureStore, fixture: str, **params: Any) -> dict[str, Any]:
     f = store.get(fixture)
-    return render_recipe("capacity_map", params, f.records, f.networks).model_dump()
+    return render_spec("capacity_map", params, f.records, f.networks).model_dump()
 
 
 def sited_record(tmp_path: Path, coordinates: dict[str, tuple[float, float]]) -> Path:
@@ -46,9 +47,7 @@ def pies(spec: dict[str, Any]) -> dict[str, dict[str, float]]:
 
 
 def test_registered_with_one_network() -> None:
-    assert "capacity_map" in RECIPES
-    assert RECIPES["capacity_map"].max_networks == 1
-    assert RECIPES["capacity_map"].lint is False
+    assert FORMS["capacity_map"]["capacity_map"].max_networks == 1
 
 
 @pytest.mark.parametrize("metric", ["optimal_capacity", "installed_capacity"])
@@ -137,7 +136,7 @@ def test_carrier_param_filters_slices(stats_fixtures: FixtureStore) -> None:
 
 def test_buses_without_coordinates_are_noted(tmp_path: Path) -> None:
     record = sited_record(tmp_path, {"a0": (10.0, 50.0), "a2": (11.0, 51.0)})
-    spec = render_recipe(
+    spec = render_spec(
         "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
     ).model_dump()
     drawn = pies(spec)
@@ -149,7 +148,7 @@ def test_buses_without_coordinates_are_noted(tmp_path: Path) -> None:
 def test_no_coordinates_at_all_is_refused(tmp_path: Path) -> None:
     record = sited_record(tmp_path, {})
     with pytest.raises(ChartRenderError, match="coordinates"):
-        render_recipe("capacity_map", {"metric": "installed_capacity"}, [record], ["n"])
+        render_spec("capacity_map", {"metric": "installed_capacity"}, [record], ["n"])
 
 
 def test_unknown_param_is_refused(stats_fixtures: FixtureStore) -> None:

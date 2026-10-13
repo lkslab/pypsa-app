@@ -1,14 +1,17 @@
-"""The generic recipe: any statistics query as a bar, stacked bar, line or area."""
+"""The `statistics` source: any statistics query, drawn as one of six forms."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.bars import bars
+from pypsa_app.backend.services.charts.compilers.duration import duration
+from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, assign_encoding
 from pypsa_app.backend.services.charts.spec import (
+    ChartData,
     ChartRenderError,
     ChartSpec,
     Encoding,
@@ -18,8 +21,8 @@ from pypsa_app.backend.services.statistics.service import (
     StatisticsResultTooLargeError,
 )
 from recordstats.engine import compute_statistics
-from recordstats.query import StatisticsFrame, StatisticsQuery
-from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
+from recordstats.query import STATIC_METRICS, StatisticsFrame, StatisticsQuery
+from recordstats.vocabulary import StatisticsParams
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -28,15 +31,11 @@ if TYPE_CHECKING:
     import pandas as pd
     from pydantic import BaseModel
 
+    from pypsa_app.backend.services.charts.compilers.axes import Drawn
+
 NO_TIME_AXIS = 'needs a time axis: set groupby_time="none" or a step'
 
-Kind = Literal["bar", "stacked_bar", "line", "area"]
-
-
-class StatisticsChartParams(StatisticsParams):
-    """The flat statistics query plus how to draw it."""
-
-    kind: Kind
+_TIME_FORMS = ("duration_curve", "heatmap")
 
 
 def compute_encoded(
@@ -44,7 +43,6 @@ def compute_encoded(
     records: Sequence[Path],
     network_ids: Sequence[str],
     *,
-    exclude: set[str],
     require_time: bool = False,
 ) -> tuple[StatisticsFrame, pd.DataFrame, Encoding, list[str]]:
     """Run the statistics query `params` names and encode its frame.
@@ -52,8 +50,7 @@ def compute_encoded(
     `require_time` refuses a frame with no time column before encoding.
     """
     query = StatisticsQuery(
-        networks=list(network_ids),
-        **params.model_dump(exclude=exclude, exclude_unset=True),
+        networks=list(network_ids), **params.model_dump(exclude_unset=True)
     )
     result = compute_statistics(query, records)
     if len(result.frame) > MAX_ROWS:
@@ -64,34 +61,47 @@ def compute_encoded(
     return result, frame, enc, notes
 
 
-class StatisticsRecipe:
+def _draw(form: str, frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
+    if form in ("bar", "stacked_bar"):
+        return bars(frame, enc, unit, stacked=form == "stacked_bar")
+    if form in ("line", "area"):
+        return lines(frame, enc, unit, area=form == "area")
+    if form == "duration_curve":
+        return duration(frame, enc, unit)
+    return heatmap(frame, enc, unit)
+
+
+class StatisticsSource:
     """Statistics query, encoded by `assign_encoding`, drawn by one compiler."""
 
-    name = "statistics"
+    name: Final = "statistics"
     description = (
-        "Any statistic as a bar, stacked_bar, line or area chart. Dimensions "
-        "map to axes by one rule: time (or the first groupby column) on x, "
-        "the next dimension as series; more than two is refused."
+        "Any statistic. Dimensions map to axes by one rule: time (or the first "
+        "groupby column) on x, the next dimension as series; more than two is "
+        "refused."
     )
-    params_model = StatisticsChartParams
-    max_networks = MAX_NETWORKS
-    lint = True
+    query_model = StatisticsParams
 
     def render(
         self,
-        params: BaseModel,
+        form: str,
+        query: BaseModel,
         records: Sequence[Path],
         network_ids: Sequence[str],
     ) -> ChartSpec:
-        """Compute the statistic, encode its frame and compile it."""
-        params = cast("StatisticsChartParams", params)  # render_recipe validated it
+        """Compute the statistic, encode its frame and draw it as `form`."""
+        params = cast("StatisticsParams", query)  # parse_definition validated it
+        needs_time = form in _TIME_FORMS
+        if needs_time and params.metric in STATIC_METRICS:
+            msg = (
+                f"{params.metric} has no time axis; "
+                "chart a time-resolved metric instead"
+            )
+            raise ChartRenderError(msg)
         result, frame, enc, notes = compute_encoded(
-            params, records, network_ids, exclude={"kind"}
+            params, records, network_ids, require_time=needs_time
         )
-        if params.kind in ("bar", "stacked_bar"):
-            drawn = bars(frame, enc, result.unit, stacked=params.kind == "stacked_bar")
-        else:
-            drawn = lines(frame, enc, result.unit, area=params.kind == "area")
+        drawn = _draw(form, frame, enc, result.unit)
         used = {
             str(v)
             for dim in (enc.x, enc.series)
@@ -99,14 +109,16 @@ class StatisticsRecipe:
             for v in frame[dim].unique()
         }
         return ChartSpec(
-            recipe=self.name,
+            source=self.name,
+            form=form,
             option=drawn.option,
             height=drawn.height,
             unit=result.unit,
             carriers=carrier_styles(records, used),
             notes=notes,
             encoding=enc,
+            data=ChartData.from_frame(frame),
         )
 
 
-RECIPE = StatisticsRecipe()
+SOURCE = StatisticsSource()

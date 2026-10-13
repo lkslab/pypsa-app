@@ -19,19 +19,17 @@ from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import Chart, ProjectRole
 from pypsa_app.backend.policy import Access
 from pypsa_app.backend.services.charts import render as render_module
-from pypsa_app.backend.services.charts import store as store_module
 from pypsa_app.backend.services.charts.cache import cache_key
 from pypsa_app.backend.services.charts.directive import (
     chart_directive,
     parse_chart_directives,
 )
-from pypsa_app.backend.services.charts.registry import UnknownRecipeError
-from pypsa_app.backend.services.charts.render import render_chart
 from pypsa_app.backend.services.charts.spec import ENGINE_SALT, ChartRenderError
 from pypsa_app.backend.services.charts.store import (
     create_chart,
     get_chart,
     list_charts,
+    render_stored,
 )
 from tests.helpers.networks import (
     add_record_network,
@@ -69,30 +67,29 @@ def app(app_factory) -> FastAPI:
 
 
 def test_cache_key_ignores_dict_key_order(tmp_path: Path) -> None:
-    a = cache_key("r", {"a": 1, "b": 2}, [tmp_path], ["1"])
-    b = cache_key("r", {"b": 2, "a": 1}, [tmp_path], ["1"])
+    a = cache_key({"a": 1, "b": 2}, [tmp_path], ["1"])
+    b = cache_key({"b": 2, "a": 1}, [tmp_path], ["1"])
     assert a == b
 
 
-def test_cache_key_follows_params_recipe_path_order_and_version(
+def test_cache_key_follows_dump_path_order_and_version(
     tmp_path: Path,
 ) -> None:
     one, two = tmp_path / "1", tmp_path / "2"
-    base = cache_key("r", {"a": 1}, [one, two], ["1", "2"])
-    assert base != cache_key("r", {"a": 2}, [one, two], ["1", "2"])
-    assert base != cache_key("s", {"a": 1}, [one, two], ["1", "2"])
-    assert base != cache_key("r", {"a": 1}, [two, one], ["2", "1"])
-    assert base != cache_key("r", {"a": 1}, [one, two], ["1", "3"])
+    base = cache_key({"a": 1}, [one, two], ["1", "2"])
+    assert base != cache_key({"a": 2}, [one, two], ["1", "2"])
+    assert base != cache_key({"a": 1}, [two, one], ["2", "1"])
+    assert base != cache_key({"a": 1}, [one, two], ["1", "3"])
 
 
 def test_cache_key_changes_with_engine_salt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = cache_key("r", {}, [tmp_path], ["1"])
+    before = cache_key({}, [tmp_path], ["1"])
     monkeypatch.setattr(
         "pypsa_app.backend.services.charts.cache.ENGINE_SALT", ENGINE_SALT + "x"
     )
-    assert cache_key("r", {}, [tmp_path], ["1"]) != before
+    assert cache_key({}, [tmp_path], ["1"]) != before
 
 
 # --- directive -------------------------------------------------------------
@@ -134,7 +131,7 @@ def test_create_stores_the_call_and_lints_a_generic_chart(
     created = create_chart(
         db,
         project,
-        recipe="statistics",
+        source="statistics",
         network_ids=[net],
         params=BAR,
         user=user,
@@ -142,7 +139,7 @@ def test_create_stores_the_call_and_lints_a_generic_chart(
 
     chart = created.chart
     assert chart.network_ids == [net]
-    assert chart.params["kind"] == "bar"
+    assert chart.params["form"] == "bar"
     assert chart.meta["title"] == "Installed capacity"
     assert chart.created_by == user.id
     assert created.lint is not None
@@ -158,17 +155,17 @@ def test_create_refuses_unknown_recipe_and_bad_params(
     db: Session, solved_network
 ) -> None:
     user, project, net = _project_with_network(db, solved_network)
-    with pytest.raises(UnknownRecipeError):
+    with pytest.raises(ChartRenderError, match="unknown source"):
         create_chart(
-            db, project, recipe="nope", network_ids=[net], params={}, user=user
+            db, project, source="nope", network_ids=[net], params={}, user=user
         )
-    with pytest.raises(ChartRenderError, match="invalid params"):
+    with pytest.raises(ChartRenderError, match="invalid query"):
         create_chart(
             db,
             project,
-            recipe="statistics",
+            source="statistics",
             network_ids=[net],
-            params={"metric": "installed_capacity"},
+            params={"metric": "nope"},
             user=user,
         )
     assert list_charts(db, project.id) == []
@@ -184,7 +181,7 @@ def test_create_refuses_a_path_that_is_no_record_in_the_project(
         create_chart(
             db,
             project,
-            recipe="statistics",
+            source="statistics",
             network_ids=[foreign],
             params=BAR,
             user=user,
@@ -199,7 +196,7 @@ def test_create_refuses_an_encoding_failure_with_its_detail(
         create_chart(
             db,
             project,
-            recipe="statistics",
+            source="statistics",
             network_ids=[net],
             params={
                 "metric": "installed_capacity",
@@ -211,7 +208,7 @@ def test_create_refuses_an_encoding_failure_with_its_detail(
     assert list_charts(db, project.id) == []
 
 
-def test_a_handcrafted_recipe_stores_without_rendering(
+def test_a_handcrafted_source_stores_without_rendering(
     db: Session, solved_network, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user, project, net = _project_with_network(db, solved_network)
@@ -219,11 +216,11 @@ def test_a_handcrafted_recipe_stores_without_rendering(
     def boom(*_a: object, **_k: object) -> None:
         raise AssertionError("rendered")
 
-    monkeypatch.setattr(store_module, "render_cached", boom)
+    monkeypatch.setattr(render_module, "cached_spec", boom)
     created = create_chart(
         db,
         project,
-        recipe="attribute",
+        source="attribute",
         network_ids=[net],
         params={"component": "Generator", "attribute": "p_nom"},
         user=user,
@@ -232,7 +229,7 @@ def test_a_handcrafted_recipe_stores_without_rendering(
     assert created.chart.recipe == "attribute"
 
 
-def test_create_enforces_recipe_limits_without_a_render(
+def test_create_enforces_source_limits_without_a_render(
     db: Session, solved_network
 ) -> None:
     user, project, net = _project_with_network(db, solved_network)
@@ -241,7 +238,7 @@ def test_create_enforces_recipe_limits_without_a_render(
 
     def create(ids: list[str]) -> None:
         create_chart(
-            db, project, recipe="attribute", network_ids=ids, params=attr, user=user
+            db, project, source="attribute", network_ids=ids, params=attr, user=user
         )
 
     with pytest.raises(ChartRenderError, match="at most 1"):
@@ -250,7 +247,7 @@ def test_create_enforces_recipe_limits_without_a_render(
         create_chart(
             db,
             project,
-            recipe="statistics",
+            source="statistics",
             network_ids=[net, f"./{net}"],
             params=BAR,
             user=user,
@@ -267,13 +264,13 @@ def test_create_stores_canonical_network_paths(db: Session, solved_network) -> N
     created = create_chart(
         db,
         project,
-        recipe="statistics",
+        source="statistics",
         network_ids=[alias],
         params=BAR,
         user=user,
     )
     assert created.chart.network_ids == [net]
-    spec = render_chart(created.chart).spec
+    spec = render_stored(created.chart).spec
     assert alias not in str(spec.model_dump())
 
 
@@ -285,7 +282,7 @@ def _chart(db: Session, network):
     created = create_chart(
         db,
         project,
-        recipe="statistics",
+        source="statistics",
         network_ids=[net],
         params=BAR,
         user=user,
@@ -297,47 +294,47 @@ def test_render_names_the_networks_after_their_records(
     db: Session, solved_network
 ) -> None:
     _, _, net, chart = _chart(db, solved_network)
-    assert render_chart(chart).networks == [{"id": net, "name": "net"}]
+    assert render_stored(chart).networks == [{"id": net, "name": "net"}]
 
 
 def test_render_404_names_a_deleted_network(db: Session, solved_network) -> None:
     _, project, net, chart = _chart(db, solved_network)
     shutil.rmtree(project_dir(project) / net)
-    with pytest.raises(NotFoundError, match=f"Network {net} of this chart not found"):
-        render_chart(chart)
+    with pytest.raises(NotFoundError, match=f"Network {net} not found"):
+        render_stored(chart)
 
 
 def test_a_cache_hit_does_not_recompute(
     db: Session, solved_network, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, _, _, chart = _chart(db, solved_network)
-    render_chart(chart)
+    render_stored(chart)
 
     def boom(*_a: object, **_k: object) -> None:
         raise AssertionError("recomputed")
 
-    monkeypatch.setattr(render_module, "render_recipe", boom)
-    render_chart(chart)
+    monkeypatch.setattr(render_module, "render_definition", boom)
+    render_stored(chart)
 
 
 def test_a_rewritten_record_misses_the_cache(
     db: Session, solved_network, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, _, _, chart = _chart(db, solved_network)
-    render_chart(chart)
+    render_stored(chart)
     monkeypatch.setattr(
         "pypsa_app.backend.services.charts.cache.record_version",
         lambda _record: "rewritten",
     )
     calls: list[object] = []
-    real = render_module.render_recipe
+    real = render_module.render_definition
 
     def counting(*args: object, **kwargs: object) -> object:
         calls.append(args)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(render_module, "render_recipe", counting)
-    render_chart(chart)
+    monkeypatch.setattr(render_module, "render_definition", counting)
+    render_stored(chart)
     assert len(calls) == 1
 
 
@@ -367,7 +364,8 @@ def test_get_chart_route_serves_the_spec_to_a_viewer(
     body = res.json()
     assert body["recipe"] == "statistics"
     assert body["networks"] == [{"id": net, "name": "net"}]
-    assert body["spec"]["recipe"] == "statistics"
+    assert body["spec"]["source"] == "statistics"
+    assert body["spec"]["form"] == "bar"
     assert body["meta"]["title"] == "Installed capacity"
 
 
