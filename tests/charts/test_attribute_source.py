@@ -19,7 +19,10 @@ import pytest
 from pypsa_app.backend.errors import DomainError, recordstats_status
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts.definition import FORMS
-from pypsa_app.backend.services.charts.sources.attribute import _zero_noise
+from pypsa_app.backend.services.charts.sources.attribute import (
+    _step_typing,
+    _zero_noise,
+)
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.errors import RecordStatsError
 from tests.charts.helpers import render_spec
@@ -566,3 +569,13 @@ def test_heatmap_orders_x_by_given_steps_not_first_appearance() -> None:
     cells = {tuple(c[:2]): c[2] for c in drawn.option["series"][0]["data"]}
     assert cells[(2, 0)] == 1.0
     assert cells[(0, 1)] == 2.0
+
+
+def test_step_typing_follows_the_full_order_not_the_frame_subset() -> None:
+    order = ["1", "2", "total"]
+    typed = _step_typing(order, is_datetime=False)
+    # a frame holding only the numeric-looking steps stays strings, like the order
+    assert typed(pd.Series(["1", "2"])).tolist() == ["1", "2"]
+    assert typed(pd.Series(order)).tolist() == order
+    numeric = _step_typing(["1", "2"], is_datetime=False)
+    assert numeric(pd.Series(["2"])).tolist() == [2]

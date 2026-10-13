@@ -45,8 +45,10 @@ area over time, duration_curve (each series sorted descending over the share
 of snapshots) and heatmap (time on x, one row per series value).
 
 Paste the result's directive as the finding's chart line, as is. The
-directive is the full definition (source, form, networks, query), so to
-change a chart edit the directive in place instead of calling again, and
-when a chart fails to draw because a network path is wrong, edit the
-directive's networks="..." attribute in the report to fix it. Reuse a directive you
+directive is the full definition (source, form, networks, query). To change
+what a chart draws, call create_chart again with the new arguments: only that
+call validates the definition and reads back its lint. Hand edits to the
+directive are for the frame attrs (title, subtitle, caption, credit, width)
+and for repairing a broken network path: networks is single-quoted JSON, like
+networks='["results/new.record"]', never a bare path. Reuse a directive you
 already have instead of calling again.

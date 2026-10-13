@@ -23,7 +23,7 @@ CHART_GUIDE = TREE.render("chart-guide")
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 NETWORK_ID = "22222222-3333-4444-5555-666666666666"
 DIRECTIVE = (
-    f'::chart{{source="statistics" networks="{NETWORK_ID}" '
+    f'::chart{{source="statistics" networks=\'["{NETWORK_ID}"]\' '
     'query=\'{"metric":"optimal_capacity"}\'}'
 )
 
@@ -174,7 +174,7 @@ def test_chart_guide_states_definitions_and_the_directive_contract() -> None:
     assert "list_chart_sources" in text
     assert "query is exactly the `statistics` tool's query" in text
     assert "directive is the full definition" in text
-    assert "edit the directive's networks" in text
+    assert "repairing a broken network path" in text
 
 
 def test_chart_guide_states_the_encoding_rule_and_its_remedies() -> None:

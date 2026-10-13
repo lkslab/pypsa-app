@@ -418,7 +418,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 ### src/pypsa_app/backend/services/statistics
 
-Record-backed statistics shared by the chart recipes and the map lens.
+Record-backed statistics shared by the chart sources and the map lens.
 
 - `service.py`: A statistics query as a JSON-ready table, shared by the route and the agent.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
@@ -567,7 +567,7 @@ Statistics over stored network records, free of the app, the agent and any web s
 - `record.py`: Opening a stored network record for lazy reads.
 - `time.py`: The step and window machinery the statistics engine buckets time with.
 - `views.py`: The SQL views over an opened record, for every consumer that writes SQL.
-- `vocabulary.py`: The statistics vocabulary the agent tool, chart recipes and engine share.
+- `vocabulary.py`: The statistics vocabulary the agent tool, chart sources and engine share.
 
 ## frontend/app/src/features
 
@@ -575,7 +575,7 @@ Statistics over stored network records, free of the app, the agent and any web s
 - `assistant`: `NewChatComposer` is not re-exported, its one cross-feature caller lazy-imports it directly for its own code-split chunk, the sanctioned barrel exception. `useFirstChatHandoff` lives under `stores/first-chat-handoff` instead of here for the same reason, so this barrel's static import doesn't drag that chunk into the gate's entry bundle.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
 - `changes`: The changes domain's public surface is the pieces other domains embed.
-- `charts`: Charts as inline definitions, drawn live. `ChartView` renders a definition for a project (`useChartRender` posts it to the stateless render route, binding the spec for the theme and width), `chartDirective` and `parseChartAttrs` convert between a definition and its `::chart{...}` directive.
+- `charts`: Charts as inline definitions, drawn live. `ChartView` renders a definition for a project (`useChartRender` posts it to the stateless render route, binding the spec for the theme and width), `parseChartAttrs` and `parseChartDirective` convert between a definition and its `::chart{...}` directive.
 - `feedback`: The feedback domain's public surface: the turn thumbs, embedded in ChatMessage's action row, and the admin Feedback tab, embedded in AdminPage like every other resource tab. The Send-feedback dialog is reached only through the shell's own dynamic import() instead, so that lazy chunk keeps splitting.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
 - `networks`: The networks domain's public surface is the tab-kind descriptor `TabPage` renders the network tab through. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.

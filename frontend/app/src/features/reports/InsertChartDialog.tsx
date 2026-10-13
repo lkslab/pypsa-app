@@ -35,7 +35,9 @@ export function InsertChartDialog({
   const submit = () => {
     const parsed = parseChartDirective(text)
     if (!parsed.ok) {
-      setError(`This directive is incomplete: ${parsed.problem}`)
+      setError(
+        parsed.problem.startsWith("not a ") ? parsed.problem : `This chart's definition is incomplete: ${parsed.problem}`,
+      )
       return
     }
     insert(text.trim())

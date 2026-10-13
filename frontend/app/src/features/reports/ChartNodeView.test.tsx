@@ -84,6 +84,24 @@ describe("ChartNodeView", () => {
     expect(screen.getByText(/definition is incomplete: no source/)).toBeInTheDocument()
   })
 
+  it("shows unknown attrs in the edit popover and writes them back on save", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/charts/render", RENDERED)
+    const editor = mount(DIRECTIVE.slice(0, -1) + ' legacy="x"}')
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit directive" }))
+    const box = screen.getByLabelText("Chart directive")
+    expect((box as HTMLTextAreaElement).value).toContain('legacy="x"')
+
+    await userEvent.clear(box)
+    await userEvent.click(box)
+    await userEvent.paste(DIRECTIVE.slice(0, -1) + ' extra="y"}')
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(screen.queryByLabelText("Chart directive")).toBeNull())
+    expect(editor.getJSON().content?.[0].attrs?.params).toEqual({ extra: "y" })
+  })
+
   it("edits the directive in place and rejects junk", async () => {
     const http = stubFetch()
     http.route("/api/v1/charts/render", RENDERED)

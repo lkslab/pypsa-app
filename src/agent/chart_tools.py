@@ -32,8 +32,7 @@ async def create_chart_impl(
     form: str | None = None,
 ) -> dict[str, Any]:
     """Validate and render one chart definition; return what the model places."""
-    if deps.project is None:
-        return {"error": "create_chart needs a project session"}
+    assert deps.project is not None  # noqa: S101 prepare=_project_present
     result = await back_channel(
         deps,
         "POST",
@@ -52,7 +51,7 @@ async def create_chart_impl(
         "definition": result["definition"],
         "directive": result["directive"],
         "title": result["title"],
-        "lint": result.get("lint"),
+        "lint": result["lint"],
         "project_id": deps.project.project_id,
     }
 
@@ -86,7 +85,10 @@ async def create_chart(
     fix the arguments and call again. Nothing is stored: the result's
     `directive` is the whole chart (source, form, networks, query), a
     `::chart{...}` line to paste as is into a finding or a message. To change
-    the chart, edit the directive's attributes instead of calling again. The
+    the chart's content (source, form, query, networks), call again; the
+    directive's own attributes are for the frame (title, subtitle, caption, credit,
+    width)
+    and a network path repair. The
     result also carries `title` and `lint`: the encoding the chart resolved to
     (x, series, series_count, points, unit) plus notes about anything
     collapsed. Read it to check the chart says what you intend before you

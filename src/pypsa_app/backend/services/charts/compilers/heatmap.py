@@ -60,9 +60,9 @@ def heatmap(
         or pd.api.types.is_numeric_dtype(raw_steps)
     ):
         raw_steps = raw_steps.sort_values()
-    steps = [label(v) for v in raw_steps]
-    shown = _tick_labels(raw_steps) or steps
-    step_index = {s: i for i, s in enumerate(steps)}
+    step_labels = [label(v) for v in raw_steps]
+    shown = _tick_labels(raw_steps) or step_labels
+    step_index = {s: i for i, s in enumerate(step_labels)}
     if enc.series is None:
         members = [TOTAL]
         rows = pd.Series(TOTAL, index=frame.index)

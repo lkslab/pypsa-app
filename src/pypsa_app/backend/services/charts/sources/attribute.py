@@ -46,7 +46,7 @@ from recordstats.time import Step, Window
 from recordstats.views import record_sql
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from recordstats.views import RecordSQL
@@ -263,15 +263,25 @@ def _resolve_step(sql: RecordSQL, step: Step | None, *, is_datetime: bool) -> St
     return effective_step(step or "snapshot", is_datetime=is_datetime)
 
 
-def _typed_steps(frame: pd.DataFrame, *, is_datetime: bool) -> pd.DataFrame:
-    """`frame` with its step labels as timestamps, or numbers when they are."""
+def _step_typing(
+    steps: Sequence[Any], *, is_datetime: bool
+) -> Callable[[pd.Series], pd.Series]:
+    """The conversion of step labels to timestamps, or to numbers when every
+    step of the full order is one, decided once so a frame and the order it
+    is drawn against can never disagree on the type.
+    """
+
+    def to_datetime(column: pd.Series) -> pd.Series:
+        return pd.Series(pd.to_datetime(column), index=column.index)
+
+    def to_numeric(column: pd.Series) -> pd.Series:
+        return pd.Series(pd.to_numeric(column), index=column.index)
+
     if is_datetime:
-        frame[STEP] = pd.to_datetime(frame[STEP])
-    else:
-        numeric = pd.to_numeric(frame[STEP], errors="coerce")
-        if not numeric.isna().any():
-            frame[STEP] = numeric
-    return frame
+        return to_datetime
+    if not pd.to_numeric(pd.Series(list(steps)), errors="coerce").isna().any():
+        return to_numeric
+    return lambda column: column
 
 
 def _time_frame(
@@ -316,8 +326,9 @@ def _time_frame(
         )
     else:
         frame = _line_frame(steps, step_values, how=how)
-    order = _typed_steps(pd.DataFrame({STEP: list(steps)}), is_datetime=is_datetime)
-    return _typed_steps(frame, is_datetime=is_datetime), list(order[STEP])
+    typed = _step_typing(steps, is_datetime=is_datetime)
+    frame[STEP] = typed(frame[STEP])
+    return frame, list(typed(pd.Series(list(steps))))
 
 
 _NOISE_RELATIVE = 1e-9

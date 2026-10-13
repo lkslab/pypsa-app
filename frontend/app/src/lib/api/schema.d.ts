@@ -3259,11 +3259,9 @@ export interface components {
         };
         /**
          * ChartRenderRequest
-         * @description A chart to draw: the flat `{source, form, query, networks}` plus the project.
+         * @description A chart to draw: `{source, form, query, networks}` plus the project.
          *
-         *     `networks` are record paths in the project's workdir. The source-aware
-         *     service validates `form` and `query`, so an unknown source lists the known
-         *     ones.
+         *     `form` and `query` are validated by the service, which knows the source.
          */
         ChartRenderRequest: {
             /** Form */
@@ -5066,8 +5064,8 @@ export interface components {
         };
         /**
          * StatisticsRequest
-         * @description What the public route takes: the `query` a statistics chart carries, over
-         *     `networks`, record paths inside the workdir of `project_id`.
+         * @description What the public route takes: the agent's body plus the `project_id` whose
+         *     workdir holds the `networks` record paths.
          */
         StatisticsRequest: {
             /** Networks */

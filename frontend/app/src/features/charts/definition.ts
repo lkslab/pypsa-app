@@ -22,7 +22,10 @@ export interface ChartFrameAttrs {
   width?: string | null
 }
 
-export const FRAME_KEYS = ["title", "subtitle", "caption", "credit", "width"] as const
+const FRAME_KEYS = ["title", "subtitle", "caption", "credit", "width"] as const
+
+/** Every named directive attr, in the order the backend writes them: the definition's, then the frame's. */
+export const CHART_ATTRS = ["source", "form", "networks", "query", ...FRAME_KEYS] as const
 
 /** Sources with one form, which is their own name; the directive leaves `form` off for them. */
 export const SPECIAL_SOURCES: readonly string[] = ["sankey", "cost_treemap", "capacity_map", "conversion_graph"]
@@ -100,7 +103,7 @@ export function parseChartAttrs(attrs: Record<string, string | null | undefined>
   }
 }
 
-const DIRECTIVE_LINE = /^::chart\{(.*)\}$/s
+const DIRECTIVE_LINE = /^::chart\{(.*)\}$/
 
 export type ChartDirectiveParse =
   | { ok: true; attrs: Record<string, string>; definition: ChartDefinition; frame: ChartFrameAttrs }

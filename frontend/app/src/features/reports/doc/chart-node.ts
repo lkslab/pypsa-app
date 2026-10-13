@@ -7,6 +7,7 @@
  */
 import { Node } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"
+import { CHART_ATTRS } from "@/features/charts"
 import { ChartNodeView } from "../ChartNodeView"
 import { formatAttrs } from "@/lib/directive-attrs"
 
@@ -17,8 +18,7 @@ export interface ChartDirectiveOptions {
 
 export const CHART_NAME = "chartDirective"
 
-// Directive order, as the backend writes it.
-const NAMED_ATTRS = ["source", "form", "networks", "query", "title", "subtitle", "caption", "credit", "width"] as const
+const NAMED_ATTRS = CHART_ATTRS
 
 export const ChartDirective = Node.create<ChartDirectiveOptions>({
   name: CHART_NAME,

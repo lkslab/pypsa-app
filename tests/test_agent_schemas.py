@@ -238,7 +238,7 @@ def test_chart_part_roundtrip() -> None:
                     "networks": ["n1"],
                 },
                 "title": "Capacity",
-                "directive": '::chart{source="statistics" networks="n1"}',
+                "directive": '::chart{source="statistics" networks=\'["n1"]\'}',
             }
         ],
     }

@@ -73,7 +73,7 @@ def _stores_left_out(
     """How many stores have positive capacity (and so are not drawn)."""
     frame, _unit = pair_frame(
         metric,
-        ("bus", "carrier"),
+        ("name", "carrier"),
         records,
         network_ids,
         components=("Store",),
@@ -120,6 +120,11 @@ class CapacityMapSource:
                 "this network has none; links are conversion or transmission, "
                 "so they are not drawn"
             )
+            if stores:
+                msg += (
+                    f"; its {stores} store(s) are left out too, since store "
+                    "capacity is energy (MWh) and the pies are power (MW)"
+                )
             raise ChartRenderError(msg)
         if frame.empty and params.metric == "optimal_capacity":
             msg = (

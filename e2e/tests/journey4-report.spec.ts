@@ -172,9 +172,8 @@ test("a report's paragraph and chart render, an edit saves, and the chart pill a
   const chartNode = page.locator('[data-type="chartDirective"]')
   await expect(chartNode.locator("canvas")).toBeVisible()
 
-  // Selecting the node reveals the pill. A chart has no edit action (it
-  // changes by asking the assistant for another), so the pill carries export,
-  // fullscreen and delete.
+  // Selecting the node reveals the pill. The pill carries the
+  // Edit-directive popover next to export, fullscreen and delete.
   await chartNode.click()
   await expect(page.getByRole("button", { name: "Download PNG" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Fullscreen" })).toBeVisible()

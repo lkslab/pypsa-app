@@ -189,3 +189,36 @@ def test_link_only_network_gets_the_link_refusal(tmp_path: Path) -> None:
     ) as e:
         render_spec("capacity_map", {}, [record], ["n"])
     assert "unsolved" not in str(e.value)
+
+
+def _store_network(*, stores: int, generator: bool) -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "wind", "hydrogen storage"])
+    n.add("Bus", ["a0"], carrier="AC", x=10.0, y=50.0)
+    if generator:
+        n.add("Generator", "g1", bus="a0", carrier="wind", p_nom=5.0)
+    for i in range(stores):
+        n.add("Store", f"s{i}", bus="a0", carrier="hydrogen storage", e_nom=7.0 + i)
+    return n
+
+
+def test_stores_are_counted_by_store_not_by_bus_carrier_group(
+    tmp_path: Path,
+) -> None:
+    record = tmp_path / "stores"
+    write_network_record(_store_network(stores=2, generator=True), record)
+    spec = render_spec(
+        "capacity_map", {"metric": "installed_capacity"}, [record], ["n"]
+    ).model_dump()
+    assert any(n.startswith("2 store(s) left out") for n in spec["notes"]), spec[
+        "notes"
+    ]
+
+
+def test_store_only_network_refusal_names_the_stores(tmp_path: Path) -> None:
+    record = tmp_path / "store-only"
+    write_network_record(_store_network(stores=2, generator=False), record)
+    with pytest.raises(ChartRenderError, match=r"2 store\(s\).*MWh") as e:
+        render_spec("capacity_map", {"metric": "installed_capacity"}, [record], ["n"])
+    assert "only generators and storage units" in str(e.value)

@@ -13,11 +13,9 @@ import type { ReactNode } from "react"
 import type { ChartFrameAttrs } from "@/features/charts"
 import { cn } from "@/lib/utils"
 
-
 export interface ChartFrameDefaults {
   title?: string | null
   subtitle?: string | null
-  /** The stored chart's own `meta.caption`. */
   caption?: string | null
   /** The rendered chart's unit, not shown by name here. */
   unit?: string | null

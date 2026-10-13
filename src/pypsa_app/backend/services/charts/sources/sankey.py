@@ -161,6 +161,14 @@ class SankeySource:
             msg = "the network has no energy flow to draw"
             raise ChartRenderError(msg)
         bus_carriers = {b for _, _, b, _ in rows}
+        if params.bus_carrier is not None:
+            # focus before the noise floor, so the floor, the notes and the
+            # left-out total all describe the focused chart
+            focus = params.bus_carrier
+            rows = [r for r in rows if r[2] == focus]
+            if not rows:
+                msg = f"bus_carrier: no flow touches {focus!r}"
+                raise ChartRenderError(msg)
         edges, raw, own_ports, (noise_count, noise_total) = _edges(rows)
         notes: list[str] = []
         if mass:
@@ -171,12 +179,9 @@ class SankeySource:
                 f"{own_ports} link flows on a bus carrier named like the link "
                 "are the bus itself, not drawn"
             )
-        if params.bus_carrier is not None:
-            focus = params.bus_carrier
-            edges = [e for e in edges if focus in (e.source, e.target)]
-            if not edges:
-                msg = f"bus_carrier: no flow touches {focus!r}"
-                raise ChartRenderError(msg)
+        if params.bus_carrier is not None and not edges:
+            msg = f"bus_carrier: no flow touches {params.bus_carrier!r}"
+            raise ChartRenderError(msg)
         total = sum(e.value for e in edges)
         small = [e for e in edges if e.value < params.threshold * total]
         if small or noise_count:

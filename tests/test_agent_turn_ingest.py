@@ -508,7 +508,7 @@ def test_fold_chart_event_into_a_chart_part() -> None:
         "project_id": "11111111-1111-1111-1111-111111111111",
         "definition": definition,
         "title": "Capacity",
-        "directive": '::chart{source="statistics" networks="n1"}',
+        "directive": '::chart{source="statistics" networks=\'["n1"]\'}',
         "lint": {"x": "carrier"},
     }
 

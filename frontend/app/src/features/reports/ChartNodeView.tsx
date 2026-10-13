@@ -1,8 +1,8 @@
-/** The view `chartDirective` renders through: an inline chart definition in a `ChartFrame`, with no edit action. */
+/** The view `chartDirective` renders through: an inline chart definition in a `ChartFrame`, with the pill's Edit-directive popover. */
 import { useMemo, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts, EChartsOption } from "@/components/chart"
-import { ChartView, parseChartAttrs, parseChartDirective } from "@/features/charts"
+import { CHART_ATTRS, ChartView, parseChartAttrs, parseChartDirective } from "@/features/charts"
 import type { ChartRenderResponse } from "@/lib/api/client"
 import { formatAttrs } from "@/lib/directive-attrs"
 import { ChartFrame } from "./ChartFrame"
@@ -10,8 +10,6 @@ import { ChartPill } from "./ChartPill"
 import { WIDTH_CLASSES, type WidthClass } from "./chart-heights"
 import type { ChartDirectiveOptions } from "./doc/chart-node"
 import { ROW_NAME } from "./doc/row-node"
-
-const CHART_ATTRS = ["source", "form", "networks", "query", "title", "subtitle", "caption", "credit", "width"] as const
 
 type ChartAttrs = Record<string, string | null | undefined>
 
@@ -43,14 +41,20 @@ export function ChartNodeView({
     inRow && WIDTH_CLASSES.includes(attrs.width as WidthClass) ? (attrs.width as WidthClass) : "full"
 
   // From the raw attrs, so a query's JSON text (`1.0`) is shown as the author wrote it.
-  const directive = `::chart{${formatAttrs(
-    Object.fromEntries(CHART_ATTRS.filter((key) => attrs[key]).map((key) => [key, attrs[key]!])),
-  )}}`
+  const params = (attrs.params ?? {}) as Record<string, string>
+  const directive = `::chart{${formatAttrs({
+    ...Object.fromEntries(CHART_ATTRS.filter((key) => attrs[key]).map((key) => [key, attrs[key]!])),
+    ...params,
+  })}}`
 
   const editDirective = (text: string) => {
     const parsed = parseChartDirective(text)
     if (!parsed.ok) return parsed.problem
-    updateAttributes(Object.fromEntries(CHART_ATTRS.map((key) => [key, parsed.attrs[key] ?? null])))
+    const named = CHART_ATTRS as readonly string[]
+    updateAttributes({
+      ...Object.fromEntries(CHART_ATTRS.map((key) => [key, parsed.attrs[key] ?? null])),
+      params: Object.fromEntries(Object.entries(parsed.attrs).filter(([key]) => !named.includes(key))),
+    })
     return null
   }
 

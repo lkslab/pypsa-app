@@ -324,3 +324,27 @@ def test_noise_floor_row_is_in_the_left_out_note(
     assert any("flows under" in n and "left out" in n for n in spec["notes"]), spec[
         "notes"
     ]
+
+
+def test_focused_note_excludes_out_of_focus_noise(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "carrier": ["wind", "solar", "gas"],
+            "bus_carrier": ["AC", "AC", "H2"],
+            "value": [100.0, 1e-12, 1e-12],
+        }
+    )
+    calls: list[int] = []
+
+    def fake(_q: object, _r: object) -> StatisticsFrame:
+        calls.append(1)
+        empty = frame.iloc[:0] if len(calls) > 1 else frame
+        return StatisticsFrame(empty, "MWh", ("carrier", "bus_carrier"))
+
+    monkeypatch.setattr(aggregate, "compute_statistics", fake)
+    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0, bus_carrier="AC")
+    notes = [n for n in spec["notes"] if "flows under" in n]
+    assert len(notes) == 1
+    assert notes[0].startswith("1 flows under"), notes

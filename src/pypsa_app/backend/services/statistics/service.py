@@ -15,16 +15,17 @@ from typing import TYPE_CHECKING
 from uuid import UUID  # noqa: TC003 - pydantic resolves it at runtime
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.schemas.statistics import AgentStatisticsRequest
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
-from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from recordstats.vocabulary import StatisticsParams
 
 Cell = str | float | int | None
 
@@ -44,15 +45,11 @@ class StatisticsResultTooLargeError(DomainError):
         )
 
 
-class StatisticsRequest(BaseModel):
-    """What the public route takes: the `query` a statistics chart carries, over
-    `networks`, record paths inside the workdir of `project_id`."""
-
-    model_config = ConfigDict(extra="forbid")
+class StatisticsRequest(AgentStatisticsRequest):
+    """What the public route takes: the agent's body plus the `project_id` whose
+    workdir holds the `networks` record paths."""
 
     project_id: UUID
-    networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
-    query: StatisticsParams
 
 
 def statistics_query(networks: list[str], params: StatisticsParams) -> StatisticsQuery:

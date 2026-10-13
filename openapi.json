@@ -2472,7 +2472,7 @@
    },
    "ChartRenderRequest": {
     "additionalProperties": false,
-    "description": "A chart to draw: the flat `{source, form, query, networks}` plus the project.\n\n`networks` are record paths in the project's workdir. The source-aware\nservice validates `form` and `query`, so an unknown source lists the known\nones.",
+    "description": "A chart to draw: `{source, form, query, networks}` plus the project.\n\n`form` and `query` are validated by the service, which knows the source.",
     "properties": {
      "form": {
       "anyOf": [
@@ -7361,7 +7361,7 @@
    },
    "StatisticsRequest": {
     "additionalProperties": false,
-    "description": "What the public route takes: the `query` a statistics chart carries, over\n`networks`, record paths inside the workdir of `project_id`.",
+    "description": "What the public route takes: the agent's body plus the `project_id` whose\nworkdir holds the `networks` record paths.",
     "properties": {
      "networks": {
       "items": {
@@ -7382,9 +7382,9 @@
      }
     },
     "required": [
-     "project_id",
      "networks",
-     "query"
+     "query",
+     "project_id"
     ],
     "title": "StatisticsRequest",
     "type": "object"

@@ -9,6 +9,7 @@ from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.duration import duration
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
+from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, assign_encoding
 from pypsa_app.backend.services.charts.spec import (
     ChartData,
@@ -34,8 +35,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.charts.compilers.axes import Drawn
 
 NO_TIME_AXIS = 'needs a time axis: set groupby_time="none" or a step'
-
-_TIME_FORMS = ("duration_curve", "heatmap")
 
 
 def compute_encoded(
@@ -91,7 +90,7 @@ class StatisticsSource:
     ) -> ChartSpec:
         """Compute the statistic, encode its frame and draw it as `form`."""
         params = cast("StatisticsParams", query)  # parse_definition validated it
-        needs_time = form in _TIME_FORMS
+        needs_time = FORMS["statistics"][form].needs_time
         if needs_time and params.metric in STATIC_METRICS:
             msg = (
                 f"{params.metric} has no time axis; "

@@ -1083,7 +1083,7 @@ async def test_create_chart_emits_chart_event(tmp_path: Path) -> None:
         "query": {"metric": "optimal_capacity"},
         "networks": ["n1"],
     }
-    directive = '::chart{source="statistics" networks="n1"}'
+    directive = '::chart{source="statistics" networks=\'["n1"]\'}'
     route = respx.post("http://app:8000/api/v1/charts/render").mock(
         return_value=httpx.Response(
             200,
