@@ -95,6 +95,7 @@ class TurnSpec:
     model: str | None
     instructions: str | None
     skills: tuple[str, ...]
+    invoked_skills: tuple[str, ...]
     monitors: dict[str, Any]
 
 
@@ -211,6 +212,7 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         history=spec.history,
         instructions=spec.instructions,
         skills=list(spec.skills),
+        invoked_skills=list(spec.invoked_skills),
         monitors=spec.monitors,
         roles=_roles_block(spec.model, db),
         app={

@@ -33,6 +33,11 @@ turn's instructions from `TREE` and gates every toolset on one filter: a tool sh
 the turn has not halted and its toolset is named by the primary or a loaded skill
 (`skill_tools.toolsets_in_effect`).
 
+`src/agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
+`run_subagent`, and the boot-time `verify_registry` check against the context tree).
+`run_subagent` is the primitive, and the core `delegate(agent, brief)` tool is the only
+model-facing entry, with no wrapper tools.
+
 `src/agent/policy_tools.py` exposes the country policy registry (`get_policy_coverage`,
 `query_policy`) as two model-facing tools, coverage checked before any table query, so a study's
 Policy Context section cites real targets and rules instead of the model's memory.

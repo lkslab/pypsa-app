@@ -14,8 +14,8 @@ With `TEST_POSTGRES_URL` set, the migration tests also run against Postgres; wit
 
 ## Markers
 
-`pyproject.toml` sets `addopts = "-m 'not integration and not eval and not scale'"`, so a plain
-`uv run pytest` skips those three. A command-line `-m` replaces the default and re-selects one
+`pyproject.toml` sets `addopts = "-m 'not integration and not eval and not scale and not
+benchmark'"`, so a plain `uv run pytest` skips those four. A command-line `-m` replaces the default and re-selects one
 (`pytest tests/integration -m integration`, `pytest tests/evals -m eval`).
 
 | Marker | Meaning | Needs |
@@ -28,6 +28,7 @@ With `TEST_POSTGRES_URL` set, the migration tests also run against Postgres; wit
 | `knowledge` | reads the real zygon-knowledge submodule | the submodule fetched |
 | `slurm` | needs the Slurm fixture container | a stack booted with `SLURM_STACK=1` |
 | `scale` | statistics over a full-year hourly record | run by the Statistics scale job; excluded by default |
+| `benchmark` | timed read-path cases with budgets | `make bench`, serial; excluded by default |
 
 The integration marker is carried by the directory: `tests/integration/conftest.py` auto-marks
 everything under it. The suite is strictly black-box: HTTP only, real auth endpoints, no app
@@ -105,3 +106,7 @@ it, safely, once the stack is already up.
 
 **Re-runnable.** Both stack suites run against a stack that is never reset: unique names
 everywhere, no assertions on list length or emptiness.
+
+**Benchmarks.** The read-path benchmarks (`tests/benchmarks`, marker `benchmark`, outside
+`make check`) run serially through `make bench`; budgets, baseline and the record-handle-cache
+decision live in [benchmarks.md](benchmarks.md).

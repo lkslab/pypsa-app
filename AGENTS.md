@@ -84,7 +84,7 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
 
 ## Tests
 
-- Plain `pytest` skips the `integration`, `eval` and `scale` markers; `-m` re-selects one.
+- Plain `pytest` skips the `integration`, `eval`, `scale` and `benchmark` markers; `-m` re-selects one.
 - Tests that submit or execute Prefect flows carry `pytest.mark.prefect`.
 - Parametrize ids are deterministic (no `uuid4()`); tests sharing an external resource carry the
   same `pytest.mark.xdist_group`.

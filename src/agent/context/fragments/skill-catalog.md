@@ -1,1 +1,1 @@
-Skills you load yourself with `load_skill`, each in effect from your next step until it closes:
+Skills you load yourself with `load_skill`, each in effect from your next step until it closes. A skill marked [invoked by the user] is already loaded at the user's request: treat it as a mandate and follow its method from this turn on, rather than weighing whether it fits. The skills:

@@ -44,7 +44,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture chart-gallery
+.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture chart-gallery bench
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -91,6 +91,12 @@ check:
 	bash scripts/design-lint-config.sh
 	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
+
+# Read-path benchmarks, serial on purpose (never `-n`), parallel workers would skew the timings.
+# One process per module: the scale export peaks at ~46 GB on top of what earlier modules hold.
+bench:
+	rm -f .pytest_cache/d/benchmarks/results.json
+	rc=0; for m in tests/benchmarks/test_*.py; do uv run pytest -m benchmark "$$m" -v || rc=1; done; exit $$rc
 
 # Renders every gallery case (tests/charts/gallery_cases.py) to light and dark SVGs
 # plus an index.html under data/chart-gallery/ (gitignored). Not part of `check`.

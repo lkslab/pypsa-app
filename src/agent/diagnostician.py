@@ -1,6 +1,6 @@
 """The diagnostician subagent: why a run failed, and a dry-run-checked config fix."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
@@ -15,12 +15,6 @@ from agent.exec_tools import (
     snakemake_impl,
 )
 from agent.subagents import SubagentDeps, SubagentSpec, define, register
-
-
-class RunInput(BaseModel):
-    """The one failed run to diagnose."""
-
-    run_id: str
 
 
 class Fix(BaseModel):
@@ -43,34 +37,42 @@ class Diagnosis(BaseModel):
     dry_run_ok: bool = False
     dry_run_tail: str = ""
     plain_summary: str
+    outcome: Literal["diagnosed"] = "diagnosed"
 
 
-diagnostician_toolset: FunctionToolset[SubagentDeps[RunInput]] = FunctionToolset()
+class NotDiagnosable(BaseModel):
+    """The run cannot be diagnosed: it has not finished, or it does not exist."""
+
+    outcome: Literal["not_diagnosable"]
+    run_id: str
+    status: str = ""
+    reason: str
+
+
+diagnostician_toolset: FunctionToolset[SubagentDeps] = FunctionToolset()
 
 
 @diagnostician_toolset.tool
-async def get_run_status(ctx: RunContext[SubagentDeps[RunInput]]) -> dict[str, Any]:
-    """The failed run's status, error and failed jobs with their tracebacks."""
-    return await get_run_status_impl(ctx.deps.turn, ctx.deps.input.run_id, passive=True)
+async def get_run_status(ctx: RunContext[SubagentDeps], run_id: str) -> dict[str, Any]:
+    """A run's status, error and failed jobs with their tracebacks."""
+    return await get_run_status_impl(ctx.deps.turn, run_id, passive=True)
 
 
 @diagnostician_toolset.tool
-async def read_file(ctx: RunContext[SubagentDeps[RunInput]], path: str) -> str:
+async def read_file(ctx: RunContext[SubagentDeps], path: str) -> str:
     """Read a project-dir file."""
     return await read_file_impl(ctx.deps.turn, path)
 
 
 @diagnostician_toolset.tool
-async def run_shell(
-    ctx: RunContext[SubagentDeps[RunInput]], command: str
-) -> dict[str, Any]:
+async def run_shell(ctx: RunContext[SubagentDeps], command: str) -> dict[str, Any]:
     """Run a shell command in the project dir (git status, git diff, grep)."""
     return await run_shell_impl(ctx.deps.turn, command)
 
 
 @diagnostician_toolset.tool
 async def edit_file(
-    ctx: RunContext[SubagentDeps[RunInput]],
+    ctx: RunContext[SubagentDeps],
     path: str,
     old_string: str,
     new_string: str,
@@ -81,7 +83,7 @@ async def edit_file(
 
 @diagnostician_toolset.tool
 async def dry_run(
-    ctx: RunContext[SubagentDeps[RunInput]],
+    ctx: RunContext[SubagentDeps],
     targets: list[str] | None = None,
     configfile: str | None = None,
     extra_args: list[str] | None = None,
@@ -92,11 +94,10 @@ async def dry_run(
     )
 
 
-DIAGNOSTICIAN: SubagentSpec[RunInput, Diagnosis] = define(
+DIAGNOSTICIAN: SubagentSpec[Diagnosis | NotDiagnosable] = define(
     TREE,
     "diagnostician",
-    input_type=RunInput,
-    output_type=Diagnosis,
+    output_type=[Diagnosis, NotDiagnosable],
     toolsets=[diagnostician_toolset],
 )
 register(DIAGNOSTICIAN)
