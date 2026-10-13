@@ -36,6 +36,9 @@ _MARGIN_PX = 8
 # Grid width left empty to the right of each panel, in percent of the chart.
 _RIGHT_PCT = 3.0
 
+# Label width of a full-width category axis; a panel gets its share per column.
+_LABEL_PX = 150
+
 _BAR_FORMS = ("bar", "stacked_bar")
 _ZERO_FORMS = ("bar", "stacked_bar", "area")
 _FORMS = (*_BAR_FORMS, "line", "area", "duration_curve")
@@ -121,6 +124,8 @@ def facet_panels(
         )
         for axis in (option["xAxis"], option["yAxis"]):
             axis["gridIndex"] = i
+        if cols > 1 and not horizontal and option["xAxis"]["type"] == "category":
+            option["xAxis"]["axisLabel"] = _panel_label(cols)
         for item in option["series"]:
             item["xAxisIndex"] = item["yAxisIndex"] = i
             if "stack" in item:
@@ -174,6 +179,16 @@ def _draw_panel(
         names = None if enc.time else x_labels(whole, enc)
         return lines(part, inner, unit, area=form == "area", categories=names)
     return duration(part, inner, unit)
+
+
+def _panel_label(cols: int) -> dict[str, Any]:
+    """Category labels that fit a 1/cols-wide panel: tilted, truncated to a slot."""
+    return {
+        "interval": 0,
+        "width": _LABEL_PX // cols,
+        "overflow": "truncate",
+        "rotate": 30,
+    }
 
 
 def _pct(value: float) -> str:

@@ -207,6 +207,31 @@ def test_titles_carry_label_keys() -> None:
     assert first["top"] == 0
 
 
+def test_panel_category_labels_fit_the_panel() -> None:
+    for panels, width in ((["a", "b"], 75), (["a", "b", "c"], 50)):
+        out = facet_panels(_bar_frame(panels), _enc(x="carrier"), "MW", "bar")
+        for axis in out.option["xAxis"]:
+            assert axis["axisLabel"] == {
+                "interval": 0,
+                "width": width,
+                "overflow": "truncate",
+                "rotate": 30,
+            }
+
+
+def test_time_axes_keep_their_labels_in_panels() -> None:
+    frame = pd.DataFrame(
+        {
+            "panel": ["a", "a", "b", "b"],
+            "snapshot": pd.to_datetime(["2030-01-01", "2030-01-02"] * 2),
+            "value": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    enc = _enc(x="snapshot", time=True)
+    out = facet_panels(frame, enc, "MW", "line")
+    assert all("rotate" not in a.get("axisLabel", {}) for a in out.option["xAxis"])
+
+
 def test_unfaceted_output_is_unchanged() -> None:
     frame = _bar_frame(["a"]).drop(columns="panel")
     enc = Encoding(x="carrier")
