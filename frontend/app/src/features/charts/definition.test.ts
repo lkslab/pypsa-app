@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { parseAttrs } from "@/lib/directive-attrs"
-import { canonicalJSON, chartDirective, parseChartAttrs } from "./definition"
+import { canonicalJSON, chartDirective, definitionKey, parseChartAttrs, parseChartDirective } from "./definition"
 
 const line = (directive: string) => parseAttrs(directive.slice("::chart{".length, -1))
 
@@ -43,5 +43,37 @@ describe("chartDirective / parseChartAttrs", () => {
 describe("canonicalJSON", () => {
   it("sorts keys at every depth", () => {
     expect(canonicalJSON({ b: 1, a: { d: 1, c: [{ z: 1, y: 2 }] } })).toBe('{"a":{"c":[{"y":2,"z":1}],"d":1},"b":1}')
+  })
+})
+
+describe("Python parity", () => {
+  it("writes the bytes chart_directive writes", () => {
+    expect(
+      chartDirective(
+        { source: "statistics", form: "bar", query: { metric: "x", k: 1.5, n: [1, 2.5] }, networks: ["a.record"] },
+        { title: "T" },
+      ),
+    ).toBe(`::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x","k":1.5,"n":[1,2.5]}' title="T"}`)
+    expect(chartDirective({ source: "sankey", form: "sankey", query: {}, networks: ["a.record"] }, { title: "T" })).toBe(
+      `::chart{source="sankey" networks='["a.record"]' title="T"}`,
+    )
+  })
+
+  it("unescapes any backslash pair like Python's _unescape", () => {
+    expect(parseAttrs('title="a\\\\b\\nc\\qd"').title).toBe("a\\b\ncqd")
+  })
+
+  it("keys a chat special and a parsed special alike", () => {
+    const chat = { source: "sankey", form: "sankey", query: {}, networks: ["a"] }
+    const report = { source: "sankey", form: null, query: {}, networks: ["a"] }
+    expect(definitionKey(chat)).toBe(definitionKey(report))
+  })
+})
+
+describe("parseChartDirective", () => {
+  it("parses a line and refuses junk and incomplete ones", () => {
+    expect(parseChartDirective(`::chart{source="statistics" networks='["a"]'}`)).toMatchObject({ ok: true })
+    expect(parseChartDirective("hello")).toEqual({ ok: false, problem: "not a ::chart{...} directive" })
+    expect(parseChartDirective(`::chart{source="statistics"}`)).toEqual({ ok: false, problem: "no networks" })
   })
 })

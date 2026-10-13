@@ -6,6 +6,7 @@
  */
 export { ChartView } from "./ChartView"
 export { chartStyle } from "./chart-style"
-export { canonicalJSON, chartDirective, FRAME_KEYS, parseChartAttrs } from "./definition"
-export type { ChartDefinition, ChartFrameAttrs, ParsedChart } from "./definition"
+export { ChartNotes } from "./ChartNotes"
+export { canonicalJSON, chartDirective, FRAME_KEYS, parseChartAttrs, parseChartDirective } from "./definition"
+export type { ChartDefinition, ChartDirectiveParse, ChartFrameAttrs, ParsedChart } from "./definition"
 export { useChartRender } from "./queries"

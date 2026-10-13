@@ -1,15 +1,25 @@
 /**
- * The Chart slash item's dialog. Charts are inline definitions now, so there is no list of
- * stored charts to pick from; until the definition builder lands this points at the
- * assistant, which writes the chart directive. `insert` takes a directive line.
+ * The Chart slash item's dialog. Charts are inline definitions, so there is no list to pick
+ * from: paste a `::chart{...}` directive (the assistant writes them), or ask the assistant.
+ * `insert` takes the directive line and is only called for one that parses.
  */
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Textarea } from "@/components/ui/textarea"
 import { requestNewChat } from "@/features/assistant"
+import { parseChartDirective } from "@/features/charts"
 
 export function InsertChartDialog({
   projectId,
+  insert,
   open,
   onOpenChange,
 }: {
@@ -19,6 +29,19 @@ export function InsertChartDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const [text, setText] = useState("")
+  const [error, setError] = useState<string | null>(null)
+
+  const submit = () => {
+    const parsed = parseChartDirective(text)
+    if (!parsed.ok) {
+      setError(`This directive is incomplete: ${parsed.problem}`)
+      return
+    }
+    insert(text.trim())
+    onOpenChange(false)
+  }
+
   const askAssistant = () => {
     onOpenChange(false)
     requestNewChat(projectId)
@@ -29,19 +52,31 @@ export function InsertChartDialog({
       <DialogContent size="md">
         <DialogHeader>
           <DialogTitle>Insert chart</DialogTitle>
-          <DialogDescription>Charts are drawn from a definition over this project's networks.</DialogDescription>
+          <DialogDescription>
+            Paste a <code>::chart{"{…}"}</code> directive, or ask the assistant to write one.
+          </DialogDescription>
         </DialogHeader>
-        <Empty className="border-0 py-0">
-          <EmptyHeader>
-            <EmptyTitle>Ask the assistant to create one</EmptyTitle>
-            <EmptyDescription>It writes the chart for a report, ready to add.</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button variant="outline" size="sm" onClick={askAssistant}>
-              Ask the assistant
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <Textarea
+          aria-label="Chart directive"
+          placeholder='::chart{source="statistics" form="bar" networks="[…]"}'
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value)
+            setError(null)
+          }}
+          className="min-h-28 font-mono text-xs"
+        />
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={askAssistant}>
+            Ask the assistant
+          </Button>
+          <Button onClick={submit}>Insert</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

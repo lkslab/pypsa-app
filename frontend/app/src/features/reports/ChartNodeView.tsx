@@ -2,13 +2,16 @@
 import { useMemo, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts, EChartsOption } from "@/components/chart"
-import { ChartView, parseChartAttrs } from "@/features/charts"
+import { ChartView, parseChartAttrs, parseChartDirective } from "@/features/charts"
 import type { ChartRenderResponse } from "@/lib/api/client"
+import { formatAttrs } from "@/lib/directive-attrs"
 import { ChartFrame } from "./ChartFrame"
 import { ChartPill } from "./ChartPill"
 import { WIDTH_CLASSES, type WidthClass } from "./chart-heights"
 import type { ChartDirectiveOptions } from "./doc/chart-node"
 import { ROW_NAME } from "./doc/row-node"
+
+const CHART_ATTRS = ["source", "form", "networks", "query", "title", "subtitle", "caption", "credit", "width"] as const
 
 type ChartAttrs = Record<string, string | null | undefined>
 
@@ -39,6 +42,18 @@ export function ChartNodeView({
   const width: WidthClass =
     inRow && WIDTH_CLASSES.includes(attrs.width as WidthClass) ? (attrs.width as WidthClass) : "full"
 
+  // From the raw attrs, so a query's JSON text (`1.0`) is shown as the author wrote it.
+  const directive = `::chart{${formatAttrs(
+    Object.fromEntries(CHART_ATTRS.filter((key) => attrs[key]).map((key) => [key, attrs[key]!])),
+  )}}`
+
+  const editDirective = (text: string) => {
+    const parsed = parseChartDirective(text)
+    if (!parsed.ok) return parsed.problem
+    updateAttributes(Object.fromEntries(CHART_ATTRS.map((key) => [key, parsed.attrs[key] ?? null])))
+    return null
+  }
+
   const networkNames = response?.networks.map((n) => n.name).join(", ")
   const failure = problem ?? (projectId ? null : "no project")
 
@@ -54,7 +69,8 @@ export function ChartNodeView({
               chart,
               option,
               title: frame.title ?? response?.title ?? "chart",
-              edit: { onDelete: deleteNode },
+              data: response?.spec.data ?? null,
+              edit: { onDelete: deleteNode, directive, onEditDirective: editDirective },
             }}
           />
         )}

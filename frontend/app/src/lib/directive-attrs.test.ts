@@ -42,8 +42,8 @@ describe("parseAttrs", () => {
     expect(parseAttrs('title="line1\\nline2"')).toEqual({ title: "line1\nline2" })
   })
 
-  it("leaves an unrecognized escape sequence untouched (backslash kept)", () => {
-    expect(parseAttrs('title="a\\tb"')).toEqual({ title: "a\\tb" })
+  it("drops the backslash of any other escape, like the backend", () => {
+    expect(parseAttrs('title="a\\tb"')).toEqual({ title: "atb" })
   })
 
   it("parses a single-quoted value with escapes", () => {

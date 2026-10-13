@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { api, ApiError, unwrap } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries/keys"
-import { canonicalJSON, type ChartDefinition } from "./definition"
+import { definitionKey, type ChartDefinition } from "./definition"
 
 /**
  * One definition drawn against a project's current records. A 404 (a network
@@ -11,7 +11,7 @@ import { canonicalJSON, type ChartDefinition } from "./definition"
  */
 export function useChartRender(projectId: string | undefined, definition: ChartDefinition | null) {
   return useQuery({
-    queryKey: keys.chartRender(projectId, definition ? canonicalJSON(definition) : undefined),
+    queryKey: keys.chartRender(projectId, definition ? definitionKey(definition) : undefined),
     queryFn: async () =>
       unwrap(
         await api.POST("/api/v1/charts/render", {

@@ -3,6 +3,7 @@
  * definition goes to the render route against the editor's project, the server's detail
  * shows on a refusal, and a node without a usable definition says what is missing.
  */
+import userEvent from "@testing-library/user-event"
 import { render, screen, waitFor } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -81,5 +82,30 @@ describe("ChartNodeView", () => {
     stubFetch()
     mount(`::chart{networks='["a"]'}`)
     expect(screen.getByText(/definition is incomplete: no source/)).toBeInTheDocument()
+  })
+
+  it("edits the directive in place and rejects junk", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/charts/render", RENDERED)
+    const editor = mount(DIRECTIVE)
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit directive" }))
+    const box = screen.getByLabelText("Chart directive")
+    expect(box).toHaveValue(DIRECTIVE)
+
+    await userEvent.clear(box)
+    await userEvent.type(box, "junk")
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(screen.getByRole("alert")).toHaveTextContent("not a ::chart")
+    expect(screen.getByLabelText("Chart directive")).toBeInTheDocument()
+
+    const renamed = "results/networks/renamed.record"
+    await userEvent.clear(box)
+    await userEvent.click(box)
+    await userEvent.paste(DIRECTIVE.replace(NET, renamed))
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(screen.queryByLabelText("Chart directive")).toBeNull())
+    expect(editor.getJSON().content?.[0].attrs?.networks).toBe(`["${renamed}"]`)
   })
 })

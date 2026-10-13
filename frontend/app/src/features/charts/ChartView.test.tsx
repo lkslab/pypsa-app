@@ -79,4 +79,13 @@ describe("ChartView", () => {
       body: { project_id: PROJECT, source: "statistics", form: "bar", query: DEFINITION.query, networks: [NET] },
     })
   })
+
+  it("lists the spec's notes under the canvas", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/charts/render", { ...RENDERED, spec: { ...RENDERED.spec, notes: ["2 empty series dropped"] } })
+
+    mount()
+
+    expect(await screen.findByText("2 empty series dropped")).toBeInTheDocument()
+  })
 })

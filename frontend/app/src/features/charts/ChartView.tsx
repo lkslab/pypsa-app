@@ -4,6 +4,7 @@ import { bindFigure, EChart, loadEcharts, type BoundFigure, type ECharts, type E
 import type { ChartRenderResponse } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 import { useIsDark } from "@/stores/theme"
+import { ChartNotes } from "./ChartNotes"
 import { chartStyle } from "./chart-style"
 import type { ChartDefinition } from "./definition"
 import { useChartRender } from "./queries"
@@ -105,6 +106,7 @@ export function ChartView({
           <EChart option={option} layout={false} onInit={setChart} />
         </div>
       )}
+      {!failure && <ChartNotes notes={data?.spec.notes} />}
     </div>
   )
 }

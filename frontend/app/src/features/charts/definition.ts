@@ -1,10 +1,10 @@
 /**
  * A chart as data and its `::chart{...}` directive. `chartDirective` and `parseChartAttrs`
  * mirror the backend's `chart_directive` exactly: attrs run `source`, `form` (omitted for
- * a special source, whose one form is its own name), `networks` (compact JSON), `query`
+ * a single-form special source), `networks` (compact JSON), `query`
  * (compact JSON, omitted when empty), then the frame attrs.
  */
-import { formatAttrs } from "@/lib/directive-attrs"
+import { formatAttrs, parseAttrs } from "@/lib/directive-attrs"
 
 export interface ChartDefinition {
   source: string
@@ -24,6 +24,9 @@ export interface ChartFrameAttrs {
 
 export const FRAME_KEYS = ["title", "subtitle", "caption", "credit", "width"] as const
 
+/** Sources with one form, which is their own name; the directive leaves `form` off for them. */
+export const SPECIAL_SOURCES: readonly string[] = ["sankey", "cost_treemap", "capacity_map", "conversion_graph"]
+
 /** JSON with every object's keys sorted, so equal definitions share a cache key. */
 export function canonicalJSON(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) =>
@@ -33,10 +36,18 @@ export function canonicalJSON(value: unknown): string {
   )
 }
 
+/** The cache key of a definition: a special's form is resolved to its source, so a chat
+ *  definition and a parsed directive of the same chart share one key. */
+export function definitionKey(definition: ChartDefinition): string {
+  const special = SPECIAL_SOURCES.includes(definition.source)
+  const form = special ? definition.source : definition.form
+  return canonicalJSON({ ...definition, form: form ?? undefined })
+}
+
 /** The canonical directive line that draws `definition` in a report. */
 export function chartDirective(definition: ChartDefinition, frame: ChartFrameAttrs = {}): string {
   const attrs: Record<string, string> = { source: definition.source }
-  if (definition.form && definition.form !== definition.source) attrs.form = definition.form
+  if (definition.form && !SPECIAL_SOURCES.includes(definition.source)) attrs.form = definition.form
   attrs.networks = JSON.stringify(definition.networks)
   if (Object.keys(definition.query).length > 0) attrs.query = JSON.stringify(definition.query)
   for (const key of FRAME_KEYS) {
@@ -88,4 +99,20 @@ export function parseChartAttrs(attrs: Record<string, string | null | undefined>
     problem: null,
     frame,
   }
+}
+
+const DIRECTIVE_LINE = /^::chart\{(.*)\}$/s
+
+export type ChartDirectiveParse =
+  | { ok: true; attrs: Record<string, string>; definition: ChartDefinition; frame: ChartFrameAttrs }
+  | { ok: false; problem: string }
+
+/** Parses one pasted `::chart{...}` line, naming what is missing or malformed. */
+export function parseChartDirective(text: string): ChartDirectiveParse {
+  const match = DIRECTIVE_LINE.exec(text.trim())
+  if (!match) return { ok: false, problem: "not a ::chart{...} directive" }
+  const attrs = parseAttrs(match[1])
+  const { definition, problem, frame } = parseChartAttrs(attrs)
+  if (!definition) return { ok: false, problem: problem ?? "incomplete" }
+  return { ok: true, attrs, definition, frame }
 }

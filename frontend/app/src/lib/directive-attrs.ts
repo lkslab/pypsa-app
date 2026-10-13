@@ -10,7 +10,7 @@
 const ATTR_PATTERN = /([A-Za-z_][\w-]*)=(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|(\S*))/g
 
 function unescapeValue(raw: string): string {
-  return raw.replace(/\\([\\"'n])/g, (_match, char: string) => (char === "n" ? "\n" : char))
+  return raw.replace(/\\(.)/g, (_match, char: string) => (char === "n" ? "\n" : char))
 }
 
 function quoteValue(raw: string): string {
