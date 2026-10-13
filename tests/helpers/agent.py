@@ -85,6 +85,7 @@ def make_turn_spec(**overrides: Any) -> TurnSpec:
         "model": None,
         "instructions": None,
         "skills": (),
+        "invoked_skills": (),
         "monitors": {"armed": [], "notes": []},
     }
     defaults.update(overrides)

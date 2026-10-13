@@ -347,7 +347,7 @@ describe("AppRoutes zero-projects landing", () => {
       expect(useFirstChatHandoff.getState().handoff).toEqual({
         projectId: NEW_ID,
         sessionId: SESSION_ID,
-        message: "Let's get started",
+        message: { content: "Let's get started", skill: null },
       }),
     )
 

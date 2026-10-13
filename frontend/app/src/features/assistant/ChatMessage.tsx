@@ -19,6 +19,7 @@ import { Reasoning } from "./ai-elements/reasoning"
 import { Response } from "./ai-elements/response"
 import { ThinkingLogo } from "./ai-elements/thinking-logo"
 import { ToolsUsed, type ToolCallView, type ToolState } from "./ai-elements/tool"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { hideTrailingRef } from "@/components/references/remark-entity-refs"
@@ -36,6 +37,7 @@ import { RunChip } from "@/features/runs"
 import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
 import { ChatChart } from "./ChatChart"
 import { TaskChip } from "./TaskChip"
+import { SKILLS } from "./skills"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
@@ -69,10 +71,17 @@ export const ChatMessage = memo(function ChatMessage({
 
   if (view.role === "user") {
     const text = partsText(view.parts)
+    const skills = view.parts.flatMap((p) => (p.type === "skill" ? [p.name] : []))
     return (
       <Message from="user">
         <div className="group flex max-w-80p flex-col items-end gap-1">
-          <MessageContent className="max-w-full whitespace-pre-wrap">{text}</MessageContent>
+          {skills.map((name) => (
+            <Badge key={name} variant="secondary">
+              /{name}
+              <span className="text-muted-foreground">{SKILLS[name].label}</span>
+            </Badge>
+          ))}
+          {text && <MessageContent className="max-w-full whitespace-pre-wrap">{text}</MessageContent>}
           <TurnActions view={view} isLast={isLast} />
         </div>
       </Message>
@@ -353,6 +362,9 @@ function PartView({
       )
     case "chart":
       return <ChatChart part={part} />
+    case "skill":
+      // Only a user row carries one, and its own branch renders it as a chip.
+      return null
     default:
       return null
   }
