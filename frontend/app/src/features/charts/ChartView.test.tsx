@@ -37,10 +37,10 @@ const RENDERED: ChartRenderResponse = {
   },
 }
 
-function mount() {
+function mount(definition = DEFINITION) {
   return render(
     <QueryClientProvider client={testQueryClient()}>
-      <ChartView projectId={PROJECT} definition={DEFINITION} />
+      <ChartView projectId={PROJECT} definition={definition} />
     </QueryClientProvider>,
   )
 }
@@ -77,6 +77,18 @@ describe("ChartView", () => {
     expect(http.requests.find((r) => r.path === "/api/v1/charts/render")).toMatchObject({
       method: "POST",
       body: { project_id: PROJECT, source: "statistics", form: "bar", query: DEFINITION.query, networks: [NET] },
+    })
+  })
+
+  it("sends the definition's facet in the render request", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/charts/render", RENDERED)
+
+    mount({ ...DEFINITION, facet: "network" })
+
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    expect(http.requests.find((r) => r.path === "/api/v1/charts/render")).toMatchObject({
+      body: { facet: "network" },
     })
   })
 
