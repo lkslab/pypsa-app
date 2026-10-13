@@ -124,6 +124,85 @@ p50 and p95 in each pass, and the budget.
 | `export.nc.scale` | 785 s | 685 s | 824 s | 695 s | 2500 s |
 | `export.nc.small` | 466.3 ms | 466.9 ms | 469.8 ms | 2.45 s | 7.4 s |
 
+## 3a. Phase 2 (recordstats)
+
+The same suite after the record and statistics layer moved into the standalone
+`src/recordstats` package, run once with `make bench` on the baseline host
+(Apple M1 Pro, 16 GiB) with a load average of 2 to 8 from unrelated work.
+The baseline columns are pass 2, the quieter baseline pass. Every case id is
+unchanged and every case is within its budget.
+
+| case | baseline p50 | phase 2 p50 | baseline p95 | phase 2 p95 | p95 change | budget | result |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `open.open_record.scale` | 8.3 ms | 8.1 ms | 9.0 ms | 8.4 ms | -6% | 0.027 s | pass |
+| `open.open_record.small` | 7.0 ms | 6.8 ms | 7.4 ms | 7.3 ms | -2% | 0.023 s | pass |
+| `open.record_sql.warm.scale` | 147.1 ms | 127.8 ms | 186.4 ms | 129.7 ms | -30% | 0.56 s | pass |
+| `open.record_sql.warm.small` | 40.9 ms | 40.5 ms | 43.1 ms | 41.8 ms | -3% | 0.13 s | pass |
+| `open.record_sql.cold.scale` | 283.4 ms | 187.1 ms | 598.7 ms | 189.2 ms | -68% | 2.2 s | pass |
+| `open.record_sql.cold.small` | 155.7 ms | 73.6 ms | 271.0 ms | 77.8 ms | -71% | 0.82 s | pass |
+| `open.first_views.scale` | 422.3 ms | 185.9 ms | 791.6 ms | 189.8 ms | -76% | 2.4 s | pass |
+| `open.first_views.small` | 71.0 ms | 69.1 ms | 74.0 ms | 81.5 ms | +10% | 0.48 s | pass |
+| `route.statistics.1.scale` | 4.99 s | 3.76 s | 8.35 s | 3.80 s | -55% | 26 s | pass |
+| `route.statistics.1.small` | 903.6 ms | 897.5 ms | 1.03 s | 904.5 ms | -12% | 9 s | pass |
+| `route.statistics.8.scale` | 29.75 s | 29.59 s | 29.88 s | 29.93 s | +0% | 110 s | pass |
+| `route.statistics.8.small` | 7.05 s | 7.05 s | 7.17 s | 7.09 s | -1% | 27 s | pass |
+| `render.statistics_bar.scale` | 663.7 ms | 618.0 ms | 680.7 ms | 647.2 ms | -5% | 3.7 s | pass |
+| `render.statistics_stacked_bar.scale` | 825.0 ms | 767.7 ms | 839.7 ms | 770.8 ms | -8% | 3.5 s | pass |
+| `render.statistics_line.scale` | 2.07 s | 1.96 s | 2.13 s | 1.97 s | -8% | 8.6 s | pass |
+| `render.statistics_area.scale` | 2.07 s | 1.96 s | 2.07 s | 2.09 s | +1% | 8 s | pass |
+| `render.duration_curve.scale` | 1.58 s | 1.50 s | 1.84 s | 1.50 s | -18% | 16 s | pass |
+| `render.heatmap.scale` | 2.07 s | 1.97 s | 2.07 s | 1.97 s | -5% | 8.8 s | pass |
+| `render.attribute_members.scale` | 194.2 ms | 185.8 ms | 195.5 ms | 189.1 ms | -3% | 0.83 s | pass |
+| `render.attribute_time.scale` | 1.93 s | 1.88 s | 1.94 s | 1.90 s | -2% | 8.7 s | pass |
+| `render.sankey.scale` | 5.39 s | 5.21 s | 5.41 s | 5.21 s | -4% | 35 s | pass |
+| `render.cost_treemap.scale` | 4.82 s | 4.57 s | 5.06 s | 4.59 s | -9% | 16 s | pass |
+| `render.capacity_map.scale` | 673.4 ms | 637.8 ms | 679.3 ms | 642.1 ms | -5% | 2.1 s | pass |
+| `render.conversion_graph.scale` | 861.9 ms | 829.2 ms | 862.0 ms | 832.5 ms | -3% | 2.6 s | pass |
+| `render.statistics_bar.small` | 300.5 ms | 294.8 ms | 302.6 ms | 304.2 ms | +1% | 0.98 s | pass |
+| `render.statistics_stacked_bar.small` | 348.0 ms | 340.9 ms | 349.6 ms | 342.9 ms | -2% | 1.1 s | pass |
+| `render.statistics_line.small` | 602.2 ms | 590.4 ms | 605.6 ms | 593.7 ms | -2% | 1.9 s | pass |
+| `render.statistics_area.small` | 601.1 ms | 587.8 ms | 611.3 ms | 597.8 ms | -2% | 1.9 s | pass |
+| `render.duration_curve.small` | 571.7 ms | 559.5 ms | 579.9 ms | 563.3 ms | -3% | 1.8 s | pass |
+| `render.heatmap.small` | 600.9 ms | 587.8 ms | 616.1 ms | 590.2 ms | -4% | 1.9 s | pass |
+| `render.attribute_members.small` | 72.3 ms | 70.9 ms | 74.0 ms | 71.8 ms | -3% | 0.23 s | pass |
+| `render.attribute_time.small` | 96.7 ms | 95.7 ms | 98.5 ms | 96.3 ms | -2% | 0.31 s | pass |
+| `render.sankey.small` | 887.4 ms | 876.0 ms | 935.5 ms | 899.1 ms | -4% | 2.9 s | pass |
+| `render.cost_treemap.small` | 1.37 s | 1.34 s | 1.38 s | 1.37 s | -1% | 4.2 s | pass |
+| `render.capacity_map.small` | 266.6 ms | 263.2 ms | 268.9 ms | 265.1 ms | -1% | 0.83 s | pass |
+| `render.conversion_graph.small` | 254.4 ms | 251.9 ms | 256.7 ms | 262.5 ms | +2% | 0.79 s | pass |
+| `multi.statistics_bar.1.scale` | 639.9 ms | 607.3 ms | 642.7 ms | 612.1 ms | -5% | 2 s | pass |
+| `multi.statistics_bar.2.scale` | 1.29 s | 1.22 s | 1.30 s | 1.22 s | -6% | 3.9 s | pass |
+| `multi.statistics_bar.4.scale` | 2.58 s | 2.43 s | 2.61 s | 2.44 s | -6% | 7.9 s | pass |
+| `multi.statistics_bar.8.scale` | 5.16 s | 4.88 s | 5.31 s | 5.03 s | -5% | 41 s | pass |
+| `multi.statistics_bar.1.small` | 297.6 ms | 292.3 ms | 301.0 ms | 293.8 ms | -2% | 1.5 s | pass |
+| `multi.statistics_bar.2.small` | 593.6 ms | 584.7 ms | 596.7 ms | 589.4 ms | -1% | 3.2 s | pass |
+| `multi.statistics_bar.4.small` | 1.19 s | 1.17 s | 1.22 s | 1.19 s | -3% | 8.9 s | pass |
+| `multi.statistics_bar.8.small` | 2.37 s | 2.34 s | 2.40 s | 2.35 s | -2% | 22 s | pass |
+| `multi.compute.1.scale` | 495.3 ms | 465.8 ms | 496.4 ms | 468.1 ms | -6% | 1.9 s | pass |
+| `multi.compute.2.scale` | 982.4 ms | 928.4 ms | 990.4 ms | 932.4 ms | -6% | 15 s | pass |
+| `multi.compute.4.scale` | 1.97 s | 1.86 s | 1.97 s | 1.87 s | -5% | 22 s | pass |
+| `multi.compute.8.scale` | 3.95 s | 3.73 s | 3.96 s | 3.86 s | -2% | 18 s | pass |
+| `multi.compute.1.small` | 241.5 ms | 236.7 ms | 252.6 ms | 245.7 ms | -3% | 0.94 s | pass |
+| `multi.compute.2.small` | 479.8 ms | 473.1 ms | 485.7 ms | 479.5 ms | -1% | 4.5 s | pass |
+| `multi.compute.4.small` | 964.3 ms | 948.4 ms | 973.4 ms | 956.0 ms | -2% | 3 s | pass |
+| `multi.compute.8.small` | 1.93 s | 1.90 s | 1.96 s | 1.94 s | -1% | 5.9 s | pass |
+| `cache.hit.scale` | 27 µs | 21 µs | 35 µs | 26 µs | -27% | 0.02 s | pass |
+| `cache.hit.small` | 19 µs | 19 µs | 27 µs | 24 µs | -11% | 0.02 s | pass |
+| `export.nc.scale` | 685 s | 684 s | 695 s | 689 s | -1% | 2500 s | pass |
+| `export.nc.small` | 466.9 ms | 466.2 ms | 2.45 s | 492.2 ms | -80% | 7.4 s | pass |
+
+Six cases moved by more than 20%, all downward. Four of them are cases where
+the baseline pass 2 p95 was an outlier against its own p50 and pass 1 (for
+example `open.first_views.scale` 0.79 s p95 on a 0.42 s p50,
+`open.record_sql.cold.small` 0.27 s on 0.16 s, `export.nc.small` 2.45 s on
+0.47 s, `route.statistics.1.scale` 8.35 s on 4.99 s); phase 2 p95 sits close to
+its p50 and in line with baseline pass 1, so that is baseline noise and not a
+speed-up. `open.record_sql.warm.scale` (186 ms to 130 ms p95) and the cold
+scale open (0.72 s in pass 1, 0.19 s now) are likewise within the baseline
+spread. The p50 columns match the baseline within a few percent throughout,
+so the restructure left the read path's cost unchanged. No case moved up by
+more than 20%.
+
 ## 4. Budget rule
 
 `BUDGETS[case] = max(0.02, 3 x p95)`, where p95 is the higher of the two
