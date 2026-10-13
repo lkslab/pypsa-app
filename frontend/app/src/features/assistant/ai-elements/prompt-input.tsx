@@ -127,7 +127,7 @@ function PromptInput({
           anchor={formRef}
           side="top"
           align="start"
-          sideOffset={8}
+          sideOffset={12}
           initialFocus={false}
           finalFocus={false}
           role="listbox"
