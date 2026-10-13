@@ -32,9 +32,7 @@ def _compaction_cut(
             and row.status == MessageStatus.COMPLETE
             and row.compact_summary is not None
         ):
-            start = next(
-                (j for j in range(i) if messages[j].id == row.prompt_id), i
-            )
+            start = next((j for j in range(i) if messages[j].id == row.prompt_id), i)
             return start, row.compact_summary
     return None
 
