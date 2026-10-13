@@ -60,6 +60,19 @@ describe("ChartNodeView", () => {
     await waitFor(() => expect(screen.getByLabelText("credit")).toHaveAttribute("placeholder", "Base case"))
   })
 
+  it("carries the facet attr into the render POST body", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/charts/render", RENDERED)
+
+    mount(DIRECTIVE.replace(/\}$/, ' facet="network"}'))
+
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    expect(http.requests.find((r) => r.path === "/api/v1/charts/render")).toMatchObject({
+      method: "POST",
+      body: { facet: "network" },
+    })
+  })
+
   it("shows the server's 404 detail naming the path", async () => {
     const http = stubFetch()
     http.route("/api/v1/charts/render", { detail: `${NET} is no record in this project` }, 404)
