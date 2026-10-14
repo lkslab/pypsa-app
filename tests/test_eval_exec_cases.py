@@ -1,10 +1,7 @@
 """The exec eval cases, proven against their truths without a model.
 
-Each case's `reference_script` runs the way `run_python` does (the interpreter
-with cwd = the project dir) in a seeded workdir, and its `ANSWER:` line must
-pass `grade` against `truth`. That proves the records open from exec by their
-listed path and that truth and grader agree, so an eval failure means the
-model, not the fixture.
+Each `reference_script` runs like `run_python` in a seeded workdir and its
+`ANSWER:` line must pass `grade`, so an eval failure means the model, not the fixture.
 """
 
 import subprocess

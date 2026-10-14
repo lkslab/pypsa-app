@@ -1,17 +1,10 @@
 """Exec composition evals: does the model reach for `run_python` over the typed reads?
 
-Marker `eval`, gated by `conftest.py` like the figure evals. Two modes, each
-driving one turn through the real HTTP surface and grading the final `ANSWER:`
-line against a truth computed from the same fixture network:
-
-- `withheld`: `statistics`, `query_network` and `list_workflow_configs` are
-  hidden, so the model must compose their pandas/SQL equivalents in exec.
-- `taught`: every tool is visible, and the `analysis-exec` guidance alone must
-  steer the analysis cases to `run_python`.
-
-Each case prints one `[eval] exec ...` line; set `EVAL_REPEATS` to sample a
-case several times. The pass rates are the evidence for the phase-5 checkpoint
-(see `docs/testing.md`).
+Gated by `conftest.py` like the figure evals. Each turn's final `ANSWER:` line
+is graded against a truth from the fixture network, in two modes. `withheld`
+hides the typed reads so the model must compose them in exec. `taught` leaves
+every tool visible so the `analysis-exec` guidance alone must pick `run_python`.
+Set `EVAL_REPEATS` to sample a case several times.
 """
 
 import os
@@ -38,12 +31,12 @@ if REPEATS < 1:
 MAX_EXEC_ATTEMPTS = 3
 EXEC_TOOLS = frozenset({"run_python", "run_shell"})
 WITHHELD = ("statistics", "query_network", "list_workflow_configs")
-# What counts as reading data: the first of these a turn calls is its choice.
+# The first of these a turn calls is its choice of data read.
 DATA_READS = frozenset({"run_python", "run_shell", "statistics", "query_network"})
 _FAILED_EXEC = re.compile(r'^\{"error"|Traceback|"exit_code": [1-9]')
 
 TAUGHT_CASES = tuple(c for c in EXEC_CASES if c.family != "list_workflow_configs")
-# Cases at one repeat: what the gate's nested run (EVAL_REPEATS cleared) collects.
+# Cases collected by the gate's nested run, which clears EVAL_REPEATS.
 CASE_COUNT = len(EXEC_CASES) + len(TAUGHT_CASES)
 _REPEATS = range(1, REPEATS + 1)
 
@@ -53,11 +46,7 @@ def _tool_names(events: list[TurnEvent]) -> list[str]:
 
 
 def _failed_exec(events: list[TurnEvent]) -> int:
-    """Exec results that read as a failure.
-
-    Best effort: the result summary is capped, so a failure whose marker falls
-    past the cap goes uncounted.
-    """
+    """Exec results that read as a failure, best effort since summaries are capped."""
     return sum(
         1
         for data in events_named(events, "tool-result")

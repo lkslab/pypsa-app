@@ -1,15 +1,9 @@
 """Cases for the exec composition evals: data, truths and the grader.
 
-Each case asks for one number, bus or path set that `statistics`,
-`query_network` or `list_workflow_configs` would answer, so the eval can
-withhold those tools and check the model composes the pandas/SQL equivalent
-through `run_python`. Pure data and helpers: no fixtures, so the default suite
-(`tests/test_eval_exec_cases.py`) runs every `reference_script` against its
-`truth` without a model.
-
-There is no name-clash case: `ac_dc_meshed` names its loads after its buses,
-but pypsa renames those on import ("London" -> "London-Load"), so the record
-carries no clash.
+Each case asks for one number, bus or path set that a typed read would
+answer, so the eval can withhold the tool and check the model composes the
+equivalent in `run_python`. No fixtures, so the default suite runs every
+`reference_script` against its `truth` without a model.
 """
 
 import re
@@ -32,7 +26,7 @@ _PATHS_SUFFIX = " Finish with one line `ANSWER: <value>` (paths comma-separated)
 
 Truth = float | str | frozenset[str]
 
-# (relative path, content) of the config tree and its distractors.
+# Config tree plus distractors, as relative path to content.
 _CONFIG_FILES = {
     "config/config.default.yaml": "run: {name: default}\n",
     "config/test/config.validator.yaml": "run: {name: validator}\n",
@@ -55,11 +49,7 @@ class ExecCase:
 
 @cache
 def exec_network() -> pypsa.Network:
-    """The solved `ac_dc_meshed` the cases' truths are computed from.
-
-    Snapshot weightings are scaled after the solve so an unweighted energy sum
-    differs from the weighted one; truth and the model read the same record.
-    """
+    """The solved `ac_dc_meshed`, weightings scaled so sums differ."""
     n = solved(example_network("ac_dc_meshed"))
     n.snapshot_weightings = n.snapshot_weightings * WEIGHTING
     return n
@@ -179,11 +169,7 @@ def _last_answer(text: str) -> str | None:
 
 
 def grade(case: ExecCase, answer_text: str, truth: Truth) -> bool:
-    """Whether the last `ANSWER:` line matches `truth`.
-
-    A number passes within 1% relative, a string matches case-insensitively, a
-    set of paths must match exactly.
-    """
+    """Whether the last `ANSWER:` line matches `truth`, numbers within 1%."""
     answer = _last_answer(answer_text)
     if answer is None:
         return False

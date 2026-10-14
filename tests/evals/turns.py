@@ -24,11 +24,7 @@ async def create_session(http: httpx.AsyncClient, project_id: str) -> str:
 async def post_turn(
     http: httpx.AsyncClient, session_id: str, prompt: str
 ) -> list[TurnEvent]:
-    """Post one prompt and collect every SSE event of the turn, in order.
-
-    Parses this app's own `/events` route: a real streaming GET against the
-    live server (see `conftest.py::live_base_url`), not a buffered one.
-    """
+    """Post one prompt and collect the turn's SSE events in order."""
     started = await http.post(
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": prompt}
     )

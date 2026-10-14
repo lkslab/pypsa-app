@@ -177,12 +177,7 @@ async def http(live_base_url: str) -> AsyncIterator[httpx.AsyncClient]:
 
 
 def withhold_tools(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
-    """Hide core tools from the model by swapping their `prepare` for one
-    returning None, in this process only.
-
-    An unknown name raises `KeyError`, so a rename fails loudly instead of
-    leaving the tool visible and the eval measuring nothing.
-    """
+    """Hide core tools from the model here, raising `KeyError` on an unknown name."""
 
     async def hidden(ctx: object, tool_def: object) -> None:
         return None
@@ -251,10 +246,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         item.add_marker(pytest.mark.eval)
         if missing:
             item.add_marker(pytest.mark.skip(reason=reason))
-    # A rename of the gate test would silently fold it into the `eval` mark
-    # and drop it from the default suite -- the one test whose entire job is
-    # proving the other cases stay out. Fail collection loudly instead of
-    # losing that guarantee quietly.
+    # A renamed gate test would fold into the `eval` mark and leave the default suite.
     if saw_any and saw_unmarked != _UNMARKED_TESTS:
         msg = (
             f"{sorted(_UNMARKED_TESTS - saw_unmarked)} not collected under {here}; "
