@@ -56,6 +56,8 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
 FRAGMENTS: dict[str, frozenset[str]] = {
     "exec-disabled": frozenset(),
     "exec-workflow": frozenset(),
+    "analysis-exec": frozenset(),
+    "analysis-typed": frozenset(),
     "chart-guide": frozenset(),
     "project": frozenset({"root", "checkout"}),
     "checkout": frozenset({"workflow", "model"}),

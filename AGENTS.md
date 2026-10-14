@@ -61,6 +61,8 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
   enforces it.
 - `backend/kernel/record.py` is the only module that imports datarecord.
 - `backend/kernel/workdir.py` is the only module that touches workdir paths.
+- A new model-facing tool must meet the typed-tool criterion in docs/agent.md; otherwise it is skill
+  text plus exec.
 - Agent tools write project paths through the executor seam (`Executor.write_text`, or `stage` for
   a command's inputs), never with host Python, so under `microvm` the VM mount table stays the one
   write policy.

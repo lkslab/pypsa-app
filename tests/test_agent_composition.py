@@ -341,6 +341,9 @@ async def test_study_golden_exec_chart_join_has_one_blank_line(
     boundary = f"{exec_workflow_last_line}\n\n{chart_guide_first_line}"
     assert boundary in instructions
     assert f"{exec_workflow_last_line}\n\n\n" not in instructions
+    analysis_last_line = TREE.render("analysis-exec").splitlines()[-1]
+    exec_workflow_first_line = TREE.render("exec-workflow").splitlines()[0]
+    assert f"{analysis_last_line}\n\n{exec_workflow_first_line}" in instructions
 
 
 # --- tool visibility ----------------------------------------------------------
@@ -463,6 +466,86 @@ def test_exec_on_appends_the_workflow_guidance_and_chart_guide(
     assert "cancel_run" in text
     assert "run_in_progress" in text
     assert "a second read" in TREE.system
+
+
+def test_exec_on_project_turn_teaches_exec_analysis_not_typed(
+    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project,
+        exec_config=exec_config,
+    )
+
+    text = project_instructions(run_context(deps))
+
+    assert TREE.render("analysis-exec") in text
+    assert TREE.render("analysis-typed") not in text
+    assert 'pypsa.Network("' in text
+
+
+def test_exec_off_project_turn_teaches_typed_analysis_not_exec(
+    project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
+    )
+
+    text = project_instructions(run_context(deps))
+
+    assert TREE.render("analysis-typed") in text
+    assert TREE.render("analysis-exec") not in text
+
+
+@pytest.mark.parametrize("with_exec", [False, True])
+def test_no_project_turn_carries_neither_analysis_fragment(
+    exec_config: ExecConfig, http: httpx.AsyncClient, *, with_exec: bool
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        exec_config=exec_config if with_exec else None,
+    )
+
+    assert project_instructions(run_context(deps)) == ""
+
+
+def test_system_no_longer_steers_analysis_tools() -> None:
+    assert "call `statistics`" not in TREE.system
+    assert "network_metadata" not in TREE.system
+    assert "run_python" not in TREE.system
+
+
+@pytest.mark.parametrize("with_exec", [False, True])
+def test_analysis_notice_joins_the_workflow_notice_with_one_blank_line(
+    project: ProjectDirInfo,
+    exec_config: ExecConfig,
+    http: httpx.AsyncClient,
+    *,
+    with_exec: bool,
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project,
+        exec_config=exec_config if with_exec else None,
+    )
+
+    text = project_instructions(run_context(deps))
+
+    analysis, workflow = (
+        ("analysis-exec", "exec-workflow")
+        if with_exec
+        else ("analysis-typed", "exec-disabled")
+    )
+    last_line = TREE.render(analysis).splitlines()[-1]
+    first_line = TREE.render(workflow).splitlines()[0]
+    assert f"{last_line}\n\n{first_line}" in text
+    assert f"{last_line}\n\n\n" not in text
 
 
 _LOCAL = BackendInfo(name="local", type="local", default=True)

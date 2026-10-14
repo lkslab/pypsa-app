@@ -42,6 +42,27 @@ model-facing entry, with no wrapper tools.
 `query_policy`) as two model-facing tools, coverage checked before any table query, so a study's
 Policy Context section cites real targets and rules instead of the model's memory.
 
+## Tools
+
+A model-facing tool must cross the auth boundary (backchannel or scoped routes), emit a UI-rendered
+ref event, or be a reliability-critical structured op; anything else is skill instructions plus
+exec. Analysis is the exec path (`run_python` over the project's records); actions the app must own
+stay typed. Each current family stands on one leg:
+
+- Runs and workflow (`snakemake`, `run_config`, `cancel_run`, `clone_workflow`, `get_run_status`,
+  `delegate`): auth boundary and reliability, since dispatch goes through the back channel and never
+  a script.
+- Report (`read_report`, `edit_report`, `save_report`): reliability-critical structured ops, with an
+  `updated_at` token guarding concurrent edits, and a ref the UI renders.
+- Charts (`list_recipes`, `create_chart`) and `attach_figure`: UI-rendered ref events.
+- `list_networks`: auth boundary and ref event, since it returns the ref strings the UI renders.
+- Knowledge (`list_topics`, `get_topic_card`, `get_data_quality`, ...) and policy
+  (`get_policy_coverage`, `query_policy`): auth boundary, since the model reads curated content
+  only through scoped routes.
+- Artifact, bundle and check tools: reliability-critical structured ops over `.pypsa-app/` state.
+- `statistics`, `query_network`, `list_workflow_configs`: reads that exec can also do. They are under
+  review for phase 5, on the evidence of the exec evals.
+
 ## Knowledge base
 
 The knowledge base is the `src/pypsa_app/knowledge` submodule (private `lkslab/zygon-knowledge`),
