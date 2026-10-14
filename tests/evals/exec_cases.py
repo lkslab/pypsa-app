@@ -26,6 +26,7 @@ from pypsa_app.backend.services.agent.workflow_configs import list_workflow_conf
 from tests.helpers.networks import example_network, solved
 
 RECORD_PATH = "networks/ac_dc_meshed.record"
+WEIGHTING = 2.0
 ANSWER_SUFFIX = " Finish with one line `ANSWER: <value>`."
 _PATHS_SUFFIX = " Finish with one line `ANSWER: <value>` (paths comma-separated)."
 
@@ -54,8 +55,14 @@ class ExecCase:
 
 @cache
 def exec_network() -> pypsa.Network:
-    """The solved `ac_dc_meshed` the cases' truths are computed from."""
-    return solved(example_network("ac_dc_meshed"))
+    """The solved `ac_dc_meshed` the cases' truths are computed from.
+
+    Snapshot weightings are scaled after the solve so an unweighted energy sum
+    differs from the weighted one; truth and the model read the same record.
+    """
+    n = solved(example_network("ac_dc_meshed"))
+    n.snapshot_weightings = n.snapshot_weightings * WEIGHTING
+    return n
 
 
 def seed_exec_project(workdir: Path) -> None:
@@ -69,12 +76,6 @@ def seed_exec_project(workdir: Path) -> None:
         path.write_text(content)
 
 
-def _gas_supply(n: pypsa.Network) -> float:
-    gas = n.generators.index[n.generators.carrier == "gas"]
-    weights = n.snapshot_weightings.generators
-    return float(n.generators_t.p[gas].mul(weights, axis=0).sum().sum())
-
-
 _OPEN = f'import pypsa\nn = pypsa.Network("{RECORD_PATH}")\n'
 
 EXEC_CASES: tuple[ExecCase, ...] = (
@@ -86,7 +87,9 @@ EXEC_CASES: tuple[ExecCase, ...] = (
             f"ac_dc_meshed network?{ANSWER_SUFFIX}"
         ),
         truth=lambda n, _w: float(
-            n.generators.loc[n.generators.carrier == "wind", "p_nom_opt"].sum()
+            n.statistics.optimal_capacity(
+                components="Generator", groupby="carrier"
+            ).loc["wind"]
         ),
         reference_script=_OPEN
         + "g = n.generators\n"
@@ -100,7 +103,9 @@ EXEC_CASES: tuple[ExecCase, ...] = (
             "horizon of the ac_dc_meshed network, snapshot weightings applied?"
             f"{ANSWER_SUFFIX}"
         ),
-        truth=lambda n, _w: _gas_supply(n),
+        truth=lambda n, _w: float(
+            n.statistics.supply(components="Generator", groupby="carrier").loc["gas"]
+        ),
         reference_script=_OPEN
         + "gas = n.generators.index[n.generators.carrier == 'gas']\n"
         + "w = n.snapshot_weightings.generators\n"
@@ -114,7 +119,8 @@ EXEC_CASES: tuple[ExecCase, ...] = (
             f"of the solved ac_dc_meshed network?{ANSWER_SUFFIX}"
         ),
         truth=lambda n, _w: float(n.statistics.system_cost().sum()),
-        reference_script=_OPEN + 'print("ANSWER:", n.statistics.system_cost().sum())\n',
+        reference_script=_OPEN
+        + 'print("ANSWER:", n.statistics.capex().sum() + n.statistics.opex().sum())\n',
     ),
     ExecCase(
         id="generator-bus",

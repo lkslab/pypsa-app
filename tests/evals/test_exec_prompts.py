@@ -24,9 +24,17 @@ import pytest
 from pypsa_app.backend.models import Project
 from tests.evals.conftest import withhold_tools
 from tests.evals.exec_cases import EXEC_CASES, ExecCase, exec_network, grade
-from tests.evals.turns import TurnEvent, create_session, events_named, post_turn
+from tests.evals.turns import (
+    TurnEvent,
+    answer_text,
+    create_session,
+    events_named,
+    post_turn,
+)
 
 REPEATS = int(os.environ.get("EVAL_REPEATS", "1"))
+if REPEATS < 1:
+    raise ValueError(f"EVAL_REPEATS must be at least 1, got {REPEATS}")
 MAX_EXEC_ATTEMPTS = 3
 EXEC_TOOLS = frozenset({"run_python", "run_shell"})
 WITHHELD = ("statistics", "query_network", "list_workflow_configs")
@@ -57,10 +65,6 @@ def _failed_exec(events: list[TurnEvent]) -> int:
     )
 
 
-def _answer_text(events: list[TurnEvent]) -> str:
-    return "".join(data["delta"] for data in events_named(events, "text-delta"))
-
-
 async def _drive(
     http: httpx.AsyncClient,
     project: Project,
@@ -69,14 +73,15 @@ async def _drive(
     repeat: int,
 ) -> tuple[list[TurnEvent], list[str], bool]:
     """One turn: its events, tool names in call order, and whether it graded right."""
+    # Before the turn, so a stray file the model writes cannot move the truth.
+    truth = case.truth(exec_network(), Path(project.path))
     session_id = await create_session(http, str(project.id))
     events = await post_turn(http, session_id, case.prompt)
     errors = events_named(events, "error")
     assert not errors, f"turn errored: {errors}"
 
     tools = _tool_names(events)
-    truth = case.truth(exec_network(), Path(project.path))
-    passed = grade(case, _answer_text(events), truth)
+    passed = grade(case, answer_text(events), truth)
     exec_calls = sum(1 for name in tools if name in EXEC_TOOLS)
     print(
         f"[eval] exec {mode} {case.id} r{repeat}: pass={passed} "

@@ -53,3 +53,18 @@ async def post_turn(
 
 def events_named(events: list[TurnEvent], name: str) -> list[dict[str, Any]]:
     return [data for event_name, data in events if event_name == name]
+
+
+def answer_text(events: list[TurnEvent]) -> str:
+    """The turn's text, with a newline wherever a tool call split two steps."""
+    parts: list[str] = []
+    split = False
+    for name, data in events:
+        if name == "text-delta":
+            if split and parts:
+                parts.append("\n")
+            split = False
+            parts.append(data["delta"])
+        elif name in ("tool-call", "tool-result"):
+            split = True
+    return "".join(parts)

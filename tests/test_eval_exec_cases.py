@@ -20,6 +20,7 @@ from tests.evals.exec_cases import (
     grade,
     seed_exec_project,
 )
+from tests.evals.turns import answer_text
 
 
 def test_case_ids_are_unique() -> None:
@@ -50,3 +51,19 @@ def test_grade_rejects_a_wrong_answer() -> None:
     assert not grade(case, "ANSWER: 1", 1000.0)
     assert grade(case, "noise\nANSWER: 1,005 MW", 1000.0)
     assert not grade(case, "no answer line", 1000.0)
+
+
+def test_answer_text_separates_steps_split_by_a_tool_call() -> None:
+    case = EXEC_CASES[0]
+    events = [
+        ("text-delta", {"delta": "Let me load "}),
+        ("text-delta", {"delta": "the network."}),
+        ("tool-call", {"name": "run_python"}),
+        ("tool-result", {"name": "run_python", "summary": "ok"}),
+        ("text-delta", {"delta": "ANSWER: 7292.13"}),
+    ]
+
+    text = answer_text(events)
+
+    assert text.startswith("Let me load the network.")
+    assert grade(case, text, 7292.13)
