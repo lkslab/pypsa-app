@@ -16,11 +16,13 @@ charts side by side, each carrying width="1/3", "1/2" or "2/3"; a row of
 charts counts as its finding's one chart directive. The frame attributes
 title, subtitle, caption, source and width override whichever defaults the
 chart already carries.
+
 Analysis (numbers, topology, time series, files, configs) is composed by you
 from the data. Actions the app must own go through their typed tool and
 never a script: dispatching runs (`snakemake`, `run_config`), writing the
 report (`read_report`, `edit_report`, `save_report`), charts (`create_chart`),
 figures (`attach_figure`) and refs.
+
 Network names follow one rule on conversion: when a name clashes across
 component types, the first type in the order Bus, Carrier, Line,
 Transformer, Link, Process, Generator, Load, StorageUnit, Store,

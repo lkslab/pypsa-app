@@ -61,6 +61,7 @@ _REQUIRED_ENV = (ENV_URL, ENV_KEY, ENV_MODEL)
 
 # The tests kept out of the auto-mark below, see the module docstring.
 _UNMARKED_TESTS = frozenset({"test_eval_suite_is_skipped_without_credentials"})
+_GATE_MODULE = "test_figure_prompts.py"
 
 
 def missing_env_vars() -> list[str]:
@@ -233,13 +234,13 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         "needs EVAL_MODEL_URL, EVAL_MODEL_KEY and EVAL_MODEL; missing: "
         + ", ".join(missing)
     )
-    saw_any = False
+    saw_gate_module = False
     saw_unmarked: set[str] = set()
     for item in items:
         path = getattr(item, "path", None)
         if path is None or not Path(path).is_relative_to(here):
             continue
-        saw_any = True
+        saw_gate_module |= Path(path).name == _GATE_MODULE
         if item.name in _UNMARKED_TESTS:
             saw_unmarked.add(item.name)
             continue
@@ -247,7 +248,8 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         if missing:
             item.add_marker(pytest.mark.skip(reason=reason))
     # A renamed gate test would fold into the `eval` mark and leave the default suite.
-    if saw_any and saw_unmarked != _UNMARKED_TESTS:
+    # Only checked when its module is collected, so one prompt module can run alone.
+    if saw_gate_module and saw_unmarked != _UNMARKED_TESTS:
         msg = (
             f"{sorted(_UNMARKED_TESTS - saw_unmarked)} not collected under {here}; "
             "update _UNMARKED_TESTS here if the gate test was renamed"
