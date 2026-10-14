@@ -20,15 +20,18 @@ proof that the other cases stay out.
 
 import asyncio
 import os
+import sys
 import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 import uvicorn
 from sqlalchemy import select
 
+from agent.tools import core_toolset
 from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.charts import router as charts_router
@@ -42,7 +45,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.networks import add_record_network, example_network, solved
+from tests.evals.exec_cases import seed_exec_project
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -56,8 +59,8 @@ ENV_KEY = "EVAL_MODEL_KEY"
 ENV_MODEL = "EVAL_MODEL"
 _REQUIRED_ENV = (ENV_URL, ENV_KEY, ENV_MODEL)
 
-# The one test kept out of the auto-mark below, see the module docstring.
-_GATE_TEST_NAME = "test_eval_suite_is_skipped_without_credentials"
+# The tests kept out of the auto-mark below, see the module docstring.
+_UNMARKED_TESTS = frozenset({"test_eval_suite_is_skipped_without_credentials"})
 
 
 def missing_env_vars() -> list[str]:
@@ -87,7 +90,8 @@ def app(app_factory) -> "FastAPI":
     token signing key is unconditional, the same as every other in-process
     agent test that actually runs a turn. The projects router is mounted
     too, with the charts router, so a case can fetch a created chart back to
-    check what it rendered.
+    check what it rendered. `agent_exec_python` is this interpreter so exec
+    (`run_python`) has pypsa.
     """
     return app_factory(
         (agent_router, AGENT_PREFIX),
@@ -95,6 +99,7 @@ def app(app_factory) -> "FastAPI":
         (charts_router, API_V1_PREFIX),
         knowledge_root=KNOWLEDGE_ROOT,
         agent_service_secret="eval-turn-secret",
+        agent_exec_python=sys.executable,
     )
 
 
@@ -165,11 +170,33 @@ async def live_base_url(
 
 
 @pytest.fixture
+async def http(live_base_url: str) -> AsyncIterator[httpx.AsyncClient]:
+    """A real network client against the live server, see `live_base_url`."""
+    async with httpx.AsyncClient(base_url=live_base_url, timeout=60.0) as client:
+        yield client
+
+
+def withhold_tools(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+    """Hide core tools from the model by swapping their `prepare` for one
+    returning None, in this process only.
+
+    An unknown name raises `KeyError`, so a rename fails loudly instead of
+    leaving the tool visible and the eval measuring nothing.
+    """
+
+    async def hidden(ctx: object, tool_def: object) -> None:
+        return None
+
+    for name in names:
+        monkeypatch.setattr(core_toolset.tools[name], "prepare", hidden)
+
+
+@pytest.fixture
 def project(
     db: "Session", tmp_path: Path, eval_model_env: tuple[str, str, str]
 ) -> Project:
-    """A registered temp project with one solved network, its owner's assistant
-    wired to the eval model.
+    """A registered temp project with one solved network and a workflow config
+    tree, its owner's assistant wired to the eval model.
 
     Registered (``path`` set) rather than provisioned, so no workflow clone is
     needed before the agent's file tools can read and write in it.
@@ -189,11 +216,7 @@ def project(
     db.add(project_row)
     db.commit()
     db.refresh(project_row)
-    add_record_network(
-        project_row,
-        "networks/ac_dc_meshed.record",
-        solved(example_network("ac_dc_meshed")),
-    )
+    seed_exec_project(workdir)
     return project_row
 
 
@@ -216,25 +239,25 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         + ", ".join(missing)
     )
     saw_any = False
-    saw_gate_test = False
+    saw_unmarked: set[str] = set()
     for item in items:
         path = getattr(item, "path", None)
         if path is None or not Path(path).is_relative_to(here):
             continue
         saw_any = True
-        if item.name == _GATE_TEST_NAME:
-            saw_gate_test = True
+        if item.name in _UNMARKED_TESTS:
+            saw_unmarked.add(item.name)
             continue
         item.add_marker(pytest.mark.eval)
         if missing:
             item.add_marker(pytest.mark.skip(reason=reason))
     # A rename of the gate test would silently fold it into the `eval` mark
-    # below and drop it from the default suite -- the one test whose entire
-    # job is proving the other nine stay out. Fail collection loudly instead
-    # of losing that guarantee quietly.
-    if saw_any and not saw_gate_test:
+    # and drop it from the default suite -- the one test whose entire job is
+    # proving the other cases stay out. Fail collection loudly instead of
+    # losing that guarantee quietly.
+    if saw_any and saw_unmarked != _UNMARKED_TESTS:
         msg = (
-            f"{_GATE_TEST_NAME!r} was not collected under {here}; "
-            "update _GATE_TEST_NAME here if the gate test was renamed"
+            f"{sorted(_UNMARKED_TESTS - saw_unmarked)} not collected under {here}; "
+            "update _UNMARKED_TESTS here if the gate test was renamed"
         )
         raise RuntimeError(msg)
