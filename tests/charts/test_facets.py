@@ -219,6 +219,27 @@ def test_panel_category_labels_fit_the_panel() -> None:
             }
 
 
+def test_horizontal_panel_labels_are_capped() -> None:
+    rows = [
+        {"panel": p, "carrier": f"a-long-carrier-name-{i}", "value": float(i + 1)}
+        for p in ("a", "b", "c")
+        for i in range(8)
+    ]
+    out = facet_panels(pd.DataFrame(rows), _enc(x="carrier"), "MW", "bar")
+    for axis in out.option["yAxis"]:
+        assert axis["axisLabel"]["width"] == 50
+        assert axis["axisLabel"]["overflow"] == "truncate"
+
+
+def test_a_constant_value_keeps_a_span_on_the_shared_axis() -> None:
+    frame = pd.DataFrame(
+        [{"panel": p, "carrier": "x", "value": 5.0} for p in ("a", "b")]
+    )
+    out = facet_panels(frame, _enc(x="carrier"), None, "line")
+    for axis in out.option["yAxis"]:
+        assert axis["min"] < axis["max"]
+
+
 def test_time_axes_keep_their_labels_in_panels() -> None:
     frame = pd.DataFrame(
         {

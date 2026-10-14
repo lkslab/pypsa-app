@@ -212,7 +212,10 @@ def _check_facet(source: Source, form: str, facet: str) -> None:
             f"facets work on {source}'s forms {faceting}"
         )
         raise ChartRenderError(msg)
-    if facet in (*TIME_COLUMNS, VALUE):
+    if facet == VALUE:
+        msg = f"facet {facet!r} is the measured number, not a dimension to split by"
+        raise ChartRenderError(msg)
+    if facet in TIME_COLUMNS:
         msg = f"facet {facet!r} is a time column; chart time on x instead"
         raise ChartRenderError(msg)
 

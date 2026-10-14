@@ -125,6 +125,12 @@ def facet_panels(
             axis["gridIndex"] = i
         if cols > 1 and not horizontal and option["xAxis"]["type"] == "category":
             option["xAxis"]["axisLabel"] = _panel_label(cols)
+        if cols > 1 and horizontal and option["yAxis"]["type"] == "category":
+            option["yAxis"]["axisLabel"] = {
+                "interval": 0,
+                "width": _LABEL_PX // cols,
+                "overflow": "truncate",
+            }
         for item in option["series"]:
             item["xAxisIndex"] = item["yAxisIndex"] = i
             if "stack" in item:
@@ -240,10 +246,9 @@ def _nice_bounds(low: float, high: float) -> tuple[float, float]:
     raw = span / _TARGET_INTERVALS
     magnitude = 10.0 ** math.floor(math.log10(raw))
     step = next(s * magnitude for s in _STEPS if s * magnitude >= raw * (1 - 1e-9))
-    return (
-        round(math.floor(low / step + 1e-9) * step, 12),
-        round(math.ceil(high / step - 1e-9) * step, 12),
-    )
+    lo = round(math.floor(low / step + 1e-9) * step, 12)
+    hi = round(math.ceil(high / step - 1e-9) * step, 12)
+    return (lo, hi) if lo < hi else (lo, round(lo + step, 12))
 
 
 def _share_value_axes(options: list[dict[str, Any]], key: str, form: str) -> None:

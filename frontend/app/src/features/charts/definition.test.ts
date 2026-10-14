@@ -84,6 +84,12 @@ describe("Python parity", () => {
     const report = { source: "sankey", form: null, query: {}, networks: ["a"] }
     expect(definitionKey(chat)).toBe(definitionKey(report))
   })
+
+  it("keys a null facet like a missing one", () => {
+    const chat = { source: "statistics", form: "bar", query: {}, networks: ["a"], facet: null }
+    const report = { source: "statistics", form: "bar", query: {}, networks: ["a"] }
+    expect(definitionKey(chat)).toBe(definitionKey(report))
+  })
 })
 
 describe("parseChartDirective", () => {

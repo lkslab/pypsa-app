@@ -134,8 +134,16 @@ def test_a_facet_on_a_source_without_facets_is_refused() -> None:
     assert raised.value.detail == "source 'sankey' draws no facets"
 
 
-@pytest.mark.parametrize("column", ["snapshot", "step", "value"])
-def test_a_time_or_value_facet_is_refused(column: str) -> None:
+def test_a_value_facet_is_refused() -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        parse_definition("statistics", "bar", CAPACITY, ["a"], "value")
+    assert raised.value.detail == (
+        "facet 'value' is the measured number, not a dimension to split by"
+    )
+
+
+@pytest.mark.parametrize("column", ["snapshot", "step"])
+def test_a_time_facet_is_refused(column: str) -> None:
     with pytest.raises(ChartRenderError) as raised:
         parse_definition("statistics", "bar", CAPACITY, ["a"], column)
     assert raised.value.detail == (

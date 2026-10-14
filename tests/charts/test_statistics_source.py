@@ -540,6 +540,16 @@ def test_a_facet_outside_the_groupby_is_refused_naming_the_dimensions(
     assert detail.endswith("add bus_carrier to groupby to facet by it")
 
 
+def test_a_structural_facet_advises_more_networks(
+    stats_fixtures: FixtureStore,
+) -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        render_facet(stats_fixtures, "storage_hvdc", "bar", FACET_CAPACITY, "network")
+    detail = raised.value.detail
+    assert "groupby" not in detail
+    assert detail.endswith("select more networks to facet by it")
+
+
 def test_a_third_dimension_without_a_facet_suggests_one() -> None:
     frame = pd.DataFrame(
         {

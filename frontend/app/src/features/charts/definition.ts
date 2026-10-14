@@ -45,7 +45,7 @@ export function canonicalJSON(value: unknown): string {
 export function definitionKey(definition: ChartDefinition): string {
   const special = SPECIAL_SOURCES.includes(definition.source)
   const form = special ? definition.source : definition.form
-  return canonicalJSON({ ...definition, form: form ?? undefined })
+  return canonicalJSON({ ...definition, form: form ?? undefined, facet: definition.facet ?? undefined })
 }
 
 /** The canonical directive line that draws `definition` in a report. */

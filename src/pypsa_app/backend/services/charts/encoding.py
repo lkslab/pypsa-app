@@ -43,9 +43,14 @@ def assign_encoding(
 
     columns = [c for c in data.columns if c != VALUE]
     if facet is not None and facet not in columns:
+        hint = (
+            f"select more {facet}s to facet by it"
+            if facet in _STRUCTURAL
+            else f"add {facet} to groupby to facet by it"
+        )
         msg = (
             f"facet {facet!r} is not a dimension of this statistic, its "
-            f"dimensions: {', '.join(columns)}; add {facet} to groupby to facet by it"
+            f"dimensions: {', '.join(columns)}; {hint}"
         )
         raise ChartRenderError(msg)
     columns = [c for c in columns if c != facet]
