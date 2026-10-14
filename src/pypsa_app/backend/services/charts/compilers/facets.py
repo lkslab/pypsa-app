@@ -127,7 +127,7 @@ def facet_panels(
             option["xAxis"]["axisLabel"] = _panel_label(cols)
         if cols > 1 and horizontal and option["yAxis"]["type"] == "category":
             option["yAxis"]["axisLabel"] = {
-                "interval": 0,
+                **option["yAxis"].get("axisLabel", {}),
                 "width": _LABEL_PX // cols,
                 "overflow": "truncate",
             }
@@ -240,25 +240,30 @@ def _extent(options: list[dict[str, Any]], form: str) -> tuple[float, float] | N
     return low, high
 
 
-def _nice_bounds(low: float, high: float) -> tuple[float, float]:
-    """`low` and `high` rounded outward to a multiple of a 1/2/5 x 10^k step."""
+def _nice_bounds(low: float, high: float) -> tuple[float, float, float]:
+    """`low`, `high` rounded outward to a 1/2/5 x 10^k step, and that step."""
     span = high - low or abs(high) or 1.0
     raw = span / _TARGET_INTERVALS
     magnitude = 10.0 ** math.floor(math.log10(raw))
     step = next(s * magnitude for s in _STEPS if s * magnitude >= raw * (1 - 1e-9))
     lo = round(math.floor(low / step + 1e-9) * step, 12)
     hi = round(math.ceil(high / step - 1e-9) * step, 12)
-    return (lo, hi) if lo < hi else (lo, round(lo + step, 12))
+    return (lo, hi, step) if lo < hi else (lo, round(lo + step, 12), step)
 
 
 def _share_value_axes(options: list[dict[str, Any]], key: str, form: str) -> None:
+    for option in options:
+        for axis in (option["xAxis"], option["yAxis"]):
+            if axis["type"] == "value":
+                axis["axisLabel"] = {**axis.get("axisLabel", {}), "hideOverlap": True}
     extent = _extent(options, form)
     if extent is None:
         return
-    low, high = _nice_bounds(*extent)
+    low, high, step = _nice_bounds(*extent)
     for option in options:
         option[key]["min"] = low
         option[key]["max"] = high
+        option[key]["interval"] = step
 
 
 def _share_time_axes(options: list[dict[str, Any]]) -> None:

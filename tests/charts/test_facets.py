@@ -229,6 +229,29 @@ def test_horizontal_panel_labels_are_capped() -> None:
     for axis in out.option["yAxis"]:
         assert axis["axisLabel"]["width"] == 50
         assert axis["axisLabel"]["overflow"] == "truncate"
+        assert axis["axisLabel"]["hideOverlap"] is True
+        assert "interval" not in axis["axisLabel"]
+
+
+def test_shared_value_axes_tick_on_the_nice_step() -> None:
+    frame = pd.DataFrame(
+        [
+            {"panel": p, "carrier": c, "value": v}
+            for p, c, v in (("a", "x", -5.0), ("b", "x", 10.0))
+        ]
+    )
+    out = facet_panels(frame, _enc(x="carrier"), "MW", "line")
+    for axis in out.option["yAxis"]:
+        assert (axis["min"], axis["max"], axis["interval"]) == (-5.0, 10.0, 5.0)
+
+
+def test_value_axis_labels_hide_overlap() -> None:
+    for form in ("bar", "line", "duration_curve"):
+        out = facet_panels(_bar_frame(), _enc(x="carrier"), "MW", form)
+        for key in ("xAxis", "yAxis"):
+            for axis in out.option[key]:
+                if axis["type"] == "value":
+                    assert axis["axisLabel"]["hideOverlap"] is True
 
 
 def test_a_constant_value_keeps_a_span_on_the_shared_axis() -> None:
