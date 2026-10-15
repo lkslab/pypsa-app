@@ -59,10 +59,17 @@ def agent_text() -> str:
     return TREE.prompt(TREE.default)
 
 
-def skill_catalog_text() -> str:
-    """Every skill the model may load, listed on every request, loaded or not."""
+def skill_catalog_text(invoked: frozenset[str] = frozenset()) -> str:
+    """Every skill the model may load, listed on every request, loaded or not.
+
+    `invoked` marks the skills the user invoked themselves.
+    """
     lines = [TREE.render("skill-catalog")]
-    lines += [f"- {skill.name}: {skill.description}" for skill in TREE.skills]
+    lines += [
+        f"- {skill.name}{' [invoked by the user]' if skill.name in invoked else ''}: "
+        f"{skill.description}"
+        for skill in TREE.skills
+    ]
     return "\n".join(lines)
 
 
@@ -218,7 +225,7 @@ def instruction_blocks(deps: TurnDeps) -> list[str]:
     dropped. See the module docstring for which block shows when."""
     skills = deps.skills
     project = deps.project
-    blocks = [agent_text(), skill_catalog_text()]
+    blocks = [agent_text(), skill_catalog_text(deps.invoked_skills)]
     if project is not None:
         blocks.append(
             project_instructions_text(

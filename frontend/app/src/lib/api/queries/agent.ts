@@ -10,6 +10,7 @@ import {
   unwrapVoid,
   type AgentSessionCreate,
   type AgentSessionResponse,
+  type SkillName,
   type ProjectListResponse,
   type ProjectResponse,
 } from "../client"
@@ -274,14 +275,20 @@ export function useDeleteAgentSession() {
   })
 }
 
+/** One user message, with the skill invoked alongside it, or null. */
+export interface OutgoingMessage {
+  content: string
+  skill: SkillName | null
+}
+
 export function useSendAgentMessage(sessionId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (content: string) =>
+    mutationFn: async ({ content, skill }: OutgoingMessage) =>
       unwrap(
         await api.POST("/api/v1/agent/sessions/{session_id}/messages", {
           params: { path: { session_id: sessionId } },
-          body: { content },
+          body: { content, skill },
         }),
       ),
     onSuccess: (result) => {
@@ -295,6 +302,7 @@ export function useSendAgentMessage(sessionId: string) {
       qc.setQueryData<AgentSessionResponse>(keys.agentSession(sessionId), (cur) =>
         cur ? { ...cur, live_message_id: result.message_id } : cur,
       )
+      // The detail refetch also picks up a skill the send may have loaded.
       qc.invalidateQueries({ queryKey: keys.agentSession(sessionId) })
       qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
     },

@@ -61,6 +61,16 @@ def backticked_tool_mentions(text: str) -> set[str]:
     return set(_TOOL_MENTION_RE.findall(text)) - TREE.skill_names
 
 
+async def tool_description(deps: TurnDeps, name: str) -> str:
+    """The description the model saw for tool `name` on this turn."""
+    model = TestModel(call_tools=[], custom_output_text="ok")
+    await tools.agent.run("hi", deps=deps, model=model)
+    (tool,) = [
+        t for t in model.last_model_request_parameters.function_tools if t.name == name
+    ]
+    return tool.description or ""
+
+
 def run_context(deps: TurnDeps) -> RunContext[TurnDeps]:
     """A minimal RunContext for calling an `@agent.instructions` function directly."""
     return RunContext(deps=deps, model=TestModel(), usage=RunUsage())
@@ -99,6 +109,7 @@ def make_turn_spec(**overrides: Any) -> TurnSpec:
         "instructions": None,
         "skills": (),
         "study_type": None,
+        "invoked_skills": (),
         "monitors": {"armed": [], "notes": []},
     }
     defaults.update(overrides)

@@ -140,7 +140,7 @@ describe("NewChatComposer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, null, undefined))
-    expect(onStarted).toHaveBeenCalledWith("s9", "First question", PROJECT)
+    expect(onStarted).toHaveBeenCalledWith("s9", { content: "First question", skill: null }, PROJECT)
     expect(createProjectMutateAsync).not.toHaveBeenCalled()
   })
 
@@ -155,6 +155,17 @@ describe("NewChatComposer", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
     await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, "model-b", null, undefined))
+  })
+
+  it("hands an armed skill back with the first message, even with no text", async () => {
+    const onStarted = vi.fn()
+    renderComposer({ projectId: PROJECT, onStarted })
+    await userEvent.click(screen.getByRole("button", { name: "Study" }))
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() =>
+      expect(onStarted).toHaveBeenCalledWith("s9", { content: "", skill: "study" }, PROJECT),
+    )
   })
 
   it("keeps the text and skips onStarted when the create fails", async () => {
@@ -317,7 +328,7 @@ describe("NewChatComposer with no project yet", () => {
 
     await waitFor(() => expect(createProjectMutateAsync).toHaveBeenCalledWith({}))
     await waitFor(() => expect(created).toHaveBeenCalledWith(NEW_PROJECT, null, null, undefined))
-    expect(onStarted).toHaveBeenCalledWith("s9", "First question", NEW_PROJECT)
+    expect(onStarted).toHaveBeenCalledWith("s9", { content: "First question", skill: null }, NEW_PROJECT)
   })
 
   it("reports a failed project create without also trying to create a session", async () => {
@@ -365,7 +376,7 @@ describe("NewChatComposer with no project yet", () => {
     // The retry reuses the project the first attempt already made.
     await userEvent.click(screen.getByRole("button", { name: "Send" }))
 
-    await waitFor(() => expect(onStarted).toHaveBeenCalledWith("s9", "Kept text", NEW_PROJECT))
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith("s9", { content: "Kept text", skill: null }, NEW_PROJECT))
     expect(createProjectMutateAsync).toHaveBeenCalledTimes(1)
     expect(created).toHaveBeenNthCalledWith(2, NEW_PROJECT, null, null, undefined)
   })

@@ -1490,9 +1490,23 @@
     "properties": {
      "content": {
       "maxLength": 32000,
-      "minLength": 1,
       "title": "Content",
       "type": "string"
+     },
+     "skill": {
+      "anyOf": [
+       {
+        "enum": [
+         "study",
+         "playground"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Skill"
      }
     },
     "required": [
@@ -1526,6 +1540,7 @@
          "plot": "#/components/schemas/PlotPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
+         "skill": "#/components/schemas/SkillPart",
          "task-ref": "#/components/schemas/TaskRefPart",
          "text": "#/components/schemas/TextPart",
          "tool-call": "#/components/schemas/ToolCallPart"
@@ -1535,6 +1550,9 @@
        "oneOf": [
         {
          "$ref": "#/components/schemas/TextPart"
+        },
+        {
+         "$ref": "#/components/schemas/SkillPart"
         },
         {
          "$ref": "#/components/schemas/ToolCallPart"
@@ -3167,6 +3185,17 @@
       ],
       "title": "Instructions"
      },
+     "invoked_skills": {
+      "items": {
+       "enum": [
+        "study",
+        "playground"
+       ],
+       "type": "string"
+      },
+      "title": "Invoked Skills",
+      "type": "array"
+     },
      "live_message_id": {
       "anyOf": [
        {
@@ -3217,6 +3246,17 @@
        }
       ],
       "title": "Report Id"
+     },
+     "skills": {
+      "items": {
+       "enum": [
+        "study",
+        "playground"
+       ],
+       "type": "string"
+      },
+      "title": "Skills",
+      "type": "array"
      },
      "study_type": {
       "anyOf": [
@@ -9514,6 +9554,30 @@
      "member_lookup"
     ],
     "title": "SharingCapabilities",
+    "type": "object"
+   },
+   "SkillPart": {
+    "description": "A skill the user invoked directly, shown as a chip on their message.",
+    "properties": {
+     "name": {
+      "enum": [
+       "study",
+       "playground"
+      ],
+      "title": "Name",
+      "type": "string"
+     },
+     "type": {
+      "const": "skill",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "name"
+    ],
+    "title": "SkillPart",
     "type": "object"
    },
    "SnapshotWindow": {

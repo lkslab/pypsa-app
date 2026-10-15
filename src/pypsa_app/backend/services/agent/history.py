@@ -11,6 +11,7 @@ from pypsa_app.backend.models import AgentSession, MessageStatus
 from pypsa_app.backend.services.agent.versions import (
     PROMPT_ROLES,
     active_messages,
+    prompt_text,
     text_of,
 )
 
@@ -42,7 +43,7 @@ def build_history(session: AgentSession) -> list[dict[str, Any]]:
                 and next_message.model_messages is not None
             ):
                 continue
-            text = text_of(message)
+            text = prompt_text(message)
             if text:
                 history.append({"kind": "text", "role": "user", "content": text})
         elif message.role == "assistant":

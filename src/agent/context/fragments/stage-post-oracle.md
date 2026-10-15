@@ -11,7 +11,8 @@ same way.
 Dispatch `diagnose_run` with the run id. It reads the logs, inspects the
 checkout, validates the smallest config change a cited card supports by a
 dry run that writes nothing, and returns the cause, the fix and whether the
-dry run passed. A cause that names the frame itself (a cap no sink can
+dry run passed — or `outcome: not_diagnosable` for a run that has not
+finished or does not exist, which you relay plainly. A cause that names the frame itself (a cap no sink can
 meet) comes with no fix: put the choice to the user as a study decision,
 never as a repair. Present the cause and the fix in plain words and wait
 for the user's confirmation; then dispatch `compile_bundle` with purpose fix, the fix, the

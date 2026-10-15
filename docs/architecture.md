@@ -585,7 +585,6 @@ The wire contract shared by the backend and the agent service.
 
 - `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
-- `questions.py`: The question card the assistant posts into the chat, the one shape its tool arguments, the `question` turn event, the stored message part and the frontend type share.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `skills.py`: The skill names both sides agree on.
 - `statistics.py`: The statistics parameters the agent tool and chart recipes share.

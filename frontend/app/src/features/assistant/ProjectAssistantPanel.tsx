@@ -48,6 +48,7 @@ import {
   useAgentSessions,
   useProject,
   useUpdateAgentSession,
+  type OutgoingMessage,
 } from "@/lib/api/queries"
 import { modelsTarget } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
@@ -76,7 +77,7 @@ export default function ProjectAssistantPanel({
   // alone would fall back to the latest session. pendingMessage carries the first
   // message to the pane the created session mounts.
   const [startingNew, setStartingNew] = useState(false)
-  const [pendingMessage, setPendingMessage] = useState<string | null>(null)
+  const [pendingMessage, setPendingMessage] = useState<OutgoingMessage | null>(null)
   const [renaming, setRenaming] = useState(false)
   const { data: project } = useProject(projectId)
   // A viewer may read every session in the project but starts none of their own.

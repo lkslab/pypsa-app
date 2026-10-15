@@ -54,7 +54,6 @@ infra/
 
 # Agents
 .claude
-AGENTS.md
 .mcp.json
 
 # IDEs

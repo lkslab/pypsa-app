@@ -73,6 +73,39 @@ afterEach(() => {
 })
 
 describe("ChatMessage parts", () => {
+  it("renders a user row's skill part as a chip before its text", () => {
+    stubFetch()
+    renderTurn({
+      id: "u1",
+      sessionId: "s1",
+      role: "user",
+      status: "complete",
+      parts: [
+        { type: "skill", name: "study" },
+        { type: "text", text: "Model Germany" },
+      ],
+    })
+
+    const chip = screen.getByText("/study")
+    expect(chip).toHaveTextContent("Study")
+    expect(chip.compareDocumentPosition(screen.getByText("Model Germany"))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+
+  it("renders a skill-only user row as just the chip", () => {
+    stubFetch()
+    renderTurn({
+      id: "u2",
+      sessionId: "s1",
+      role: "user",
+      status: "complete",
+      parts: [{ type: "skill", name: "study" }],
+    })
+
+    expect(screen.getByText("/study")).toBeInTheDocument()
+  })
+
   it("renders nothing for an unknown part type", () => {
     stubFetch()
     renderTurn(assistantTurn([{ type: "mystery" } as unknown as MessagePart]))

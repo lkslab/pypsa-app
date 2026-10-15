@@ -21,7 +21,7 @@ from pypsa_app.backend.services.statistics.query import (
     StatisticsQuery,
     StatisticsQueryError,
 )
-from tests.helpers.scale_network import scale_record
+from tests.helpers.scale_network import scale_record_fixture
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,6 +45,11 @@ SCALE_BUDGET_SECONDS: dict[str, float] = {
 # metric's whole answer.
 REFUSED_AT_DEFAULTS = {"overnight_cost"}
 
+# Each metric is timed this many times and the fastest run is held to the
+# budget: a metric that regresses to pulling series into pandas is slow on every
+# repeat, a noisy shared runner usually only on some.
+REPEATS = 3
+
 CASES: list[tuple[str, dict[str, Any]]] = [
     *((metric, {}) for metric in sorted(METRICS)),
     ("energy_balance", {"filters": {"bus_carrier": "AC"}, "step": "M"}),
@@ -53,8 +58,7 @@ CASES: list[tuple[str, dict[str, Any]]] = [
 
 @pytest.fixture(scope="module")
 def record(request: pytest.FixtureRequest) -> Path:
-    cache = request.config.cache.mkdir("statistics-scale")
-    return scale_record(cache)
+    return scale_record_fixture(request)
 
 
 @pytest.mark.parametrize(
@@ -69,13 +73,18 @@ def test_metric_within_budget(
     record_property: pytest.RecordProperty,
 ) -> None:
     query = StatisticsQuery(metric=metric, networks=["scale"], **options)
-    started = time.perf_counter()
-    if metric in REFUSED_AT_DEFAULTS and not options:
-        with pytest.raises(StatisticsQueryError, match="cannot derive overnight_cost"):
+    timings = []
+    for _ in range(REPEATS):
+        started = time.perf_counter()
+        if metric in REFUSED_AT_DEFAULTS and not options:
+            with pytest.raises(
+                StatisticsQueryError, match="cannot derive overnight_cost"
+            ):
+                compute_statistics(query, [record])
+        else:
             compute_statistics(query, [record])
-    else:
-        compute_statistics(query, [record])
-    elapsed = time.perf_counter() - started
+        timings.append(time.perf_counter() - started)
+    elapsed = min(timings)
     record_property("seconds", round(elapsed, 2))
     budget = SCALE_BUDGET_SECONDS.get(metric, DEFAULT_BUDGET_SECONDS)
     assert elapsed < budget, f"{metric} took {elapsed:.1f}s, budget {budget:.0f}s"

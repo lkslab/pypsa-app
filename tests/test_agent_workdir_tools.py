@@ -1542,7 +1542,6 @@ async def test_run_shell_tripwire_allows(deps: TurnDeps, command: str) -> None:
 EXEC_TOOLS = {
     "read_file",
     "attach_figure",
-    "diagnose_run",
 }
 # The one that shows from the first scoping turn: the checkout must be
 # materialized and readable before anything else happens.

@@ -62,6 +62,12 @@ class RecordingExecutor:
         )
 
 
+def final_tool(info: AgentInfo, kind: str) -> str:
+    """The output tool for `kind`: a union output registers one tool per member."""
+    (name,) = [t.name for t in info.output_tools if t.name.endswith(kind)]
+    return name
+
+
 def seen_configfile(messages: list[ModelMessage]) -> str:
     """The `configfile` the child read from its get_run_status result."""
     for m in messages:
@@ -81,6 +87,7 @@ class Script:
 
 
 SCRIPT = Script()
+STATUS_ARGS = json.dumps({"run_id": RUN_ID})
 
 
 async def _model(
@@ -104,13 +111,16 @@ async def _model(
                 "plain_summary": "The diagnosis was cut short.",
             }
             yield {
-                0: DeltaToolCall(name="final_result", json_args=json.dumps(diagnosis))
+                0: DeltaToolCall(
+                    name=final_tool(info, "Diagnosis"),
+                    json_args=json.dumps(diagnosis),
+                )
             }
     elif "dry_run" in names:
         if SCRIPT.child == "loop":
-            yield {0: DeltaToolCall(name="get_run_status", json_args="{}")}
+            yield {0: DeltaToolCall(name="get_run_status", json_args=STATUS_ARGS)}
         elif returns == 0:
-            yield {0: DeltaToolCall(name="get_run_status", json_args="{}")}
+            yield {0: DeltaToolCall(name="get_run_status", json_args=STATUS_ARGS)}
         elif returns == 1:
             args = {
                 "configfile": seen_configfile(messages),
@@ -128,7 +138,10 @@ async def _model(
                 "plain_summary": "The solver ran out of time.",
             }
             yield {
-                0: DeltaToolCall(name="final_result", json_args=json.dumps(diagnosis))
+                0: DeltaToolCall(
+                    name=final_tool(info, "Diagnosis"),
+                    json_args=json.dumps(diagnosis),
+                )
             }
     elif returns == 0:
         yield {
@@ -324,6 +337,14 @@ async def test_diagnose_run_refuses_a_live_run_without_delegating(
     assert "still RUNNING" in result["summary"]
     assert not [n for n, _ in events if n == "delegation-end"]
     assert not executor.runs
+
+
+@respx.mock
+async def test_delegation_start_carries_the_brief(workdir: Path) -> None:
+    events = await _run(workdir, RecordingExecutor())
+
+    (start,) = [d for n, d in events if n == "delegation-start"]
+    assert start["input"] == {"brief": f"Diagnose run {RUN_ID}."}
 
 
 @pytest.mark.parametrize("skills", [(), ("study",)])

@@ -111,7 +111,7 @@ dev = [
     "coverage>=7.14.1,<8",
     "pre-commit>=4.6.0",
     "respx>=0.22,<0.24",
-    # Mechanical enforcement of the import-direction rules CLAUDE.md states in
+    # Mechanical enforcement of the import-direction rules AGENTS.md states in
     # prose, run as a pre-commit hook over [tool.importlinter] below.
     "import-linter>=2.3,<3",
     # runner's standalone logger plugin builds on this
@@ -194,12 +194,13 @@ markers = [
     "knowledge: reads the real zygon-knowledge submodule, needs it fetched",
     "slurm: needs the Slurm fixture container in the test stack",
     "scale: statistics over a full-year hourly record, run by the Statistics scale job",
+    "benchmark: timed read-path cases with budgets, run by the Statistics scale job",
 ]
 # tests/integration talks to a live stack and tests/evals talks to a real
 # model, so both stay out of a plain run. `pytest tests/integration -m
 # integration` (or tests/evals -m eval) re-selects one, because a
 # command-line -m overrides this one.
-addopts = "-m 'not integration and not eval and not scale'"
+addopts = "-m 'not integration and not eval and not scale and not benchmark'"
 
 [tool.coverage.run]
 branch = true
@@ -212,7 +213,7 @@ exclude_also = [
 ]
 
 [tool.importlinter]
-# The import-direction rules CLAUDE.md states in prose, made mechanical.
+# The import-direction rules AGENTS.md states in prose, made mechanical.
 # Run via the local `lint-imports` pre-commit hook. grimp (the graph builder
 # behind this) parses every .py under these three packages, including the
 # knowledge submodule's standalone scripts under

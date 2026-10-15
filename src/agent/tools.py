@@ -49,7 +49,7 @@ from agent.project_tools import project_toolset, workspace_enabled
 from agent.prompt import compose, monitor_notice
 from agent.run_tools import run_toolset
 from agent.runner_tools import runner_toolset
-from agent.runs_tools import runs_toolset
+from agent.runs_tools import DIAGNOSE_TOOL_NAME, runs_toolset
 from agent.scope_tools import scope_toolset
 from agent.skill_tools import skill_toolset, toolsets_in_effect
 from agent.subagents import (
@@ -194,7 +194,7 @@ def _underlying(toolset: AbstractToolset[TurnDeps]) -> AbstractToolset[TurnDeps]
     return toolset
 
 
-verify_registry(TREE, REGISTRY, DELEGATING_TOOL_NAMES)
+verify_registry(TREE, REGISTRY, DELEGATING_TOOL_NAMES | {DIAGNOSE_TOOL_NAME})
 
 
 def _every_tool_name() -> set[str]:

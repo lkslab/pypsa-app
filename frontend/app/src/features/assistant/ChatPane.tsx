@@ -10,7 +10,7 @@ import { PLAYGROUND } from "./study-types"
 import { StudyTypeChip } from "./StudyTypeChip"
 import { liveStatus, useCachedTurnViews, type TurnFailure } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
-import type { AgentMessageResponse } from "@/lib/api/client"
+import type { AgentMessageResponse, SkillName } from "@/lib/api/client"
 import {
   keys,
   useAgentMessages,
@@ -20,6 +20,7 @@ import {
   useSendAgentMessage,
   useSetActiveVersion,
   useUpdateAgentSession,
+  type OutgoingMessage,
 } from "@/lib/api/queries"
 import type { ToolEffectContext } from "@/lib/api/tool-effects"
 import { PlotDataProvider } from "@/features/reports"
@@ -45,7 +46,7 @@ export function ChatPane({
   sessionId: string
   projectId?: string
   fill?: boolean
-  initialMessage?: string
+  initialMessage?: OutgoingMessage
   onInitialSent?: () => void
 }) {
   const qc = useQueryClient()
@@ -75,6 +76,7 @@ export function ChatPane({
   const turn = useAgentTurn(sessionId, liveMessageId, toolEffectCtx)
   const draftKey = sessionDraftKey(sessionId)
   const [input, setInput] = useState(() => peekChatDraft(draftKey) ?? "")
+  const [skill, setSkill] = useState<SkillName | null>(null)
   const changeInput = (text: string) => {
     setInput(text)
     stashChatDraft(draftKey, text)
@@ -170,9 +172,9 @@ export function ChatPane({
   /** Sends one message and arms the stream of the turn it starts. `useMutation`
    * hands back a fresh result object every render, so wrapping this in
    * `useCallback` would buy no stable identity anyway. */
-  const startTurn = (content: string, onSent?: () => void, onFailed?: () => void) => {
+  const startTurn = (message: OutgoingMessage, onSent?: () => void, onFailed?: () => void) => {
     // mutateAsync, not mutate: per-call callbacks are dropped once the pane unmounts.
-    send.mutateAsync(content).then(
+    send.mutateAsync(message).then(
       (result) => {
         onSent?.()
         setLiveMessageId(result.message_id)
@@ -184,13 +186,17 @@ export function ChatPane({
   // The stash is cleared at send start so a pane that unmounts mid-flight leaves
   // none behind; only a rejected send puts it back, and the input is cleared only
   // when one lands.
-  const submit = (content: string) => {
+  // The armed skill likewise stays armed until a send lands.
+  const submit = (message: OutgoingMessage) => {
     clearChatDraft(draftKey)
     startTurn(
-      content,
-      () => setInput(""),
+      message,
       () => {
-        if (peekChatDraft(draftKey) === undefined) stashChatDraft(draftKey, content)
+        setInput("")
+        setSkill(null)
+      },
+      () => {
+        if (peekChatDraft(draftKey) === undefined) stashChatDraft(draftKey, input)
       },
     )
   }
@@ -268,6 +274,9 @@ export function ChatPane({
       value={input}
       onChange={changeInput}
       onSubmit={submit}
+      skill={skill}
+      onSkillChange={setSkill}
+      loadedSkills={agentSession?.skills}
       status={streaming ? "streaming" : "ready"}
       onStop={() =>
         cancel.mutate(undefined, {

@@ -99,6 +99,8 @@ class TurnSpec:
     skills: tuple[str, ...]
     # The landing tile the chat was opened from, fixed for the session's life.
     study_type: str | None
+    # The subset of `skills` the user invoked.
+    invoked_skills: tuple[str, ...]
     monitors: dict[str, Any]
 
 
@@ -261,6 +263,7 @@ def build_turn_request(
         instructions=spec.instructions,
         skills=list(spec.skills),
         study_type=spec.study_type,
+        invoked_skills=list(spec.invoked_skills),
         monitors=spec.monitors,
         roles=_roles_block(spec.model, db),
         app={

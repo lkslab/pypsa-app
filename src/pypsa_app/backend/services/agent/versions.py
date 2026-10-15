@@ -30,6 +30,22 @@ def text_of(message: AgentMessage) -> str:
     )
 
 
+def prompt_text(message: AgentMessage) -> str:
+    """A user row's prompt, `/<skill>` for a bare invocation."""
+    text = text_of(message)
+    if text:
+        return text
+    skill = next(
+        (
+            p.get("name")
+            for p in (message.parts or {}).get("parts", [])
+            if p.get("type") == "skill"
+        ),
+        None,
+    )
+    return f"/{skill}" if skill else ""
+
+
 def active_messages(session: AgentSession) -> list[AgentMessage]:
     """The session's messages minus superseded reply versions, in order."""
     # `is not False`: a transient row has no `active` until it is flushed.

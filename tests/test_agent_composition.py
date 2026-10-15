@@ -25,7 +25,13 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from agent import tools
 from agent.context import LOAD_TOOL_NAME, TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps
-from agent.prompt import agent_text, instruction_blocks
+from agent.prompt import (
+    agent_text,
+    instruction_blocks,
+    skill_bodies,
+    skill_catalog_text,
+)
+from agent.skill_tools import toolsets_in_effect
 from agent.subagents import REGISTRY, toolset_tool_names
 from agent_contract.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from tests.helpers.agent import backticked_tool_mentions, tool_names
@@ -226,3 +232,26 @@ def test_every_subagent_tool_mention_is_in_its_own_toolset() -> None:
         named = backticked_tool_mentions(config.body) & (primary | held)
         assert named & held, config.name
         assert named <= held, (config.name, named - held)
+
+
+def test_catalog_marks_an_invoked_skill_and_only_that_one() -> None:
+    desc = TREE.skill("study").description
+    plain = skill_catalog_text()
+    invoked = skill_catalog_text(frozenset({"study"}))
+    assert f"- study: {desc}" in plain
+    assert "- study [invoked by the user]" not in plain
+    assert f"- study [invoked by the user]: {desc}" in invoked
+    assert invoked.replace("- study [invoked by the user]:", "- study:") == plain
+    assert skill_catalog_text(frozenset()) == plain
+
+
+async def test_user_invocation_leaves_toolsets_and_bodies_unchanged(
+    http: httpx.AsyncClient,
+) -> None:
+    loaded = _deps(http, "study", project=_project())
+    invoked = _deps(
+        http, "study", project=_project(), invoked_skills=frozenset({"study"})
+    )
+    assert toolsets_in_effect(loaded) == toolsets_in_effect(invoked)
+    assert skill_bodies(loaded.skills) == skill_bodies(invoked.skills)
+    assert await tool_names(loaded) == await tool_names(invoked)

@@ -14,7 +14,7 @@ from pydantic_ai.models.test import TestModel
 
 from agent.context import TREE
 from agent.diagnostician import DIAGNOSTICIAN
-from agent.loop import error_text, turn_events
+from agent.loop import _turn_deps, error_text, turn_events
 from agent.results_analyst import results_agent
 from agent.tools import agent
 from agent_contract.errors import ErrorCode
@@ -75,6 +75,7 @@ def _request(
     skills: list[str] | None = None,
     monitors: MonitorContext | None = None,
     study_type: str | None = None,
+    invoked_skills: list[str] | None = None,
 ) -> TurnRequest:
     """A turn with the study skill in effect by default; `skill=None` is
     Bob's plain turn, `skills` names the set outright."""
@@ -87,6 +88,7 @@ def _request(
         instructions=instructions,
         skills=skills if skills is not None else ([skill] if skill else []),
         study_type=study_type,
+        invoked_skills=invoked_skills or [],
         monitors=monitors,
         roles={
             "chat": ModelConfig(
@@ -476,6 +478,22 @@ async def test_unknown_skill_is_dropped_with_a_warning(
     record = next(r for r in caplog.records if r.levelno == logging.WARNING)
     assert record.session_id == "s1"
     assert record.skill == "gone"
+
+
+def test_turn_request_rejects_invoked_skills_outside_skills() -> None:
+    with pytest.raises(ValueError, match="invoked_skills"):
+        _request(skills=[], invoked_skills=["study"])
+    assert _request(skills=["study"], invoked_skills=["study"]).invoked_skills == [
+        "study"
+    ]
+
+
+async def test_loop_drops_an_invoked_skill_the_tree_does_not_carry() -> None:
+    request = _request(skills=["study", "gone"], invoked_skills=["study", "gone"])
+    async with httpx.AsyncClient() as http:
+        deps = _turn_deps(request, http, None)
+    assert deps.skills == {"study"}
+    assert deps.invoked_skills == frozenset({"study"})
 
 
 STUDY_TOOLS = {"write_artifact", "submit_bundle", "check_specs"}

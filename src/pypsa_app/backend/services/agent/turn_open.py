@@ -42,13 +42,18 @@ from pypsa_app.backend.services.agent.errors import (
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.session import derive_title
+from pypsa_app.backend.services.agent.skills import invoke_skill
 from pypsa_app.backend.services.agent.turn_ingest import fail_turn
 from pypsa_app.backend.services.agent.turn_spec import (
     TurnRequest,
     TurnSpec,
     build_turn_request,
 )
-from pypsa_app.backend.services.agent.versions import last_prompt, last_reply, text_of
+from pypsa_app.backend.services.agent.versions import (
+    last_prompt,
+    last_reply,
+    prompt_text,
+)
 from pypsa_app.backend.services.projects.workflow import (
     WorkflowStatusInfo,
     workflow_status,
@@ -86,6 +91,7 @@ def open_spec(
     *,
     prompt: str,
     message_id: uuid.UUID,
+    skill: str | None = None,
 ) -> TurnSpec:
     """Insert ``prompt_row`` and a fresh streaming assistant row under
     ``message_id``, and build the ``TurnSpec`` that pair opens.
@@ -95,6 +101,9 @@ def open_spec(
     pair). A concurrent turn already streaming in this session hits the
     partial unique index on this flush, mapped here to ``TurnInProgressError``
     after a rollback. The caller never sees a raw ``IntegrityError``.
+
+    A ``skill`` is invoked after the flush, so the session row locks after the
+    message rows, as finalize does.
 
     ``prompt_row.id`` is assigned up front, before ``monitor_context`` runs, so
     any settled monitor it claims inline is stamped with that id as its
@@ -113,7 +122,9 @@ def open_spec(
         heartbeat_at=db_now(),
     )
     db.add_all([prompt_row, assistant_row])
-    return _flush_and_assemble(db, session, prompt_row.id, prompt, message_id)
+    return _flush_and_assemble(
+        db, session, prompt_row.id, prompt, message_id, skill=skill
+    )
 
 
 def _flush_and_assemble(
@@ -122,6 +133,7 @@ def _flush_and_assemble(
     prompt_id: uuid.UUID,
     prompt: str,
     message_id: uuid.UUID,
+    skill: str | None = None,
 ) -> TurnSpec:
     """Flush the pending rows and build the spec for the turn they open.
 
@@ -133,6 +145,9 @@ def _flush_and_assemble(
     except IntegrityError as exc:
         db.rollback()
         raise TurnInProgressError from exc
+    if skill is not None:
+        invoke_skill(db, session.id, skill)
+        db.flush()  # the refresh below would discard the pending mark
     db.refresh(session)
 
     project = session.project
@@ -149,12 +164,17 @@ def _flush_and_assemble(
         instructions=session.instructions,
         skills=tuple(session.skills),
         study_type=session.study_type,
+        invoked_skills=tuple(session.invoked_skills),
         monitors=monitor_context(db, session, delivered_message_id=prompt_id),
     )
 
 
 def open_interactive_turn(
-    db: Session, session: AgentSession, content: str, message_id: uuid.UUID
+    db: Session,
+    session: AgentSession,
+    content: str,
+    message_id: uuid.UUID,
+    skill: str | None = None,
 ) -> TurnSpec:
     """The sync block of posting a chat message: validate, persist, and hand
     back the spec the agent request is built from. ``start_turn``'s open step.
@@ -168,12 +188,24 @@ def open_interactive_turn(
     if not session.messages and session.name == DEFAULT_SESSION_NAME:
         session.name = derive_title(content) or DEFAULT_SESSION_NAME
 
+    parts: list[dict[str, str]] = []
+    if skill is not None:
+        parts.append({"type": "skill", "name": skill})
+    if content.strip() or skill is None:
+        parts.append({"type": "text", "text": content})
     prompt_row = AgentMessage(
         session_id=session.id,
         role="user",
-        parts={"version": 1, "parts": [{"type": "text", "text": content}]},
+        parts={"version": 1, "parts": parts},
     )
-    spec = open_spec(db, session, prompt_row, prompt=content, message_id=message_id)
+    spec = open_spec(
+        db,
+        session,
+        prompt_row,
+        prompt=prompt_text(prompt_row),
+        message_id=message_id,
+        skill=skill,
+    )
     db.commit()
     return spec
 
@@ -207,7 +239,7 @@ def open_regenerate_turn(
         )
     )
     spec = _flush_and_assemble(
-        db, session, prompt_row.id, text_of(prompt_row), message_id
+        db, session, prompt_row.id, prompt_text(prompt_row), message_id
     )
     db.commit()
     return spec

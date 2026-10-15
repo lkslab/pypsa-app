@@ -254,7 +254,7 @@ describe("ProjectAssistantPanel", () => {
         http.requests.find(
           (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
         )?.body,
-      ).toEqual({ content: "Into the new one" }),
+      ).toEqual({ content: "Into the new one", skill: null }),
     )
   })
 
@@ -567,7 +567,7 @@ describe("ProjectAssistantPanel", () => {
     routes({ sessions: [session("s9", "New session", ALPHA)] })
     http.route("/api/v1/agent/sessions/s9/messages", [])
     useFirstChatHandoff.setState({
-      handoff: { projectId: ALPHA, sessionId: "s9", message: "Kick things off" },
+      handoff: { projectId: ALPHA, sessionId: "s9", message: { content: "Kick things off", skill: null } },
     })
 
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
@@ -578,7 +578,7 @@ describe("ProjectAssistantPanel", () => {
         http.requests.find(
           (r) => r.method === "POST" && r.path === "/api/v1/agent/sessions/s9/messages",
         )?.body,
-      ).toEqual({ content: "Kick things off" }),
+      ).toEqual({ content: "Kick things off", skill: null }),
     )
     expect(useFirstChatHandoff.getState().handoff).toBeNull()
   })
@@ -586,7 +586,7 @@ describe("ProjectAssistantPanel", () => {
   it("ignores a first-chat handoff meant for a different project", async () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     useFirstChatHandoff.setState({
-      handoff: { projectId: BETA, sessionId: "s9", message: "Kick things off" },
+      handoff: { projectId: BETA, sessionId: "s9", message: { content: "Kick things off", skill: null } },
     })
 
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
@@ -595,7 +595,7 @@ describe("ProjectAssistantPanel", () => {
     expect(useFirstChatHandoff.getState().handoff).toEqual({
       projectId: BETA,
       sessionId: "s9",
-      message: "Kick things off",
+      message: { content: "Kick things off", skill: null },
     })
   })
 

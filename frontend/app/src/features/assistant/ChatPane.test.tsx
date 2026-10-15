@@ -93,7 +93,7 @@ interface SetupOptions {
   agentModels?: string[]
   fill?: boolean
   projectId?: string
-  initialMessage?: string
+  initialMessage?: { content: string; skill: "study" | null }
   onInitialSent?: () => void
   permissions?: string[]
   /** A query client to share with an earlier render, as the app's one pane remount does. */
@@ -167,7 +167,9 @@ describe("ChatPane", () => {
     setup()
     expect(await screen.findByPlaceholderText(/ask/i)).toBeTruthy()
   })
+})
 
+describe("ChatPane study type", () => {
   it("shows the session's study type as a read-only chip in the composer", async () => {
     setup({ sessions: [session({ study_type: "storage-dispatch" })] })
 
@@ -181,14 +183,92 @@ describe("ChatPane", () => {
     expect(await screen.findByPlaceholderText(/ask/i)).toBeTruthy()
     expect(document.querySelector('[data-slot="study-type-chip"]')).toBeNull()
   })
+})
 
-  it("shows no slash menu when the composer starts with a slash", async () => {
+describe("ChatPane skills", () => {
+  const sendBodies = () => http.requests.filter(isSend).map((r) => r.body)
+
+  it("opens a menu on a lone slash, and a pick arms the skill and strips the token", async () => {
+    setup()
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await userEvent.type(box, "/st")
+    expect(await screen.findByRole("option", { name: /Study/ })).toBeTruthy()
+
+    await userEvent.keyboard("{Enter}")
+    expect(box).toHaveValue("")
+    expect(screen.queryByRole("listbox")).toBeNull()
+    expect(screen.getByRole("button", { name: "Study" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("picks from the menu with a click", async () => {
     setup()
     const box = await screen.findByPlaceholderText(/ask/i)
     await userEvent.type(box, "/")
-    expect((box as HTMLTextAreaElement).value).toBe("/")
+    await userEvent.click(await screen.findByRole("option", { name: /Study/ }))
+    expect(box).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Study" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("opens no menu for an unknown token, and sends it as plain text", async () => {
+    setup()
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await userEvent.type(box, "/foo")
     expect(screen.queryByRole("listbox")).toBeNull()
-    expect(screen.queryByText(/study/i)).toBeNull()
+    http.reply({ message_id: "m9" })
+    await userEvent.keyboard("{Enter}")
+    await waitFor(() => expect(sendBodies()).toEqual([{ content: "/foo", skill: null }]))
+  })
+
+  it("sends the armed skill with the text", async () => {
+    setup()
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await userEvent.click(screen.getByRole("button", { name: "Study" }))
+    await userEvent.type(box, "Model Germany")
+    http.reply({ message_id: "m9" })
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]))
+  })
+
+  it("parses a typed /study command on submit without a pick", async () => {
+    setup()
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await userEvent.type(box, "/study Model Germany")
+    http.reply({ message_id: "m9" })
+    await userEvent.keyboard("{Enter}")
+    await waitFor(() => expect(sendBodies()).toEqual([{ content: "Model Germany", skill: "study" }]))
+  })
+
+  it("allows an empty send only while a skill is armed", async () => {
+    setup()
+    await screen.findByPlaceholderText(/ask/i)
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled()
+    await userEvent.click(screen.getByRole("button", { name: "Study" }))
+    const sendButton = screen.getByRole("button", { name: "Send" })
+    expect(sendButton).toBeEnabled()
+    http.reply({ message_id: "m9" })
+    await userEvent.click(sendButton)
+    await waitFor(() => expect(sendBodies()).toEqual([{ content: "", skill: "study" }]))
+  })
+
+  it("keeps the skill armed when the send fails", async () => {
+    setup()
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    await userEvent.click(screen.getByRole("button", { name: "Study" }))
+    await userEvent.type(box, "Model Germany")
+    http.reply({ detail: "A turn is already running" }, 409)
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    await waitFor(() => expect(box).toBeEnabled())
+    expect(box).toHaveValue("Model Germany")
+    expect(screen.getByRole("button", { name: "Study" })).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("shows the chip on and disabled once the session has the skill loaded", async () => {
+    setup({ sessions: [session({ skills: ["study"] })] })
+    const chip = await screen.findByRole("button", { name: "Study on" })
+    await waitFor(() => expect(chip).toBeDisabled())
+    expect(chip).toHaveAttribute("aria-pressed", "true")
   })
 })
 
@@ -232,9 +312,9 @@ describe("ChatPane first message", () => {
   it("opens the session's Context tab when the first message is sent", async () => {
     project()
     http.route(MESSAGES_PATH, { message_id: "m9" }, 202)
-    setup({ projectId: PROJECT_ID, initialMessage: "Model Europe" })
+    setup({ projectId: PROJECT_ID, initialMessage: { content: "Model Europe", skill: null } })
 
-    await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "Model Europe" }))
+    await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "Model Europe", skill: null }))
     await waitFor(() => expect(tabsOf()).toEqual([{ kind: "context", sessionId: "s1" }]))
   })
 
@@ -244,7 +324,7 @@ describe("ChatPane first message", () => {
     // find the turn.
     project()
     holdBack(MESSAGES_PATH, 150, "POST")
-    const first = setup({ projectId: PROJECT_ID, initialMessage: "Model Europe" })
+    const first = setup({ projectId: PROJECT_ID, initialMessage: { content: "Model Europe", skill: null } })
     // Routes are per path, so this answers both the held-back send and the
     // messages list the next mount reads; setup's own list route is replaced.
     await screen.findByPlaceholderText(/ask/i)
@@ -259,7 +339,7 @@ describe("ChatPane first message", () => {
     http.route(MESSAGES_PATH, (r: RecordedRequest) => (r.method === "POST" ? { message_id: "m9" } : []), 200)
     http.route(SESSION_PATH, session({ live_message_id: "m9" }), 200)
 
-    await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "Model Europe" }))
+    await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "Model Europe", skill: null }))
     await waitFor(() =>
       expect(ScriptedEventSource.instances.some((s) => s.url.includes("message=m9"))).toBe(true),
     )
@@ -272,13 +352,13 @@ describe("ChatPane first message", () => {
 
     await userEvent.type(await screen.findByPlaceholderText(/ask/i), "And now{Enter}")
 
-    await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "And now" }))
+    await waitFor(() => expect(http.requests.find(isSend)?.body).toEqual({ content: "And now", skill: null }))
     expect(tabsOf()).toEqual([])
   })
 
   it("opens nothing for a session outside a project", async () => {
     http.route(MESSAGES_PATH, { message_id: "m9" }, 202)
-    setup({ initialMessage: "Hello" })
+    setup({ initialMessage: { content: "Hello", skill: null } })
 
     await waitFor(() => expect(http.requests.find(isSend)).toBeTruthy())
     expect(useTabStore.getState().projects).toEqual({})
@@ -1460,6 +1540,24 @@ describe("ChatPane draft stash", () => {
     render(ui(a))
     expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("Not sent")
   })
+
+  it("keeps the typed slash command in the draft when its send is rejected", async () => {
+    const { view, ui, a } = mount("draft-rejected-skill")
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/auth/me")).toBe(true))
+    http.reply({ detail: "A turn is already running" }, 409)
+    await userEvent.type(box, "/study plan it")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "POST" && r.path.endsWith(`${a}/messages`)),
+      ).toBe(true),
+    )
+
+    view.unmount()
+    render(ui(a))
+    expect(await screen.findByPlaceholderText(/ask/i)).toHaveValue("/study plan it")
+  })
 })
 
 describe("ChatPane composer focus", () => {
@@ -1481,10 +1579,10 @@ describe("ChatPane composer focus", () => {
 describe("ChatPane initial message", () => {
   it("sends the handed-in message once on mount and reports it sent", async () => {
     const onInitialSent = vi.fn()
-    setup({ messages: [], initialMessage: "Kick this off", onInitialSent })
+    setup({ messages: [], initialMessage: { content: "Kick this off", skill: null }, onInitialSent })
 
     await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
-    expect(http.requests.find(isSend)?.body).toEqual({ content: "Kick this off" })
+    expect(http.requests.find(isSend)?.body).toEqual({ content: "Kick this off", skill: null })
     expect(onInitialSent).toHaveBeenCalledTimes(1)
 
     // Typing re-renders the pane, so the ref guard must keep it from firing again.
@@ -1495,7 +1593,7 @@ describe("ChatPane initial message", () => {
   })
 
   it("leaves the composer text alone when handing off the initial message", async () => {
-    setup({ messages: [], initialMessage: "Kick this off" })
+    setup({ messages: [], initialMessage: { content: "Kick this off", skill: null } })
 
     const box = await screen.findByPlaceholderText(/ask/i)
     await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))

@@ -1,9 +1,10 @@
 """The `runs` toolset: `diagnose_run` over the diagnostician, plus the live-run
 tools `get_run_status` and `cancel_run`.
 
-Importing it registers the diagnostician and names `diagnose_run` a delegating
-tool. `add_backend` lives on the project floor (`agent.project_tools`), not
-here: registering a cluster must not wait for the study skill.
+Importing it registers the diagnostician; `DIAGNOSE_TOOL_NAME` names
+`diagnose_run` a delegating tool for `verify_registry`. `add_backend` lives on
+the project floor (`agent.project_tools`), not here: registering a cluster
+must not wait for the study skill.
 """
 
 from typing import Annotated, Any
@@ -15,15 +16,15 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, json_dict
-from agent.diagnostician import DIAGNOSTICIAN, RunInput
+from agent.diagnostician import DIAGNOSTICIAN
 from agent.exec_tools import (
     TERMINAL_RUN_STATUSES,
     cancel_run_impl,
     get_run_status_impl,
 )
-from agent.subagents import DELEGATING_TOOL_NAMES, DelegationFailure, delegate
+from agent.subagents import DelegationFailure, dump_output, run_subagent
 
-DELEGATING_TOOL_NAMES.add("diagnose_run")
+DIAGNOSE_TOOL_NAME = "diagnose_run"
 
 
 async def _diagnose_enabled(
@@ -59,10 +60,10 @@ async def diagnose_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]
             "error": f"run {run_id} is still {body.get('status')}; "
             "wait for it to finish before diagnosing"
         }
-    result = await delegate(DIAGNOSTICIAN, RunInput(run_id=run_id), ctx)
+    result = await run_subagent(DIAGNOSTICIAN, f"Diagnose run {run_id}.", ctx)
     if isinstance(result, DelegationFailure):
         return result.model_dump(mode="json")
-    diagnosis = result.output.model_dump(mode="json")
+    diagnosis = dump_output(result.output)
     return {**diagnosis, "partial": True} if result.partial else diagnosis
 
 
