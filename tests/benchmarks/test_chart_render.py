@@ -12,9 +12,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from pypsa_app.backend.services.charts import cache as chart_cache
+from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.render import render_cached
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
 from tests.benchmarks.chart_cases import BENCH_CASES, BenchCase
 from tests.helpers.bench import check_budget, measure
 
@@ -44,7 +45,8 @@ CASE_IDS: tuple[str, ...] = tuple(
 
 
 def _render(case: BenchCase, path: Path) -> Any:
-    return render_cached(case.recipe, case.params, [path], ["bench"])
+    definition = parse_definition(case.source, case.form, case.query, ["bench"])
+    return render_cached(definition, [path], ["bench"])
 
 
 @pytest.mark.parametrize("case", BENCH_CASES, ids=lambda c: c.name)
@@ -68,7 +70,11 @@ def test_multi_render(k: int, record_case: tuple[str, Path]) -> None:
     check_budget(
         measure(
             f"multi.statistics_bar.{k}.{scale}",
-            lambda: render_cached(_MULTI.recipe, _MULTI.params, [path] * k, ids),
+            lambda: render_cached(
+                parse_definition(_MULTI.source, _MULTI.form, _MULTI.query, ids),
+                [path] * k,
+                ids,
+            ),
             setup=chart_cache._get_lru.cache_clear,
             repeat=_REPEAT[scale],
         )
@@ -78,8 +84,7 @@ def test_multi_render(k: int, record_case: tuple[str, Path]) -> None:
 @pytest.mark.parametrize("k", _KS)
 def test_multi_compute(k: int, record_case: tuple[str, Path]) -> None:
     scale, path = record_case
-    params = {key: v for key, v in _MULTI.params.items() if key != "kind"}
-    query = StatisticsQuery(networks=[f"net{i}" for i in range(k)], **params)
+    query = StatisticsQuery(networks=[f"net{i}" for i in range(k)], **_MULTI.query)
     check_budget(
         measure(
             f"multi.compute.{k}.{scale}",

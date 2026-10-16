@@ -42,8 +42,12 @@ describe("parseAttrs", () => {
     expect(parseAttrs('title="line1\\nline2"')).toEqual({ title: "line1\nline2" })
   })
 
-  it("leaves an unrecognized escape sequence untouched (backslash kept)", () => {
-    expect(parseAttrs('title="a\\tb"')).toEqual({ title: "a\\tb" })
+  it("drops the backslash of any other escape, like the backend", () => {
+    expect(parseAttrs('title="a\\tb"')).toEqual({ title: "atb" })
+  })
+
+  it("parses a single-quoted value with escapes", () => {
+    expect(parseAttrs(`n='["a\\'b}"]' t='x\\\\y'`)).toEqual({ n: `["a'b}"]`, t: "x\\y" })
   })
 
   it("parses an empty quoted value", () => {
@@ -60,8 +64,9 @@ describe("formatAttrs", () => {
     expect(formatAttrs({ b: "2", a: "1", c: "3" })).toBe('b="2" a="1" c="3"')
   })
 
-  it("escapes quotes in values", () => {
-    expect(formatAttrs({ title: 'say "hi"' })).toBe('title="say \\"hi\\""')
+  it("single-quotes a value holding a double quote, escaping the single quote", () => {
+    expect(formatAttrs({ title: 'say "hi"' })).toBe(`title='say "hi"'`)
+    expect(formatAttrs({ n: `["a'b"]` })).toBe(`n='["a\\'b"]'`)
   })
 
   it("escapes backslashes in values", () => {

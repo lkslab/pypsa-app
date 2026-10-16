@@ -46,7 +46,7 @@ SCALE_SEED = (
 )
 SCALE_SNAPSHOTS = 8760
 # Bump when the tiling below changes what it writes, so old caches are not reused.
-_RECIPE = "tile-hourly-unit-weights-v1"
+_LAYOUT = "tile-hourly-unit-weights-v1"
 _WEIGHTINGS = ("objective", "stores", "generators")
 
 
@@ -65,10 +65,10 @@ def _datarecord_build() -> str:
 
 
 def scale_key() -> str:
-    """The cache key: the seed's hash, pypsa and datarecord builds, the recipe."""
+    """The cache key: the seed's hash, pypsa and datarecord builds, the layout."""
     digest = hashlib.sha256(SCALE_SEED.read_bytes()).hexdigest()[:16]
     pypsa_version = pypsa.__version__.replace("+", "-")
-    return f"{digest}-{pypsa_version}-datarecord{_datarecord_build()}-{_RECIPE}"
+    return f"{digest}-{pypsa_version}-datarecord{_datarecord_build()}-{_LAYOUT}"
 
 
 def build_scale_network() -> pypsa.Network:

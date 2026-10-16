@@ -29,20 +29,17 @@ _MAX_ENTRIES = 256
 
 
 def cache_key(
-    recipe: str,
-    params: Mapping[str, Any],
+    definition_dump: Mapping[str, Any],
     record_paths: Sequence[Path],
     versions: Sequence[str],
 ) -> str:
-    """A stable key over the engine salt, recipe, params and ordered records.
+    """A stable key over the engine salt, the definition and the ordered records.
 
-    `params` must already be the recipe params model's `model_dump(mode="json")`,
-    so `{}` and its explicit-defaults equivalent hash alike. Dict key order never
-    matters; record order does, since it is the order networks are drawn.
-    `versions` holds each record's `record_version`, aligned with `record_paths`.
+    `definition_dump` carries the query in full, so `{}` and its explicit
+    defaults hash alike. Record order matters, `versions` aligns with `record_paths`.
     """
     records = [[str(p), v] for p, v in zip(record_paths, versions, strict=True)]
-    payload = [ENGINE_SALT, recipe, params, records]
+    payload = [ENGINE_SALT, definition_dump, records]
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return f"chart:{digest}"
 
@@ -76,8 +73,7 @@ def _get_lru() -> _Lru:
 
 
 def cached_spec(
-    recipe: str,
-    params: Mapping[str, Any],
+    definition_dump: Mapping[str, Any],
     record_paths: Sequence[Path],
     compute: Callable[[], ChartSpec],
 ) -> ChartSpec:
@@ -92,7 +88,7 @@ def cached_spec(
         versions = [record_version(p) for p in record_paths]
     except OSError as exc:
         raise NetworkNotFoundError from exc
-    key = cache_key(recipe, params, record_paths, versions)
+    key = cache_key(definition_dump, record_paths, versions)
     lru = _get_lru()
 
     hit = lru.get(key)

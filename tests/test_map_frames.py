@@ -23,7 +23,7 @@ from pypsa.statistics.expressions import (
 )
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
-from pypsa_app.backend.kernel.record_views import record_sql
+from recordstats.views import record_sql
 from tests.helpers.networks import (
     RecordedNetwork,
     dispatch_network,

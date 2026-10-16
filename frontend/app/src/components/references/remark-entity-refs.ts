@@ -25,7 +25,10 @@ declare module "mdast" {
   }
 }
 
-const REF_PATTERN = new RegExp(`:(${REF_KINDS.join("|")})\\{([^}\\n]*)\\}`, "g")
+/** A brace body: quoted strings (which may hold `}`) or any non-brace character. */
+const BODY = String.raw`(?:"(?:\\.|[^"\\\n])*"|[^}"\n])*`
+const REF_PATTERN = new RegExp(`:(${REF_KINDS.join("|")})\\{(${BODY})\\}`, "g")
+const TRAILING_REF = new RegExp(String.raw`(?<!\w):[a-z]{0,7}(?:\{${BODY}(?:"(?:\\.|[^"\\\n])*)?)?$`)
 
 /** Split one text node's value on directives that carry a non-empty `id`. `null` when the
  * text has nothing to split, so the caller can leave the original node in place. */
@@ -80,5 +83,5 @@ export function remarkEntityRefs() {
  * the last text part mid-stream, once the turn settles the literal text should show as-is.
  */
 export function hideTrailingRef(text: string): string {
-  return text.replace(/(?<!\w):[a-z]{0,7}(?:\{[^}\n]*)?$/, "")
+  return text.replace(TRAILING_REF, "")
 }

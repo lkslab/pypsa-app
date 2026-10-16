@@ -53,7 +53,7 @@ import { RowContainer } from "./row-node"
 import { UnknownDirective } from "./unknown-directive"
 
 export function reportExtensions(
-  opts: { placeholder?: string; slashMenu?: boolean; atPicker?: { projectId: string } } = {},
+  opts: { placeholder?: string; slashMenu?: boolean; atPicker?: { projectId: string }; projectId?: string } = {},
 ): Extensions {
   return [
     StarterKit.configure({
@@ -65,7 +65,7 @@ export function reportExtensions(
     TableKit,
     Image,
     CalloutNode,
-    ChartDirective,
+    ChartDirective.configure({ projectId: opts.projectId }),
     RowContainer,
     UnknownDirective,
     HtmlComment,

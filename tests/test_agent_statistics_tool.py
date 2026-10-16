@@ -12,15 +12,15 @@ from fastapi.testclient import TestClient
 
 from agent.tools import STATISTICS_ROW_CAP, TurnDeps, core_toolset, statistics_impl
 from agent_contract.schemas import ProjectDirInfo
-from agent_contract.statistics import StatisticsFilters, StatisticsParams
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
     statistics as backchannel_statistics,
 )
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from pypsa_app.backend.settings import API_V1_PREFIX
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
+from recordstats.vocabulary import StatisticsFilters, StatisticsParams
 from tests.helpers.agent import mint_turn
 from tests.helpers.networks import add_record_network, dispatch_network, solved
 from tests.helpers.users import add_project, add_user
@@ -81,11 +81,13 @@ async def test_tool_posts_the_query_and_shows_the_table(deps: TurnDeps) -> None:
     )
 
     assert json.loads(route.calls.last.request.content) == {
-        "metric": "supply",
         "networks": [NETWORK_ID],
-        "groupby": ["carrier"],
-        "filters": {"carrier": "wind"},
-        "groupby_time": "sum",
+        "query": {
+            "metric": "supply",
+            "groupby": ["carrier"],
+            "filters": {"carrier": "wind"},
+            "groupby_time": "sum",
+        },
     }
     assert result == {
         "metric": "supply",
@@ -180,13 +182,15 @@ def test_back_channel_returns_the_engine_table(
     project = add_project(db, user)
     network = _record(project, solved_network)
     token, _session = mint_turn(db, user, project)
-    body = {"metric": "supply", "networks": [network], "groupby_time": "none"}
+    query = {"metric": "supply", "groupby_time": "none"}
+    body = {"networks": [network], "query": query}
 
     r = _post(agent_client, token, body)
 
     assert r.status_code == 200, r.text
     expected = compute_statistics(
-        StatisticsQuery(**body), [project_dir(project) / network]
+        StatisticsQuery(networks=body["networks"], **query),
+        [project_dir(project) / network],
     )
     got = r.json()
     assert got["metric"] == "supply"
@@ -208,9 +212,11 @@ def test_back_channel_sends_only_the_first_rows_and_the_full_count(
     project = add_project(db, user)
     network = _record(project, solved_network)
     token, _session = mint_turn(db, user, project)
-    body = {"metric": "supply", "networks": [network], "groupby_time": "none"}
+    query = {"metric": "supply", "groupby_time": "none"}
+    body = {"networks": [network], "query": query}
     expected = compute_statistics(
-        StatisticsQuery(**body), [project_dir(project) / network]
+        StatisticsQuery(networks=body["networks"], **query),
+        [project_dir(project) / network],
     )
     monkeypatch.setattr(backchannel_statistics, "AGENT_ROWS", 2)
     assert len(expected.frame) > 2
@@ -236,7 +242,7 @@ def test_back_channel_refuses_a_list_with_another_projects_network(
     r = _post(
         agent_client,
         token,
-        {"metric": "supply", "networks": [own, "networks/other.record"]},
+        {"networks": [own, "networks/other.record"], "query": {"metric": "supply"}},
     )
 
     assert r.status_code == 404, r.text
@@ -251,7 +257,9 @@ def test_back_channel_hides_a_network_whose_record_is_gone(
     token, _session = mint_turn(db, user, project)
 
     r = _post(
-        agent_client, token, {"metric": "supply", "networks": ["networks/gone.record"]}
+        agent_client,
+        token,
+        {"networks": ["networks/gone.record"], "query": {"metric": "supply"}},
     )
 
     assert r.status_code == 404, r.text
@@ -269,7 +277,7 @@ def test_back_channel_hides_another_projects_network(
     r = _post(
         agent_client,
         token,
-        {"metric": "supply", "networks": ["networks/grid.record"]},
+        {"networks": ["networks/grid.record"], "query": {"metric": "supply"}},
     )
 
     assert r.status_code == 404, r.text
@@ -280,7 +288,7 @@ def test_back_channel_refuses_an_invalid_turn_token(agent_client: TestClient) ->
     r = _post(
         agent_client,
         "not-a-token",
-        {"metric": "supply", "networks": [NETWORK_ID]},
+        {"networks": [NETWORK_ID], "query": {"metric": "supply"}},
     )
 
     assert r.status_code == 401
@@ -301,10 +309,8 @@ async def test_tool_passes_groupby_false_and_drops_unset_options(
     )
 
     assert json.loads(route.calls.last.request.content) == {
-        "metric": "installed_capacity",
         "networks": [NETWORK_ID],
-        "groupby": False,
-        "storage": True,
+        "query": {"metric": "installed_capacity", "groupby": False, "storage": True},
     }
 
 
@@ -325,9 +331,11 @@ async def test_tool_passes_drop_zero_false_and_a_window(deps: TurnDeps) -> None:
 
     assert json.loads(route.calls.last.request.content) == {
         "networks": [NETWORK_ID],
-        "metric": "supply",
-        "drop_zero": False,
-        "window": {"start": "2013-01-01T00:00:00", "end": "2013-02-01T00:00:00"},
+        "query": {
+            "metric": "supply",
+            "drop_zero": False,
+            "window": {"start": "2013-01-01T00:00:00", "end": "2013-02-01T00:00:00"},
+        },
     }
 
 
@@ -357,3 +365,22 @@ def test_tool_schema_is_networks_plus_the_shared_params() -> None:
         schema["$defs"][query["$ref"].rsplit("/", 1)[1]] if "$ref" in query else query
     )
     assert set(query["properties"]) == set(StatisticsParams.model_fields)
+
+
+def _without_titles(node: object) -> object:
+    if isinstance(node, dict):
+        return {k: _without_titles(v) for k, v in node.items() if k != "title"}
+    if isinstance(node, list):
+        return [_without_titles(v) for v in node]
+    return node
+
+
+def test_tool_query_schema_equals_the_statistics_source_query_schema() -> None:
+    from pypsa_app.backend.services.charts.registry import source_infos
+
+    schema = core_toolset.tools["statistics"].function_schema.json_schema
+    defs = dict(schema["$defs"])
+    tool_query = {**defs.pop("StatisticsParams"), "$defs": defs}
+    source = next(i for i in source_infos() if i.name == "statistics")
+
+    assert _without_titles(tool_query) == _without_titles(source.query_schema)

@@ -1,0 +1,224 @@
+"""The `sankey` source: a network's energy balance as flows between carriers.
+
+A member named like its bus carrier gets a node of its own (`<X> supply`, `<X>
+load`, `<X> net discharge`, `<X> net charge`, `<X> losses`) so no flow loops onto
+its own node.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Final, cast
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from pypsa_app.backend.services.charts.aggregate import pair_frame
+from pypsa_app.backend.services.charts.carriers import carrier_styles
+from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
+from pypsa_app.backend.services.charts.spec import (
+    ChartData,
+    ChartRenderError,
+    ChartSpec,
+)
+from recordstats.query import COMPONENTS
+from recordstats.views import record_sql
+from recordstats.vocabulary import (
+    SnapshotWindow,  # noqa: TC001 pydantic resolves the annotation
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+# A bus unit in tonnes (`t`, `t_co2`, `Mt`): mass, not energy.
+_TONNE_UNIT = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
+_STORAGE = ("Store", "StorageUnit")
+_LINK = ("Link", "Process")
+_PASSIVE = ("Line", "Transformer")
+# One query each, so a generator and a load sharing a name keep their signs.
+_REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK, *_PASSIVE})
+# Relative floor under which a value is float noise, not a flow.
+_NOISE = 1e-9
+
+Row = tuple[str, str, float]
+
+
+class SankeyQuery(BaseModel):
+    """Which part of the balance to draw."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bus_carrier: str | None = Field(
+        default=None,
+        description="Focus: keep only the flows into or out of this bus carrier.",
+    )
+    threshold: float = Field(
+        default=0.01,
+        ge=0,
+        lt=1,
+        description="Flows under this share of the total flow are left out.",
+    )
+    window: SnapshotWindow | None = Field(
+        default=None, description="Restrict the balance to a snapshot range."
+    )
+
+
+def _mass_bus_carriers(record: Path) -> dict[str, str]:
+    """The bus carriers whose buses are in tonnes, with their unit."""
+    with record_sql(record) as sql:
+        if "unit" not in sql.static_columns("Bus"):
+            return {}
+        rows = sql.query(f"SELECT DISTINCT carrier, unit FROM {sql.static('Bus')}")  # noqa: S608 our own view name
+    return {
+        str(carrier): str(unit).strip()
+        for carrier, unit in rows.itertuples(index=False)
+        if isinstance(unit, str) and _TONNE_UNIT.match(unit.strip())
+    }
+
+
+def _edges(
+    rows: list[tuple[str, str, str, float]],
+) -> tuple[list[Edge], dict[str, str], int, tuple[int, float]]:
+    """Edges from `(kind, carrier, bus_carrier, value)` rows, the raw carrier behind
+    each renamed node, the count of bus-own link ports, and the count and total
+    of the rows dropped under the noise floor.
+    """
+    edges: list[Edge] = []
+    raw: dict[str, str] = {}
+    own_ports = 0
+    noise_count, noise_total = 0, 0.0
+    floor = _NOISE * sum(abs(v) for *_, v in rows)
+    for kind, carrier, bus_carrier, value in rows:
+        if abs(value) <= floor:
+            noise_count += 1
+            noise_total += abs(value)
+            continue
+        node = carrier
+        if kind == "storage":
+            node = f"{carrier} net {'discharge' if value > 0 else 'charge'}"
+        elif kind == "passive" and value < 0:
+            node = f"{carrier} {'net ' if carrier != bus_carrier else ''}losses"
+        elif carrier == bus_carrier:
+            if kind == "link":
+                own_ports += 1
+                continue
+            node = f"{carrier} {'supply' if value > 0 else 'load'}"
+        if node != carrier:
+            raw[node] = carrier
+        source, target = (node, bus_carrier) if value > 0 else (bus_carrier, node)
+        edges.append(Edge(source, target, abs(value), carrier))
+    return edges, raw, own_ports, (noise_count, noise_total)
+
+
+class SankeySource:
+    """Energy balance of one network as a sankey."""
+
+    name: Final = "sankey"
+    description = (
+        "Energy flows of one network as a sankey: carriers supplying and "
+        "drawing from each bus carrier, summed over the window. bus_carrier "
+        "focuses one carrier, threshold drops the smallest flows."
+    )
+    query_model = SankeyQuery
+
+    def render(
+        self,
+        form: str,
+        query: BaseModel,
+        records: Sequence[Path],
+        network_ids: Sequence[str],
+    ) -> ChartSpec:
+        """Compute the balance, build the edges and compile them."""
+        params = cast("SankeyQuery", query)  # parse_definition validated it
+        mass = _mass_bus_carriers(records[0])
+        rows: list[tuple[str, str, str, float]] = []
+        unit: str | None = None
+        for kind, components in (
+            ("storage", _STORAGE),
+            ("link", _LINK),
+            ("passive", _PASSIVE),
+            *(("rest", (c,)) for c in _REST),
+        ):
+            frame, part_unit = pair_frame(
+                "energy_balance",
+                ("carrier", "bus_carrier"),
+                records,
+                network_ids,
+                window=params.window,
+                time_sum=True,
+                components=components,
+                allow_empty=True,
+            )
+            unit = unit or part_unit
+            rows.extend(
+                (kind, str(c), str(b), float(v))
+                for c, b, v in zip(
+                    frame["carrier"], frame["bus_carrier"], frame["value"], strict=True
+                )
+                if str(b) not in mass
+            )
+        if not rows:
+            msg = "the network has no energy flow to draw"
+            raise ChartRenderError(msg)
+        bus_carriers = {b for _, _, b, _ in rows}
+        if params.bus_carrier is not None:
+            # focus before the noise floor, so the floor, the notes and the
+            # left-out total all describe the focused chart
+            focus = params.bus_carrier
+            rows = [r for r in rows if r[2] == focus]
+            if not rows:
+                msg = f"bus_carrier: no flow touches {focus!r}"
+                raise ChartRenderError(msg)
+        edges, raw, own_ports, (noise_count, noise_total) = _edges(rows)
+        notes: list[str] = []
+        if mass:
+            listed = ", ".join(f"{c} ({u})" for c, u in sorted(mass.items()))
+            notes.append(f"mass carriers left out, not energy: {listed}")
+        if own_ports:
+            notes.append(
+                f"{own_ports} link flows on a bus carrier named like the link "
+                "are the bus itself, not drawn"
+            )
+        if params.bus_carrier is not None and not edges:
+            msg = f"bus_carrier: no flow touches {params.bus_carrier!r}"
+            raise ChartRenderError(msg)
+        total = sum(e.value for e in edges)
+        small = [e for e in edges if e.value < params.threshold * total]
+        if small or noise_count:
+            edges = [e for e in edges if e not in small]
+            left_out = sum(e.value for e in small) + noise_total
+            notes.append(
+                f"{len(small) + noise_count} flows under "
+                f"{f'{params.threshold:.1%}' if params.threshold else f'{_NOISE:g}'}"
+                " of the total "
+                f"flow left out ({left_out:g}"
+                f"{' ' + unit if unit else ''})"
+            )
+        if not edges:
+            msg = "threshold: every flow is under it; lower the threshold"
+            raise ChartRenderError(msg)
+        keys: dict[str, tuple[str, str]] = {}
+        for e in edges:
+            for node in (e.source, e.target):
+                keys[node] = (
+                    ("bus_carrier", node)
+                    if node in bus_carriers
+                    else ("carrier", raw.get(node, node))
+                )
+        drawn, loop_notes = sankey(edges, keys, unit)
+        return ChartSpec(
+            source=self.name,
+            form=form,
+            option=drawn.option,
+            height=drawn.height,
+            unit=unit,
+            notes=[*notes, *loop_notes],
+            carriers=carrier_styles(records, {value for _, value in keys.values()}),
+            data=ChartData(
+                columns=["source", "target", "value"],
+                rows=[[e.source, e.target, e.value] for e in edges],
+            ),
+        )
+
+
+SOURCE = SankeySource()

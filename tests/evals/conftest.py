@@ -13,7 +13,7 @@ directory, and the ini ``addopts`` deselects that marker so a plain
 every marked item at collection time (before any fixture runs a migration or
 opens a socket), so `-m eval` alone still reports real skips instead of
 racing a turn against an unconfigured provider. One test in
-`test_figure_prompts.py` is deliberately exempted from the `eval` mark (by
+`test_chart_prompts.py` is deliberately exempted from the `eval` mark (by
 name, below) so it keeps running in the default suite: it is the structural
 proof that the other cases stay out.
 """
@@ -61,7 +61,7 @@ _REQUIRED_ENV = (ENV_URL, ENV_KEY, ENV_MODEL)
 
 # The tests kept out of the auto-mark below, see the module docstring.
 _UNMARKED_TESTS = frozenset({"test_eval_suite_is_skipped_without_credentials"})
-_GATE_MODULE = "test_figure_prompts.py"
+_GATE_MODULE = "test_chart_prompts.py"
 
 
 def missing_env_vars() -> list[str]:
@@ -90,9 +90,9 @@ def app(app_factory) -> "FastAPI":
     back-channel; local mode never needs the agent-service URL, but the
     token signing key is unconditional, the same as every other in-process
     agent test that actually runs a turn. The projects router is mounted
-    too, with the charts router, so a case can fetch a created chart back to
-    check what it rendered. `agent_exec_python` is this interpreter so exec
-    (`run_python`) has pypsa.
+    too, with the charts router, so a case can re-render a created chart's
+    definition to check what it draws. `agent_exec_python` is this
+    interpreter so exec (`run_python`) has pypsa.
     """
     return app_factory(
         (agent_router, AGENT_PREFIX),
@@ -129,7 +129,7 @@ async def live_base_url(
 ) -> AsyncIterator[str]:
     """Serve `app` on a real loopback socket, its URL as the base for the client.
 
-    The model's own tool calls (`write_file`, `attach_figure`, ...) are real
+    The model's own tool calls (`write_file`, `edit_file`, ...) are real
     `httpx` requests the turn makes back to `app_base_url` -- `agent/loop.py`
     opens its own `httpx.AsyncClient` with the default network transport, not
     an ASGI one, the same as production. An in-process ASGI transport has

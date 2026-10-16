@@ -7,10 +7,10 @@
  * waiting on), and so is the report's own markdown. Typing a directive
  * through the slash menu is not what this journey is about. What it drives
  * through the browser is the rendered document itself: the paragraph as a
- * block, an edit landing in a save, the chart directive drawing a stored
- * chart live, and the pill's actions appearing once the chart is selected.
- * The chart itself is stored through `POST /projects/{id}/charts`, the same
- * route the assistant's `create_chart` tool mirrors.
+ * block, an edit landing in a save, the inline chart directive drawing
+ * live, and the pill's actions appearing once the chart is selected. The directive
+ * carries the whole chart definition (`source`, `networks`, `query`), so no chart is
+ * stored: it is written literally into the report's markdown.
  *
  * Authenticated by the `setup` project's storageState, which the `chromium`
  * project applies to both the browser and the `request` fixture, so the
@@ -115,11 +115,6 @@ async function importFixtureNetwork(
   return entry as NetworkEntry
 }
 
-/** The subset of `ChartListItem` (schemas/charts.py) this journey reads. */
-interface ChartItem {
-  id: string
-}
-
 test("a report's paragraph and chart render, an edit saves, and the chart pill appears on selection", async ({
   page,
   request,
@@ -138,19 +133,13 @@ test("a report's paragraph and chart render, an edit saves, and the chart pill a
 
   const network = await importFixtureNetwork(request, projectId, `e2e-network-${suffix}`)
 
-  // A generic statistics chart over the imported network. `installed_capacity`
-  // needs no optimization results, so the fixture's unsolved network draws.
-  const chartResponse = await request.post(`/api/v1/projects/${projectId}/charts`, {
-    data: {
-      recipe: "statistics",
-      networks: [network.path],
-      params: { metric: "installed_capacity", kind: "bar" },
-    },
-  })
-  expect(chartResponse.status(), await chartResponse.text()).toBe(201)
-  const { id: chartId } = (await chartResponse.json()) as ChartItem
-
-  const markdown = `${paragraphText}\n\n::chart{id="${chartId.replaceAll("-", "")}"}`
+  // A generic statistics chart over the imported network, written inline.
+  // `installed_capacity` needs no optimization results, so the fixture's unsolved
+  // network draws. Compact JSON in single quotes, as the backend writes it.
+  const directive =
+    `::chart{source="statistics" form="bar" networks='${JSON.stringify([network.path])}' ` +
+    `query='${JSON.stringify({ metric: "installed_capacity" })}'}`
+  const markdown = `${paragraphText}\n\n${directive}`
   const report = await request.post("/api/v1/reports/", {
     data: { name: reportName, project_id: projectId, markdown },
   })
@@ -179,13 +168,12 @@ test("a report's paragraph and chart render, an edit saves, and the chart pill a
   await expect(page.getByText("Saved")).toBeVisible()
   await expect(page.locator(".report-doc .ProseMirror p", { hasText: "Edited." })).toBeVisible()
 
-  // The chart directive draws a stored chart live from its recipe.
+  // The inline directive draws the chart live from the network's record.
   const chartNode = page.locator('[data-type="chartDirective"]')
   await expect(chartNode.locator("canvas")).toBeVisible()
 
-  // Selecting the node reveals the pill. A stored chart has no edit action (it
-  // changes by asking the assistant for another), so the pill carries export,
-  // fullscreen and delete.
+  // Selecting the node reveals the pill. The pill carries the
+  // Edit-directive popover next to export, fullscreen and delete.
   await chartNode.click()
   await expect(page.getByRole("button", { name: "Download PNG" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Fullscreen" })).toBeVisible()

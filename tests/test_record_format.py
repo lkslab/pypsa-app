@@ -16,14 +16,11 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.kernel.record import (
-    LONG_COLUMNS,
-    StaleRecordError,
-    build_network,
-    open_record,
-    write_network_record,
-)
-from pypsa_app.backend.kernel.record_views import record_sql
+from pypsa_app.backend.errors import recordstats_status
+from pypsa_app.backend.kernel.record import build_network, write_network_record
+from recordstats.errors import StaleRecordError
+from recordstats.record import LONG_COLUMNS, open_record
+from recordstats.views import record_sql
 from tests.helpers.networks import dispatch_network, example_network, solved
 
 EUR_MINI = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
@@ -252,7 +249,7 @@ def test_a_manifest_without_pypsa_meta_is_stale(tmp_path: Path) -> None:
     with pytest.raises(StaleRecordError) as excinfo:
         open_record(path)
 
-    assert excinfo.value.status_code == 409
+    assert recordstats_status(excinfo.value) == 409
     assert excinfo.value.detail == (
         "the network was stored by an older app version; re-import it"
     )

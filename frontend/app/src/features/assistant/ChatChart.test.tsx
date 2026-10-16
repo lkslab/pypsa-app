@@ -8,7 +8,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
-import type { ChartPart, ChartResponse } from "@/lib/api/client"
+import type { ChartPart, ChartRenderResponse } from "@/lib/api/client"
 import { editorMarkdown, newReportEditor } from "@/features/reports/doc/editor"
 import { registerReportEditor } from "@/features/reports/report-editors"
 import { useTabStore } from "@/stores/tabs"
@@ -33,37 +33,42 @@ afterEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
 })
 
-const CHART_ID = "33333333-3333-4333-8333-333333333333"
 const PROJECT_ID = "44444444-4444-4444-8444-444444444444"
-const DIRECTIVE = `::chart{id="${CHART_ID.replaceAll("-", "")}"}`
+const NET = "results/networks/base.record"
+const DEFINITION: ChartPart["definition"] = {
+  source: "statistics",
+  form: "bar",
+  query: { metric: "installed_capacity" },
+  networks: [NET],
+}
+const DIRECTIVE = `::chart{source="statistics" form="bar" networks='["${NET}"]' query='{"metric":"installed_capacity"}'}`
 
 const PART: ChartPart = {
   type: "chart",
-  chart_id: CHART_ID,
   project_id: PROJECT_ID,
+  definition: DEFINITION,
   title: "Capacity by carrier",
   directive: DIRECTIVE,
 }
 
-const CHART: ChartResponse = {
-  id: CHART_ID,
-  project_id: PROJECT_ID,
-  recipe: "statistics",
-  params: {},
-  network_ids: [],
-  meta: {},
-  networks: [],
-  spec: { recipe: "statistics", height: 300, option: { series: [{ type: "bar", name: "Gas", data: [1] }] } },
+const RENDERED: ChartRenderResponse = {
+  definition: DEFINITION,
+  directive: DIRECTIVE,
+  lint: { notes: [], points: 1, series: null, series_count: 1, unit: null, x: null },
+  networks: [{ id: NET, name: "Base case" }],
+  title: "Capacity by carrier",
+  spec: { source: "statistics", form: "bar", height: 300, option: { series: [{ type: "bar", name: "Gas", data: [1] }] } },
 }
 
 function mount() {
   const http = stubFetch()
-  http.route(`/api/v1/charts/${CHART_ID}`, CHART)
-  return render(
+  http.route("/api/v1/charts/render", RENDERED)
+  const view = render(
     <QueryClientProvider client={testQueryClient()}>
       <ChatChart part={PART} />
     </QueryClientProvider>,
   )
+  return { ...view, http }
 }
 
 describe("ChatChart", () => {
@@ -73,6 +78,19 @@ describe("ChatChart", () => {
     expect(screen.getByText("Capacity by carrier")).toBeInTheDocument()
     await waitFor(() => expect(setOption).toHaveBeenCalled())
     expect(container.querySelector('[data-slot="card"]')).not.toBeInTheDocument()
+  })
+
+  it("posts the part's definition against the part's project", async () => {
+    const { http } = mount()
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+
+    expect(http.requests.find((r) => r.path === "/api/v1/charts/render")?.body).toEqual({
+      project_id: PROJECT_ID,
+      source: "statistics",
+      form: "bar",
+      query: { metric: "installed_capacity" },
+      networks: [NET],
+    })
   })
 
   it("exposes Download PNG, Fullscreen and Copy directive, no Delete", async () => {
@@ -111,7 +129,7 @@ describe("ChatChart", () => {
     mount()
     await user.click(await screen.findByRole("button", { name: "Add to report" }))
 
-    expect(editorMarkdown(editor)).toBe(DIRECTIVE.replace('{id="', '{id="'))
+    expect(editorMarkdown(editor)).toBe(DIRECTIVE)
     expect(toast.success).toHaveBeenCalledWith("Added to report")
 
     unregister()

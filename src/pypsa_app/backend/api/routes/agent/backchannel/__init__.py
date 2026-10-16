@@ -10,9 +10,7 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
     artifacts,
     backends,
     bundle,
-    charts,
     configs,
-    figures,
     monitors,
     networks,
     reports,
@@ -24,8 +22,6 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
 
 router = APIRouter()
 router.include_router(reports.router)
-router.include_router(charts.router)
-router.include_router(figures.router)
 router.include_router(networks.router)
 router.include_router(statistics.router)
 router.include_router(workflow.router)

@@ -21,11 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
-from pypsa_app.backend.kernel.record import (
-    ComponentNotFoundError,
-    write_network_record,
-)
-from pypsa_app.backend.kernel.record_views import RecordSQL, record_sql
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.map.catalog import (
     _static_entry,
     network_map_sources,
@@ -38,7 +34,9 @@ from pypsa_app.backend.services.statistics.sources import (
     time_varying_values,
     weight_crumb_threshold,
 )
-from pypsa_app.backend.services.statistics.time import Window
+from recordstats.errors import ComponentNotFoundError
+from recordstats.time import Window
+from recordstats.views import RecordSQL, record_sql
 from tests.helpers.networks import (
     RecordedNetwork,
     drop_record_rows,
@@ -910,7 +908,7 @@ def test_an_injection_shaped_source_name_never_reaches_sql(
     record_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`RecordSQL.query` is the record door's one SQL-execution method (see
-    `record_views.py`). Spying on it directly proves the payload is rejected by
+    `recordstats.views`). Spying on it directly proves the payload is rejected by
     `resolve_source`'s own name checks before any statement is built, rather
     than merely failing to have an observable side effect (a fresh
     `record_sql` always reopens the same immutable parquet, so a "row count

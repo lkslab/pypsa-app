@@ -1,10 +1,9 @@
 """Project-directory readiness: the exec/project prepare-gates and the path
 guards every project-scoped tool shares.
 
-Split out of `agent.tools` so `agent.figure_tools` can
-import these without importing `agent.tools` itself, which would cycle back
-(`tools.py` imports `figure_toolset` to assemble the
-consultant `Agent`). Nothing here imports `agent.tools`.
+Split out of `agent.tools` so the toolset modules can import these without
+importing `agent.tools` itself, which would cycle back. Nothing here imports
+`agent.tools`.
 """
 
 from pathlib import Path

@@ -7,11 +7,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsQuery,
-    StatisticsQueryError,
-)
+from recordstats.engine import compute_statistics
+from recordstats.errors import StatisticsQueryError
+from recordstats.query import StatisticsQuery
 from tests.statistics.oracle import parity_failure, pypsa_statistics
 
 if TYPE_CHECKING:

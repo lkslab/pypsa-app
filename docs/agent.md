@@ -63,7 +63,7 @@ stay typed. Each current family stands on at least one leg:
   skill-plus-exec side, not a typed leg. Analysis is composed here from the project's records.
 - Report (`read_report`, `edit_report`, `save_report`): reliability-critical structured ops, with an
   `updated_at` token guarding concurrent edits, and a ref the UI renders.
-- Charts (`list_recipes`, `create_chart`) and `attach_figure`: UI-rendered ref events.
+- Charts (`list_chart_sources`, `create_chart`): UI-rendered ref events.
 - `list_networks`: auth boundary and ref event, since it returns the ref strings the UI renders.
 - Knowledge (`list_topics`, `get_topic_card`, `get_data_quality`, ...) and policy
   (`get_policy_coverage`, `query_policy`): auth boundary, since the model reads curated content

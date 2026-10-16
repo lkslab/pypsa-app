@@ -18,7 +18,7 @@ export type DialogRequest =
   | { kind: "cancelRun"; id: string; label: string }
   | { kind: "deleteReport"; id: string; label: string }
   /** The Chart slash item's picker; `insert` replaces the block the item was invoked on, bound to the caller's editor. */
-  | { kind: "insertChart"; projectId: string; insert: (chartId: string) => void }
+  | { kind: "insertChart"; projectId: string; insert: (directive: string) => void }
   /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
   | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }
   | { kind: "deleteUser"; id: string; label: string }

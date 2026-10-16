@@ -22,7 +22,7 @@ const LEAF_DIRECTIVE = /^::([A-Za-z][\w-]*)(?:\{([^\n]*)\})?[ \t]*(?:\n|$)/
 // paragraph, e.g. what a browser puts on the clipboard when a directive line is copied as
 // plain text. Anything else (a raw `::widget{...}` fallback, a directive alongside other
 // text) is left to the default paste path instead of being force-parsed here.
-const PASTE_DIRECTIVE = /^::chart\{[^}]*\}$/
+const PASTE_DIRECTIVE = /^::chart\{.*\}$/
 
 function leafTypeFor(name: string): string {
   if (name === "chart") return CHART_NAME

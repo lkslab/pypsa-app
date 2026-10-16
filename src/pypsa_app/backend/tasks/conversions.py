@@ -22,6 +22,7 @@ from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.schemas.network import NetworkEntry
 from pypsa_app.backend.services.networks.store import (
+    drop_orphans,
     mark_interrupted,
     scan_project_networks,
 )
@@ -51,10 +52,19 @@ STAGED_GRACE = 3600.0
 
 
 async def _queue(project: Project, sources: list[ScannedSource]) -> None:
+    verdicts = await run_in_threadpool(workdir.read_network_state, project)
     for source in sources:
+        verdict = verdicts.get(source.path)
+        attempts = (
+            verdict.attempts
+            if verdict
+            and (verdict.size, verdict.mtime_ns) == (source.size, source.mtime_ns)
+            else 0
+        )
+        # The attempt count keeps a retry from deduplicating against the failed flow.
         key = (
             f"network-convert:{project.id}:{source.path}"
-            f":{source.size}:{source.mtime_ns}"
+            f":{source.size}:{source.mtime_ns}:{attempts}"
         )
         while True:
             flow_run = await queue_flow(
@@ -80,6 +90,8 @@ async def list_networks(db: Session, project: Project) -> list[NetworkEntry]:
     def _scan() -> tuple[list[NetworkEntry], list[ScannedSource]]:
         live = workdir.live_run(db, project) is not None
         listing = scan_project_networks(project, live=live)
+        if not live:
+            drop_orphans(project, listing)
         return listing.entries, listing.to_queue
 
     entries, to_queue = await run_in_threadpool(_scan)
@@ -195,6 +207,8 @@ async def queue_due_conversions(project_id: UUID) -> None:
                 raise DomainError(msg, status_code=404)
             live = workdir.live_run(db, project) is not None
             listing = scan_project_networks(project, live=live)
+            if not live:
+                drop_orphans(project, listing)
             db.expunge(project)
             return project, listing.to_queue
 

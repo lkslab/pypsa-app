@@ -225,22 +225,26 @@ def test_agent_session_update_distinguishes_omitted_from_null_instructions() -> 
 
 
 def test_chart_part_roundtrip() -> None:
-    chart_id = "33333333-4444-5555-6666-777777777777"
     raw = {
         "version": 1,
         "parts": [
             {
                 "type": "chart",
-                "chart_id": chart_id,
                 "project_id": "8a3a2e6e-0000-0000-0000-000000000001",
+                "definition": {
+                    "source": "statistics",
+                    "form": "bar",
+                    "query": {"metric": "optimal_capacity"},
+                    "networks": ["n1"],
+                },
                 "title": "Capacity",
-                "directive": f'::chart{{id="{chart_id.replace("-", "")}"}}',
+                "directive": '::chart{source="statistics" networks=\'["n1"]\'}',
             }
         ],
     }
     part = AgentMessageParts.model_validate(raw).parts[0]
     assert part.type == "chart"
-    assert part.chart_id == chart_id
+    assert part.definition.source == "statistics"
     assert part.title == "Capacity"
 
 
