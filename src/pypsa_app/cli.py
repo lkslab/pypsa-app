@@ -126,6 +126,9 @@ def main(  # noqa: PLR0913, PLR0917 one parameter per click option
         # A fresh dir per start, so the scenarios come up pristine and the
         # user's own data dir is never written to.
         data_dir = _scenario_data_dir()
+        # Settings derive the sqlite path from it, and the restore migrates
+        # before anything else creates the dir.
+        data_dir.mkdir(parents=True, exist_ok=True)
         click.echo(f"   Scenario data dir: {data_dir}")
     if data_dir:
         os.environ["DATA_DIR"] = str(data_dir)
