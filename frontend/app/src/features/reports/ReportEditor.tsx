@@ -10,7 +10,6 @@ import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
 import { DragHandle } from "@tiptap/extension-drag-handle-react"
 import {
-  ArrowRightLeft,
   Check,
   CloudOff,
   Eraser,
@@ -39,7 +38,6 @@ import { useCellRun } from "./cell-bindings"
 import { CellRunProvider } from "./cell-run"
 import { ExecGate } from "./ExecGate"
 import { ReportProjectContext } from "./report-context"
-import { plotNetworks, swapPlotNetwork } from "./swap-network"
 import { Toc } from "./Toc"
 import { useReportDoc, type SaveState } from "./use-report-doc"
 
@@ -103,7 +101,6 @@ function ReportEditorBody({
   titleRef,
   onTitleChange,
   editable,
-  referencedNetworks,
   saveState,
   saveError,
   retry,
@@ -115,7 +112,6 @@ function ReportEditorBody({
   titleRef: RefObject<HTMLTextAreaElement | null>
   onTitleChange: (value: string) => void
   editable: boolean
-  referencedNetworks: string[]
   saveState: SaveState
   saveError: string | null
   retry: () => void
@@ -157,24 +153,6 @@ function ReportEditorBody({
                 <MoreHorizontal className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  disabled={!editable || referencedNetworks.length === 0}
-                  onClick={() =>
-                    showDialog({
-                      kind: "swapNetwork",
-                      projectId: report.project_id,
-                      plotNetworks: referencedNetworks,
-                      // The dialog can outlive the editor it targets (a save's
-                      // conflict adoption, the tab closing while it's open), so
-                      // this guards against dispatching a transaction into a
-                      // destroyed ProseMirror view.
-                      swap: (from, to) => (editor.isDestroyed ? 0 : swapPlotNetwork(editor, from, to)),
-                    })
-                  }
-                >
-                  <ArrowRightLeft className="size-4" />
-                  Swap network...
-                </DropdownMenuItem>
                 <DropdownMenuItem disabled={!editable} onClick={() => clearOutputs.mutate(report.id)}>
                   <Eraser className="size-4" />
                   Clear outputs
@@ -302,12 +280,6 @@ export default function ReportEditor({
   if (!report || !editor) return <DetailSkeleton />
 
   const editable = canEdit(report.effective_role)
-  // Read fresh at render time rather than memoized: the body's working truth
-  // is the editor itself (see use-report-doc.ts's module doc comment), not
-  // React state, so this is only ever as fresh as the next re-render, good
-  // enough for a menu item's disabled state, which isn't on the hot edit path.
-  const referencedNetworks = plotNetworks(editor)
-
   const onTitleChange = (value: string) => {
     setTitleDraft(value)
     // An empty or whitespace-only title never commits, the report keeps its
@@ -327,7 +299,6 @@ export default function ReportEditor({
           titleRef={titleRef}
           onTitleChange={onTitleChange}
           editable={editable}
-          referencedNetworks={referencedNetworks}
           saveState={saveState}
           saveError={saveError}
           retry={retry}

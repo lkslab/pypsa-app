@@ -9,7 +9,7 @@ from functools import partial
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from agent.inventory import ToolSpec
@@ -34,7 +34,6 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionCreate,
     AgentSessionResponse,
     AgentSessionUpdate,
-    FigureRenderFailure,
     ToolCallDetail,
     TurnStartedResponse,
 )
@@ -42,12 +41,6 @@ from pypsa_app.backend.schemas.artifacts import ArtifactContent
 from pypsa_app.backend.services.agent.artifacts import check_artifacts, peek_artifact
 from pypsa_app.backend.services.agent.bundle import oracle_run_ids
 from pypsa_app.backend.services.agent.feedback import ratings_for_session
-from pypsa_app.backend.services.agent.figures import (
-    FIGURE_MEDIA,
-    FigureError,
-    figure_path,
-    record_render_failure,
-)
 from pypsa_app.backend.services.agent.knowledge_docs import (
     KnowledgeDocument,
     PolicyFilters,
@@ -221,50 +214,6 @@ def get_tool_call(
     Nested agents' calls are stored the same way, so theirs resolve too.
     """
     return find_tool_call(get_own_session(db, user, session_id), call_id)
-
-
-@router.get("/sessions/{session_id}/figures/{figure_id:path}")
-def get_agent_figure(
-    session_id: uuid.UUID,
-    figure_id: str,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-) -> FileResponse:
-    """Serve a figure a turn stored under this session, owner only like its messages.
-
-    Sandboxed on an opaque origin so an agent-authored `<script>` in the HTML
-    or SVG cannot read the app's cookies or DOM. SVG needs the same sandbox
-    as HTML since a directly opened SVG runs its scripts too.
-    """
-    session = get_own_session(db, user, session_id)
-    path = figure_path(session.project, session.id, figure_id)
-    if not path.is_file():
-        msg = "Figure not found"
-        raise FigureError(msg, status_code=404)
-    media_type = FIGURE_MEDIA[path.suffix]
-    headers = {
-        "Content-Disposition": "inline",
-        "X-Content-Type-Options": "nosniff",
-    }
-    if media_type in ("text/html", "image/svg+xml"):
-        headers["Content-Security-Policy"] = "sandbox allow-scripts"
-    return FileResponse(path, media_type=media_type, headers=headers)
-
-
-@router.post(
-    "/sessions/{session_id}/figures/{figure_id}/render-failure", status_code=204
-)
-def report_figure_render_failure(
-    session_id: uuid.UUID,
-    figure_id: str,
-    body: FigureRenderFailure,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-) -> None:
-    """The browser couldn't render a `figure.json`. Post an event so the next
-    turn's history carries the failure. Owner only, like every other write here."""
-    session = get_own_session(db, user, session_id)
-    record_render_failure(db, session, figure_id, body.error)
 
 
 @router.get("/sessions/{session_id}/artifacts/check")

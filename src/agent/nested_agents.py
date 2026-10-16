@@ -13,7 +13,6 @@ from typing import Any
 
 from pydantic_ai import Agent
 
-from agent.assumptions_planner import PLANNER_INSTRUCTIONS, PlannerDeps, planner_agent
 from agent.deps import TurnDeps
 from agent.diagnostician import DIAGNOSTICIAN
 from agent.network_analyst import NETWORK_INSTRUCTIONS, NetworkDeps, network_agent
@@ -89,15 +88,5 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         source="src/agent/context/agents/runner.md",
         tools_source="src/agent/runner.py",
         stub_deps=lambda deps: RunnerDeps(turn=deps, brief=""),
-    ),
-    "assumptions_planner": SubagentSpec(
-        name="assumptions_planner",
-        agent=planner_agent,
-        instructions=PLANNER_INSTRUCTIONS,
-        source="src/agent/context/agents/assumptions_planner.md",
-        tools_source="src/agent/assumptions_planner.py",
-        stub_deps=lambda deps: PlannerDeps(
-            turn=deps, horizons=[], catalogue=[], default_plan={}
-        ),
     ),
 }

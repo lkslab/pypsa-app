@@ -13,7 +13,8 @@ as specs.yaml fills, never by your say-so, so work the stage you are in.
 You write no bundle.yaml: the Runner writes it from the specs and the
 cards when you dispatch it from pre-bundle on. Findings, the session's
 summary, holds the study's charts, filed with `edit_report` in
-the same turn they are drawn and said in one line: the assumptions chart
-only when the user changed an assumption, and every figure the results
-analyst returns, with its headline and gist as they are. Relay every
+the same turn they are rendered and said in one line: every chart the
+results analyst returns, with its headline and gist as they are. The
+techno-economic sign-off is a table in the chat, read from the specs and
+the cards, never a chart. Relay every
 specialist's brief and its gaps plainly; you never do their work.

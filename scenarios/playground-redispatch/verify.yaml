@@ -20,7 +20,7 @@ screens:
 context:
   # Bob with the playground skill in effect from the tile.
   agent: bob
-  tools_include: [list_toy_models, open_toy_model, read_toy_code, show_toy_figure, run_toy_script, edit_report]
+  tools_include: [list_toy_models, open_toy_model, read_toy_code, edit_report]
   tools_exclude: [submit_bundle, compile_bundle, write_artifact]
   instructions_mention: ["Toy models (toymodels directory", "`playground` skill", "redispatch"]
 
@@ -28,9 +28,9 @@ context:
 turn:
   send: "What is redispatch?"
   expect:
-    - "The reply opens with prose, not a chart: the stored parts put a text part before the first custom-figure part."
+    - "The reply opens with prose and carries no chart part: the toys' charts are not shown until a chart source reads toy results."
     - "The problem (a zonal market clears as if power moved freely and plans more north-south transfer than the lines carry) comes before the remedy (the operator turns plants down on the surplus side and up on the short side after the market)."
-    - "redispatch_geography is shown first (show_toy_figure), after the words that introduce it, and renders as a map."
+    - "The geography of the made-up country is explained in words from the card and the model's numbers."
     - "redispatch_intuition is not needed in this first reply; it is the follow-up layer (hour by hour) and may be offered."
     - "Nodal pricing is at most offered as a next step: price_by_bus is not shown and the nodal comparison is not laid out."
     - "No code block, no knob list, no table of costs or volumes in this first reply."

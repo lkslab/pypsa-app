@@ -28,12 +28,12 @@ const SESSION: components["schemas"]["AgentSessionResponse"] = {
 }
 const TOOLS = [
   { name: "read_file", description: "Read a file. Paths are relative.", parameters: {} },
-  { name: "plot", description: "Render a plot card.", parameters: {} },
+  { name: "plot_network", description: "Chart a network.", parameters: {} },
 ]
 const SUBAGENTS = [
   {
-    name: "plotter",
-    source: "src/agent/plotter.py",
+    name: "network_analyst",
+    source: "src/agent/network_analyst.py",
     tools: [
       { name: "list_cards", description: "List the plot cards. Read it first.", parameters: {} },
       { name: "render_card", description: "Render one card.", parameters: {} },
@@ -192,8 +192,8 @@ describe("ContextPanel", () => {
     expect(await screen.findByText(/tools the model sees \(2\)/i)).toBeTruthy()
     expect(screen.getByText("Read a file.")).toBeTruthy()
     const user = userEvent.setup()
-    await user.click(screen.getByTitle("Open the plot definition"))
-    expect(openTabs()).toEqual([{ kind: "knowledge", sessionId: "s1", path: "tools/plot" }])
+    await user.click(screen.getByTitle("Open the plot_network definition"))
+    expect(openTabs()).toEqual([{ kind: "knowledge", sessionId: "s1", path: "tools/plot_network" }])
   })
 
   it("always offers the instructions, and opens them as a knowledge tab", async () => {
@@ -287,42 +287,42 @@ describe("ContextPanel with subagents", () => {
   it("indents a subagent's call under the call that dispatched it, badged with its name", async () => {
     setup([
       assistant("m1", [
-        { type: "tool-call", id: "p1", name: "plot", args: { request: "fleet map" }, summary: "ok" },
+        { type: "tool-call", id: "p1", name: "plot_network", args: { request: "fleet map" }, summary: "ok" },
         {
           type: "tool-call",
           id: "n1",
           name: "render_card",
           args: { plot_id: "network_map" },
           summary: "ok",
-          agent: "plotter",
+          agent: "network_analyst",
           parent_id: "p1",
         },
       ]),
     ])
     expect(await screen.findByText(/calls \(2\)/i)).toBeTruthy()
-    expect(screen.getByTitle("call #1: plot")).toBeTruthy()
-    expect(screen.getByTitle("call #2: render_card (plotter)")).toBeTruthy()
-    expect(screen.getByTitle("made by the Plotter subagent").textContent).toBe("Plotter")
-    expect(screen.getByTitle("dispatched the Plotter subagent").textContent).toContain("dispatched Plotter")
+    expect(screen.getByTitle("call #1: plot_network")).toBeTruthy()
+    expect(screen.getByTitle("call #2: render_card (network_analyst)")).toBeTruthy()
+    expect(screen.getByTitle("made by the Network analyst subagent").textContent).toBe("Network analyst")
+    expect(screen.getByTitle("dispatched the Network analyst subagent").textContent).toContain("dispatched Network analyst")
     const nested = screen.getByTitle("render_card: network_map")
     expect(nested.className).toContain("pl-6")
-    expect(screen.getByTitle("plot: fleet map").className).not.toContain("pl-6")
+    expect(screen.getByTitle("plot_network: fleet map").className).not.toContain("pl-6")
   })
 
   it("folds each subagent to its name, unfolding to its instructions and tools as knowledge tabs", async () => {
     setup([])
     expect(await screen.findByText(/subagents \(1\)/i)).toBeTruthy()
-    expect(screen.getByText("Plotter")).toBeTruthy()
+    expect(screen.getByText("Network analyst")).toBeTruthy()
     expect(screen.queryByText("List the plot cards.")).toBeNull()
     const user = userEvent.setup()
-    await user.click(screen.getByTitle("Show the Plotter tools"))
-    expect(screen.getByTitle("Hide the Plotter tools").getAttribute("aria-expanded")).toBe("true")
+    await user.click(screen.getByTitle("Show the Network analyst tools"))
+    expect(screen.getByTitle("Hide the Network analyst tools").getAttribute("aria-expanded")).toBe("true")
     expect(screen.getByText("List the plot cards.")).toBeTruthy()
-    await user.click(screen.getByTitle("Open the Plotter instructions"))
-    await user.click(screen.getByTitle("Open the Plotter render_card definition"))
+    await user.click(screen.getByTitle("Open the Network analyst instructions"))
+    await user.click(screen.getByTitle("Open the Network analyst render_card definition"))
     expect(openTabs()).toEqual([
-      { kind: "knowledge", sessionId: "s1", path: "subagents/plotter/instructions" },
-      { kind: "knowledge", sessionId: "s1", path: "subagents/plotter/tools/render_card" },
+      { kind: "knowledge", sessionId: "s1", path: "subagents/network_analyst/instructions" },
+      { kind: "knowledge", sessionId: "s1", path: "subagents/network_analyst/tools/render_card" },
     ])
   })
 })

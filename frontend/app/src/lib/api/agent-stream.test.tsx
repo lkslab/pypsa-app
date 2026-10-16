@@ -249,109 +249,6 @@ describe("useAgentTurn", () => {
     ])
   })
 
-  it("replaces a figure part with the same figure_id instead of appending a duplicate chip", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("figure", {
-        figure_id: "fig1",
-        name: "Capacity chart",
-        caption: "Draft",
-        media_type: "image/png",
-      })
-      vi.advanceTimersByTime(200)
-    })
-    act(() => {
-      source.emit("figure", {
-        figure_id: "fig1",
-        name: "Capacity chart",
-        caption: "Final",
-        media_type: "image/png",
-      })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([
-      {
-        type: "figure",
-        figure_id: "fig1",
-        name: "Capacity chart",
-        caption: "Final",
-        media_type: "image/png",
-      },
-    ])
-  })
-
-  it("folds a plot event into a plot part, always appending", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("plot", {
-        kind: "capacity",
-        network: "results/a.record",
-        params: {},
-        directive: "::plot{kind=capacity network=results/a.record}",
-      })
-      source.emit("plot", {
-        kind: "capacity",
-        network: "results/a.record",
-        params: {},
-        directive: "::plot{kind=capacity network=results/a.record}",
-      })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([
-      { type: "plot", kind: "capacity", network: "results/a.record", params: {}, directive: "::plot{kind=capacity network=results/a.record}" },
-      { type: "plot", kind: "capacity", network: "results/a.record", params: {}, directive: "::plot{kind=capacity network=results/a.record}" },
-    ])
-  })
-
-  it("replaces a custom-figure part with the same figure_id and invalidates its report cache on every event", () => {
-    vi.useFakeTimers()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("custom-figure", {
-        figure_id: "fig1",
-        project_id: "p1",
-        title: "Draft",
-        directive: "::figure{id=fig1 project=p1}",
-      })
-      vi.advanceTimersByTime(200)
-    })
-    // A first custom-figure event for a figure_id has nothing in this turn to
-    // replace, but it's exactly what a later-turn regenerate looks like, and
-    // an open report node's cached query for that same bundle still needs
-    // invalidating.
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectFigure("p1", "fig1") })
-    invalidateSpy.mockClear()
-
-    act(() => {
-      source.emit("custom-figure", {
-        figure_id: "fig1",
-        project_id: "p1",
-        title: "Final",
-        directive: "::figure{id=fig1 project=p1}",
-      })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([
-      { type: "custom-figure", figure_id: "fig1", project_id: "p1", title: "Final", directive: "::figure{id=fig1 project=p1}" },
-    ])
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectFigure("p1", "fig1") })
-    invalidateSpy.mockRestore()
-  })
 
   describe("tool-effects table", () => {
     const ctx: ToolEffectContext = { sessionId: "s1", projectId: "p1", boundReportId: "r1" }
@@ -420,12 +317,6 @@ describe("useAgentTurn", () => {
       ])
     })
 
-    it("invalidates the project's figure list for create_figure, regenerate_figure and attach_figure", () => {
-      expect(fireTool("create_figure")).toEqual([keys.projectFigures("p1")])
-      expect(fireTool("regenerate_figure")).toEqual([keys.projectFigures("p1")])
-      expect(fireTool("attach_figure")).toEqual([keys.projectFigures("p1")])
-    })
-
     it("invalidates this session for monitor", () => {
       expect(fireTool("monitor")).toEqual([keys.agentSession("s1")])
     })
@@ -459,18 +350,18 @@ describe("useAgentTurn", () => {
 
       act(() => {
         source.emitOpen()
-        source.emit("tool-call", { id: "t1", name: "create_figure", args: {} })
-        source.emit("tool-result", { id: "t1", name: "create_figure", summary: "ok" })
+        source.emit("tool-call", { id: "t1", name: "write_file", args: {} })
+        source.emit("tool-result", { id: "t1", name: "write_file", summary: "ok" })
         vi.advanceTimersByTime(200)
       })
-      expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([keys.projectFigures("p1")])
+      expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([keys.projectWorkdirRoot("p1")])
       invalidateSpy.mockClear()
 
       // A resume redelivers the result - the fired-ids set survives `onopen`,
       // so the same call id must not invalidate again.
       act(() => {
         source.emitOpen()
-        source.emit("tool-result", { id: "t1", name: "create_figure", summary: "ok" })
+        source.emit("tool-result", { id: "t1", name: "write_file", summary: "ok" })
         vi.advanceTimersByTime(200)
       })
       expect(invalidateSpy).not.toHaveBeenCalled()

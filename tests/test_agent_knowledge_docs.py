@@ -326,7 +326,7 @@ def test_tools_of_a_session_without_a_project_skip_the_project_bound_ones() -> N
     assert {
         "run_shell",
         "read_artifact",
-        "plot",
+        "create_chart",
         "submit_bundle",
     }.isdisjoint(names)
     assert "edit_report" in names
@@ -365,16 +365,15 @@ def test_subagents_index_names_each_with_its_tools() -> None:
         "results_analyst",
         "network_analyst",
         "runner",
-        "assumptions_planner",
     ]
     assert rows[3] == {
         "name": "results_analyst",
         "tools": [
             "get_scenarios",
-            "run_python",
-            "write_file",
-            "draw_figure",
-            "attach_figure",
+            "list_chart_sources",
+            "create_chart",
+            "network_statistics",
+            "query_network",
         ],
     }
     assert "get_topic_card" in rows[0]["tools"]
@@ -393,21 +392,21 @@ def test_a_subagents_instructions_are_its_own_text() -> None:
 
 def test_a_subagents_tools_index_and_one_definition_render_as_documents() -> None:
     index = _doc("subagents/results_analyst/tools")
-    one = _doc("subagents/results_analyst/tools/attach_figure")
+    one = _doc("subagents/results_analyst/tools/create_chart")
 
     assert index.kind == "tools"
     assert index.source == "src/agent/results_analyst.py"
     assert [row["name"] for row in yaml.safe_load(index.content)] == [
         "get_scenarios",
-        "run_python",
-        "write_file",
-        "draw_figure",
-        "attach_figure",
+        "list_chart_sources",
+        "create_chart",
+        "network_statistics",
+        "query_network",
     ]
-    assert one.path == "subagents/results_analyst/tools/attach_figure"
+    assert one.path == "subagents/results_analyst/tools/create_chart"
     body = yaml.safe_load(one.content)
-    assert body["name"] == "attach_figure"
-    assert "figure_id" in body["parameters"]["properties"]
+    assert body["name"] == "create_chart"
+    assert "source" in body["parameters"]["properties"]
 
 
 @pytest.mark.parametrize(
@@ -415,10 +414,10 @@ def test_a_subagents_tools_index_and_one_definition_render_as_documents() -> Non
     [
         "subagents/nope",
         "subagents/nope/tools",
-        "subagents/plotter",
+        "subagents/nope2",
         "subagents/results_analyst/knowledge",
         "subagents/results_analyst/instructions/extra",
-        "subagents/results_analyst/tools/plot",
+        "subagents/results_analyst/tools/draw_figure",
         "subagents/results_analyst/tools/a/b",
     ],
 )
@@ -437,15 +436,14 @@ def test_session_subagents_list_the_analyst_with_its_tools() -> None:
         "results_analyst",
         "network_analyst",
         "runner",
-        "assumptions_planner",
     ]
     assert summaries[3].source == "src/agent/context/agents/results_analyst.md"
     assert [t.name for t in summaries[3].tools] == [
         "get_scenarios",
-        "run_python",
-        "write_file",
-        "draw_figure",
-        "attach_figure",
+        "list_chart_sources",
+        "create_chart",
+        "network_statistics",
+        "query_network",
     ]
 
 

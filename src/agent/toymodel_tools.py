@@ -1,35 +1,26 @@
 """The playground's tools over the toy models in the knowledge base.
 
 The toy models (`toymodels/` in the knowledge checkout) are small PyPSA
-networks with a card, the code, the solved numbers and committed figure.json
-charts. These tools are the playground skill's (`skills/playground/SKILL.md`):
-once Bob has loaded it they let him read them and put their charts
-in front of the user: `list_toy_models` and `open_toy_model` read the index
-and a card, `read_toy_code` the model's code, `show_toy_figure` posts a
-committed chart as a scriptless project figure bundle (the same back channel
-an analyst's hand-written chart takes), `run_toy_script` runs a script that
-re-solves a toy with changed knobs through the figure-script runner (a
-regenerable bundle). A chart that carries a point is filed in Findings
-through the report tools (the `core` toolset in `agent.tools`).
+networks with a card, the code and the solved numbers. These tools are the
+playground skill's (`skills/playground/SKILL.md`): once Bob has loaded it
+they let him read them: `list_toy_models` and `open_toy_model` read the
+index and a card, `read_toy_code` the model's code. A number that carries a
+point is filed in Findings through the report tools (the `core` toolset in
+`agent.tools`).
 
 The index is also rendered as instruction text (`toy_index_text`) so the
 agent picks a model without a tool call.
 """
 
-import json
 from typing import Any
 
-import httpx
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.context import TREE
-from agent.deps import TurnDeps, back_channel_error, json_dict
-from agent.deps import headers as _headers
-from agent.figure_tools import create_figure_impl
+from agent.deps import TurnDeps
 from agent.knowledge_tools import _model_facing, knowledge_root
-from agent.project_dir import exec_enabled as _exec_enabled
 from agent_contract import knowledge
 from agent_contract.knowledge import KnowledgeError
 
@@ -153,59 +144,6 @@ async def read_toy_code_impl(deps: TurnDeps, slug: str) -> str:
         return knowledge.toymodel_code(knowledge_root(deps), slug)
 
 
-async def show_toy_figure_impl(
-    deps: TurnDeps,
-    slug: str,
-    figure_id: str,
-    title: str | None = None,
-    caption: str = "",
-) -> dict[str, Any]:
-    """Post a committed toy chart as a scriptless project figure bundle."""
-    root = knowledge_root(deps)
-    with _model_facing():
-        data = knowledge.toymodel_figure(root, slug, figure_id)
-        card = knowledge.load_toymodel(root, slug)
-    figure_title = title
-    if not figure_title:
-        for entry in card.get("figures") or []:
-            if isinstance(entry, dict) and entry.get("id") == figure_id:
-                figure_title = str(entry.get("title") or figure_id)
-                break
-    meta = {
-        "title": figure_title or figure_id,
-        "subtitle": str(card.get("title") or slug),
-        "caption": caption,
-        "source": f"toy model {slug}",
-        "networks": [],
-    }
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/project-figures",
-            headers=_headers(deps),
-            data={"script": "", "meta": json.dumps(meta)},
-            files={"file": ("figure.json", data)},
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not show the figure: {e}"
-        raise ModelRetry(msg) from e
-    if not response.is_success:
-        raise ModelRetry(back_channel_error(response))
-    return json_dict(response)
-
-
-async def run_toy_script_impl(
-    deps: TurnDeps,
-    script: str,
-    title: str,
-    subtitle: str = "",
-    caption: str = "",
-) -> dict[str, Any]:
-    """Run a toy script through the figure-script runner as a regenerable bundle."""
-    return await create_figure_impl(
-        deps, script, title, subtitle, caption, source="toy model rerun", networks=[]
-    )
-
-
 async def _knowledge_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
@@ -258,45 +196,6 @@ async def open_toy_model(ctx: RunContext[TurnDeps], slug: str) -> dict[str, Any]
 async def read_toy_code(ctx: RunContext[TurnDeps], slug: str) -> str:
     """The toy model's `model.py`: `build(**knobs)`, `solve`, `numbers`,
     `figures`. Quote the function that produces the effect you explain, cut
-    to the lines that matter, and read `build`'s signature before writing a
-    `run_toy_script` variant.
+    to the lines that matter.
     """
     return await read_toy_code_impl(ctx.deps, slug)
-
-
-@toy_toolset.tool(prepare=_project_and_knowledge, retries=1)
-async def show_toy_figure(
-    ctx: RunContext[TurnDeps],
-    slug: str,
-    figure_id: str,
-    title: str | None = None,
-    caption: str = "",
-) -> dict[str, Any]:
-    """Show one of a toy model's committed charts in the chat.
-
-    `figure_id` is one of the ids the card lists. The chart appears in the
-    reply where this call falls, after the text you wrote before it: say
-    what to look at first. Returns the figure's id; file it in Findings with
-    `edit_report` when it carries the point.
-    """
-    return await show_toy_figure_impl(ctx.deps, slug, figure_id, title, caption)
-
-
-@toy_toolset.tool(prepare=_exec_enabled, retries=1)
-async def run_toy_script(
-    ctx: RunContext[TurnDeps],
-    script: str,
-    title: str,
-    subtitle: str = "",
-    caption: str = "",
-) -> dict[str, Any]:
-    """Re-solve a toy model with changed knobs, or draw a chart of your own
-    from one, by running a Python script that writes a figure.json to
-    sys.argv[1] (see the toy guide in your instructions).
-
-    The chart is stored with its script, so the user can regenerate it and
-    you can `regenerate_figure` it. A failing script or a rejected chart
-    gets one retry round with the findings. Returns the figure's id; file
-    it in Findings with `edit_report` when it carries the point.
-    """
-    return await run_toy_script_impl(ctx.deps, script, title, subtitle, caption)

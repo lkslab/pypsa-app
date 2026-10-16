@@ -8,7 +8,6 @@ allowed-tools:
 - runner
 - check
 - runs
-- plot
 - study
 ---
 The study is open. From your next step on, your instructions carry its

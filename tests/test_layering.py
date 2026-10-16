@@ -205,9 +205,6 @@ _TURN_OPENER_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/services/agent/turn_open.py",
         "pypsa_app/backend/services/agent/resume.py",
-        # The browser's figure render-failure report lands as an event message
-        # (no turn opened), so the next turn's history carries it.
-        "pypsa_app/backend/services/agent/figures.py",
         # A restored scenario re-inserts its recorded turns verbatim, with
         # their model history; it opens none.
         "pypsa_app/scenarios/restore.py",

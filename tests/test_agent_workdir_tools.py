@@ -12,7 +12,6 @@ from pydantic_ai.models.test import TestModel
 
 from agent import exec_tools, project_tools, tools, workdir
 from agent.back_channel import workflow_not_ready
-from agent.figure_tools import attach_figure_impl
 from agent.prompt import compose, project_instructions_text
 from agent.tools import TurnDeps
 from agent_contract.errors import ErrorCode
@@ -1344,17 +1343,6 @@ async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
     assert result["rows"] == [["wind", 10.0]]
 
 
-async def test_attach_figure_missing_file_is_retryable(deps: TurnDeps) -> None:
-    with pytest.raises(ModelRetry):
-        await attach_figure_impl(deps, "missing.png", "Chart")
-
-
-@pytest.mark.parametrize("bad_path", ["../escape.png", "/etc/passwd"])
-async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
-    with pytest.raises(ModelRetry):
-        await attach_figure_impl(deps, bad_path, "Chart")
-
-
 @respx.mock
 async def test_query_network_422_is_retryable_naming_the_detail(
     deps: TurnDeps,
@@ -1541,7 +1529,6 @@ async def test_run_shell_tripwire_allows(deps: TurnDeps, command: str) -> None:
 
 EXEC_TOOLS = {
     "read_file",
-    "attach_figure",
 }
 # The one that shows from the first scoping turn: the checkout must be
 # materialized and readable before anything else happens.

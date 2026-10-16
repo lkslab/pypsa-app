@@ -52,15 +52,6 @@ describe("tabPath / resolveTab round trip", () => {
     expect(resolveTab("/projects/p1/changes")).toBeNull()
   })
 
-  it("figures is a payload-less singleton on /figures", () => {
-    const r = roundTrip(entry({ kind: "figures" }))
-    expect(r.projectId).toBe("p1")
-    expect(r.desc).toEqual({ kind: "figures" })
-    expect(r.addressable).toEqual({})
-    expect(tabKey({ kind: "figures" })).toBe("figures")
-    expect(tabPath("p1", entry({ kind: "figures" }))).toBe("/projects/p1/figures")
-  })
-
   it("file keeps its nested path through the URL", () => {
     const e = entry({ kind: "file", path: "config/test/config.validator.yaml" })
     expect(tabPath("p1", e)).toBe("/projects/p1/files/config/test/config.validator.yaml")

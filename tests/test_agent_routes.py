@@ -32,7 +32,6 @@ from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
-    project_figure_dir,
     read_report_file,
     session_dir,
 )
@@ -69,9 +68,6 @@ from pypsa_app.backend.services.agent.artifacts import (
     write_artifact,
 )
 from pypsa_app.backend.services.agent.turn_log import LogEntry
-from pypsa_app.backend.services.figures.bundles import (
-    read_bundle,
-)
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     default_workflow_url,
@@ -3849,14 +3845,13 @@ def test_a_session_lists_its_subagents_with_their_tools(
         "results_analyst",
         "network_analyst",
         "runner",
-        "assumptions_planner",
     ]
     assert [t["name"] for t in r.json()[3]["tools"]] == [
         "get_scenarios",
-        "run_python",
-        "write_file",
-        "draw_figure",
-        "attach_figure",
+        "list_chart_sources",
+        "create_chart",
+        "network_statistics",
+        "query_network",
     ]
 
 
@@ -4004,204 +3999,6 @@ def test_agent_network_statistics_of_another_projects_network_is_404(
     )
 
     assert r.status_code == 404
-
-
-def test_agent_network_figure_is_drawn_from_the_record(
-    agent_client: TestClient, db: Session, sample_network: pypsa.Network
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, session, project = _mint_turn_with_project(db, user)
-    network = _network_in(project, sample_network)
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/{network}/figures",
-        json={
-            "kind": "capacity_bars",
-            "name": "net-capacity",
-            "title": "Installed capacity",
-            "caption": "raw: installed",
-        },
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 201, r.text
-    body = r.json()
-    assert body["kind"] == "capacity_bars"
-    assert body["anchor"] == "net-capacity"
-    assert body["title"] == "Installed capacity"
-    assert body["project_id"] == str(project.id)
-    assert body["directive"] == f'::figure{{id="{body["figure_id"]}"}}'
-    assert body["summary"]["brownfield_gw"] == {"wind": 0.005}
-    # The chart is a project figure bundle: no script, the anchor and the
-    # source network on its meta, owned by this session.
-    bundle = read_bundle(project, body["figure_id"])
-    assert bundle.script == ""
-    assert bundle.meta.regenerable is False
-    assert bundle.meta.anchor == "net-capacity"
-    assert bundle.meta.kind == "capacity_bars"
-    assert bundle.meta.networks == [network]
-    assert bundle.meta.session_id == session.id
-    assert (project_figure_dir(project, body["figure_id"]) / "figure.json").is_file()
-
-
-def test_agent_network_figure_needing_results_is_refused_unsolved(
-    agent_client: TestClient, db: Session, sample_network: pypsa.Network
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _session, project = _mint_turn_with_project(db, user)
-    network = _network_in(project, sample_network)
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/{network}/figures",
-        json={"kind": "energy_flows", "name": "net-energy-flows", "title": "Flows"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 422
-    assert "not solved" in r.json()["detail"]
-
-
-def test_agent_network_figure_refuses_a_parameter_the_kind_does_not_read(
-    agent_client: TestClient, db: Session, sample_network: pypsa.Network
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _session, project = _mint_turn_with_project(db, user)
-    network = _network_in(project, sample_network)
-    headers = {"Authorization": f"Bearer {token}"}
-    base = {"kind": "conversion_graph", "name": "net-structure", "title": "Graph"}
-
-    scoped = agent_client.post(
-        f"{AGENT_PREFIX}/networks/{network}/figures",
-        json={**base, "bus_carrier": "gas"},
-        headers=headers,
-    )
-    resampled = agent_client.post(
-        f"{AGENT_PREFIX}/networks/{network}/figures",
-        json={**base, "resample": "D"},
-        headers=headers,
-    )
-
-    assert scoped.status_code == 422
-    assert scoped.json()["detail"] == (
-        "conversion_graph takes no bus_carrier; the capacity kinds and the "
-        "dispatch read it, energy_flows scopes to it"
-    )
-    assert resampled.status_code == 422
-    assert resampled.json()["detail"] == (
-        "conversion_graph takes no resample; the dispatch does"
-    )
-
-
-def test_agent_network_figure_of_an_unknown_network_is_404(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _session, _project = _mint_turn_with_project(db, user)
-
-    r = agent_client.post(
-        f"{AGENT_PREFIX}/networks/networks/gone.record/figures",
-        json={"kind": "conversion_graph", "name": "net-structure", "title": "S"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 404
-
-
-def _compare(
-    agent_client: TestClient, token: str, paths: list[str], **body: object
-) -> httpx.Response:
-    return agent_client.post(
-        f"{AGENT_PREFIX}/networks/figures/compare",
-        json={
-            "paths": paths,
-            "kind": "capacity_compare",
-            "name": "net-capacity",
-            "title": "Capacity by network",
-            **body,
-        },
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-
-def test_agent_network_comparison_lines_up_two_networks(
-    agent_client: TestClient, db: Session, sample_network: pypsa.Network
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, session, project = _mint_turn_with_project(db, user)
-    base = _network_in(project, sample_network)
-    other = _network_in(project, sample_network, name="other")
-
-    r = _compare(agent_client, token, [base, other], caption="raw vs other")
-
-    assert r.status_code == 201, r.text
-    body = r.json()
-    assert body["kind"] == "capacity_compare"
-    assert body["anchor"] == "net-capacity"
-    assert body["directive"] == f'::figure{{id="{body["figure_id"]}"}}'
-    assert [n["label"] for n in body["networks"]] == ["raw", "other"]
-    assert body["summary"]["reference"] == "raw"
-    assert body["summary"]["totals_gw"] == {"raw": 0.005, "other": 0.005}
-    bundle = read_bundle(project, body["figure_id"])
-    assert bundle.meta.networks == [base, other]
-    assert bundle.meta.session_id == session.id
-
-
-def test_agent_network_comparison_tells_two_networks_of_one_name_apart(
-    agent_client: TestClient, db: Session, sample_network: pypsa.Network
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _session, project = _mint_turn_with_project(db, user)
-    base = _network_in(project, sample_network)
-    twin = _network_in(project, sample_network)
-
-    r = _compare(agent_client, token, [base, twin])
-
-    assert r.status_code == 201, r.text
-    assert [n["label"] for n in r.json()["networks"]] == [
-        f"raw ({base})",
-        f"raw ({twin})",
-    ]
-
-
-def test_agent_network_cost_comparison_names_the_unsolved_member(
-    agent_client: TestClient, db: Session, sample_network: pypsa.Network
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _session, project = _mint_turn_with_project(db, user)
-    base = _network_in(project, sample_network)
-    other = _network_in(project, sample_network, name="other")
-
-    r = _compare(agent_client, token, [base, other], kind="cost_compare")
-
-    assert r.status_code == 422
-    assert "raw, other not solved" in r.json()["detail"]
-
-
-def test_agent_network_comparison_of_a_foreign_network_is_404(
-    agent_client: TestClient, db: Session, sample_network: pypsa.Network
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _session, project = _mint_turn_with_project(db, user)
-    _other_token, _other_session, other_project = _mint_turn_with_project(db, user)
-    mine = _network_in(project, sample_network)
-    theirs = _network_in(other_project, sample_network, name="theirs")
-
-    r = _compare(agent_client, token, [mine, theirs])
-
-    assert r.status_code == 404
-
-
-def test_agent_network_comparison_needs_two_to_eight_distinct_networks(
-    agent_client: TestClient, db: Session, sample_network: pypsa.Network
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _session, project = _mint_turn_with_project(db, user)
-    mine = _network_in(project, sample_network)
-
-    assert _compare(agent_client, token, [mine]).status_code == 422
-    assert _compare(agent_client, token, [mine, mine]).status_code == 422
-    nine = [f"networks/n{i}.record" for i in range(9)]
-    assert _compare(agent_client, token, nine).status_code == 422
 
 
 # --- POST /agent/monitors --------------------------------------------------

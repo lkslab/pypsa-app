@@ -51,10 +51,6 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.figures.bundles import (
-    FigureMeta,
-    create_bundle,
-)
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import capture_turn_specs
@@ -65,7 +61,6 @@ from tests.test_agent_bundle import (
     _bundle_doc,
     _local_git_repo,
 )
-from tests.test_figures_bundles import VALID_FIGURE_JSON
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -163,19 +158,6 @@ def _wait_for_terminal(run_id: uuid.UUID, timeout: float = 20.0) -> Run:
         time.sleep(0.05)
     msg = f"run {run_id} never reached a terminal status"
     raise AssertionError(msg)
-
-
-def _figure(project: Project, session_id: uuid.UUID, anchor: str) -> str:
-    """Store one app-drawn chart as a scriptless project figure bundle, the
-    way an analyst's draw lands, and hand back its id."""
-    return create_bundle(
-        project,
-        figure_json=VALID_FIGURE_JSON,
-        script="",
-        meta=FigureMeta(
-            title=anchor, networks="custom", session_id=session_id, anchor=anchor
-        ),
-    )
 
 
 @pytest.mark.prefect

@@ -46,10 +46,6 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
         keys.reports(),
         ...(projectId ? [keys.projectContents(projectId)] : []),
       ]
-    case "create_figure":
-    case "regenerate_figure":
-    case "attach_figure":
-      return projectId ? [keys.projectFigures(projectId)] : []
     case "monitor":
       return [keys.agentSession(sessionId)]
     default:

@@ -31,13 +31,6 @@ SUMMARY_CAP = 200
 _REF_EVENTS: dict[str, tuple[str, str]] = {
     "edit_report": ("report-ref", "report_id"),
     "save_report": ("report-ref", "report_id"),
-    "attach_figure": ("figure", "figure_id"),
-    "show_assumptions": ("figure", "figure_id"),
-    "render_plot": ("plot", "kind"),
-    "create_figure": ("custom-figure", "figure_id"),
-    "regenerate_figure": ("custom-figure", "figure_id"),
-    "show_toy_figure": ("custom-figure", "figure_id"),
-    "run_toy_script": ("custom-figure", "figure_id"),
     "create_chart": ("chart", "directive"),
 }
 

@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.schemas.statistics import MAX_AGENT_STATISTICS_NETWORKS
-from pypsa_app.backend.services.agent.network_charts import sector_of
 from pypsa_app.backend.services.networks.load import NetworkService
 from pypsa_app.backend.services.networks.statistics import (
     BatchSpec,
@@ -32,6 +31,70 @@ if TYPE_CHECKING:
 # is told to resample or group coarser instead.
 MAX_STATISTIC_COLUMNS = 4000
 MAX_STATISTIC_ROWS = 400
+
+
+_SECTOR_EXACT: dict[str, str] = {
+    "ac": "Power",
+    "dc": "Power",
+    "low voltage": "Power",
+    "electricity": "Power",
+}
+_SECTOR_RULES: list[tuple[tuple[str, ...], str]] = [
+    # the steel and cement routes' emission buses are CO2 in tonnes
+    (("co2", "process emissions", "emission"), "Carbon"),
+    (("h2", "hydrogen"), "Hydrogen"),
+    # industrial process heat goes before the Heat rule: the fork's temperature
+    # band buses, low-temperature heat for industry and the cement kiln's heat
+    # bus are industry demand, not the buildings heat sector
+    (("heat100-200 industry", "heat200-500 industry", "heat500+ industry"), "Industry"),
+    (("heat for industry", "cement heat"), "Industry"),
+    (("heat", "water tank", "water pits"), "Heat"),
+    (
+        ("ev", "li ion", "land transport", "shipping", "aviation", "kerosene"),
+        "Transport",
+    ),
+    (
+        (
+            "industry",
+            "steel",
+            "hbi",
+            "dri",
+            "cement",
+            "clinker",
+            "hvc",
+            "ammonia",
+            "naphtha",
+            "methanol",
+        ),
+        "Industry",
+    ),
+    (
+        (
+            "gas",
+            "lng",
+            "oil",
+            "biomass",
+            "coal",
+            "lignite",
+            "uranium",
+            "solid",
+            "waste",
+        ),
+        "Fuels",
+    ),
+    (("battery",), "Power"),
+]
+
+
+def sector_of(bus_carrier: str) -> str | None:
+    """The sector a bus carrier belongs to by its name, None when unsure."""
+    name = bus_carrier.lower().strip()
+    if name in _SECTOR_EXACT:
+        return _SECTOR_EXACT[name]
+    for needles, sector in _SECTOR_RULES:
+        if any(needle in name for needle in needles):
+            return sector
+    return None
 
 
 def _too_large(frame: dict[str, Any]) -> str | None:

@@ -9,7 +9,6 @@ import type { MessagePart, ReportResponse } from "@/lib/api/client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
 import { LIST_META, RUN, stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
-import { PlotDataProvider } from "@/features/reports"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
 
@@ -49,9 +48,7 @@ function assistantTurn(parts: MessagePart[]): TurnView {
 
 function renderTurn(view: TurnView) {
   return render(
-    <PlotDataProvider>
-      <ChatMessage view={view} />
-    </PlotDataProvider>,
+      <ChatMessage view={view} />,
     { wrapper: wrapper(testQueryClient()) },
   )
 }
@@ -132,178 +129,6 @@ describe("ChatMessage parts", () => {
     expect(screen.getByText("config/config.yaml")).toBeInTheDocument()
     expect(screen.getByText("scripts/build.py")).toBeInTheDocument()
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
-  })
-
-  const FIGURE_SRC = "/api/v1/agent/sessions/s1/figures/abc123.png"
-
-  it("renders an image figure part with its name as the frame title and its caption below the image", () => {
-    stubFetch()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "figure",
-          figure_id: "abc123.png",
-          name: "Capacity chart",
-          caption: "Installed capacity by carrier",
-          media_type: "image/png",
-        },
-      ]),
-    )
-
-    const img = screen.getByRole("img", { name: "Capacity chart" })
-    expect(img).toHaveAttribute("src", FIGURE_SRC)
-    expect(screen.getByText("Capacity chart")).toBeInTheDocument()
-    expect(screen.getByText("Installed capacity by carrier")).toBeInTheDocument()
-  })
-
-  it("renders the image with no border class", () => {
-    stubFetch()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "figure",
-          figure_id: "abc123.png",
-          name: "Capacity chart",
-          caption: "",
-          media_type: "image/png",
-        },
-      ]),
-    )
-
-    const img = screen.getByRole("img", { name: "Capacity chart" })
-    expect(img.className).not.toMatch(/\bborder\b/)
-    expect(img).toHaveClass("max-w-full")
-  })
-
-  it("offers an Open link to the full-size figure that opens in a new tab", () => {
-    stubFetch()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "figure",
-          figure_id: "abc123.png",
-          name: "Capacity chart",
-          caption: "",
-          media_type: "image/png",
-        },
-      ]),
-    )
-
-    const open = screen.getByRole("link", { name: "Open" })
-    expect(open).toHaveAttribute("href", FIGURE_SRC)
-    expect(open).toHaveAttribute("target", "_blank")
-
-    const download = screen.getByRole("link", { name: "Download" })
-    expect(download).toHaveAttribute("href", FIGURE_SRC)
-    expect(download).toHaveAttribute("download")
-  })
-
-  it("renders a non-image figure part in a sandboxed frame", () => {
-    stubFetch()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "figure",
-          figure_id: "def456.html",
-          name: "Interactive map",
-          caption: "",
-          media_type: "text/html",
-        },
-      ]),
-    )
-
-    const frame = document.querySelector("iframe")
-    expect(frame).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/def456.html")
-    expect(frame).toHaveAttribute("sandbox", "allow-scripts")
-    expect(screen.queryByRole("img")).not.toBeInTheDocument()
-  })
-
-  const NETWORK_PATH = "results/networks/base.record"
-
-  it("renders a plot part as a chart from the batch response and copies its directive", async () => {
-    const fetch = stubFetch()
-    fetch.route("/api/v1/plots/batch", {
-      results: {
-        "0": {
-          ok: {
-            kind: "capacity",
-            network: NETWORK_PATH,
-            chart: "bar",
-            params: {},
-            option: { series: [{ type: "bar", name: "Gas", data: [1] }] },
-            frame: { columns: ["a"], rows: [[1]] },
-            frame_defaults: { title: "capacity default title", subtitle: null, unit: "MW" },
-          },
-        },
-      },
-    })
-    fetch.route("/api/v1/projects/p1/networks", {
-      data: [{ path: NETWORK_PATH, name: "Base case", state: "ready", origin: "workflow" }],
-    })
-    fetch.route("/api/v1/projects/p1/networks/components/Carrier", {
-      columns: [],
-      component: "Carrier",
-      data: [],
-      dtypes: {},
-      index: [],
-      limit: 500,
-      offset: 0,
-      total: 0,
-    })
-    const user = userEvent.setup()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "plot",
-          kind: "capacity",
-          network: NETWORK_PATH,
-          params: {},
-          directive: "::plot{kind=capacity network=base}",
-        },
-      ]),
-    )
-
-    expect(await screen.findByText("capacity default title")).toBeInTheDocument()
-    // Stubbed only now: `userEvent.setup()` installs its own clipboard stub on
-    // first use, which would otherwise clobber this one.
-    const { writeText, restore } = stubClipboard()
-    restoreClipboard = restore
-    await user.click(screen.getByRole("button", { name: "Copy directive" }))
-    expect(writeText).toHaveBeenCalledWith("::plot{kind=capacity network=base}")
-  })
-
-  it("renders a custom-figure part as the project figure bundle", async () => {
-    const fetch = stubFetch()
-    fetch.route("/api/v1/projects/p1/figures/fig1/figure.json", {
-      version: 1,
-      option: { series: [{ type: "bar", name: "Gas", data: [1, 2] }] },
-      datasets: {},
-    })
-    fetch.route("/api/v1/projects/p1/figures/fig1/meta.json", {
-      title: "Custom bundle",
-      networks: "custom",
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    })
-    fetch.route("/api/v1/projects/p1/networks", { data: [] })
-    renderTurn(
-      assistantTurn([
-        {
-          type: "custom-figure",
-          figure_id: "fig1",
-          project_id: "p1",
-          title: "Custom bundle",
-          directive: "::figure{id=fig1 project=p1}",
-        },
-      ]),
-    )
-
-    expect(await screen.findByText("Custom bundle")).toBeInTheDocument()
-    await waitFor(() =>
-      expect(fetch.requests.some((r) => r.path === "/api/v1/projects/p1/figures/fig1/figure.json")).toBe(
-        true,
-      ),
-    )
   })
 
   it("renders a change-card part as plain text without an active project", () => {
@@ -779,11 +604,9 @@ describe("turn thumbs", () => {
   it("shows no thumbs on a user turn", () => {
     stubFetch()
     render(
-      <PlotDataProvider>
         <ChatMessage
           view={{ id: "m1", sessionId: "s1", role: "user", status: "complete", parts: [{ type: "text", text: "Hi" }] }}
-        />
-      </PlotDataProvider>,
+        />,
       { wrapper: wrapper(testQueryClient()) },
     )
 
@@ -803,9 +626,7 @@ describe("turn thumbs", () => {
     stubFetch()
     render(
       <AuthContext.Provider value={{ ...AUTH, deploymentMode: "local" }}>
-        <PlotDataProvider>
           <ChatMessage view={assistantTurn([])} />
-        </PlotDataProvider>
       </AuthContext.Provider>,
       { wrapper: wrapper(testQueryClient()) },
     )

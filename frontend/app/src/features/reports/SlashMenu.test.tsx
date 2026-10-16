@@ -12,15 +12,12 @@ import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PlotKindsResponse } from "@/lib/api/client"
 import { queryClient } from "@/lib/api/query-client"
-import { stubFetch, type FetchStub } from "@/test/query-harness"
 import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { requestNewChat } from "@/features/assistant"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
-import { PlotDataProvider } from "./plot-data"
 
 Range.prototype.getClientRects = () =>
   ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as never
@@ -38,11 +35,9 @@ function Harness() {
   }, [instance])
   return (
     <QueryClientProvider client={queryClient}>
-      <PlotDataProvider>
-        <div className="report-doc">
-          <EditorContent editor={instance} />
-        </div>
-      </PlotDataProvider>
+      <div className="report-doc">
+        <EditorContent editor={instance} />
+      </div>
     </QueryClientProvider>
   )
 }
@@ -51,20 +46,6 @@ const setup = () => render(<Harness />)
 
 const DIRECTIVE = `::chart{source="statistics" networks='["a.record"]'}`
 const PROJECT_ID = "p1"
-
-const PLOT_KINDS: PlotKindsResponse = {
-  kinds: [
-    {
-      name: "installed_capacity",
-      title: "Installed capacity",
-      needs_results: false,
-      chart_types: ["bar"],
-      default_chart: "bar",
-      params: [],
-      frame_defaults: { title: "installed capacity default title", subtitle: null, unit: "MW" },
-    },
-  ],
-}
 
 /** Types `/` through the editor's own transaction API, the suggestion plugin
  *  recomputes its match on every transaction regardless of how it was
@@ -80,17 +61,8 @@ const openMenu = () => {
   return screen.findByRole("listbox", { name: "Insert block" })
 }
 
-let http: FetchStub
-
 beforeEach(() => {
   useWorkspaceLayout.setState({ chat: false })
-  // Only the Chart tests mount a real plotDirective node view, which needs a fetch stub so
-  // its own network/render hooks resolve instead of hitting a real fetch; harmless elsewhere,
-  // since no other test inserts a node that fetches. Routed unconditionally (not just when
-  // `seedCaches` warms the query cache too), since `usePlotKinds` fires its own request the
-  // moment the node view mounts with a cold cache.
-  http = stubFetch()
-  http.route("/api/v1/plots/kinds", PLOT_KINDS)
 })
 
 afterEach(() => {
@@ -101,12 +73,12 @@ afterEach(() => {
 })
 
 describe("SlashMenu", () => {
-  it("shows the ten items for a bare /", async () => {
+  it("shows the nine items for a bare /", async () => {
     setup()
     await openMenu()
 
     const options = screen.getAllByRole("option")
-    expect(options).toHaveLength(10)
+    expect(options).toHaveLength(9)
     for (const label of [
       "Heading",
       "Subheading",
@@ -116,7 +88,6 @@ describe("SlashMenu", () => {
       "Row",
       "Chart",
       "Code cell",
-      "Figure",
       "Ask the assistant",
     ]) {
       expect(screen.getByRole("option", { name: label })).toBeTruthy()
@@ -134,7 +105,7 @@ describe("SlashMenu", () => {
     setup()
     await openMenu()
 
-    // "allo" matches only Callout among the eight labels ("c" alone would also match Chart).
+    // "allo" matches only Callout among the labels ("c" alone would also match Chart).
     editor.commands.insertContent("allo")
 
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1))
@@ -194,36 +165,6 @@ describe("SlashMenu", () => {
     editor.commands.setContent("Some other paragraph", { contentType: "markdown", emitUpdate: false })
     expect(() => request.insert(DIRECTIVE)).not.toThrow()
     expect(editorMarkdown(editor)).toContain(DIRECTIVE)
-  })
-
-  it("picking Figure with no active project does nothing", async () => {
-    setup()
-    await openMenu()
-    await userEvent.click(screen.getByRole("option", { name: "Figure" }))
-
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
-    expect(useDialogStore.getState().open).toBeNull()
-  })
-
-  it("picking Figure opens the insertFigure dialog, whose insert re-resolves the block fresh, surviving a doc replace while the dialog was open", async () => {
-    useTabStore.setState({ activeProjectId: PROJECT_ID })
-    setup()
-    await openMenu()
-    await userEvent.click(screen.getByRole("option", { name: "Figure" }))
-
-    await waitFor(() => expect(useDialogStore.getState().open?.kind).toBe("insertFigure"))
-    const request = useDialogStore.getState().open
-    if (request?.kind !== "insertFigure") throw new Error("expected an insertFigure request")
-    expect(request.projectId).toBe(PROJECT_ID)
-
-    // Mirrors `use-report-doc.ts`'s save-conflict path, which calls
-    // `setContent` on this same live editor while a dialog awaiting a pick
-    // (a fetch, a user filtering) is still open above it. A range captured
-    // back when the item was picked would now point at a doc that no longer
-    // exists in that shape; `insert` has to re-resolve fresh instead.
-    editor.commands.setContent("Some other paragraph", { contentType: "markdown", emitUpdate: false })
-    expect(() => request.insert("fig-1")).not.toThrow()
-    expect(editorMarkdown(editor)).toContain('::figure{id="fig-1"}')
   })
 
   it("picking Ask the assistant requests a new chat for the active project, with no prefill", async () => {

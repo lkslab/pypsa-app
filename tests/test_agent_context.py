@@ -54,7 +54,7 @@ def test_valid_fixture_loads() -> None:
     assert tree.skills[0].name == "demo"
     assert tree.skills[0].license == "MIT"
     assert tree.skills[0].metadata == {"owner": "test"}
-    assert tree.skills[0].allowed_tools == ("plot",)
+    assert tree.skills[0].allowed_tools == ("toy",)
     assert tree.skill("demo") is tree.skills[0]
 
     from agent.context import FRAGMENTS
@@ -111,14 +111,6 @@ def test_render_unknown_fragment_raises() -> None:
     tree = load_tree(FIXTURES / "valid")
     with pytest.raises(ContextError):
         tree.render("nope")
-
-
-def test_render_figure_guide_braces_survive() -> None:
-    """A fragment with no placeholders passes through unchanged, JSON braces
-    included: string.Template only touches $identifiers."""
-    tree = load_tree(FIXTURES / "valid")
-    rendered = tree.render("figure-guide")
-    assert '{"version": 1, "option": {}}' in rendered
 
 
 def test_subagent_lookup_and_default_request_limit(tmp_path: Path) -> None:
@@ -195,7 +187,7 @@ def test_packaged_tree_system_teaches_the_report_write() -> None:
 
 def test_packaged_tree_ships_the_study_and_the_playground_skills() -> None:
     assert [skill.name for skill in TREE.skills] == ["playground", "study"]
-    assert TREE.skill("playground").allowed_tools == ("toy", "figure")
+    assert TREE.skill("playground").allowed_tools == ("toy",)
     assert {"artifact", "bundle", "runner", "check", "study"} <= set(
         TREE.skill("study").allowed_tools
     )
@@ -214,7 +206,6 @@ def test_packaged_tree_has_only_the_diagnostician_subagent() -> None:
 
 def test_packaged_tree_carries_the_six_nested_agents() -> None:
     assert [spec.name for spec in TREE.nested_agents()] == [
-        "assumptions_planner",
         "network_analyst",
         "policy_researcher",
         "results_analyst",

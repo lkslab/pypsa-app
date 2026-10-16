@@ -61,9 +61,7 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
         "check",
         "project",
         "runs",
-        "plot",
         "toy",
-        "figure",
         "study",
     }
 )
@@ -71,7 +69,6 @@ TOOLSET_NAMES: frozenset[str] = frozenset(
 # Fragment name -> the set of $placeholders it may use. string.Template's
 # own identifier syntax, checked with get_identifiers().
 FRAGMENTS: dict[str, frozenset[str]] = {
-    "figure-guide": frozenset(),
     "chart-guide": frozenset(),
     "project": frozenset({"root", "checkout", "clause"}),
     "checkout": frozenset({"workflow", "model"}),

@@ -18,7 +18,7 @@
  */
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { ChartColumn, Ellipsis, FolderOpen, Loader2, Pencil, Plus, Settings, Trash2 } from "lucide-react"
+import { Ellipsis, FolderOpen, Loader2, Pencil, Plus, Settings, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -255,13 +255,6 @@ export default function ProjectAssistantPanel({
             <FolderOpen className="size-4" />
           </IconButton>
         )}
-        <IconButton
-          label="Figures"
-          hint="Every chart the assistant can draw, under production inputs"
-          onClick={() => openInProject({ kind: "figures" })}
-        >
-          <ChartColumn className="size-4" />
-        </IconButton>
         {canStartSession && active && (
           <DropdownMenu>
             <DropdownMenuTrigger render={<IconButton label="Chat menu" />}>

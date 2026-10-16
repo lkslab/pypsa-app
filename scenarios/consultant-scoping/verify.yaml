@@ -9,7 +9,7 @@ screens:
 context:
   agent: bob
   tools_include: [scope_question, write_artifact, edit_artifact, check_specs, read_artifact]
-  tools_exclude: [submit_bundle, open_toy_model, run_toy_script]
+  tools_exclude: [submit_bundle, open_toy_model]
   instructions_mention: ["You are Bob", "A project session runs as a structured interview", "Stage: scoping"]
 
 # The pending question is geography: Germany alone or within Europe.

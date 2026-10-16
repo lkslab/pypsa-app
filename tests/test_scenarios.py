@@ -1,7 +1,7 @@
 """Recording a project as a scenario and restoring it elsewhere.
 
 What is worth pinning: ids and timestamps survive verbatim (every file is
-keyed by one), a network's record and a report's body and a figure bundle
+keyed by one), a network's record and a report's body
 read back through the app's own accessors from the new data dir, the rows
 that would not survive a new process are normalised (a streaming turn,
 an armed monitor), the owner is the restoring user, a second restore
@@ -46,11 +46,6 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.services.figures.bundles import (
-    FigureMeta,
-    create_bundle,
-    read_bundle,
-)
 from pypsa_app.backend.services.networks.store import require_network
 from pypsa_app.backend.services.projects.project import create_project
 from pypsa_app.backend.services.reports.report import create_report
@@ -69,16 +64,6 @@ from pypsa_app.scenarios.restore import carry_llm_settings, restore_scenario
 
 if TYPE_CHECKING:
     import pypsa
-
-FIGURE_JSON = (
-    Path(__file__).parent
-    / "fixtures"
-    / "knowledge"
-    / "toymodels"
-    / "merit-order-dispatch"
-    / "figures"
-    / "price_series.json"
-)
 
 
 def _point_at(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -128,17 +113,13 @@ def source(
         write_network_record(sample_network, project_dir(project) / network_path)
         ids["network_path"] = network_path
 
-        figure_id = create_bundle(
-            project,
-            figure_json=FIGURE_JSON.read_bytes(),
-            script="",
-            meta=FigureMeta(title="Hourly price", networks=[network_path]),
+        directive = (
+            '::chart{source="statistics" form="line" '
+            f'networks=\'["{network_path}"]\' query=\'{{"metric":"prices"}}\'}}'
         )
-        ids["figure_id"] = figure_id
+        ids["directive"] = directive
 
-        report = create_report(
-            db, project, "Notes", f'## Price\n\n::figure{{id="{figure_id}"}}\n'
-        )
+        report = create_report(db, project, "Notes", f"## Price\n\n{directive}\n")
         ids["report_id"] = report.id
 
         session = AgentSession(
@@ -165,7 +146,18 @@ def source(
                     parts={
                         "version": 1,
                         "parts": [
-                            {"type": "custom-figure", "figure_id": figure_id},
+                            {
+                                "type": "chart",
+                                "project_id": str(project.id),
+                                "definition": {
+                                    "source": "statistics",
+                                    "form": "line",
+                                    "query": {"metric": "prices"},
+                                    "networks": [network_path],
+                                },
+                                "title": "Hourly price",
+                                "directive": directive,
+                            },
                             {"type": "report-ref", "report_id": str(report.id)},
                         ],
                     },
@@ -240,9 +232,6 @@ def test_the_recording_is_portable_data(
     # workdir-relative path -- no row of its own.
     assert (dest / "records" / source["network_path"]).is_dir()
     assert (dest / "app_dir" / "reports" / f"{source['report_id']}.md").is_file()
-    assert (
-        dest / "app_dir" / "figures" / str(source["figure_id"]) / "figure.json"
-    ).is_file()
     # Normalised for a new process.
     statuses = [m["status"] for m in rows.sessions[0].messages]
     assert statuses == ["complete", "complete", "interrupted"]
@@ -275,8 +264,6 @@ def test_a_restore_into_another_data_dir_reads_back_through_the_app(
         report = db.get(Report, source["report_id"])
         assert report is not None
         assert read_report_file(project, report.id).startswith("## Price")
-        bundle = read_bundle(project, str(source["figure_id"]))
-        assert bundle.meta.title == "Hourly price"
 
         session = db.get(AgentSession, source["session_id"])
         assert session is not None
@@ -291,7 +278,7 @@ def test_a_restore_into_another_data_dir_reads_back_through_the_app(
         # The recorded data dir is rewritten in the model's memory.
         history = session.messages[1].model_messages
         assert history[0]["workdir"] == str(target / "projects" / str(project_id))
-        assert session.messages[1].parts["parts"][0]["figure_id"] == source["figure_id"]
+        assert session.messages[1].parts["parts"][0]["directive"] == source["directive"]
 
 
 def test_restoring_again_replaces_the_earlier_restore(

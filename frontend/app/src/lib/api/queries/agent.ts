@@ -310,54 +310,6 @@ export function useSendAgentMessage(sessionId: string) {
   })
 }
 
-/**
- * A figure.json artifact's raw content: an ECharts option plus the datasets it
- * references. The route answers `unknown` (it's a passthrough of whatever the
- * agent wrote, validated server-side), so the caller casts to `FigureSpec`.
- */
-export function useFigureSpec(sessionId: string, figureId: string) {
-  return useQuery({
-    queryKey: keys.agentFigure(sessionId, figureId),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/agent/sessions/{session_id}/figures/{figure_id}", {
-          params: { path: { session_id: sessionId, figure_id: figureId } },
-        }),
-      ),
-    enabled: !!sessionId && !!figureId,
-  })
-}
-
-/**
- * The figure gallery: every chart the app can draw, each under a few plausible
- * production inputs. Static fixtures, so it never goes stale within a page.
- */
-export function useFigureGallery() {
-  return useQuery({
-    queryKey: keys.agentFigureGallery(),
-    queryFn: async () => unwrap(await api.GET("/api/v1/agent/figures/gallery")),
-    staleTime: Infinity,
-  })
-}
-
-/**
- * Tells the session a figure.json failed to render client-side (e.g. the
- * tooltip probe threw), so the next turn's history carries the failure. A
- * quiet beacon: no success toast, and a failed report shouldn't itself pop an
- * error at the user on top of the render problem it's reporting.
- */
-export function useReportFigureRenderFailure(sessionId: string) {
-  return useMutation({
-    mutationFn: async ({ figureId, error }: { figureId: string; error: string }) =>
-      unwrapVoid(
-        await api.POST("/api/v1/agent/sessions/{session_id}/figures/{figure_id}/render-failure", {
-          params: { path: { session_id: sessionId, figure_id: figureId } },
-          body: { error },
-        }),
-      ),
-  })
-}
-
 export function useRegenerateMessage(sessionId: string) {
   const qc = useQueryClient()
   return useMutation({

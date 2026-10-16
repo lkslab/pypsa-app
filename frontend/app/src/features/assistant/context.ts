@@ -77,9 +77,8 @@ const SUBAGENT_LABEL: Record<string, string> = {
   policy_researcher: "Policy researcher",
   diagnostician: "Run diagnostician",
   results_analyst: "Results analyst",
+  network_analyst: "Network analyst",
   runner: "Runner",
-  assumptions_planner: "Assumptions planner",
-  plotter: "Plotter",
 }
 
 /** A subagent's readable name; an unmapped one shows as it is. */
@@ -91,9 +90,8 @@ const DISPATCHES: Record<string, string> = {
   research_policy: "policy_researcher",
   diagnose_run: "diagnostician",
   analyse_results: "results_analyst",
+  plot_network: "network_analyst",
   compile_bundle: "runner",
-  show_assumptions: "assumptions_planner",
-  plot: "plotter",
 }
 
 /** The subagent a tool dispatches, or undefined for a tool that does its own work. */
@@ -136,14 +134,12 @@ const TONES: Record<string, Tone> = {
   list_toy_models: "chart-1",
   open_toy_model: "chart-1",
   read_toy_code: "chart-1",
-  show_toy_figure: "chart-1",
   read_file: "chart-2",
   write_file: "chart-2",
   edit_file: "chart-2",
   read_artifact: "chart-2",
   write_artifact: "chart-2",
   edit_artifact: "chart-2",
-  attach_figure: "chart-2",
   promote_network: "chart-2",
   run_shell: "chart-3",
   run_python: "chart-3",
@@ -190,7 +186,6 @@ type Access = {
 
 const TOOL_ACCESS: Record<string, Access> = {
   read_file: { kind: "workdir", arg: "path", access: "read" },
-  attach_figure: { kind: "workdir", arg: "path", access: "read" },
   promote_network: { kind: "workdir", arg: "path", access: "read" },
   write_file: { kind: "workdir", arg: "path", access: "write" },
   edit_file: { kind: "workdir", arg: "path", access: "write" },
@@ -253,7 +248,6 @@ function knowledgeDocument(name: string, args: Args): KnowledgeRef | null {
     case "list_toy_models":
       return { path: "toymodels" }
     case "open_toy_model":
-    case "show_toy_figure":
       return str(args, "slug") ? { path: `toymodels/${str(args, "slug")}` } : null
     case "read_toy_code":
       return str(args, "slug") ? { path: `toymodels/${str(args, "slug")}/model.py` } : null

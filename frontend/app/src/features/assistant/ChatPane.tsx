@@ -23,7 +23,6 @@ import {
   type OutgoingMessage,
 } from "@/lib/api/queries"
 import type { ToolEffectContext } from "@/lib/api/tool-effects"
-import { PlotDataProvider } from "@/features/reports"
 import { useAuth } from "@/stores/auth"
 import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "@/stores/chat-drafts"
 import { openTab } from "@/stores/tabs"
@@ -313,7 +312,6 @@ export function ChatPane({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <PlotDataProvider>
         <Conversation>
           <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
             {/* One keyed list, so the live turn keeps its state (the logo's landing)
@@ -348,7 +346,6 @@ export function ChatPane({
             ]}
           </ConversationContent>
         </Conversation>
-      </PlotDataProvider>
       <div className="px-6 pb-4">
         <MonitorCard monitors={monitors} sessionId={sessionId} />
         {composer}

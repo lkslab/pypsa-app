@@ -47,7 +47,7 @@ class ScriptRunResult(BaseModel):
 def oversized_output_error(output_max_bytes: int) -> str:
     """The message `run_script` reports when sys.argv[1] exceeds its cap.
 
-    Exported so a mapping wrapper (`runner.percall.figure_run`) can recognize the
+    Exported so a mapping wrapper can recognize the
     generic wording and translate it to a caller-specific message. Rendered in
     KiB below 1 MiB so a sub-MiB cap doesn't floor to "0 MiB".
     """

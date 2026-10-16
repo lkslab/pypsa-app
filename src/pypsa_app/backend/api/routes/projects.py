@@ -13,7 +13,6 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import (
-    FileResponse,
     StreamingResponse,
 )
 from sqlalchemy.orm import Session
@@ -33,8 +32,6 @@ from pypsa_app.backend.api.utils.streaming import (
 from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.kernel.workdir import (
     list_workdir,
-    project_figure_file_path,
-    project_figure_json_path,
     resolve_workdir_file,
     write_workdir_file,
 )
@@ -42,7 +39,6 @@ from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import Access
 from pypsa_app.backend.schemas.common import MessageResponse
-from pypsa_app.backend.schemas.figures import FigureListItemResponse
 from pypsa_app.backend.schemas.project import (
     CloseStudyRequest,
     DirectoryListingResponse,
@@ -60,13 +56,6 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.agent.skills import close_study_for_run
-from pypsa_app.backend.services.figures.bundles import (
-    FigureBundleError,
-    FigureNotFoundError,
-    figure_meta_response,
-    list_bundles,
-    require_regenerable,
-)
 from pypsa_app.backend.services.projects.open_file import open_network_file
 from pypsa_app.backend.services.projects.project import (
     create_project,
@@ -91,7 +80,6 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     clone_workflow_flow,
     queue_task,
-    regenerate_figure_flow,
 )
 from pypsa_app.backend.tasks.conversions import queue_due_conversions
 
@@ -334,91 +322,4 @@ def upload_project_workdir_file(
     entry = write_workdir_file(db, auth.model, path, iter_upload_file(file), max_bytes)
     return WorkdirEntryResponse(
         name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
-    )
-
-
-@router.get("/{project_id}/figures")
-def list_project_figures(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
-) -> list[FigureListItemResponse]:
-    """List a project's figure bundles, newest-updated first."""
-    return [
-        FigureListItemResponse(
-            figure_id=item.figure_id,
-            **figure_meta_response(auth.model, item.meta).model_dump(),
-        )
-        for item in list_bundles(auth.model)
-    ]
-
-
-@router.get("/{project_id}/figures/{figure_id}/figure.json")
-def get_project_figure(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
-    figure_id: str,
-) -> FileResponse:
-    """Serve a phase-3 bundle's figure.json, read-only ahead of its write path.
-
-    The bundle layout lives under the app-owned tree, so this is the same
-    inline-with-nosniff shape the agent's session figures get, minus the
-    sandbox CSP since a figure.json is JSON data, never markup.
-    """
-    path = project_figure_json_path(auth.model, figure_id)
-    if not path.is_file():
-        raise FigureNotFoundError
-    return FileResponse(
-        path,
-        media_type="application/json",
-        headers={
-            "Content-Disposition": "inline",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
-
-
-@router.get("/{project_id}/figures/{figure_id}/meta.json")
-def get_project_figure_meta(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
-    figure_id: str,
-) -> FileResponse:
-    """Serve a bundle's meta.json, the same inline-with-nosniff shape as the
-    figure.json route above."""
-    path = project_figure_file_path(auth.model, figure_id, "meta.json")
-    if not path.is_file():
-        raise FigureNotFoundError
-    return FileResponse(
-        path,
-        media_type="application/json",
-        headers={
-            "Content-Disposition": "inline",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
-
-
-@router.post("/{project_id}/figures/{figure_id}/regenerate", status_code=202)
-async def regenerate_project_figure(
-    figure_id: str,
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
-    db: Annotated[Session, Depends(get_db)],
-) -> TaskQueuedResponse:
-    """Queue a rerun of a bundle's stored script, the human pill's Regenerate.
-
-    Refuses up front, before queuing, when code execution is disabled
-    instance-wide, rather than queue a flow that is doomed to fail. 404s an
-    unknown bundle before ever queuing too, and 422s one the app drew with
-    no script to rerun, the same checks the tools make.
-    """
-    if not settings.agent_exec_active:
-        msg = "Code execution is disabled on this instance"
-        raise FigureBundleError(msg)
-    project = auth.model
-    await run_in_threadpool(require_regenerable, project, figure_id)
-    return await queue_task(
-        regenerate_figure_flow,
-        owner=auth.user,
-        db=db,
-        label="Figure regeneration",
-        project_id=str(project.id),
-        figure_id=figure_id,
-        user_id=str(auth.user.id),
     )

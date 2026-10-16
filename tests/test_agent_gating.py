@@ -69,14 +69,11 @@ BOB_PROJECT_TOOLS = {
     "plot_network",
 }
 NEVER_BOBS = STUDY_TOOLS | {
-    # The report page's plot registry: a chart Bob would draw himself, past
-    # the analyst and the figure templates.
-    "list_plots",
-    "render_plot",
+    # The chart tools: a chart Bob would render himself, past the analysts.
+    "list_chart_sources",
+    "create_chart",
     "diagnose_run",
     "promote_network",
-    "attach_figure",
-    "show_assumptions",
     "compile_bundle",
 }
 

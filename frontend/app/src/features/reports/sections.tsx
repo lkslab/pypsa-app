@@ -7,17 +7,12 @@ import { ErrorState } from "@/components/list-rows"
 import type { TabKindDescriptor } from "@/components/shell/tab-kind"
 import { useTabEntry } from "@/stores/tab-context"
 import { closeDeletedTab } from "@/stores/tabs"
-import { PlotDataProvider } from "./plot-data"
 import ReportEditor from "./ReportEditor"
 
-/** `PlotDataProvider` mounts here rather than inside `ReportEditor` itself, so
- * every plot node view under this tab's editor, present or future, shares
- * the one batching context. */
 function DocumentSection({ entity: reportId }: { entity: string }) {
   const { groupId } = useTabEntry()
   return (
-    <PlotDataProvider>
-      <ReportEditor
+    <ReportEditor
         reportId={reportId}
         groupId={groupId}
         unavailable={(error, retry) => (
@@ -34,8 +29,7 @@ function DocumentSection({ entity: reportId }: { entity: string }) {
             </div>
           </div>
         )}
-      />
-    </PlotDataProvider>
+    />
   )
 }
 

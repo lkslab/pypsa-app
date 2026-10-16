@@ -1,20 +1,21 @@
 """The results analyst: a nested agent that reads a settled scenario set and charts it.
 
-The consultant never reads a solved network or draws a result figure
+The consultant never reads a solved network or draws a result chart
 itself. It hands the settled submission's run id to the analyst, which
-reads where each scenario's network landed, computes the numbers with pypsa
-in the checkout, has the app draw each results chart (or writes one as a
-`figure.json`, the chart contract the figure guide describes) and stores it
-as a project figure bundle under its anchor name, then returns the
-figures, each with a headline and a gist, and the headline numbers. The
+reads where each scenario's network landed (its record, what the chart
+sources read), renders each results chart from a chart source
+(`create_chart`: the app extracts the numbers and lays the chart out),
+reads the numbers behind them with `network_statistics`, and returns the
+charts, each with a headline and a gist, and the headline numbers. The
 consultant relays the numbers and files the charts in Findings.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
-tool call forwarded to the outer stream tagged "results_analyst". Each drawn
-chart also goes out as a live `custom-figure` chip.
+tool call forwarded to the outer stream tagged "results_analyst". Each
+rendered chart also goes out as a live `chart` chip.
 """
 
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -22,40 +23,41 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.usage import RunUsage
 
 from agent.artifact_tools import SPECS_HEADING, read_specs
+from agent.chart_tools import create_chart_impl, list_chart_sources_impl
 from agent.context import TREE
 from agent.deps import TurnDeps
-from agent.figure_tools import attach_chart_impl
 from agent.subagent import run_nested
 from agent.workdir import (
-    draw_figure_impl,
     get_run_status_impl,
-    run_python_impl,
-    write_file_impl,
+    list_networks_impl,
+    network_statistics_impl,
+    query_network_impl,
 )
 
 # The instruction text lives in the context tree, `agents/results_analyst.md`.
 _RESULTS_METHOD = TREE.nested("results_analyst").body
 
-RESULTS_INSTRUCTIONS = _RESULTS_METHOD + "\n" + TREE.render("figure-guide") + "\n"
+RESULTS_INSTRUCTIONS = _RESULTS_METHOD
 
-# get_scenarios, then per chart a script and a draw, four charts, with a
-# refused chart's re-draw and a free-form fig-extra's write and attach to spare.
+# get_scenarios, a sources listing, then per chart a render with a retry,
+# four charts, a statistics call per headline number and a free-form
+# fig-extra to spare.
 RESULTS_REQUEST_LIMIT = TREE.nested("results_analyst").request_limit
 
-# The chart file the analyst writes, checkout-relative.
-CHART_DIR = ".pypsa-app/charts"
+# A run's network file converts to a record next to it (`kernel.workdir`).
+_RECORD_SUFFIX = ".record"
 
 
 class ResultFigure(BaseModel):
-    """One drawn results chart and the anchor it belongs at."""
+    """One rendered results chart and the anchor it belongs at."""
 
     # fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks, or
     # fig-extra for a chart the user asked for after the series.
     anchor: str
-    figure_id: str
-    # The `::figure{id="..."}` line that embeds the chart.
-    directive: str = ""
-    caption: str
+    # The `::chart{...}` line that embeds the chart, as create_chart returned it.
+    directive: str
+    title: str = ""
+    caption: str = ""
     # What Findings shows above the chart: the finding in plain words, and
     # the clause with the number behind it.
     headline: str = ""
@@ -86,7 +88,11 @@ class ScenarioInSet(BaseModel):
 
     name: str
     verdict: str | None = None
+    # The network file the run wrote, checkout-relative.
     network_path: str | None = None
+    # Its record, what create_chart and network_statistics read; None until
+    # the app has converted the file.
+    record_path: str | None = None
     # The settlement's warn and fail lines on this scenario, "code: msg":
     # a cap that did not bind, a change that did not land, a scenario
     # solved like the reference.
@@ -104,6 +110,10 @@ class ResultsDeps:
     # Filled by get_scenarios, in scenario order.
     scenarios: dict[str, ScenarioInSet] = field(default_factory=dict)
 
+    @property
+    def record_paths(self) -> list[str]:
+        return [s.record_path for s in self.scenarios.values() if s.record_path]
+
 
 results_agent: Agent[ResultsDeps, ResultsBrief | ResultsFailure] = Agent(
     deps_type=ResultsDeps,
@@ -111,11 +121,19 @@ results_agent: Agent[ResultsDeps, ResultsBrief | ResultsFailure] = Agent(
     instructions=RESULTS_INSTRUCTIONS,
 )
 
+_CALL_GET_SCENARIOS = "Call get_scenarios first: the set's networks are not known."
+
+
+def record_path_for(network_path: str) -> str:
+    """The record a run's network file converts to, next to it."""
+    return PurePosixPath(network_path).with_suffix(_RECORD_SUFFIX).as_posix()
+
 
 @results_agent.tool
 async def get_scenarios(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
-    """Every scenario of the set with its verdict and network, and which
-    one is primary. Call it first."""
+    """Every scenario of the set with its verdict and its network's record
+    path (what create_chart and network_statistics take), and which one is
+    primary. Call it first."""
     deps = ctx.deps
     status = await get_run_status_impl(deps.turn, deps.run_id)
     # A status always carries run_id; the impl's failure dict never does. The
@@ -123,12 +141,22 @@ async def get_scenarios(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
     # a completed run, so its presence says nothing about the fetch.
     if "run_id" not in status:
         return {"error": f"{deps.run_id}: {status.get('error')}"}
+    try:
+        listed = await list_networks_impl(deps.turn)
+    except Exception as e:  # noqa: BLE001 reported to the model, which decides
+        return {"error": f"Could not list the project's networks: {e}"}
+    ready = {
+        str(raw.get("path")) for raw in listed if raw.get("state", "ready") == "ready"
+    }
     not_ready: list[str] = []
     for raw in status.get("scenarios") or []:
+        network_path = raw.get("network_path")
+        record = record_path_for(network_path) if network_path else None
         entry = ScenarioInSet(
             name=str(raw.get("name") or "study"),
             verdict=raw.get("verdict"),
-            network_path=raw.get("network_path"),
+            network_path=network_path,
+            record_path=record if record in ready else None,
             findings=[
                 f"{f.get('code')}: {f.get('msg')}"
                 for f in raw.get("findings") or []
@@ -136,8 +164,12 @@ async def get_scenarios(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
             ],
         )
         deps.scenarios[entry.name] = entry
-        if entry.network_path is None:
-            not_ready.append(f"{entry.name}: no network yet")
+        if entry.record_path is None:
+            not_ready.append(
+                f"{entry.name}: no network yet"
+                if network_path is None
+                else f"{entry.name}: {record} is not a ready record yet"
+            )
     names = list(deps.scenarios)
     reference = names[0] if names else None
     return {
@@ -151,88 +183,114 @@ async def get_scenarios(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
 
 
 @results_agent.tool
-async def run_python(ctx: RunContext[ResultsDeps], script: str) -> dict[str, Any]:
-    """Run a Python script in the checkout, pypsa available; returns stdout,
-    stderr and the exit code. Print one compact JSON object of the numbers a
-    chart needs, nothing larger."""
+async def list_chart_sources(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
+    """Every chart source: its description, the forms it draws (how many
+    networks each takes, whether it needs a time axis) and its query schema.
+    Read a source's query_schema before filling create_chart's query."""
+    return await list_chart_sources_impl(ctx.deps.turn)
+
+
+@results_agent.tool(retries=2)
+async def create_chart(  # noqa: PLR0913, PLR0917 the model passes keywords
+    ctx: RunContext[ResultsDeps],
+    source: str,
+    networks: list[str],
+    name: str,
+    title: str,
+    caption: str = "",
+    query: dict[str, Any] | None = None,
+    form: str | None = None,
+    facet: str | None = None,
+) -> dict[str, Any]:
+    """Render one results chart from a source and store nothing: the
+    result's `directive` is the whole chart.
+
+    `source` is one of list_chart_sources; `networks` the scenarios' record
+    paths from get_scenarios, in scenario order; `query` the source's
+    parameters (a statistics metric and its options); `form` the visual
+    form (the source's own when omitted); `facet` "network" to split a
+    statistics chart into one panel per scenario. `name` is the anchor
+    (fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks or
+    fig-extra), `title` the chart's heading, `caption` one line naming the
+    scenario(s) and the quantity. Returns the `::chart{...}` directive, the
+    title and a lint (the encoding resolved, series_count, notes); a refusal
+    names what to change. Calling again under the same anchor replaces the
+    earlier chart.
+    """
+    deps = ctx.deps
+    if not deps.scenarios:
+        return {"error": _CALL_GET_SCENARIOS}
+    unknown = [p for p in networks if p not in deps.record_paths]
+    if unknown:
+        return {
+            "error": f"{', '.join(unknown)} is not a ready record of this set; "
+            "use the record paths get_scenarios lists"
+        }
+    result = await create_chart_impl(
+        deps.turn, source, networks, query=query, form=form, facet=facet
+    )
+    if "error" in result:
+        return result
+    result = {**result, "anchor": name, "caption": caption, "heading": title}
+    if deps.turn.events is not None:
+        # The outer loop fires chart chips only for the outer agent's own
+        # tool calls; a nested render announces its own so the chart shows live.
+        await deps.turn.events.put(("chart", result))
+    return result
+
+
+# The most networks one statistics call takes (`MAX_AGENT_STATISTICS_NETWORKS`).
+_STATISTICS_NETWORKS = 4
+
+
+@results_agent.tool(retries=1)
+async def network_statistics(
+    ctx: RunContext[ResultsDeps],
+    specs: list[dict[str, Any]],
+    network_paths: list[str] | None = None,
+) -> dict[str, Any]:
+    """Compute pypsa statistics over the scenarios' records, the numbers
+    behind a chart and the headline numbers.
+
+    `specs` are `{"key", "statistic", "parameters", "resample", "drop",
+    "groups"}` entries: statistic one of installed_capacity,
+    optimal_capacity, expanded_capacity, capex, opex, system_cost, supply,
+    withdrawal, energy_balance, curtailment, capacity_factor, market_value,
+    prices, revenue, transmission (the n.statistics method), parameters its
+    keyword arguments (groupby="carrier", bus_carrier="AC",
+    aggregate_time=False for a per-snapshot series, nice_names=False),
+    resample a pandas rule ("D", "3h") for a per-snapshot statistic. `drop`
+    lists carriers whose rows to leave out; `groups` sums the rows by
+    carrier into named groups. `network_paths` narrows the set; absent, the
+    whole set up to four records, else the primary alone. Answers per key
+    with {"ok": the frame as {"index", "columns", "data", "carriers"},
+    "profile", "notes"} or an error saying what to change.
+    """
+    deps = ctx.deps
+    if not deps.scenarios:
+        return {"error": _CALL_GET_SCENARIOS}
+    records = deps.record_paths
+    if not records:
+        return {"error": "no scenario of the set has a ready record"}
+    primary = deps.scenarios.get(deps.primary or "") if deps.primary else None
+    fallback = primary.record_path if primary and primary.record_path else records[0]
+    paths = network_paths or (
+        records if len(records) <= _STATISTICS_NETWORKS else [fallback]
+    )
+    return await network_statistics_impl(deps.turn, paths, specs)
+
+
+@results_agent.tool(retries=1)
+async def query_network(
+    ctx: RunContext[ResultsDeps], path: str, sql: str
+) -> dict[str, Any]:
+    """Run a read-only SQL SELECT against a scenario's record, for a number
+    no statistic carries (a CO2 cap's constant and shadow price on the
+    static_GlobalConstraint view). `path` is a record path from
+    get_scenarios."""
     if not ctx.deps.scenarios:
-        return {"error": "Call get_scenarios first: the set's networks are not known."}
-    return await run_python_impl(ctx.deps.turn, script)
-
-
-@results_agent.tool
-async def write_file(
-    ctx: RunContext[ResultsDeps], path: str, content: str
-) -> dict[str, Any]:
-    """Write a chart's figure.json in the checkout, under .pypsa-app/charts/."""
-    return await write_file_impl(
-        ctx.deps.turn, path, content, app_prefix=".pypsa-app/charts/"
-    )
-
-
-@results_agent.tool(retries=2)
-async def draw_figure(  # noqa: PLR0913, PLR0917 the model passes keywords
-    ctx: RunContext[ResultsDeps],
-    kind: str,
-    data: dict[str, Any],
-    name: str,
-    title: str,
-    caption: str = "",
-    figure_id: str | None = None,
-    regions_file: str | None = None,
-) -> dict[str, Any]:
-    """Have the app draw a standard chart from numbers and store it under its anchor.
-
-    `kind` is grouped_bars, stacked_bars, cost_breakdown, cost_treemap,
-    energy_balance, sankey, capacity_map, conversion_graph,
-    emission_pathways, duration_curves or time_series; `data` the kind's
-    payload as the instructions describe; `name` the anchor, `title` the
-    chart's heading. A refused call says what to fix. Pass the `figure_id`
-    of a prior draw to replace it in place, and `regions_file` (a GeoJSON
-    under .pypsa-app/charts/) for a capacity map's regions. Returns the
-    figure's id and its `::figure` directive.
-    """
-    deps = ctx.deps
-    result = await draw_figure_impl(
-        deps.turn,
-        kind=kind,
-        data=data,
-        name=name,
-        title=title,
-        caption=caption,
-        figure_id=figure_id,
-        regions_file=regions_file,
-    )
-    if "figure_id" in result and deps.turn.events is not None:
-        await deps.turn.events.put(("custom-figure", result))
-    return result
-
-
-@results_agent.tool(retries=2)
-async def attach_figure(
-    ctx: RunContext[ResultsDeps],
-    path: str,
-    name: str,
-    title: str,
-    caption: str = "",
-    figure_id: str | None = None,
-) -> dict[str, Any]:
-    """Store a written figure.json as a project figure under its anchor name.
-
-    `name` is the anchor (fig-result, fig-capacity-map, fig-energy-flows,
-    fig-dispatch-weeks, or fig-extra), `title` the chart's heading. A
-    rejected chart lists every finding with its JSON path and the fix;
-    rewrite the file and attach again, passing the `figure_id` of a prior
-    attach to replace it in place. Returns the figure's id and its
-    `::figure` directive.
-    """
-    deps = ctx.deps
-    result = await attach_chart_impl(deps.turn, path, name, title, caption, figure_id)
-    # The outer loop fires figure chips only for the outer agent's own tool
-    # calls; a nested draw announces its own so the chart shows live.
-    if "figure_id" in result and deps.turn.events is not None:
-        await deps.turn.events.put(("custom-figure", result))
-    return result
+        return {"error": _CALL_GET_SCENARIOS}
+    return await query_network_impl(ctx.deps.turn, path, sql)
 
 
 async def run_results_analyst(

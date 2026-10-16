@@ -48,6 +48,5 @@ Listings and file resolution hide every dot-prefixed segment, so `.pypsa-app/`, 
 ## Charts
 
 Charts are not files and not rows: a chart is an inline definition (source, form, networks,
-query) the app renders live from the networks' records, so no stored chart exists. On dev the
-project-owned figure bundles under `.pypsa-app/figures/<id>/` and a session's own figures
-(opaque `.png`/`.svg` uploads under the session dir) still coexist with them, pending removal.
+query) the app renders live from the networks' records, so no stored chart and no
+`figures/<id>/` bundle exists.

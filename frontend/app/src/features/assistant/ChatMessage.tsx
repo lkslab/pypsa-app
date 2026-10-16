@@ -1,7 +1,5 @@
 import { format } from "date-fns"
 import {
-  Download,
-  ExternalLink,
   Bot,
   Check,
   ChevronLeft,
@@ -28,9 +26,7 @@ import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
 import { ReferenceChip } from "@/components/references/ReferenceChip"
-import type { FigurePart, MessagePart } from "@/lib/api/client"
-import { cn } from "@/lib/utils"
-import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
+import type { MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
 import { ChangeCard } from "@/features/changes"
@@ -39,7 +35,6 @@ import { useAuth } from "@/stores/auth"
 import { RunChip } from "@/features/runs"
 import { ChatChart } from "./ChatChart"
 import { dispatchedAgent, subagentLabel } from "./context"
-import { FigureCard } from "./FigureCard"
 import { TaskChip } from "./TaskChip"
 import { SKILLS } from "./skills"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
@@ -143,7 +138,6 @@ function AssistantMessage({
             )
           return (
             <PartView
-              sessionId={view.sessionId}
               key={i}
               part={part}
               hideTrailing={view.status === "streaming" && i === lastTextIndex}
@@ -418,11 +412,9 @@ function TurnActions({
 
 /** Text, change cards, reports and charts. Tool calls are grouped a level up. */
 function PartView({
-  sessionId,
   part,
   hideTrailing,
 }: {
-  sessionId: string
   part: Exclude<MessagePart, { type: "tool-call" }>
   /** While the turn is still streaming, hides a trailing fragment of the last text part
    * that could still turn into a reference chip once more tokens arrive. */
@@ -433,16 +425,12 @@ function PartView({
       return <Response>{hideTrailing ? hideTrailingRef(part.text) : part.text}</Response>
     case "change-card":
       return <ChangeCard part={part} />
-    case "figure":
-      return <FigureView sessionId={sessionId} part={part} />
     case "report-ref":
       return (
         <div>
           <ReferenceChip kind="report" id={part.report_id} />
         </div>
       )
-    case "plot":
-    case "custom-figure":
     case "chart":
       return <ChatChart part={part} />
     case "skill":
@@ -451,57 +439,6 @@ function PartView({
     default:
       return null
   }
-}
-
-/** A session figure a tool attached to the turn. A figure.json renders through `FigureCard`;
- * any other file renders in the same `ChartFrame` chrome a report chart gets, an image as an
- * `<img>`, anything else in a sandboxed iframe. A chat bubble
- * can render one too narrow to read, so a hover pill styled like `ChartPill` also links out to
- * the full-size figure and offers a download, both plain `IconButton`s since there is no
- * ECharts instance backing this to drive `ChartPill` itself. */
-function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {
-  if (part.media_type === "application/json") return <FigureCard sessionId={sessionId} part={part} />
-
-  const src = `/api/v1/agent/sessions/${sessionId}/figures/${part.figure_id}`
-  return (
-    <div className="group/chart relative">
-      <div
-        className={cn(CHART_PILL_ROOT_CLASSES, CHART_PILL_HOVER_REVEAL_CLASSES)}
-      >
-        <IconButton
-          label="Open"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-full"
-          render={<a href={src} target="_blank" rel="noreferrer" />}
-        >
-          <ExternalLink />
-        </IconButton>
-        <IconButton
-          label="Download"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-full"
-          render={<a href={src} download />}
-        >
-          <Download />
-        </IconButton>
-      </div>
-      <ChartFrame
-        frame={{}}
-        defaults={{ title: part.name, caption: part.caption }}
-        selected={false}
-        editable={false}
-        onFrameChange={() => {}}
-      >
-        {part.media_type.startsWith("image/") ? (
-          <img src={src} alt={part.name} className="max-w-full" />
-        ) : (
-          <iframe src={src} title={part.name} sandbox="allow-scripts" className="h-96 w-full" />
-        )}
-      </ChartFrame>
-    </div>
-  )
 }
 
 /** Empty summary means running while streaming, incomplete only if the turn stopped or failed. */

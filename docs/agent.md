@@ -46,10 +46,9 @@ one delegation path with its own slice.
 The assistant is one agent, Bob, and there are no modes to switch: his context adapts per request
 to the turn's state and to the skills in effect. `src/agent/tools.py` holds the one module-level
 `Agent`, whose `TOOLSETS` map every name `agents/bob.md`'s `tools:` or a skill's `allowed-tools`
-may use to a toolset (two are filtered views that yield to their full toolset once both are in
-effect: `analyse`, the run tools' results analyst alone, Bob's own; `figure`, the scripted
-chart-of-your-own tools, the playground's; `study` holds the study skill's `promote_network`,
-`show_assumptions` and `attach_figure`), and `_visible` is the one gate each is wrapped in: a tool
+may use to a toolset (`analyse` is a filtered view that yields to its full toolset once both are
+in effect: the run tools' results analyst alone, Bob's own; `study` holds the study skill's
+`promote_network`), and `_visible` is the one gate each is wrapped in: a tool
 shows only while the turn has not halted and Bob's config or a skill in effect names its toolset,
 with each tool's own `prepare` hook (project, exec, knowledge, stage) on top. The model loads a
 skill with `load_skill` (`src/agent/skill_tools.py`, behind a halt-only gate), which adds it to
@@ -85,7 +84,7 @@ toolset in `src/agent/tools.py`, see Findings below) and `src/agent/project_tool
 `analyse_results` on the run unasked (it needs the exec config, which a completed study implies);
 in a session the user brought a network to he offers the basic network plots unless the first
 message asks for them. The study skill brings the run tools, the artifact, check, bundle and
-runner toolsets, upstream's dispatch toolset, the plot registry and its own `study` toolset; its
+runner toolsets, upstream's dispatch toolset and its own `study` toolset; its
 text is `skills/study/SKILL.md` (a short orientation) and the `study-manner`, `study-core`, `chat`
 and `stage-*` fragments: the core is the specs contract of a project session, `chat` the block of
 a session without a project (no Findings there), and one block per referee stage (post-oracle is
@@ -93,26 +92,22 @@ the failure path only: a passed submission closes the study before the next turn
 only the block for its stage. The backend computes the stage (`services/agent/stage.py`:
 post-oracle once a bundle run completed, pre-bundle once the specs' pre-bundle keys are settled,
 scoping otherwise) and passes it as `ProjectDirInfo.stage`; the toolsets' `prepare` hooks gate on
-it (`submit_bundle` from pre-bundle; `promote_network`, `attach_figure` and the post-oracle
-dispatches from post-oracle), and the artifact writes are checked at it.
+it (`submit_bundle` from pre-bundle; `promote_network` and the post-oracle dispatches from
+post-oracle), and the artifact writes are checked at it.
 
 The playground skill is for a user who wants a concept explained or a small what-if tried rather
 than the project's networks read or a study built; its body is `skills/playground/SKILL.md` (the
-teaching method and the toy script guide), its toolsets `toy` and `figure`, and the prompt carries
-the toy index while it is in effect. Its tools are `src/agent/toymodel_tools.py` over the
-knowledge submodule's `toymodels/` shelf (`src/agent_contract/knowledge.py`'s `toymodel_*`
-loaders, path-guarded like the cards): `list_toy_models`, `open_toy_model` (card plus
-`results.yaml` values), `read_toy_code`, `show_toy_figure` (a committed `figures/<id>.json` posted
-as a scriptless project figure bundle, a live `custom-figure` chip), `run_toy_script` (a rerun
-with changed knobs through `create_figure_impl`, regenerable; `figure_run.run_figure_script` takes
-the knowledge root as an extra read-only path for the microVM, the host runtime reads it as-is),
-plus `create_figure`/`regenerate_figure`; a toy chart that carries a point is filed with
-`edit_report`. The Context tab serves `toymodels`, `toymodels/<slug>` and
-`toymodels/<slug>/model.py`.
+teaching method), its toolset `toy`, and the prompt carries the toy index while it is in effect.
+Its tools are `src/agent/toymodel_tools.py` over the knowledge submodule's `toymodels/` shelf
+(`src/agent_contract/knowledge.py`'s `toymodel_*` loaders, path-guarded like the cards):
+`list_toy_models`, `open_toy_model` (card plus `results.yaml` values) and `read_toy_code`; a toy
+number that carries a point is filed with `edit_report`. The toys' committed charts are not shown
+in the chat until a chart source reads toy results. The Context tab serves `toymodels`,
+`toymodels/<slug>` and `toymodels/<slug>/model.py`.
 
 ## Nested agents
 
-Neither agent reads a card, queries a table, debugs a run or draws a figure itself: it dispatches
+Neither agent reads a card, queries a table, debugs a run or renders a chart itself: it dispatches
 a nested agent as a tool and relays the typed brief. `src/agent/subagent.py` (`run_nested`) runs
 every nested agent on the turn's model, tree budget and delegation slots, capped in requests, with
 its tool calls pushed onto the turn's event queue tagged `agent`/`parent_id` between
@@ -136,21 +131,21 @@ the tab can also show its instructions (its `agents/<name>.md`, `mode: nested`) 
 - `diagnostician.py` (main's `delegate` subagent behind `runs_tools.py`'s `diagnose_run`):
   `failed_jobs`, inspection, a dry-run-validated config fix, over `exec_tools.py`'s impls; never
   dispatches.
-- `results_analyst.py` (`analyse_results`): reads the set's solved networks with pypsa through
-  `workdir.py`'s `run_python`, has the app draw each of the four Results charts (or writes one as
-  a `figure.json`) and stores it as a scriptless project figure bundle carrying its anchor name,
-  returning the numbers, each chart's `::figure` directive and a `headline`/`gist` pair per figure
-  the dispatching agent files in Findings as they are.
-- `network_analyst.py` (`plot_network`, Bob's): charts one project network by id without the
-  sandbox; it reads the network's summary over `GET /agent/networks` and has the app draw its
-  standard figures through `POST /agent/networks/{id}/figures`, where
-  `services/agent/network_charts.py` computes the payload off the record, `net-structure`
-  (conversion graph), `net-capacity` (bars), and for a solved network `net-energy-flows` (sankey)
-  and `net-dispatch` (`net-capacity-map` only on request, since the workspace opens the map lens
-  on import), through `network_figures.draw_network_figure` and the figure templates, returning
-  the figure plus a `summary` the analyst quotes; ad hoc charts go through
-  `POST /agent/networks/statistics`, `n.statistics` by name with an app-side `resample`, capped,
-  and `draw_figure`, which needs no exec config since only a regions file needs the checkout.
+- `results_analyst.py` (`analyse_results`): resolves each scenario's network to its record
+  (`get_scenarios`, the run status plus `GET /agent/networks`), renders each of the four Results
+  charts from a chart source (`create_chart` over `POST /charts/render`, the same engine the
+  report page draws from), reads the numbers behind them with `network_statistics`
+  (`POST /agent/networks/statistics`, `n.statistics` by name with an app-side `resample`, capped),
+  and returns each chart's `::chart{...}` directive with a `headline`/`gist` pair the dispatching
+  agent files in Findings as they are.
+- `network_analyst.py` (`plot_network`, Bob's): charts one project network, or a set, by record
+  path without the sandbox; it reads the networks' summaries over `GET /agent/networks`, renders
+  the basic set from the chart sources through `create_chart` (`net-structure` the conversion
+  graph, `net-capacity` capacity bars faceted by network across a set, and for a solved network
+  `net-energy-flows` the sankey and `net-dispatch` the energy balance over time;
+  `net-capacity-map` only on request, since the workspace opens the map lens on import), and
+  answers a request with the source that fits or a statistics chart, the numbers from
+  `network_statistics`. Neither analyst needs an exec config.
 - `runner.py` (`compile_bundle`): the only writer of `bundle.yaml`, iteration 1 at pre-bundle and
   every later iteration, a diagnostician fix or a user's refinement or sensitivity; it reads
   `specs.yaml`, the topic, carrier and method cards the specs names, writes through the artifact
@@ -165,7 +160,7 @@ and `submit_bundle` gates on the specs and bundle checks, never on Findings.
 ## Findings and submissions
 
 Findings is the session's report (`AgentSession.report_id`, a `Report` row named "Findings",
-created by the first write, `services/agent/session_report.py`): a plots-only best-of of the
+created by the first write, `services/agent/session_report.py`): a charts-only best-of of the
 charts the chat produced, kept by whichever agent is active through the `core` toolset
 (`read_report`, `edit_report`, `save_report`, always visible, listed in `bob.md`'s `tools:`) over
 the reports back channel (`routes/agent/backchannel/reports.py`). The model owns the markdown: the
@@ -173,8 +168,8 @@ document's shape (`### <headline>`, a gist, one chart directive) is taught in `S
 nowhere else, `edit_report` replaces one quoted snippet without an `updated_at` token, and
 `save_report` rewrites the whole document against the latest token (a stale one returns a 409 with
 the current copy). The first write locks the session row so two concurrent first writes create one
-report. The rule `bob.md` and the tool docstrings carry: a significant new figure (an analyst's
-charts, a `plot_network` chart, a toy chart that carries a point) goes in the same turn unasked,
+report. The rule `bob.md` and the tool docstrings carry: a significant new chart (an analyst's
+`::chart{...}` directive, pasted as is) goes in the same turn unasked,
 said in one line; a nicer version of a chart already in Findings is offered as a swap and replaces
 that finding on yes, never beside the old one. `agent/events.py` turns an `edit_report` or
 `save_report` tool event directly into a `report-ref` event, which the turn stores as one part per

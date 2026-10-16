@@ -27,9 +27,7 @@ export function WorkspaceTitle(): null {
         ? report?.name
         : desc?.kind === "run"
           ? run && runLabel(run.configfile, run.workflow)
-          : desc?.kind === "figures"
-            ? "Figures"
-            : desc?.kind === "file"
+          : desc?.kind === "file"
               ? basename(desc.path)
               : desc?.kind === "context"
                 ? "Context"

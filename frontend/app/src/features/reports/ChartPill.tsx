@@ -5,9 +5,9 @@
  * editable document and `ChatChart` as a view-only bar; this component is pure props in, the
  * same seam `MapPalette`/`MoreEditor` use.
  *
- * `actions.edit` is the report-only bundle: Parameters/Regenerate and Delete only render when
- * it's present, so a read-only mount (a bare view-only action bar) gets Download and Fullscreen
- * only. `actions.extra` is the surface-specific trailing slot, rendered between Fullscreen and
+ * `actions.edit` is the report-only bundle: Delete only renders when it's present, so a
+ * read-only mount (a bare view-only action bar) gets Download and Fullscreen only.
+ * `actions.extra` is the surface-specific trailing slot, rendered between Fullscreen and
  * Delete.
  *
  * PNG export reads whatever live instance is currently mounted (a no-op before the chart has
@@ -15,16 +15,14 @@
  * off the same bound option rather than reparenting the on-page one.
  */
 import { useState, type ReactNode } from "react"
-import { Download, FileSpreadsheet, Loader2, Maximize2, Pencil, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react"
+import { Download, FileSpreadsheet, Maximize2, Pencil, Trash2 } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { downloadCsv, downloadEChartPng, EChart, type ECharts, type EChartsOption } from "@/components/chart"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Textarea } from "@/components/ui/textarea"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import type { PlotKindInfo } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
-import { ParamsPopover } from "./ParamsPopover"
 import type { WidthClass } from "./chart-heights"
 
 const ROW_WIDTHS: readonly WidthClass[] = ["1/3", "1/2", "2/3"]
@@ -49,41 +47,10 @@ export interface ChartPillActions {
   option: EChartsOption | null
   /** Filename base for the PNG export and the fullscreen dialog's title. */
   title: string
-  /** Report-only actions: params/regenerate plus delete. Absent for a
-   * view-only mount, which renders no Parameters/Regenerate and no Delete. */
   /** The spec's data table for the CSV export; the button hides when null. */
   data?: { columns: string[]; rows: (string | number | null)[][] } | null
   /** Report-only actions. Absent for a view-only mount, which renders no Delete. */
   edit?: {
-    /** Undefined while `/plots/kinds` hasn't resolved yet, or the node's `kind`
-     * doesn't match a registered one, Parameters renders disabled. */
-    kind?: PlotKindInfo | undefined
-    /** The full plot registry, for the popover's Kind select. Only read when
-     * `kind` is set, so `FigureNodeView` (always `kind: undefined`) never
-     * needs to supply it. */
-    kinds?: PlotKindInfo[]
-    paramValues?: Record<string, string>
-    onParamChange?: (name: string, value: string) => void
-    /** The chart type the current render actually drew, from the last
-     * `PlotRender`. The backend derives this when the directive
-     * carries no `chart` override, so it can disagree with the field's own
-     * static discovery default. Null while nothing has rendered yet. */
-    effectiveChart?: string | null
-    /** The directive's own network id and the project's network list, for the
-     * popover's Network select. Same undefined-for-figures carve-out as `kinds`. */
-    network?: string | null
-    networks?: { id: string; name?: string | null }[]
-    onKindChange?: (name: string) => void
-    onNetworkChange?: (id: string) => void
-    /** Seeds the popover open on mount, for a freshly-inserted chart. */
-    defaultOpen?: boolean
-    /** The primary action shown in place of Parameters when `kind` is undefined, `FigureNodeView`'s
-     * Regenerate. `run` queues the task, `pending` keeps the button busy (a spinner, no repeat
-     * clicks) until it settles. `disabled` is the directive-level reason it can't run at all yet (no
-     * id, no project), a plain disabled Regenerate rather than a spinner or a fall-back to the plot
-     * node's Parameters wording. Undefined falls back to a plain disabled Parameters button, a node
-     * kind that resolves to neither a registered kind nor a figure. */
-    regenerate?: { run: () => void; pending: boolean; disabled?: boolean }
     onDelete: () => void
     /** The node's current directive line, edited in a popover. */
     directive?: string
@@ -187,37 +154,6 @@ export function ChartPill({
           <div className="h-4 w-px bg-border" />
         </>
       )}
-
-      {edit &&
-        (edit.kind ? (
-          <ParamsPopover
-            kind={edit.kind}
-            kinds={edit.kinds ?? []}
-            network={edit.network ?? null}
-            networks={edit.networks ?? []}
-            values={edit.paramValues ?? {}}
-            onChange={edit.onParamChange ?? (() => {})}
-            onKindChange={edit.onKindChange ?? (() => {})}
-            onNetworkChange={edit.onNetworkChange ?? (() => {})}
-            effectiveChart={edit.effectiveChart ?? null}
-            defaultOpen={edit.defaultOpen}
-          />
-        ) : edit.regenerate ? (
-          <IconButton
-            label="Regenerate"
-            variant="ghost"
-            size="icon-sm"
-            shape="pill"
-            disabled={edit.regenerate.pending || edit.regenerate.disabled}
-            onClick={edit.regenerate.run}
-          >
-            {edit.regenerate.pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-          </IconButton>
-        ) : edit.directive === undefined ? (
-          <IconButton label="Parameters" variant="ghost" size="icon-sm" shape="pill" disabled>
-            <SlidersHorizontal />
-          </IconButton>
-        ) : null)}
 
       <IconButton
         label="Download PNG"

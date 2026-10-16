@@ -1,9 +1,9 @@
 """Agent service FastAPI app: assistant + execution host.
 
 `/turns` is the assistant: it accepts a turn and runs it as a detached job that
-pushes its events to the api; `/cell-runs` does the same for a report's cells.
-`/figures/run` hosts runner's per-call execution (`runner.percall`) for backend
-features, since this container holds `/dev/kvm`.
+pushes its events to the api; `/cell-runs` does the same for a report's cells,
+runner's per-call execution (`runner.percall`), since this container holds
+`/dev/kvm`.
 
 The lifespan builds the `ExecRuntime` named by `AgentSettings.exec_runtime` and
 starts it; a `RuntimeUnavailableError` there propagates out of the lifespan,
@@ -29,12 +29,6 @@ from agent.push import HttpPushSink, PushSink
 from agent.settings import AgentSettings
 from agent_contract.schemas import CellRunJob, TurnRequest
 from runner.percall.admission import VmAdmission
-from runner.percall.executor import ExecutorError
-from runner.percall.figure_run import (
-    FigureRunRequest,
-    FigureRunResult,
-    run_figure_script,
-)
 from runner.percall.runtime import ExecRuntime, build_runtime
 from runner.settings import VmSettings
 
@@ -201,32 +195,6 @@ async def post_cell_run(
         order=job.ordered_at,
     )
     return {"accepted": accepted}
-
-
-@router.post("/figures/run", response_model=None)
-async def post_figure_run(
-    body: FigureRunRequest, request: Request
-) -> FigureRunResult | JSONResponse:
-    """Run one figure script, shared by the create/regenerate figure tools
-    and the human pill's regenerate flow."""
-    runtime: ExecRuntime = request.app.state.runtime
-    if not runtime.exec_allowed:
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "Code execution is disabled on this instance"},
-        )
-    executor = runtime.executor_for(body.user_id)
-    try:
-        return await run_figure_script(
-            executor,
-            script=body.script,
-            exec_config=body.exec,
-            project=body.project,
-            workdir_readonly=body.project.live_run_id is not None,
-        )
-    except ExecutorError as e:
-        # Admission exhaustion or a VM that failed to start is retryable, not a bug.
-        return JSONResponse(status_code=503, content={"detail": e.detail})
 
 
 app = create_app()

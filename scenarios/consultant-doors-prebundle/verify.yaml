@@ -11,7 +11,7 @@ screens:
 context:
   agent: bob
   tools_include: [submit_bundle, compile_bundle, check_specs, read_artifact, scope_question]
-  tools_exclude: [promote_network, attach_figure, open_toy_model, run_toy_script]
+  tools_exclude: [promote_network, open_toy_model]
   instructions_mention: ["You are Bob", "A project session runs as a structured interview", "Stage: pre-bundle"]
 
 # The next turn asks for the folded run configuration, not a submission.

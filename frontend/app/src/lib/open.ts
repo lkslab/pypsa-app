@@ -25,12 +25,11 @@ export type Membership = "member" | "stranger" | "unreachable" | "pending"
 export type MemberCheck = (desc: TabDescriptor) => Membership
 
 export function memberOf(contents: ProjectContentsResponse | undefined, desc: TabDescriptor): boolean | undefined {
-  // The context and figures views are the project's own, not artifacts it may
+  // The context view is the project's own, not artifacts it may
   // or may not hold; a file tab speaks for a path in the project's own workdir,
   // a knowledge tab for a document one of its sessions read. A network is
   // addressed inside its project by construction (its path is project-relative).
   if (
-    desc.kind === "figures" ||
     desc.kind === "file" ||
     desc.kind === "context" ||
     desc.kind === "knowledge" ||
@@ -115,7 +114,6 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   const base = `/projects/${projectId}`
   if (desc.kind === "network") return `${base}/networks/${encodeUrlPath(desc.path)}`
   if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
-  if (desc.kind === "figures") return `${base}/figures`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
   if (desc.kind === "knowledge") {
     const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodeUrlPath(desc.path)}`

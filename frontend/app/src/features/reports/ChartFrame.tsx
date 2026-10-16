@@ -8,28 +8,16 @@
  * shows a ghost placeholder inviting the reader to type one once selected. Editing is never
  * on offer when the document itself is read-only (`editable` false), since there's nothing
  * to write it back to.
- *
- * `null` (or an absent attr) means "inherit the default"; an explicit empty string means
- * "none": a Findings block writes `title=""` so the headline above the chart is not
- * repeated inside the frame. Clearing a field by hand writes `null`, so the default comes
- * back, which is the reset a reader expects.
  */
 import type { ReactNode } from "react"
 import type { ChartFrameAttrs } from "@/features/charts"
-
-export type { ChartFrameAttrs }
 import { cn } from "@/lib/utils"
 
 export interface ChartFrameDefaults {
   title?: string | null
   subtitle?: string | null
-  /** A figure bundle's own `meta.json` caption, a plot kind has no equivalent
-   * (the registry's `frame_defaults` carries no caption), so a plot chart's
-   * defaults never set this. */
   caption?: string | null
-  /** The plot registry's own unit for the rendered frame, not shown by
-   * name here, kept only so a caller can pass `frame_defaults` straight
-   * through without picking it apart. */
+  /** The rendered chart's unit, not shown by name here. */
   unit?: string | null
   /** The wording for the credit line, composed by the caller before the `Source: ` label
    * this frame adds; a chart's default names its networks. */

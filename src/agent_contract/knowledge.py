@@ -656,16 +656,3 @@ def toymodel_code(root: Path, slug: str) -> str:
         msg = f"No toy model '{slug}'; call list_toy_models"
         raise KnowledgeError(msg)
     return path.read_text(encoding="utf-8")
-
-
-def toymodel_figure(root: Path, slug: str, figure_id: str) -> bytes:
-    """The committed `figures/<figure_id>.json` of a toy model, as bytes."""
-    base = toymodels_dir(root)
-    path = base / slug / "figures" / f"{figure_id}.json"
-    if not _within(base, path) or not path.is_file():
-        msg = (
-            f"Toy model '{slug}' has no figure '{figure_id}'; "
-            "open_toy_model lists its figures"
-        )
-        raise KnowledgeError(msg)
-    return path.read_bytes()

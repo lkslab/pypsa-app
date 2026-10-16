@@ -119,20 +119,10 @@ nothing equivalent.
 | `GET` | `/api/v1/agent/runs/{run_id}` | `GET /api/v1/runs/{run_id}` | Shape drift: the run is project-scoped like the public one; private adds the session-relative `dispatched_by_session` flag and the `log_lines` tail |
 | `PUT` | `/api/v1/agent/artifacts/{name}` | - | Agent-only data: writes a session artifact |
 | `POST` | `/api/v1/agent/artifacts/{name}/edit` | - | Agent-only data: edits a session artifact in place |
-| `POST` | `/api/v1/agent/project-figures` | - | Agent-only data: creates a project figure bundle |
-| `GET` | `/api/v1/agent/project-figures/{figure_id}` | `GET /api/v1/projects/{project_id}/figures/{figure_id}/meta.json` | Shape drift: returns `generate.py` and meta, and `generate.py` is served by no public route |
-| `PUT` | `/api/v1/agent/project-figures/{figure_id}` | - | Agent-only data: replaces a project figure bundle |
 | `POST` | `/api/v1/agent/backends` | - | Agent-only data: registers a compute backend from chat (local mode only; 403 in server mode) |
 | `POST` | `/api/v1/agent/statistics` | `POST /api/v1/statistics` | Shape drift: row cap plus `total_rows` in the response |
 | `GET` | `/api/v1/agent/bundle/preview` | - | Session-bound: previews the session's own bundle fold before submission |
 | `GET` | `/api/v1/agent/files` | - | Agent-only data: lists the session directory's files, a bundle `data` change's sources |
-| `POST` | `/api/v1/agent/figures` | - | Session-bound: figures live in the session directory |
 | `GET` | `/api/v1/agent/files/{path:path}` | - | Agent-only data: reads a session file |
 | `PUT` | `/api/v1/agent/files/{path:path}` | - | Agent-only data: writes a session file |
-| `GET` | `/api/v1/agent/figures/assumptions/catalogue` | - | Agent-only data: the workflow's cost rows the assumptions planner chooses from |
-| `POST` | `/api/v1/agent/figures/assumptions` | - | Session-bound: draws the assumptions chart into the session's figures |
-| `GET` | `/api/v1/agent/project-figures` | - | Agent-only data: lists project figure bundles with their scripts |
-| `POST` | `/api/v1/agent/project-figures/draw` | - | Agent-only data: stores an app-drawn chart as a scriptless project figure bundle |
 | `POST` | `/api/v1/agent/networks/statistics` | - | Agent-only data: batch `n.statistics` off the record with an app-side resample and row cap |
-| `POST` | `/api/v1/agent/networks/figures/compare` | - | Agent-only data: draws a comparison figure over several project networks |
-| `POST` | `/api/v1/agent/networks/{network_path:path}/figures` | - | Agent-only data: draws a network's standard figures off its record |

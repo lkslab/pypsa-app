@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 import { editorMarkdown, newReportEditor } from "./editor"
 import { ENTITY_REF_NAME } from "./entity-ref-node"
 import { CHART_NAME } from "./chart-node"
-import { PLOT_NAME } from "./plot-node"
 import { ROW_NAME } from "./row-node"
+import { UNKNOWN_NAME } from "./unknown-directive"
 
 /** The seam every test in this file exercises, markdown in, markdown out. */
 function roundtrip(md: string): string {
@@ -114,75 +114,18 @@ describe("callouts", () => {
   })
 })
 
-describe("plot directive", () => {
-  it("round trips with only kind and network", () => {
-    const md = '::plot{kind="capacity" network="base"}'
-    expect(roundtrip(md)).toBe(md)
-  })
-
-  it("round trips a network path carrying a double quote, re-quoted the way the attr writer prefers", () => {
-    const md = '::plot{kind="capacity" network="results/\\"odd\\".record"}'
-    expect(roundtrip(md)).toBe(`::plot{kind="capacity" network='results/"odd".record'}`)
-  })
-
-  it("round trips with every frame attr and extra params", () => {
-    const md =
-      '::plot{kind="capacity" network="base" width="1/2" title="Capacity" subtitle="By carrier" caption="Fig. 1" source="pypsa-eur" carrier="AC" year="2030"}'
-    expect(roundtrip(md)).toBe(md)
-  })
-
-  /** `fresh` is what the slash menu's Chart item sets to open the pill's params popover on
-   *  insertion, editor-only state rather than a directive attr, so it must never round trip
-   *  into a saved report (which would reopen the popover on every reload). */
-  it("drops fresh from serialized markdown and reparses it as false", () => {
-    const editor = newReportEditor({ content: "", editable: true })
-    editor.commands.insertContentAt(0, {
-      type: PLOT_NAME,
-      attrs: { kind: "capacity", network: "base", fresh: true },
-    })
-    const saved = editorMarkdown(editor)
-    editor.destroy()
-
-    expect(saved).toBe('::plot{kind="capacity" network="base"}')
-
-    const reloaded = newReportEditor({ content: saved, editable: true })
-    const node = reloaded.getJSON().content?.[0]
-    expect(node?.attrs?.fresh).toBe(false)
-    reloaded.destroy()
-  })
-})
-
-describe("figure directive", () => {
-  it("round trips without width", () => {
-    const md = '::figure{id="fig-1" title="A figure"}'
-    expect(roundtrip(md)).toBe(md)
-  })
-
-  it("round trips with width", () => {
-    const md = '::figure{id="fig-1" width="1/2" title="A figure"}'
-    expect(roundtrip(md)).toBe(md)
-  })
-
-  it("round trips an unknown brace attr instead of dropping it", () => {
-    const md = '::figure{id="x" note="y"}'
-    expect(roundtrip(md)).toBe(md)
-  })
-
-  it("keeps an explicitly empty attr, the Findings way of suppressing the bundle title", () => {
-    const md = '::figure{id="fig-1" title="" subtitle="" caption="Softer note"}'
-    expect(roundtrip(md)).toBe(md)
-  })
-
-  it("round trips a whole Findings block byte for byte", () => {
-    const md = [
-      "### Storage carries the evening peak",
-      "",
-      "Batteries discharge 4 GW each evening.",
-      "",
-      `::figure{id="${"a".repeat(32)}" title="" subtitle="" caption="Winter week."}`,
-    ].join("\n")
-    expect(roundtrip(md)).toBe(md)
-  })
+describe("retired directives", () => {
+  /** `::plot` and `::figure` no longer have nodes, so an old report keeps its lines
+   *  byte-identical through the opaque fallback instead of losing them. */
+  it.each(['::plot{kind="capacity" network="base"}', '::figure{id="fig-1" width="1/2" title="A figure"}'])(
+    "round trips %s as an unknown directive",
+    md => {
+      expect(roundtrip(md)).toBe(md)
+      const editor = newReportEditor({ content: md, editable: true })
+      expect(editor.getJSON().content?.[0]?.type).toBe(UNKNOWN_NAME)
+      editor.destroy()
+    },
+  )
 })
 
 describe("chart directive", () => {
@@ -314,7 +257,7 @@ describe("entity references", () => {
 })
 
 describe("directive paste", () => {
-  it("becomes a plot node when a plot directive line is pasted", () => {
+  it("becomes a chart node when a chart directive line is pasted", () => {
     const editor = newReportEditor({ content: "", editable: true })
     editor.view.pasteText('::chart{source="statistics"}')
     const node = editor.getJSON().content?.[0]
@@ -481,34 +424,6 @@ describe("html comment lines", () => {
     ].join("\n")
     expect(roundtrip(md)).toBe(md)
   })
-
-  // The referee wraps a slot's TODO comment over several lines, and its text can
-  // carry `<angle brackets>` and a markdown image, which the plain HTML path would
-  // read as unknown tags and render as literal prose.
-  const WRAPPED_TODO = [
-    "<!-- TODO(capacity-map): the fleet -- embed the figure here as",
-    "`![<what it shows>](figures/<figure_id>)` using the id it returns,",
-    "and follow it with one italic caption line. -->",
-  ].join("\n")
-
-  it("round trips a multi-line TODO comment between paragraphs, invisibly", () => {
-    const md = ["Above.", "", WRAPPED_TODO, "", "Below."].join("\n")
-    expect(roundtrip(md)).toBe(md)
-
-    const editor = newReportEditor({ content: md, editable: true })
-    const paragraphs: string[] = []
-    editor.state.doc.descendants((node) => {
-      if (node.type.name === "paragraph") paragraphs.push(node.textContent)
-      return true
-    })
-    editor.destroy()
-    expect(paragraphs).toEqual(["Above.", "Below."])
-  })
-
-  it("round trips a multi-line comment between two figure directives", () => {
-    const md = ['::figure{id="a"}', "", WRAPPED_TODO, "", '::figure{id="b"}'].join("\n")
-    expect(roundtrip(md)).toBe(md)
-  })
 })
 
 describe("fidelity regressions (review findings)", () => {
@@ -559,8 +474,8 @@ describe("fidelity regressions (review findings)", () => {
   it("a directive attr value with an escaped newline round trips with the real newline in the node", () => {
     const md = '::chart{source="statistics" title="line1\\nline2"}'
     const editor = newReportEditor({ content: md, editable: true })
-    const plotNode = editor.getJSON().content?.[0]
-    expect(plotNode?.attrs?.title).toBe("line1\nline2")
+    const chartNode = editor.getJSON().content?.[0]
+    expect(chartNode?.attrs?.title).toBe("line1\nline2")
     expect(editorMarkdown(editor)).toBe(md)
     editor.destroy()
   })

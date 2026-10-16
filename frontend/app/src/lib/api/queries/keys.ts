@@ -99,23 +99,6 @@ export const keys = {
     path,
   ],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
-  /** A project's whole figure list, the Figure slash item's picker. Distinct from
-   *  `projectFigure`'s per-bundle key below, so listing and reading one bundle
-   *  invalidate independently. */
-  projectFigures: (projectId: string | undefined) => ["project", projectId, "figures"],
-  projectFigure: (projectId: string | undefined, figureId: string | undefined) => [
-    "project",
-    projectId,
-    "figure",
-    figureId,
-  ],
-  projectFigureMeta: (projectId: string | undefined, figureId: string | undefined) => [
-    "project",
-    projectId,
-    "figure",
-    figureId,
-    "meta",
-  ],
   /** One inline definition's render, `canonicalJSON` of the definition. */
   chartRender: (projectId: string | undefined, definition: string | undefined) => ["chart-render", projectId, definition],
   /** One search's results, nested under the member list its own invalidation also covers. */
@@ -131,16 +114,6 @@ export const keys = {
   reportRoot: () => ["report"],
   reportOutputs: (reportId: string | undefined) => ["report", reportId, "outputs"],
 
-  /** One rendered chart, for `usePlotRender`'s cache. A kind, a network and
-   * its params fully determine a plot's option, so this is the whole key. */
-  plot: (kind: string, projectId: string, path: string, params: Record<string, string>) => [
-    ...keys.networkData(projectId, path),
-    "plot",
-    kind,
-    params,
-  ],
-  /** The plot registry's discovery payload, one list, no params. */
-  plotKinds: () => ["plot-kinds"],
 
   runs: () => ["runs"],
   runsList: (params: RunListParams) => ["runs", params],
@@ -176,12 +149,6 @@ export const keys = {
     sessionId,
     path,
     query,
-  ],
-  agentFigureGallery: () => ["agent-figure-gallery"],
-  agentFigure: (sessionId: string | undefined, figureId: string | undefined) => [
-    "agent-figure",
-    sessionId,
-    figureId,
   ],
 
   agentLLMSettings: () => ["settings", "agent-llm"],

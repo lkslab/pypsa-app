@@ -6,6 +6,6 @@ allowed-tools: [knowledge]
 compatibility: "1.0"
 metadata:
   owner: test
-allowed-tools: [plot]
+allowed-tools: [toy]
 ---
 Demo skill body.

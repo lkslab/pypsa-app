@@ -2169,13 +2169,6 @@
         }
        },
        {
-        "type": "figure",
-        "figure_id": "56ffac82f33f4b4ba16a93e2cf9670db.json",
-        "name": "fig-assumptions",
-        "caption": "Techno-economic assumptions the run will use for 2040: investment, efficiency and fuel cost per technology, in Power, Hydrogen, Industry blocks, from technology-data v0.15.0 (archive) with the workflow's cost config applied (12 technologies).",
-        "media_type": "application/json"
-       },
-       {
         "type": "tool-call",
         "id": "fc_call_dXae3QJmFrWf1txf8YbCCNhz",
         "name": "check_specs",
@@ -10345,13 +10338,6 @@
         }
        },
        {
-        "type": "figure",
-        "figure_id": "8d02f3b60bc847dd9739328d234f29b1.json",
-        "name": "fig-assumptions",
-        "caption": "Techno-economic assumptions the run will use for 2040: investment, efficiency and fuel cost per technology, in Power, Hydrogen, Fuels blocks, from technology-data v0.15.0 (archive) with the workflow's cost config applied (12 technologies).",
-        "media_type": "application/json"
-       },
-       {
         "type": "tool-call",
         "id": "fc_call_amTJGBcpKSTCSwe2g9vcGO5z",
         "name": "check_specs",
@@ -18239,13 +18225,6 @@
           "rationale": "Retained a compact power block of solar, onshore wind, offshore wind, combined-cycle gas, and batteries to show the electricity assumptions that shape electrified heat.\nRetained central and individual air-source heat pumps to represent the core district-versus-building comparison.\nRetained the central geothermal heat source because geothermal is explicitly enabled as a district-heating option in both scenarios.\nRetained central resistance heating and the central gas boiler as network supply and backup comparators.\nRetained central water-pit storage to expose the seasonal-storage assumption relevant to district heating.\nDropped ground-source heat pumps because the named comparison specifically hinges on air-source units.\nDropped the other default power technologies and the hydrogen, fuels, carbon, and unrelated sector rows to keep the statutory heat-planning sign-off focused and within twelve technologies."
          }
         }
-       },
-       {
-        "type": "figure",
-        "figure_id": "72e66df3633f4c9eafc32ca2be55fc3c.json",
-        "name": "fig-assumptions",
-        "caption": "Techno-economic assumptions the run will use for 2035: investment, efficiency and fuel cost per technology, in Power, Heat blocks, from technology-data v0.15.0 (archive) with the workflow's cost config applied (12 technologies).",
-        "media_type": "application/json"
        },
        {
         "type": "text",
@@ -26971,13 +26950,6 @@
           "reason": "explicit technologies"
          }
         }
-       },
-       {
-        "type": "figure",
-        "figure_id": "e3a15afa1afa4fc89b0dcf5ed3fb5b82.json",
-        "name": "fig-assumptions",
-        "caption": "Techno-economic assumptions the run will use for 2040: investment, efficiency and fuel cost per technology, in Fuels, Hydrogen, Power, Carbon blocks, from technology-data v0.15.0 (archive) with the workflow's cost config applied (6 technologies).",
-        "media_type": "application/json"
        },
        {
         "type": "tool-call",
@@ -36559,13 +36531,6 @@
           "rationale": "Retained a compact set of solar, onshore wind, offshore wind, combined-cycle gas, and battery assumptions to represent the power-system competition behind capture and removal.\nAdded carbon dioxide buffer storage alongside the default carbon dioxide pipeline to expose transport-and-storage infrastructure assumptions.\nAdded cement capture to represent point-source capture competing with removal.\nAdded biomass combined heat and power with capture and biomass steam boilers with capture to represent BECCS routes and their useful-energy outputs.\nKept direct air capture because it is an explicit competitor required by the study.\nRemoved hydrogen, synthetic-fuel, broad heating, and less decision-relevant power rows to keep the chart within the twelve-row sign-off limit and centered on sequestration volume and marginal storage value."
          }
         }
-       },
-       {
-        "type": "figure",
-        "figure_id": "1f8a93c93a6a4a2b80b90cb49ef33878.json",
-        "name": "fig-assumptions",
-        "caption": "Techno-economic assumptions the run will use for 2050: investment, efficiency and fuel cost per technology, in Power, Carbon management blocks, from technology-data v0.15.0 (archive) with the workflow's cost config applied (12 technologies).",
-        "media_type": "application/json"
        },
        {
         "type": "text",
@@ -47597,13 +47562,6 @@
         }
        },
        {
-        "type": "figure",
-        "figure_id": "95d4dfb72da348178a5bccbe0775b5c9.json",
-        "name": "fig-assumptions",
-        "caption": "Techno-economic assumptions the run will use for 2035: investment, efficiency and fuel cost per technology, in Power, Transport blocks, from technology-data v0.15.0 (archive) with the workflow's cost config applied (12 technologies).",
-        "media_type": "application/json"
-       },
-       {
         "type": "tool-call",
         "id": "fc_call_q0GLsY6SbZe8zhJAX56bxOl4",
         "name": "check_specs",
@@ -54996,13 +54954,6 @@
           "rationale": "Added HVDC converter and submarine-cable assumptions because full-year interconnector loss is a defining stress.\nRemoved the Hydrogen block because the study is explicitly electricity-only.\nTrimmed solar tracking, oil, coal, lignite, geothermal, and biomass to keep the sign-off focused on the principal 2035 Great Britain adequacy options.\nKept fixed and floating offshore wind separately because offshore resource assumptions are material to Great Britain under adverse weather.\nKept open-cycle and combined-cycle gas generation because their fuel costs and efficiencies are central firm-capacity assumptions under a CO2 budget.\nKept battery power and energy components because short-duration storage can affect shortage hours.\nNo electricity-load or load-shedding row was added because the catalogue contains no matching cost-data technology row."
          }
         }
-       },
-       {
-        "type": "figure",
-        "figure_id": "29ad01f0004c491298e1e55bebb24a97.json",
-        "name": "fig-assumptions",
-        "caption": "Techno-economic assumptions the run will use for 2035: investment, efficiency and fuel cost per technology, in Power, Interconnection blocks, from technology-data v0.15.0 (archive) with the workflow's cost config applied (12 technologies).",
-        "media_type": "application/json"
        },
        {
         "type": "text",

@@ -4,15 +4,11 @@ skills and its instructions.
 `TOOLSETS` maps every `TOOLSET_NAMES` entry (the names `agents/bob.md`'s
 `tools:` and a skill's `allowed-tools` list) to its toolset. `core` holds the
 session report tools (`read_report`, `save_report`, `edit_report`), which need
-no project or exec gate. Two are
-filtered views of a shared toolset: `analyse` is the run tools' results
-analyst alone, `figure` the scripted chart-of-your-own tools (the playground's,
-no static images); a view yields to its full toolset once both are in
-effect. `study` holds the study skill's own tools: `show_assumptions` charts
-the workflow's cost config and needs an exec config and a project, and
-`attach_figure`, which hands a chart to the app, waits for post-oracle on
-top of that (a run's output networks need no handing over: finalize converts
-them into records in place).
+no project or exec gate. `analyse` is a filtered view of the run toolset,
+the results analyst alone; a view yields to its full toolset once both are
+in effect. `study` holds the study skill's own tools (a run's output
+networks need no handing over: finalize converts them into records in
+place).
 
 `_visible` is the one gate every toolset is wrapped in: a tool shows only
 while the turn has not halted and Bob's config or a skill in effect
@@ -34,18 +30,14 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
 
 from agent.artifact_tools import artifact_toolset
-from agent.assumptions_planner import show_assumptions_planned
 from agent.back_channel import BackChannelRefusal, back_channel
 from agent.bundle_tools import bundle_toolset
 from agent.chart_tools import chart_toolset
 from agent.check_tools import check_toolset
 from agent.context import TOOLSET_NAMES, TREE
 from agent.deps import TurnDeps
-from agent.figure_tools import attach_figure_impl, figure_toolset
 from agent.network_tools import network_toolset
-from agent.plot_tools import plot_toolset
-from agent.project_dir import results_ready as _results_ready
-from agent.project_tools import project_toolset, workspace_enabled
+from agent.project_tools import project_toolset
 from agent.prompt import compose, monitor_notice
 from agent.run_tools import run_toolset
 from agent.runner_tools import runner_toolset
@@ -73,17 +65,10 @@ TOOL_CALL_BUDGET = 25
 study_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 core_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
-_OWN_FIGURES = frozenset({"create_figure", "regenerate_figure"})
-
 
 async def _analyse_only(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:  # noqa: ARG001 the filter's shape
     """Of the run tools, the results analyst alone."""
     return tool_def.name == "analyse_results"
-
-
-async def _own_figures(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:  # noqa: ARG001 the filter's shape
-    """Of the figure tools, the scripted chart-of-your-own paths, no static images."""
-    return tool_def.name in _OWN_FIGURES
 
 
 # Toolset name (agents/*.md's own `tools:` list) -> the toolset object.
@@ -100,10 +85,8 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "check": check_toolset,
     "project": project_toolset,
     "runs": runs_toolset,
-    "plot": plot_toolset,
     "chart": chart_toolset,
     "toy": toy_toolset,
-    "figure": figure_toolset.filtered(_own_figures),
     "study": study_toolset,
 }
 
@@ -272,45 +255,3 @@ agent: Agent[TurnDeps, str] = Agent(
 def instructions(ctx: RunContext[TurnDeps]) -> str:
     """The turn's whole instruction text, block by block (`agent.prompt`)."""
     return compose(ctx.deps)
-
-
-@study_toolset.tool(prepare=workspace_enabled)
-async def show_assumptions(
-    ctx: RunContext[TurnDeps],
-    technologies: list[str] | None = None,
-    horizons: list[int] | None = None,
-) -> dict[str, Any]:
-    """Show the techno-economic assumptions the run will use as a chart.
-
-    The app draws it from the workflow's technology-data costs with the cost
-    config applied: investment, storage, fuel cost and efficiency per
-    technology and planning year, in sector blocks, shown inline in the
-    conversation. Without `technologies` a nested planner picks the rows
-    and the blocks from the study framing (the specs, its topic and
-    carrier cards) on top of the electricity config's carriers and the
-    specs' sectors; pass `technologies` only when the user names them.
-    Omit `horizons` for the specs' settled planning_horizons. Returns
-    the figure reference, `numbers` per horizon and technology (what to
-    quote to the user), `plan` (what was drawn), `notes` (what a plan lost,
-    which specs assumptions were ignored) and `planner` (its summary to
-    relay, or why it was skipped or failed). A default the user accepts
-    needs no specs entry; a changed value goes under the specs'
-    assumptions key and the next call draws it, marked.
-    """
-    return await show_assumptions_planned(
-        ctx.deps, technologies, horizons, usage=ctx.usage, parent_id=ctx.tool_call_id
-    )
-
-
-@study_toolset.tool(prepare=_results_ready)
-async def attach_figure(
-    ctx: RunContext[TurnDeps], path: str, name: str, caption: str = ""
-) -> dict[str, Any]:
-    """Attach a static image file (`.png` or `.svg`) from the project dir to the chat.
-
-    The path is relative to the project directory. A chart belongs to the
-    analysts (`analyse_results` draws the results charts as project figures);
-    this tool is for a plain image. Returns the created figure's reference,
-    shown inline in the conversation.
-    """
-    return await attach_figure_impl(ctx.deps, path, name, caption)

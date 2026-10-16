@@ -140,7 +140,6 @@ PyPSA App
 - `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
 - `charts.py`: Charts: stateless renders of an inline definition over a project's networks.
 - `feedback.py`: User-facing feedback routes: rate/clear a message's thumb, submit a report.
-- `plots.py`: The plot registry's two synchronous routes: discovery and render.
 - `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
 - `project_networks.py`: A project's networks: the listing, and every read keyed by record path.
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
@@ -168,7 +167,6 @@ Admin routes (users, projects, runs, backends, cache).
 
 Agent routes (chat sessions and the service back-channel).
 
-- `gallery.py`: The figure gallery: every chart the app can draw, for the Figures tab.
 - `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes. A project's other members and editors reach a session's project-scoped side effects through the back channel instead, gated by role rather than ownership.
 - `turns.py`: The agent's push route: numbered turn events in, an ack out.
 
@@ -180,11 +178,9 @@ Endpoints the agent service calls with a scoped credential.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission, its staging for a dry run, and its preview.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
-- `figure_bundles.py`: Project figure bundles over the back channel: a script's output uploaded as a bundle, a chart the app draws from the analyst's numbers, a session's own listing, and the detail and replace routes. Served by the project route (`api/routes/projects.py`) and here alike.
-- `figures.py`: Session figures: a static image a turn attaches, and the assumptions chart.
 - `files.py`: Agent session files: the sources of a bundle's `data` changes.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
-- `network_analysis.py`: Agent statistics and figures over the project's networks.
+- `network_analysis.py`: Agent statistics over the project's networks, off their records.
 - `networks.py`: Agent network listing and ad hoc SQL query over a network record.
 - `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
@@ -194,7 +190,6 @@ Endpoints the agent service calls with a scoped credential.
 
 ### src/pypsa_app/backend/api/utils
 
-- `plots.py`: Shared HTTP-shape helper for the plot registry's render routes.
 - `streaming.py`: Shared HTTP streaming helpers.
 - `task.py`: Task access control for the API layer.
 
@@ -268,9 +263,7 @@ Pydantic schemas for API request/response models.
 - `charts.py`: Chart schemas: the render request and its response.
 - `common.py`: Common response schemas shared across routes
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
-- `figures.py`: Custom figure bundle schemas: what the project route and the agent's project-figure back channel serve for a `.pypsa-app/figures/<id>/` bundle.
 - `network.py`: Network response schemas
-- `plots.py`: Plot registry schemas: discovery, render request/response.
 - `project.py`: Project request and response schemas
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
@@ -298,8 +291,6 @@ Accounts: authentication, user management and account emails.
 Agent-facing services: sessions, turns, reports, artifacts.
 
 - `artifacts.py`: Artifact service: specs.yaml and bundle.yaml, both session-dir files.
-- `assumptions_figure.py`: The techno-economic sign-off figure: the costs the optimiser will be told.
-- `assumptions_plan.py`: What the assumptions chart shows for a study: the plan and its defaults.
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `bundle.py`: Turning a verified bundle into the study's run: one submission, one DAG.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
@@ -307,10 +298,6 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `endpoint.py`: Where the backend reaches the agent service.
 - `errors.py`: Agent-session errors shared across modules.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
-- `figure_draw.py`: Draw a chart through a figure template and store it as a project figure bundle.
-- `figure_gallery.py`: The figure gallery: every chart the app can draw, under production inputs.
-- `figure_templates.py`: Figure templates: the one layout of every standard chart the assistant draws.
-- `figures.py`: Figures a turn drops into chat.
 - `handover.py`: The study's end: a passed submission's solved networks close the study.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `knowledge_docs.py`: What a session's agent read beyond its files, served to an observer.
@@ -320,10 +307,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `model_profile.py`: Model execution profiles: what a bundle's run needs to invoke a model the way its Snakefile does, and the config layering the fold reproduces.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
-- `network_charts.py`: Chart payloads for the app's standard network figures, read off a record.
 - `network_data.py`: Statistics over the project's networks for the agent's network analyst.
-- `network_figures.py`: Draw one of the app's standard network figures for a session.
-- `renewable_profiles.py`: Capacity factor ranges from the checkout's renewable profiles.
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `retitle.py`: The api's half of titling: which plan, if any, a turn's request carries.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
@@ -385,13 +369,6 @@ Sources: one module per chart source, each exposing a `SOURCE` instance.
 - `sankey.py`: The `sankey` source: a network's energy balance as flows between carriers.
 - `statistics.py`: The `statistics` source: any statistics query, drawn as one of six forms.
 
-### src/pypsa_app/backend/services/figures
-
-Figure artifacts: the figure.json spec validator and the project figure bundles.
-
-- `bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
-- `spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
-
 ### src/pypsa_app/backend/services/map
 
 The map lens: what is lens-specific and nothing shared.
@@ -412,20 +389,6 @@ Network records: the store, loading, statistics, export and the query door.
 - `statistics.py`: Functions for generating PyPSA statistics and plots
 - `store.py`: A project's networks, as the records its workdir holds.
 - `tables.py`: Paged reads of a component's static table, for the network component route.
-
-### src/pypsa_app/backend/services/plots
-
-The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
-
-- `attribute.py`: The `attribute` plot kind: any component's source, over its members or over time.
-- `base.py`: The plot registry's abstract contract: what every registered kind implements.
-- `cache.py`: The plot render cache: an in-process LRU in front of the Redis layer.
-- `capacity.py`: The four capacity kinds: installed, optimal, expanded, capex.
-- `energy.py`: The `energy_balance` plot kind: per-step time series, or a per-total bar.
-- `options.py`: ECharts option builders shared across plot kinds.
-- `price.py`: The `marginal_price` plot kind: mean marginal price of the X buses, per step.
-- `service.py`: The plot registry's service entry points: `render_plot`, `render_batch`, `kind_infos`.
-- `transmission.py`: The `transmission` plot kind: capacity (a bar over branch carriers) or flow (a time series of the `generators`-weighted mean `p0`, summed by carrier).
 
 ### src/pypsa_app/backend/services/projects
 
@@ -531,7 +494,6 @@ Frozen development scenarios: a project's state recorded once and restored into 
 Agent service. Runs the assistant loop for pypsa-app.
 
 - `artifact_tools.py`: Tools over the artifact back-channel: the consultant's specs.yaml.
-- `assumptions_planner.py`: The assumptions planner: a nested agent that decides what the sign-off chart shows for this study.
 - `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
 - `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
 - `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
@@ -543,7 +505,6 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
-- `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
 - `inventory.py`: The tool definitions a turn hands the model, listed for an observer.
 - `jobs.py`: Detached jobs: a turn or cell run executes on the agent, not on its request.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
@@ -553,7 +514,6 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `nested_agents.py`: The subagents an observer can inspect, by name.
 - `network_analyst.py`: The network analyst: a nested agent that charts one project network, or a set of them side by side.
 - `network_tools.py`: The main agent's plotting dispatch: chart one project network, or a set.
-- `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_researcher.py`: The policy researcher: a nested agent that reads the policy registry.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
@@ -622,7 +582,6 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
 - `executor.py`: Command execution seam for per-call execution.
-- `figure_run.py`: run_figure_script: a thin mapping wrapper over the generic script-running seam (`runner.percall.script_run.run_script`), shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.
 - `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
 - `runtime.py`: The tool-call execution runtime seam.

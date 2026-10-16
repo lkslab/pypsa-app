@@ -1,8 +1,7 @@
-"""The results analyst: finds the set's networks, charts them, returns numbers.
+"""The results analyst: finds the set's records, renders the charts, returns numbers.
 
-The analyst's model is scripted; the run status and figure back-channels
-are stubbed by respx, and the python executor records what it was asked to
-run.
+The analyst's model is scripted; the run status, the network listing, the
+render route and the specs back-channel are stubbed by respx.
 """
 
 import asyncio
@@ -15,7 +14,6 @@ import pytest
 import respx
 from pydantic_ai.messages import (
     ModelResponse,
-    RetryPromptPart,
     ToolCallPart,
     ToolReturnPart,
 )
@@ -29,31 +27,17 @@ from agent.results_analyst import (
     RESULTS_INSTRUCTIONS,
     ResultsBrief,
     ResultsFailure,
+    record_path_for,
     results_agent,
     run_results_analyst,
 )
 from agent_contract.schemas import ExecConfig, ProjectDirInfo
-from runner.percall.executor import ExecResult
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
 BASE = "http://app:8000/api/v1/agent"
 RUNS_URL = f"{BASE}/runs/"
-CHART_ID = "0123456789abcdef0123456789abcdef"
-DIRECTIVE = f'::figure{{id="{CHART_ID}"}}'
-
-
-def _bundle(**extra: object) -> dict[str, object]:
-    """A drawn figure's response: the bundle reference plus what the draw
-    route adds (anchor, caption, kind)."""
-    return {
-        "figure_id": CHART_ID,
-        "project_id": PROJECT_ID,
-        "title": "Chart",
-        "directive": DIRECTIVE,
-        **extra,
-    }
-
+RENDER_URL = "http://app:8000/api/v1/charts/render"
 
 SPECS = """\
 schema_version: "1"
@@ -81,58 +65,14 @@ def _mock_specs(status: int = 200) -> respx.Route:
     )
 
 
-@pytest.fixture(autouse=True)
-def _idle_live_run():
-    """Every test runs with no live run, so the exec seam stays writable."""
-    with respx.mock(assert_all_called=False) as router:
-        router.get(f"{BASE}/workdir/live-run").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "run_id": None,
-                    "status": None,
-                    "name": None,
-                    "cancellable": False,
-                },
-            )
-        )
-        yield
-
-
-class RecordingExecutor:
-    def __init__(self) -> None:
-        self.calls: list[dict] = []
-
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
-        target = cwd / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-
-    async def run(
-        self,
-        argv,
-        cwd,
-        timeout,  # noqa: ASYNC109 matches the Executor protocol
-        output_cap,
-        *,
-        job="tool",
-        stage=None,
-        workdir_readonly=False,
-    ):
-        self.calls.append({"argv": argv, "cwd": cwd, "job": job})
-        return ExecResult(
-            stdout='{"onwind_gw": {"reference": 91.2, "tight-cap": 94.7}}',
-            stderr="",
-            exit_code=0,
-            truncated=False,
-            timed_out=False,
-        )
-
-
 # What the settlement found on the tight-cap case, as the route serves it.
 TIGHT_FINDINGS = [
     {"level": "warn", "code": "scenario-no-effect", "msg": "solved like the reference"}
 ]
+
+
+def _network_path(name: str) -> str:
+    return f"results/{name}/networks/solved_2040.nc"
 
 
 def _status(run_id: str, scenarios: list[tuple[str, bool]]) -> dict:
@@ -148,9 +88,7 @@ def _status(run_id: str, scenarios: list[tuple[str, bool]]) -> dict:
         "scenarios": [
             {
                 "name": name,
-                "network_path": f"results/{name}/networks/solved_2040.nc"
-                if network
-                else None,
+                "network_path": _network_path(name) if network else None,
                 "verdict": "pass" if network else None,
                 "findings": TIGHT_FINDINGS if name == "tight-cap" else [],
             }
@@ -158,11 +96,65 @@ def _status(run_id: str, scenarios: list[tuple[str, bool]]) -> dict:
         ],
         "verdict": None,
         "failed_scenarios": [],
-        # The route's failure fields, null on a run that ended cleanly.
         "status_reason": None,
         "error": None,
         "failed_job": None,
     }
+
+
+def _mock_status(scenarios: list[tuple[str, bool]]) -> respx.Route:
+    return respx.get(f"{RUNS_URL}{RUN_ID}").mock(
+        return_value=httpx.Response(200, json=_status(RUN_ID, scenarios))
+    )
+
+
+def _mock_listing(names: list[str]) -> respx.Route:
+    """The records the app converted the run's network files into."""
+    return respx.get(f"{BASE}/networks").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "path": record_path_for(_network_path(name)),
+                    "name": name,
+                    "state": "ready",
+                    "solved": True,
+                    "run_id": RUN_ID,
+                }
+                for name in names
+            ],
+        )
+    )
+
+
+def _rendered(body: dict) -> dict[str, object]:
+    networks = json.dumps(body["networks"])
+    return {
+        "definition": {
+            "source": body["source"],
+            "form": body.get("form"),
+            "query": body.get("query") or {},
+            "networks": body["networks"],
+            "facet": body.get("facet"),
+        },
+        "spec": {"option": {"series": []}},
+        "networks": [{"id": p, "name": p} for p in body["networks"]],
+        "directive": f"::chart{{source=\"{body['source']}\" networks='{networks}'}}",
+        "title": "Chart",
+        "lint": {"series_count": 2, "notes": [], "facet": body.get("facet")},
+    }
+
+
+def _mock_render(*, refuse: bool = False) -> respx.Route:
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if refuse:
+            return httpx.Response(
+                422, json={"detail": "facet: add network to split the scenarios"}
+            )
+        return httpx.Response(200, json=_rendered(body))
+
+    return respx.post(RENDER_URL).mock(side_effect=respond)
 
 
 @pytest.fixture
@@ -190,7 +182,6 @@ async def deps(workdir: Path):
                 dryrun_timeout=300,
                 report_run_timeout=600,
             ),
-            executor=RecordingExecutor(),
             events=asyncio.Queue(),
         )
 
@@ -220,195 +211,189 @@ def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
     return events
 
 
-def _mock_figures() -> respx.Route:
-    """The project-figures back channel: a hand-written figure.json posted as
-    a scriptless bundle; the response echoes the meta's title."""
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        body = request.content.decode(errors="replace")
-        meta = json.loads(body.split('name="meta"\r\n\r\n')[1].split("\r\n")[0])
-        return httpx.Response(201, json=_bundle(title=meta["title"]))
-
-    return respx.post(f"{BASE}/project-figures").mock(side_effect=respond)
+REFERENCE_RECORD = record_path_for(_network_path("reference"))
+TIGHT_RECORD = record_path_for(_network_path("tight-cap"))
 
 
 @respx.mock
-async def test_finds_the_networks_charts_and_returns_the_brief(
-    deps: TurnDeps, workdir: Path
+async def test_finds_the_records_charts_and_returns_the_brief(
+    deps: TurnDeps,
 ) -> None:
+    _mock_status([("reference", True), ("tight-cap", True)])
+    _mock_listing(["reference", "tight-cap"])
     _mock_specs()
-    respx.get(RUNS_URL + RUN_ID).mock(
-        return_value=httpx.Response(
-            200, json=_status(RUN_ID, [("reference", True), ("tight-cap", True)])
-        )
-    )
-    figures = _mock_figures()
-    calls = {"n": 0}
+    render = _mock_render()
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        calls["n"] += 1
-        if calls["n"] == 1:
+        if len(messages) == 1:
             return _call("get_scenarios")
-        if calls["n"] == 2:
+        if _last_part(messages, "create_chart", ToolReturnPart) is None:
             seen["scenarios"] = _last_part(
                 messages, "get_scenarios", ToolReturnPart
             ).content
-            return _call("run_python", script="import pypsa; print('{}')")
-        if calls["n"] == 3:
-            seen["python"] = _last_part(messages, "run_python", ToolReturnPart).content
             return _call(
-                "write_file",
-                path=".pypsa-app/charts/fig-result.json",
-                content='{"version": 1, "option": {}, "datasets": {}}',
-            )
-        if calls["n"] == 4:
-            return _call(
-                "attach_figure",
-                path=".pypsa-app/charts/fig-result.json",
+                "create_chart",
+                source="statistics",
+                form="bar",
+                facet="network",
+                networks=[REFERENCE_RECORD, TIGHT_RECORD],
+                query={"metric": "optimal_capacity", "groupby": ["carrier"]},
                 name="fig-result",
-                title="Onshore wind by scenario",
-                caption="Onshore wind, reference against tight cap.",
+                title="Offshore wind by scenario",
+                caption="reference and tight-cap: optimised capacity",
             )
-        seen["attach"] = _last_part(messages, "attach_figure", ToolReturnPart).content
+        seen["render"] = _last_part(messages, "create_chart", ToolReturnPart).content
+        rendered = seen["render"]
         return _final(
             info,
             "ResultsBrief",
             {
                 "run_id": RUN_ID,
-                "primary_scenario": "tight-cap",
+                "primary_scenario": "reference",
                 "scenarios": ["reference", "tight-cap"],
                 "figures": [
                     {
                         "anchor": "fig-result",
-                        "figure_id": seen["attach"]["figure_id"],
-                        "directive": seen["attach"]["directive"],
-                        "caption": "Onshore wind, reference against tight cap.",
-                        "headline": "The tight cap builds more wind",
-                        "gist": "Onshore wind grows by 3.5 GW in the tight cap.",
-                        "numbers": {
-                            "onwind_gw": {"reference": 91.2, "tight-cap": 94.7}
-                        },
+                        "directive": rendered["directive"],
+                        "title": "Offshore wind by scenario",
+                        "caption": "reference and tight-cap: optimised capacity",
+                        "headline": "Offshore wind barely moves",
+                        "gist": "91 GW against 95 GW",
                     }
                 ],
-                "headline_numbers": {"onwind_delta_gw": 3.5},
-                "gaps": ["fig-capacity-map, fig-energy-flows, fig-dispatch-weeks"],
-                "plain_summary": "The tight cap builds more wind.",
+                "headline_numbers": {"onwind_gw": {"reference": 91.2}},
+                "gaps": [],
+                "plain_summary": "Two cases, close together.",
             },
         )
 
     with results_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_results_analyst(
-            deps,
-            run_id=RUN_ID,
-            primary="tight-cap",
-            usage=RunUsage(),
-            parent_id="analyse-1",
+            deps, run_id=RUN_ID, primary="reference", usage=RunUsage()
         )
 
     assert isinstance(outcome, ResultsBrief)
-    assert [f.anchor for f in outcome.figures] == ["fig-result"]
-    assert outcome.figures[0].figure_id == CHART_ID
-    assert outcome.figures[0].directive == DIRECTIVE
-    assert outcome.headline_numbers == {"onwind_delta_gw": 3.5}
-    # get_scenarios lists the set in order and names the primary and the reference.
-    listed = seen["scenarios"]
-    assert [s["name"] for s in listed["scenarios"]] == ["reference", "tight-cap"]
-    assert listed["scenarios"][1]["network_path"] == (
-        "results/tight-cap/networks/solved_2040.nc"
-    )
-    assert listed["primary"] == "tight-cap"
-    assert listed["reference"] == "reference"
-    assert listed["not_ready"] == []
-    # The settlement's findings reach the analyst as one line each.
-    assert listed["scenarios"][0]["findings"] == []
-    assert listed["scenarios"][1]["findings"] == [
+    scenarios = seen["scenarios"]
+    assert scenarios["primary"] == "reference"
+    assert scenarios["reference"] == "reference"
+    assert [s["record_path"] for s in scenarios["scenarios"]] == [
+        REFERENCE_RECORD,
+        TIGHT_RECORD,
+    ]
+    assert scenarios["scenarios"][1]["findings"] == [
         "scenario-no-effect: solved like the reference"
     ]
-    # The script ran in the checkout and its stdout came back verbatim.
-    assert seen["python"]["exit_code"] == 0
-    assert "onwind_gw" in seen["python"]["stdout"]
-    assert deps.executor.calls[0]["cwd"] == workdir  # type: ignore[union-attr]
-    # The chart was written in the checkout and stored as a bundle.
-    assert (workdir / ".pypsa-app" / "charts" / "fig-result.json").is_file()
-    assert figures.called
-    assert seen["attach"]["title"] == "Onshore wind by scenario"
-    events = _drain(deps)
-    analyst = [
-        d for n, d in events if n == "tool-call" and d["agent"] == "results_analyst"
-    ]
-    assert [d["name"] for d in analyst] == [
-        "get_scenarios",
-        "run_python",
-        "write_file",
-        "attach_figure",
-    ]
-    assert all(d["parent_id"] == "analyse-1" for d in analyst)
-    chips = [d for n, d in events if n == "custom-figure"]
-    assert [d["figure_id"] for d in chips] == [CHART_ID]
-    assert chips[0]["directive"] == DIRECTIVE
+    assert scenarios["not_ready"] == []
+    posted = json.loads(render.calls[0].request.content)
+    assert posted["networks"] == [REFERENCE_RECORD, TIGHT_RECORD]
+    assert posted["facet"] == "network"
+    assert posted["project_id"] == PROJECT_ID
+    assert outcome.figures[0].anchor == "fig-result"
+    assert outcome.figures[0].directive.startswith('::chart{source="statistics"')
+    chips = [d for n, d in _drain(deps) if n == "chart"]
+    assert [d["anchor"] for d in chips] == ["fig-result"]
+    assert chips[0]["directive"] == outcome.figures[0].directive
     assert chips[0]["project_id"] == PROJECT_ID
+    assert "spec" not in chips[0]
 
 
 @respx.mock
-async def test_run_python_before_get_scenarios_is_refused(deps: TurnDeps) -> None:
+async def test_a_render_before_get_scenarios_is_refused(deps: TurnDeps) -> None:
+    _mock_status([("reference", True)])
+    _mock_listing(["reference"])
     _mock_specs()
-    respx.get(RUNS_URL + RUN_ID).mock(
-        return_value=httpx.Response(200, json=_status(RUN_ID, [("study", True)]))
-    )
-    calls = {"n": 0}
+    render = _mock_render()
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return _call("run_python", script="print(1)")
-        seen["python"] = _last_part(messages, "run_python", ToolReturnPart).content
-        return _final(info, "ResultsFailure", {"error": "no network"})
+        if len(messages) == 1:
+            return _call(
+                "create_chart",
+                source="capacity_map",
+                networks=[REFERENCE_RECORD],
+                name="fig-capacity-map",
+                title="Map",
+            )
+        seen["refusal"] = _last_part(messages, "create_chart", ToolReturnPart).content
+        return _final(info, "ResultsFailure", {"error": "stop"})
 
     with results_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
+        await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
-    assert isinstance(outcome, ResultsFailure)
-    assert "get_scenarios first" in seen["python"]["error"]
-    assert deps.executor.calls == []  # type: ignore[union-attr]
+    assert seen["refusal"] == {
+        "error": "Call get_scenarios first: the set's networks are not known."
+    }
+    assert not render.calls
 
 
 @respx.mock
-async def test_a_scenario_without_a_network_is_reported(deps: TurnDeps) -> None:
+async def test_a_record_outside_the_set_is_refused_locally(deps: TurnDeps) -> None:
+    _mock_status([("reference", True)])
+    _mock_listing(["reference"])
     _mock_specs()
-    respx.get(RUNS_URL + RUN_ID).mock(
-        return_value=httpx.Response(
-            200, json=_status(RUN_ID, [("reference", True), ("tight-cap", False)])
-        )
-    )
-    calls = {"n": 0}
+    render = _mock_render()
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        calls["n"] += 1
-        if calls["n"] == 1:
+        if len(messages) == 1:
             return _call("get_scenarios")
-        seen["scenarios"] = _last_part(
-            messages, "get_scenarios", ToolReturnPart
-        ).content
-        return _final(info, "ResultsFailure", {"error": "tight-cap has no network"})
+        if _last_part(messages, "create_chart", ToolReturnPart) is None:
+            return _call(
+                "create_chart",
+                source="sankey",
+                networks=["elsewhere.record"],
+                name="fig-energy-flows",
+                title="Flows",
+            )
+        seen["refusal"] = _last_part(messages, "create_chart", ToolReturnPart).content
+        return _final(info, "ResultsFailure", {"error": "stop"})
 
     with results_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
+        await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
-    assert isinstance(outcome, ResultsFailure)
-    assert seen["scenarios"]["not_ready"] == ["tight-cap: no network yet"]
-    # The primary defaults to the reference.
-    assert seen["scenarios"]["primary"] == "reference"
+    assert seen["refusal"]["error"].startswith("elsewhere.record is not a ready record")
+    assert not render.calls
 
 
 @respx.mock
-async def test_an_unreadable_run_is_reported_as_an_error(deps: TurnDeps) -> None:
+async def test_a_refused_render_comes_back_as_an_error_to_fix(
+    deps: TurnDeps,
+) -> None:
+    _mock_status([("reference", True), ("tight-cap", True)])
+    _mock_listing(["reference", "tight-cap"])
     _mock_specs()
-    respx.get(RUNS_URL + RUN_ID).mock(
-        return_value=httpx.Response(404, json={"detail": "Run not found"})
-    )
+    _mock_render(refuse=True)
+    seen: dict[str, object] = {}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return _call("get_scenarios")
+        if _last_part(messages, "create_chart", ToolReturnPart) is None:
+            return _call(
+                "create_chart",
+                source="statistics",
+                form="bar",
+                networks=[REFERENCE_RECORD, TIGHT_RECORD],
+                query={"metric": "optimal_capacity"},
+                name="fig-result",
+                title="Capacity",
+            )
+        seen["error"] = _last_part(messages, "create_chart", ToolReturnPart).content
+        return _final(info, "ResultsFailure", {"error": "stop"})
+
+    with results_agent.override(model=FunctionModel(model_fn)):
+        await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
+
+    assert seen["error"] == {"error": "facet: add network to split the scenarios"}
+    assert [n for n, _ in _drain(deps) if n == "chart"] == []
+
+
+@respx.mock
+async def test_a_scenario_without_a_record_is_reported(deps: TurnDeps) -> None:
+    _mock_status([("reference", True), ("tight-cap", False)])
+    _mock_listing([])
+    _mock_specs()
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -417,129 +402,104 @@ async def test_an_unreadable_run_is_reported_as_an_error(deps: TurnDeps) -> None
         seen["scenarios"] = _last_part(
             messages, "get_scenarios", ToolReturnPart
         ).content
-        return _final(info, "ResultsFailure", {"error": "no run"})
+        return _final(info, "ResultsFailure", {"error": "no records"})
 
     with results_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
     assert isinstance(outcome, ResultsFailure)
-    assert "Run not found" in seen["scenarios"]["error"]
+    assert seen["scenarios"]["not_ready"] == [
+        f"reference: {REFERENCE_RECORD} is not a ready record yet",
+        "tight-cap: no network yet",
+    ]
+    assert [s["record_path"] for s in seen["scenarios"]["scenarios"]] == [None, None]
 
 
 @respx.mock
-async def test_a_rejected_chart_is_retried_with_the_findings(deps: TurnDeps) -> None:
-    """A 422 from the figure back-channel is a ModelRetry carrying the
-    validator's findings, so the analyst rewrites and attaches again."""
-    _mock_specs()
-    respx.get(RUNS_URL + RUN_ID).mock(
-        return_value=httpx.Response(200, json=_status(RUN_ID, [("study", True)]))
+async def test_an_unreadable_run_is_reported_as_an_error(deps: TurnDeps) -> None:
+    respx.get(f"{RUNS_URL}{RUN_ID}").mock(
+        return_value=httpx.Response(404, json={"detail": "Run not found"})
     )
-    attempts = {"n": 0}
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        attempts["n"] += 1
-        if attempts["n"] == 1:
-            return httpx.Response(
-                422, json={"detail": "option.series[0].datasetId: no such dataset"}
-            )
-        return httpx.Response(201, json=_bundle())
-
-    respx.post(f"{BASE}/project-figures").mock(side_effect=respond)
-    calls = {"n": 0}
+    _mock_specs()
     seen: dict[str, object] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        calls["n"] += 1
-        if calls["n"] == 1:
+        if len(messages) == 1:
             return _call("get_scenarios")
-        if calls["n"] == 2:
-            return _call(
-                "write_file", path=".pypsa-app/charts/fig-result.json", content="{}"
-            )
-        if calls["n"] in (3, 4):
-            if calls["n"] == 4:
-                seen["retry"] = str(messages[-1].parts[-1].content)
-            return _call(
-                "attach_figure",
-                path=".pypsa-app/charts/fig-result.json",
-                name="fig-result",
-                title="Chart",
-            )
-        return _final(
-            info,
-            "ResultsBrief",
-            {
-                "run_id": RUN_ID,
-                "primary_scenario": "study",
-                "figures": [
-                    {"anchor": "fig-result", "figure_id": CHART_ID, "caption": ""}
-                ],
-                "plain_summary": "Done.",
-            },
-        )
+        seen["scenarios"] = _last_part(
+            messages, "get_scenarios", ToolReturnPart
+        ).content
+        return _final(info, "ResultsFailure", {"error": "gone"})
 
     with results_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
+        await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
-    assert isinstance(outcome, ResultsBrief)
-    assert attempts["n"] == 2
-    assert "no such dataset" in seen["retry"]
+    assert "error" in seen["scenarios"]
+    assert RUN_ID in seen["scenarios"]["error"]
 
 
 async def test_an_empty_run_id_fails_without_a_model(deps: TurnDeps) -> None:
     outcome = await run_results_analyst(deps, run_id="", usage=RunUsage())
 
-    assert isinstance(outcome, ResultsFailure)
-
-
-def _prompt_capture(seen: dict[str, str]):
-    def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        seen["prompt"] = str(messages[0].parts[-1].content)
-        return _final(info, "ResultsFailure", {"error": "scripted"})
-
-    return FunctionModel(model_fn)
+    assert outcome == ResultsFailure(error="no run id given")
 
 
 @respx.mock
 async def test_the_request_and_the_specs_frame_the_analyst(deps: TurnDeps) -> None:
+    _mock_status([("reference", True)])
     _mock_specs()
     seen: dict[str, str] = {}
 
-    with results_agent.override(model=_prompt_capture(seen)):
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        seen["prompt"] = messages[0].parts[0].content
+        return _final(info, "ResultsFailure", {"error": "stop"})
+
+    with results_agent.override(model=FunctionModel(model_fn)):
         await run_results_analyst(
             deps,
             run_id=RUN_ID,
-            request="battery cycling over the year",
+            primary="tight-cap",
+            request="prices over a week",
             usage=RunUsage(),
         )
 
     prompt = seen["prompt"]
-    assert "Request: battery cycling over the year" in prompt
-    assert f"Settled set: run {RUN_ID}" in prompt
-    assert "Primary scenario: the reference" in prompt
+    assert prompt.startswith(
+        f"Settled set: run {RUN_ID}, every scenario in one run\n"
+        "Primary scenario: tight-cap\nRequest: prices over a week\n"
+    )
     assert SPECS_HEADING in prompt
-    assert "extraction: optimised offshore wind capacity by scenario" in prompt
-    assert "carriers: ['offwind-ac', 'offwind-dc']" in prompt
-    assert "no specs" not in prompt
+    assert "offshore wind" in prompt
 
 
 @respx.mock
 async def test_an_unreadable_specs_leaves_the_framing_out(deps: TurnDeps) -> None:
-    _mock_specs(404)
+    _mock_status([("reference", True)])
+    _mock_specs(HTTPStatus.NOT_FOUND)
     seen: dict[str, str] = {}
 
-    with results_agent.override(model=_prompt_capture(seen)):
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        seen["prompt"] = messages[0].parts[0].content
+        return _final(info, "ResultsFailure", {"error": "stop"})
+
+    with results_agent.override(model=FunctionModel(model_fn)):
         await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
-    assert SPECS_HEADING in seen["prompt"]
-    assert "no specs readable" in seen["prompt"]
+    tail = "no specs readable; chart optimised capacity and say so in gaps"
+    assert seen["prompt"].endswith(f"{SPECS_HEADING}\n{tail}")
 
 
+@respx.mock
 async def test_a_session_without_a_project_gets_no_specs(deps: TurnDeps) -> None:
     deps.project = None
+    _mock_status([("reference", True)])
     seen: dict[str, str] = {}
 
-    with results_agent.override(model=_prompt_capture(seen)):
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        seen["prompt"] = messages[0].parts[0].content
+        return _final(info, "ResultsFailure", {"error": "stop"})
+
+    with results_agent.override(model=FunctionModel(model_fn)):
         await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
     assert "no specs readable" in seen["prompt"]
@@ -549,141 +509,33 @@ def test_the_analyst_is_registered_for_the_context_tab() -> None:
     spec = SUBAGENTS["results_analyst"]
 
     assert spec.agent is results_agent
+    assert spec.instructions == RESULTS_INSTRUCTIONS
     assert spec.source == "src/agent/context/agents/results_analyst.md"
-    assert "fig-dispatch-weeks" in spec.instructions
-    # The chart contract rides with the instructions.
-    assert "figure.json" in RESULTS_INSTRUCTIONS
-    assert "datasetId" in RESULTS_INSTRUCTIONS
+    assert "figure.json" not in RESULTS_INSTRUCTIONS
+    assert "run_python" not in RESULTS_INSTRUCTIONS
 
 
-def test_the_energy_flows_recipe_names_its_statistics_and_the_upstream_walk() -> None:
-    recipe = RESULTS_INSTRUCTIONS.replace("\n   ", " ")
-    assert 'energy_balance(groupby=["bus_carrier", "carrier"])' in recipe
-    assert 'n.statistics.curtailment(groupby="carrier")' in RESULTS_INSTRUCTIONS
-    assert "walks upstream through the links" in RESULTS_INSTRUCTIONS
-    assert '"<store> charging"' in RESULTS_INSTRUCTIONS
+def test_the_instructions_name_the_anchors_and_their_sources() -> None:
+    text = RESULTS_INSTRUCTIONS
+    for anchor in [
+        "fig-result",
+        "fig-capacity-map",
+        "fig-energy-flows",
+        "fig-dispatch-weeks",
+        "fig-extra",
+    ]:
+        assert anchor in text
+    assert 'facet "network"' in text
+    assert "capacity_map" in text
+    assert "sankey" in text
+    assert "energy_balance" in text
+    assert "create_chart" in text
+    assert "network_statistics" in text
+    assert "query_network" in text
+    assert "draw_figure" not in text
 
 
-def _mock_draw() -> respx.Route:
-    def respond(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        if body["kind"] == "sankey":
-            return httpx.Response(
-                422,
-                json={"detail": "the flows form a cycle (a -> b -> a); a sankey ..."},
-            )
-        return httpx.Response(
-            201,
-            json=_bundle(
-                title=body["title"],
-                anchor=body["name"],
-                caption=body["caption"],
-                kind=body["kind"],
-            ),
-        )
-
-    return respx.post(f"{BASE}/project-figures/draw").mock(side_effect=respond)
-
-
-@respx.mock
-async def test_draw_figure_posts_the_numbers_and_announces_the_chip(
-    deps: TurnDeps,
-) -> None:
-    _mock_specs()
-    respx.get(RUNS_URL + RUN_ID).mock(
-        return_value=httpx.Response(200, json=_status(RUN_ID, [("study", True)]))
+def test_record_path_sits_next_to_the_network_file() -> None:
+    assert record_path_for("results/a/networks/solved.nc") == (
+        "results/a/networks/solved.record"
     )
-    draw = _mock_draw()
-    calls = {"n": 0}
-    seen: dict[str, object] = {}
-    data = {
-        "categories": ["onwind", "solar"],
-        "series": [{"name": "study", "data": [91.2, 40.0]}],
-        "unit": "GW",
-    }
-
-    def model_fn(messages, info: AgentInfo) -> ModelResponse:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return _call("get_scenarios")
-        if calls["n"] == 2:
-            return _call(
-                "draw_figure",
-                kind="grouped_bars",
-                data=data,
-                name="fig-result",
-                title="Optimised capacity",
-                caption="Optimised capacity of the study.",
-            )
-        if calls["n"] == 3:
-            seen["draw"] = _last_part(messages, "draw_figure", ToolReturnPart).content
-            return _call(
-                "draw_figure",
-                kind="sankey",
-                data={"links": []},
-                name="fig-energy-flows",
-                title="Energy flows",
-                caption="Energy balance.",
-            )
-        seen["retry"] = _last_part(messages, "draw_figure", RetryPromptPart)
-        return _final(
-            info,
-            "ResultsBrief",
-            {
-                "run_id": RUN_ID,
-                "primary_scenario": "study",
-                "scenarios": ["study"],
-                "figures": [
-                    {
-                        "anchor": "fig-result",
-                        "figure_id": seen["draw"]["figure_id"],
-                        "caption": seen["draw"]["caption"],
-                    }
-                ],
-                "headline_numbers": {"onwind_gw": 91.2},
-                "gaps": ["fig-energy-flows: refused twice"],
-                "plain_summary": "Wind carries the study.",
-            },
-        )
-
-    with results_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_results_analyst(
-            deps, run_id=RUN_ID, usage=RunUsage(), parent_id="analyse-2"
-        )
-
-    assert isinstance(outcome, ResultsBrief)
-    assert outcome.figures[0].figure_id == CHART_ID
-    # The first draw posted the kind, the numbers and the anchor as JSON.
-    first = json.loads(draw.calls[0].request.content)
-    assert first["kind"] == "grouped_bars"
-    assert first["data"] == data
-    assert first["name"] == "fig-result"
-    assert first["title"] == "Optimised capacity"
-    assert "figure_id" not in first
-    # The refused draw reached the model as a retry carrying the reason.
-    assert "cycle" in str(seen["retry"].content)
-    chips = [d for n, d in _drain(deps) if n == "custom-figure"]
-    assert [d["figure_id"] for d in chips] == [CHART_ID]
-    assert chips[0]["anchor"] == "fig-result"
-    assert chips[0]["directive"] == DIRECTIVE
-
-
-def test_the_analyst_instructions_name_the_draw_kinds() -> None:
-    for kind in (
-        "grouped_bars",
-        "capacity_map",
-        "sankey",
-        "energy_balance",
-        "emission_pathways",
-        "duration_curves",
-        "time_series",
-        "cost_breakdown",
-        "cost_treemap",
-    ):
-        assert kind in RESULTS_INSTRUCTIONS
-    assert "n.buses_t.marginal_price" in RESULTS_INSTRUCTIONS
-    assert 'n.statistics.capex(groupby="carrier")' in RESULTS_INSTRUCTIONS
-    assert "bn EUR/a" in RESULTS_INSTRUCTIONS
-    assert "regions_file" in RESULTS_INSTRUCTIONS
-    assert "never by nice name" in RESULTS_INSTRUCTIONS
-    assert "extraction quantity" in RESULTS_INSTRUCTIONS

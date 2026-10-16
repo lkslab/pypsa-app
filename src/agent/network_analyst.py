@@ -3,21 +3,20 @@ a set of them side by side.
 
 The main agent (Bob, `agents/bob.md`) never reads a network or draws a chart itself.
 It hands the analyst network record paths, and the analyst reads their
-summaries through the app, has the app draw the standard figures from the records
-(`draw_network_figure` for one network, `draw_comparison` across the set:
-the app computes the numbers and lays the chart out, the analyst names the
-kind, orders the set and captions it) and returns a brief with the figures,
-each with a headline and a gist, and the headline numbers each draw's
-summary carried. With
-several networks the first is the reference: capacity and cost are compared
-across the set, the rest of the basic set is the reference's own. No
+summaries through the app, renders charts from the app's chart sources
+(`create_chart`: the app extracts the numbers from the records and lays the
+chart out, the analyst names the source, the form, the query and the set)
+and returns a brief with the charts, each with a headline and a gist, and
+the headline numbers `network_statistics` carried. With several networks
+the first is the reference: capacity and cost are compared across the set
+(faceted by network), the rest of the basic set is the reference's own. No
 sandbox, no run and no `.nc` file: networks the user brought chart the same
 way as ones a study run promoted.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
-tool call forwarded to the outer stream tagged "network_analyst". Each drawn
-chart lands as a project figure bundle (what Findings embeds by its
-`::figure` directive) and goes out as a live `custom-figure` chip.
+tool call forwarded to the outer stream tagged "network_analyst". Each
+rendered chart goes out as a live `chart` chip, the `::chart{...}`
+directive Findings embeds.
 """
 
 from dataclasses import dataclass, field
@@ -28,36 +27,32 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.usage import RunUsage
 
 from agent.artifact_tools import SPECS_HEADING, read_specs
+from agent.chart_tools import create_chart_impl, list_chart_sources_impl
 from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.subagent import run_nested
-from agent.workdir import (
-    draw_figure_impl,
-    draw_network_comparison_impl,
-    draw_network_figure_impl,
-    list_networks_impl,
-    network_statistics_impl,
-)
+from agent.workdir import list_networks_impl, network_statistics_impl
 
 # The instruction text lives in the context tree, `agents/network_analyst.md`.
 _NETWORK_METHOD = TREE.nested("network_analyst").body
 
 NETWORK_INSTRUCTIONS = _NETWORK_METHOD
 
-# get_network, six draws with a retry each, two comparisons with a retry
-# each, two statistics calls (the profile, then the grouped answer), a
-# free-form draw with one redraw on its notes, and the output.
+# get_network, a sources listing, six charts with a retry each, two
+# comparisons with a retry each, two statistics calls (the profile, then
+# the grouped answer), a free-form chart with one redraw on its lint, and
+# the output.
 NETWORK_REQUEST_LIMIT = TREE.nested("network_analyst").request_limit
 
 
 class NetworkFigure(BaseModel):
-    """One drawn chart and the anchor it belongs at."""
+    """One rendered chart and the anchor it belongs at."""
 
     anchor: str
-    figure_id: str
-    # The `::figure{id="..."}` line that embeds the chart.
-    directive: str = ""
-    caption: str
+    # The `::chart{...}` line that embeds the chart, as create_chart returned it.
+    directive: str
+    title: str = ""
+    caption: str = ""
     # What Findings shows above the chart: the finding in plain words, and
     # the clause with the number behind it.
     headline: str = ""
@@ -120,8 +115,9 @@ network_agent: Agent[NetworkDeps, NetworkBrief | NetworkFailure] = Agent(
     instructions=NETWORK_INSTRUCTIONS,
 )
 
-SOLVED_ONLY_KINDS = frozenset({"energy_flows", "dispatch", "cost_treemap", "cost_bars"})
-COMPARISON_KINDS = frozenset({"capacity_compare", "cost_compare"})
+# Sources that read optimisation results, refused locally on an unsolved
+# network so the model never waits on the app for the obvious.
+SOLVED_ONLY_SOURCES = frozenset({"sankey", "cost_treemap"})
 _CALL_GET_NETWORK = "Call get_network first."
 
 
@@ -146,108 +142,65 @@ async def get_network(ctx: RunContext[NetworkDeps]) -> dict[str, Any]:
     }
 
 
+@network_agent.tool
+async def list_chart_sources(ctx: RunContext[NetworkDeps]) -> dict[str, Any]:
+    """Every chart source: its description, the forms it draws (how many
+    networks each takes, whether it needs a time axis) and its query schema.
+    Read a source's query_schema before filling create_chart's query."""
+    return await list_chart_sources_impl(ctx.deps.turn)
+
+
 @network_agent.tool(retries=2)
-async def draw_network_figure(  # noqa: PLR0913, PLR0917 the model passes keywords
+async def create_chart(  # noqa: PLR0913, PLR0917 the model passes keywords
     ctx: RunContext[NetworkDeps],
-    kind: str,
+    source: str,
     name: str,
     title: str,
     caption: str = "",
-    bus_carrier: str | None = None,
-    quantity: str = "installed",
-    resample: str | None = None,
-    figure_id: str | None = None,
-    network_path: str | None = None,
+    networks: list[str] | None = None,
+    query: dict[str, Any] | None = None,
+    form: str | None = None,
+    facet: str | None = None,
 ) -> dict[str, Any]:
-    """Have the app draw one of its standard network figures and store it.
+    """Render one chart from a source and store nothing: the result's
+    `directive` is the whole chart.
 
-    `kind` is conversion_graph, capacity_bars, capacity_map, energy_flows,
-    dispatch, cost_treemap or cost_bars; `name` the anchor, `title` the
-    chart's heading; `quantity` "installed" or "optimal" for the capacity
-    kinds; `bus_carrier` the bus carrier a capacity chart or the dispatch
-    reads, or the one energy_flows scopes to; `resample` a pandas rule for
-    the dispatch's time axis. Pass the `figure_id` of a
-    prior draw to replace it in place; `network_path` one of the set other
-    than the reference. Returns the figure's id, its `::figure` directive
-    and the summary the chart was drawn from.
+    `source` is one of list_chart_sources; `networks` the record paths it
+    draws, in order (the set's reference alone when omitted); `query` the
+    source's parameters (a statistics metric and its options); `form` the
+    visual form (the source's own when omitted); `facet` "network" or a
+    groupby column to split a statistics chart into panels. `name` is the
+    anchor, `title` the chart's heading, `caption` one line naming the
+    network and the quantity. Returns the `::chart{...}` directive, the
+    title and a lint (the encoding resolved, series_count, notes); a refusal
+    names what to change. Calling again under the same anchor replaces the
+    earlier chart.
     """
     deps = ctx.deps
     if not deps.networks:
         return {"error": _CALL_GET_NETWORK}
-    target = network_path or deps.reference_path
-    network = deps.known(target)
-    if network is None:
-        return {"error": f"network {target} is not among the ones to chart"}
-    if kind in SOLVED_ONLY_KINDS and not network.solved:
-        return {"error": f"the network is not solved, so {kind} does not apply"}
-    result = await draw_network_figure_impl(
-        deps.turn,
-        target,
-        kind=kind,
-        name=name,
-        title=title,
-        caption=caption,
-        figure_id=figure_id,
-        bus_carrier=bus_carrier,
-        quantity=quantity,
-        resample=resample,
+    paths = networks or [deps.reference_path]
+    unknown = [p for p in paths if deps.known(p) is None]
+    if unknown:
+        return {"error": f"network {', '.join(unknown)} is not among the ones to chart"}
+    if source in SOLVED_ONLY_SOURCES:
+        unsolved = [
+            n.name or n.path for n in map(deps.known, paths) if n and not n.solved
+        ]
+        if unsolved:
+            return {
+                "error": f"{', '.join(unsolved)} not solved, so {source} does not apply"
+            }
+    result = await create_chart_impl(
+        deps.turn, source, paths, query=query, form=form, facet=facet
     )
-    if "figure_id" in result and deps.turn.events is not None:
-        await deps.turn.events.put(("custom-figure", result))
-    return result
-
-
-@network_agent.tool(retries=2)
-async def draw_comparison(  # noqa: PLR0913, PLR0917 the model passes keywords
-    ctx: RunContext[NetworkDeps],
-    kind: str,
-    name: str,
-    title: str,
-    caption: str = "",
-    quantity: str = "installed",
-    bus_carrier: str | None = None,
-    figure_id: str | None = None,
-) -> dict[str, Any]:
-    """Have the app draw one chart over every network of the set and store it.
-
-    `kind` is capacity_compare (a bar per network and carrier; `quantity`
-    "installed" or "optimal", the latter only with every network solved) or
-    cost_compare (a cost stack per network, solved networks only); `name` the
-    anchor, `title` the chart's heading; `bus_carrier` a bus carrier other
-    than electricity, capacity_compare only. Pass the `figure_id` of a prior
-    draw to replace it in place. Returns the figure's id, its `::figure`
-    directive and a summary with each network's total and its delta against
-    the reference.
-    """
-    deps = ctx.deps
-    if not deps.networks:
-        return {"error": _CALL_GET_NETWORK}
-    if len(deps.networks) < 2:  # noqa: PLR2004 a comparison is two or more
-        return {
-            "error": "a comparison needs at least two networks; use draw_network_figure"
-        }
-    if kind not in COMPARISON_KINDS:
-        kinds = ", ".join(sorted(COMPARISON_KINDS))
-        return {"error": f"{kind} is not a comparison kind; one of {kinds}"}
-    unsolved = [n.name or n.path for n in deps.networks if not n.solved]
-    if unsolved and (kind == "cost_compare" or quantity == "optimal"):
-        what = (
-            "the cost comparison" if kind == "cost_compare" else "the optimal capacity"
-        )
-        return {"error": f"{', '.join(unsolved)} not solved, so {what} does not apply"}
-    result = await draw_network_comparison_impl(
-        deps.turn,
-        deps.network_paths,
-        kind=kind,
-        name=name,
-        title=title,
-        caption=caption,
-        figure_id=figure_id,
-        bus_carrier=bus_carrier,
-        quantity=quantity,
-    )
-    if "figure_id" in result and deps.turn.events is not None:
-        await deps.turn.events.put(("custom-figure", result))
+    if "error" in result:
+        return result
+    result = {**result, "anchor": name, "caption": caption, "heading": title}
+    if deps.turn.events is not None:
+        # The outer loop fires chart chips only for the outer agent's own
+        # tool calls; a nested render announces its own so the chart shows live.
+        await deps.turn.events.put(("chart", result))
     return result
 
 
@@ -261,7 +214,7 @@ async def network_statistics(
     specs: list[dict[str, Any]],
     network_paths: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Compute pypsa statistics over the networks for a chart the app has no kind for.
+    """Compute pypsa statistics over the networks, the numbers behind a chart.
 
     `specs` are `{"key", "statistic", "parameters", "resample", "drop",
     "groups"}` entries: statistic one of installed_capacity,
@@ -293,44 +246,6 @@ async def network_statistics(
         else [deps.reference_path]
     )
     return await network_statistics_impl(deps.turn, paths, specs)
-
-
-@network_agent.tool(retries=2)
-async def draw_figure(
-    ctx: RunContext[NetworkDeps],
-    kind: str,
-    data: dict[str, Any],
-    name: str,
-    title: str,
-    caption: str = "",
-    figure_id: str | None = None,
-) -> dict[str, Any]:
-    """Have the app draw a chart from your own numbers and store it under its anchor.
-
-    `kind` is grouped_bars, stacked_bars, time_series, duration_curves,
-    energy_balance or cost_breakdown; `data` the kind's payload as the
-    instructions describe (a time_series entry may carry "variant", the
-    network or scenario it belongs to, drawn as its line style; any series
-    may carry "colour", a "#rrggbb" chosen for its meaning, and an
-    energy_balance "colours" by area name); `name` the anchor, `title` the
-    chart's heading. A refused call says what to fix;
-    pass the `figure_id` of a prior draw to replace it in place. Returns the
-    figure's id, its `::figure` directive, `notes` on what the template did
-    to the data and the kind's `guidance`.
-    """
-    deps = ctx.deps
-    result = await draw_figure_impl(
-        deps.turn,
-        kind=kind,
-        data=data,
-        name=name,
-        title=title,
-        caption=caption,
-        figure_id=figure_id,
-    )
-    if "figure_id" in result and deps.turn.events is not None:
-        await deps.turn.events.put(("custom-figure", result))
-    return result
 
 
 async def run_network_analyst(

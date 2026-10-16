@@ -17,7 +17,6 @@ from agent_contract.skills import SKILL_NAMES, SkillName
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.verdict import Finding, Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
-from pypsa_app.backend.schemas.figures import AgentFigureBundleResponse
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.schemas.statistics import (
     MAX_AGENT_STATISTICS_NETWORKS,
@@ -122,38 +121,6 @@ class ChangeCardPart(BaseModel):
     to_tree: str
 
 
-class FigurePart(BaseModel):
-    """A figure a turn stored under the session, rendered inline in chat."""
-
-    type: Literal["figure"]
-    figure_id: str
-    name: str
-    caption: str = ""
-    media_type: str
-
-
-class PlotPart(BaseModel):
-    """A deterministic chart a turn rendered, drawn by the report page's own
-    plot component from the same registry the render came from."""
-
-    type: Literal["plot"]
-    kind: str
-    network: str
-    params: dict[str, Any] = Field(default_factory=dict)
-    directive: str
-
-
-class CustomFigurePart(BaseModel):
-    """A custom figure bundle a turn created or regenerated, rendered inline
-    in chat and reused from a report alike."""
-
-    type: Literal["custom-figure"]
-    figure_id: str
-    project_id: UUID
-    title: str
-    directive: str
-
-
 class ChartPart(BaseModel):
     """A chart a turn created: its definition, drawn live in chat."""
 
@@ -172,9 +139,6 @@ MessagePart = Annotated[
     | RunRefPart
     | TaskRefPart
     | ChangeCardPart
-    | FigurePart
-    | PlotPart
-    | CustomFigurePart
     | ChartPart,
     Field(discriminator="type"),
 ]
@@ -587,79 +551,6 @@ class AgentNetworkStatisticsResponse(BaseModel):
     results: dict[str, dict[str, Any]]
 
 
-NetworkFigureKind = Literal[
-    "conversion_graph",
-    "capacity_bars",
-    "capacity_map",
-    "energy_flows",
-    "dispatch",
-    "cost_treemap",
-    "cost_bars",
-]
-
-
-class AgentNetworkFigureRequest(BaseModel):
-    """One of the app's standard network figures, drawn from the record."""
-
-    kind: NetworkFigureKind
-    # The report anchor the chart is drawn under (net-capacity, fig-result, ...).
-    name: str = Field(min_length=1, max_length=255)
-    # The chart's own heading, what its frame shows.
-    title: str = Field(min_length=1, max_length=255)
-    caption: str = Field(default="", max_length=2000)
-    # An existing figure bundle of this project to replace in place.
-    figure_id: str | None = None
-    # The bus carrier a capacity chart or the dispatch reads (AC when unset), or
-    # the one energy_flows scopes to; a kind refuses one it does not read.
-    bus_carrier: str | None = Field(default=None, max_length=64)
-    quantity: Literal["installed", "optimal"] = "installed"
-    # A pandas rule for the dispatch's time axis; chosen by the app when unset.
-    resample: str | None = Field(default=None, max_length=8)
-
-
-NetworkComparisonKind = Literal["capacity_compare", "cost_compare"]
-
-# The most networks one comparison chart lines up: a bar group or a cost
-# stack per network stays readable to about here.
-MAX_COMPARISON_NETWORKS = 8
-
-
-class AgentNetworkComparisonRequest(BaseModel):
-    """One chart over several project networks, drawn from their records.
-
-    The first id is the reference the summary's deltas are against.
-    """
-
-    paths: list[str] = Field(min_length=2, max_length=MAX_COMPARISON_NETWORKS)
-    kind: NetworkComparisonKind
-    name: str = Field(min_length=1, max_length=255)
-    title: str = Field(min_length=1, max_length=255)
-    caption: str = Field(default="", max_length=2000)
-    # An existing figure bundle of this project to replace in place.
-    figure_id: str | None = None
-    bus_carrier: str | None = Field(default=None, max_length=64)
-    quantity: Literal["installed", "optimal"] = "installed"
-
-    @field_validator("paths")
-    @classmethod
-    def _distinct(cls, paths: list[str]) -> list[str]:
-        seen: set[str] = set()
-        for path in paths:
-            if path in seen:
-                msg = f"paths repeat {path}"
-                raise ValueError(msg)
-            seen.add(path)
-        return paths
-
-
-class AgentComparedNetwork(BaseModel):
-    """One network of a comparison, with the label its bars carry."""
-
-    path: str
-    label: str
-    solved: bool
-
-
 class AgentNetworkQuery(BaseModel):
     path: str
     sql: str = Field(min_length=1, max_length=QUERY_SQL_MAX_CHARS)
@@ -689,174 +580,6 @@ class AgentWorkflowClonedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
     monitor_id: UUID
-
-
-class AgentFigureCreatedResponse(BaseModel):
-    """A session figure a turn attached (a static image, or the assumptions
-    chart), rendered inline in chat under the session's own figure route."""
-
-    figure_id: str
-    name: str
-    caption: str
-    media_type: str
-
-
-class AgentDrawnFigureResponse(AgentFigureBundleResponse):
-    """A chart the app drew and stored as a project figure bundle: the bundle
-    reference (id, project, title, `::figure` directive) plus the anchor it
-    was drawn under and the numbers behind it, for the analyst's brief."""
-
-    anchor: str
-    caption: str = ""
-    kind: str
-    summary: dict[str, Any] = Field(default_factory=dict)
-    # What the template did to the data (a unit scaled, a flat series).
-    notes: list[str] = Field(default_factory=list)
-    # The kind's own styling judgement, for the model to read while this
-    # kind is what it draws; empty for a kind without one.
-    guidance: str = ""
-
-
-class AgentNetworkFigureResponse(AgentDrawnFigureResponse):
-    """A drawn network figure plus the numbers behind it, for the brief."""
-
-    kind: NetworkFigureKind
-
-
-class AgentNetworkComparisonResponse(AgentDrawnFigureResponse):
-    """A drawn comparison plus the numbers behind it, for the brief."""
-
-    kind: NetworkComparisonKind
-    # In the given order, the first the reference.
-    networks: list[AgentComparedNetwork]
-
-
-EfficiencyKindName = Literal["efficiency", "cop", "round_trip"]
-
-# The most rows a chart carries at all (the request's own bound), and the
-# most a planner's refinement keeps; the default plan is what the config
-# and the settled sectors add up to.
-MAX_CHART_TECHNOLOGIES = 40
-MAX_PLAN_TECHNOLOGIES = 12
-
-
-class AgentAssumptionsGroup(BaseModel):
-    """One sector block of the assumptions chart: a label over its rows."""
-
-    label: str = Field(min_length=1, max_length=40)
-    technologies: list[str] = Field(min_length=1, max_length=MAX_CHART_TECHNOLOGIES)
-
-
-class AgentAssumptionsPlan(BaseModel):
-    """What the assumptions chart shows: the rows, their sector blocks, and
-    how their efficiencies read.
-
-    Technology ids are cost-table row names. The groups partition the
-    technologies in the order drawn; a technology outside every group lands
-    in a trailing "Other" block. Efficiency kinds are listed only where they
-    differ from a plain efficiency; side products name the `efficiency-<x>`
-    parameters of the row to draw as hollow points.
-    """
-
-    technologies: list[str] = Field(max_length=MAX_CHART_TECHNOLOGIES)
-    groups: list[AgentAssumptionsGroup] = Field(default_factory=list, max_length=8)
-    efficiency_kinds: dict[str, EfficiencyKindName] = Field(default_factory=dict)
-    side_products: dict[str, list[str]] = Field(default_factory=dict)
-    plain_summary: str = Field(default="", max_length=2000)
-
-
-class AgentAssumptionsRequest(BaseModel):
-    """What the consultant asks the assumptions figure to cover."""
-
-    # Costs-table technology names; None draws the electricity config's carriers.
-    technologies: list[str] | None = Field(
-        default=None, max_length=MAX_CHART_TECHNOLOGIES
-    )
-    # Planning years; None takes the specs' settled planning_horizons.
-    horizons: list[int] | None = Field(default=None, max_length=8)
-    # A planner's refinement of the default plan; ignored with `technologies`.
-    plan: AgentAssumptionsPlan | None = None
-
-
-class AgentAssumptionsFigureResponse(AgentFigureCreatedResponse):
-    """The stored assumptions chart plus the numbers it draws."""
-
-    source: str
-    horizons: list[int]
-    technologies: list[str]
-    numbers: dict[str, dict[str, dict[str, float | str | None]]]
-    # The plan actually drawn, after validation against the cost data.
-    plan: AgentAssumptionsPlan
-    # What was dropped from the posted plan and which specs assumptions
-    # were ignored, one sentence each.
-    notes: list[str] = Field(default_factory=list)
-
-
-class AgentAssumptionsCatalogueRow(BaseModel):
-    """One cost-table row a plan may name."""
-
-    id: str
-    investment_unit: str
-    # The raw attributes the data provides for the row.
-    provides: list[str]
-    # The `efficiency-<product>` parameters the row carries.
-    side_products: list[str]
-    source: str
-
-
-class AgentAssumptionsCatalogueResponse(BaseModel):
-    """The rows the cost data holds for the study's horizons and the plan the
-    app would draw without a planner."""
-
-    horizons: list[int]
-    source: str
-    default_plan: AgentAssumptionsPlan
-    catalogue: list[AgentAssumptionsCatalogueRow]
-
-
-class FigureRenderFailure(BaseModel):
-    """The browser's report that a `figure.json` failed to render, e.g. a
-    `showTip` probe throwing. Posted back so the next turn's history carries it."""
-
-    error: str = Field(max_length=2000)
-
-
-class AgentGalleryVariant(BaseModel):
-    """One rendering of a gallery chart under a plausible production input."""
-
-    label: str
-    # What this variant shows going wrong, or that it is the intended shape.
-    quirk: str
-    # False only for the failure row's spec the server would refuse.
-    validated: bool
-    # The figure, or None when the template refused the input, in which case
-    # `error` carries the refusal the analyst would have seen.
-    spec: dict[str, Any] | None = None
-    error: str | None = None
-
-
-class AgentDrawFigureRequest(BaseModel):
-    """A results chart drawn by a figure template from the analyst's numbers,
-    stored as a project figure bundle under the anchor `name`."""
-
-    name: str = Field(min_length=1, max_length=255)
-    title: str = Field(min_length=1, max_length=255)
-    caption: str = Field(default="", max_length=2000)
-    kind: str
-    data: dict[str, Any]
-    # An existing figure bundle of this project to replace in place.
-    figure_id: str | None = None
-    # A project-dir-relative GeoJSON the analyst wrote (under
-    # `.pypsa-app/charts/`), loaded into `data.regions` for a capacity map.
-    regions_file: str | None = None
-
-
-class AgentGalleryRow(BaseModel):
-    """One chart the app can draw, with its variants; the Figures tab's row."""
-
-    name: str
-    description: str
-    variants: list[AgentGalleryVariant]
 
 
 class AgentLiveRunResponse(BaseModel):

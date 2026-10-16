@@ -170,7 +170,7 @@ describe("sessionContext with subagents", () => {
       name,
       args,
       summary: "ok",
-      agent: "plotter",
+      agent: "network_analyst",
       parent_id: "p1",
     })
     const ctx = sessionContext([
@@ -183,8 +183,8 @@ describe("sessionContext with subagents", () => {
     ])
     expect(ctx.calls.map((c) => [c.ordinal, c.name, c.agent, c.parentOrdinal])).toEqual([
       [1, "plot", undefined, undefined],
-      [2, "list_cards", "plotter", 1],
-      [3, "render_card", "plotter", 1],
+      [2, "list_cards", "network_analyst", 1],
+      [3, "render_card", "network_analyst", 1],
       [4, "read_artifact", undefined, undefined],
     ])
     expect(ctx.calls[2].summary).toBe("network_map")
@@ -219,13 +219,12 @@ describe("sessionContext with subagents", () => {
     expect(subagentLabel("diagnostician")).toBe("Run diagnostician")
     expect(subagentLabel("results_analyst")).toBe("Results analyst")
     expect(subagentLabel("runner")).toBe("Runner")
-    expect(subagentLabel("assumptions_planner")).toBe("Assumptions planner")
-    expect(subagentLabel("plotter")).toBe("Plotter")
+    expect(subagentLabel("network_analyst")).toBe("Network analyst")
     expect(subagentLabel("newcomer")).toBe("newcomer")
     expect(dispatchedAgent("scope_question")).toBe("scoper")
     expect(dispatchedAgent("analyse_results")).toBe("results_analyst")
     expect(dispatchedAgent("compile_bundle")).toBe("runner")
-    expect(dispatchedAgent("show_assumptions")).toBe("assumptions_planner")
+    expect(dispatchedAgent("plot_network")).toBe("network_analyst")
     expect(dispatchedAgent("read_file")).toBeUndefined()
     expect(dispatchedAgent("edit_report")).toBeUndefined()
   })
@@ -246,19 +245,19 @@ describe("sessionContext with subagents", () => {
           name: "list_cards",
           args: {},
           summary: "",
-          agent: "plotter",
+          agent: "network_analyst",
           parent_id: "gone",
         },
       ]),
     ])
-    expect(ctx.calls[0].agent).toBe("plotter")
+    expect(ctx.calls[0].agent).toBe("network_analyst")
     expect(ctx.calls[0].parentOrdinal).toBeUndefined()
   })
 
   it("names subagent documents by subagent and shelf", () => {
     expect(knowledgeTitle("subagents")).toBe("Subagents")
-    expect(knowledgeTitle("subagents/plotter/instructions")).toBe("Plotter instructions")
-    expect(knowledgeTitle("subagents/plotter/tools")).toBe("Plotter tools")
-    expect(knowledgeTitle("subagents/plotter/tools/render_card")).toBe("Plotter · render_card")
+    expect(knowledgeTitle("subagents/network_analyst/instructions")).toBe("Network analyst instructions")
+    expect(knowledgeTitle("subagents/network_analyst/tools")).toBe("Network analyst tools")
+    expect(knowledgeTitle("subagents/network_analyst/tools/render_card")).toBe("Network analyst · render_card")
   })
 })

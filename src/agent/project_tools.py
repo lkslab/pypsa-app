@@ -7,8 +7,7 @@ queue an app-owned Prefect clone or read a listing over it, so they need a
 project but no exec config; `read_file` reads the checkout and waits for
 both. Nothing here is held back by the study's stage: materializing the
 checkout and reading its files are needed from the first scoping turn on.
-The study skill brings its own tools (`attach_figure`, `show_assumptions`)
-beside this floor; the report tools
+The study skill brings its own tools beside this floor; the report tools
 (the `core` toolset in `agent.tools`) sit next to it. `add_backend`
 (local mode only, no project needed) also lives here so a cluster can be
 registered before any study is loaded.
