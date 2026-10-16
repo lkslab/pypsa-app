@@ -6,7 +6,6 @@
 export { default as ReportTab } from "./ReportTab"
 export {
   ChartPill,
-  CHART_PILL_ROOT_CLASSES,
   CHART_PILL_HOVER_REVEAL_CLASSES,
   type ChartPillActions,
 } from "./ChartPill"

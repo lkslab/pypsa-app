@@ -36,13 +36,13 @@ eagerly at project creation, and the session dir at session creation, so the ass
 (the session's Findings report, which is a report row rather than a session-dir file; `specs.yaml`)
 work before any workflow clone. The workflow checkout is cloned lazily (`clone_workflow`, an
 init+fetch into the pre-existing container), and only runs and config writes gate on it via
-`has_workflow`, never artifact or figure ops.
+`has_workflow`, never artifact ops.
 
 Listings and file resolution hide every dot-prefixed segment, so `.pypsa-app/`, `.git/` and
 `.snakemake/` never surface through the API.
 
-## Charts and figures
+## Charts
 
-Charts are not files: a chart is a stored recipe row in the DB, drawn live from the networks'
-records, so no `figures/<id>/` bundle exists. A session's own figures, opaque uploads a tool call
-drops into chat (`.png`/`.svg` only), live under its own session dir.
+Charts are not files and not rows: a chart is an inline definition (source, form, networks,
+query) the app renders live from the networks' records, so no stored chart and no
+`figures/<id>/` bundle exists.

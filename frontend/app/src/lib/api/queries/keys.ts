@@ -92,10 +92,8 @@ export const keys = {
   /** The whole workdir tree of one project, every directory at once. */
   projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
-  /** One stored chart's rendered response (recipe call, networks, spec). */
-  chart: (chartId: string | undefined) => ["chart", chartId],
-  /** A project's chart list, the Chart slash item's picker. */
-  projectCharts: (projectId: string | undefined) => ["project", projectId, "charts"],
+  /** One inline definition's render, `canonicalJSON` of the definition. */
+  chartRender: (projectId: string | undefined, definition: string | undefined) => ["chart-render", projectId, definition],
   /** One search's results, nested under the member list its own invalidation also covers. */
   memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q],
 

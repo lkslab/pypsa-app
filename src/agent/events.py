@@ -29,8 +29,7 @@ SUMMARY_CAP = 200
 
 # Tool name -> (SSE event name, result key that must be present to fire it).
 _REF_EVENTS: dict[str, tuple[str, str]] = {
-    "attach_figure": ("figure", "figure_id"),
-    "create_chart": ("chart", "chart_id"),
+    "create_chart": ("chart", "directive"),
     "edit_report": ("report-ref", "report_id"),
     "save_report": ("report-ref", "report_id"),
 }

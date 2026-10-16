@@ -17,12 +17,15 @@ from uuid import UUID  # noqa: TC003 - pydantic resolves it at runtime
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.schemas.statistics import AgentStatisticsRequest
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from recordstats.vocabulary import StatisticsParams
 
 Cell = str | float | int | None
 
@@ -42,11 +45,20 @@ class StatisticsResultTooLargeError(DomainError):
         )
 
 
-class StatisticsRequest(StatisticsQuery):
-    """`StatisticsQuery` as the HTTP surfaces take it: `networks` are record
-    paths inside the workdir of `project_id`."""
+class StatisticsRequest(AgentStatisticsRequest):
+    """What the public route takes: the agent's body plus the `project_id` whose
+    workdir holds the `networks` record paths."""
 
     project_id: UUID
+
+
+def statistics_query(networks: list[str], params: StatisticsParams) -> StatisticsQuery:
+    """The engine's `StatisticsQuery`: `params` as the caller set them over `networks`.
+
+    The metric-specific refusals (an option the metric does not take) raise here
+    as `StatisticsQueryError`, which the app maps to 422.
+    """
+    return StatisticsQuery(networks=networks, **params.model_dump(exclude_unset=True))
 
 
 @dataclass(frozen=True)

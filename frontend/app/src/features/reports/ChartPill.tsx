@@ -1,10 +1,9 @@
 /**
  * The floating pill above a chart, the row-width segmented control (only inside a row, a
- * full-column chart has no width to pick between), PNG export, Fullscreen, surface-specific
+ * full-column chart has no width to pick between), PNG and CSV export, Fullscreen, surface-specific
  * `extra` buttons and Delete. `ChartNodeView` mounts it only for a selected node in an
  * editable document and `ChatChart` as a view-only bar; this component is pure props in, the
- * same seam `MapPalette`/`MoreEditor` use. A stored chart has no edit action, it changes by
- * asking the assistant for another.
+ * same seam `MapPalette`/`MoreEditor` use.
  *
  * `actions.edit` is the report-only bundle: Delete only renders when it's present, so a
  * read-only mount (a bare view-only action bar) gets Download and Fullscreen only.
@@ -16,9 +15,12 @@
  * off the same bound option rather than reparenting the on-page one.
  */
 import { useState, type ReactNode } from "react"
-import { Download, Maximize2, Trash2 } from "lucide-react"
+import { Download, FileSpreadsheet, Maximize2, Pencil, Trash2 } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
-import { downloadEChartPng, EChart, type ECharts, type EChartsOption } from "@/components/chart"
+import { downloadCsv, downloadEChartPng, EChart, type ECharts, type EChartsOption } from "@/components/chart"
+import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Textarea } from "@/components/ui/textarea"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 import type { WidthClass } from "./chart-heights"
@@ -45,12 +47,66 @@ export interface ChartPillActions {
   option: EChartsOption | null
   /** Filename base for the PNG export and the fullscreen dialog's title. */
   title: string
+  /** The spec's data table for the CSV export; the button hides when null. */
+  data?: { columns: string[]; rows: (string | number | null)[][] } | null
   /** Report-only actions. Absent for a view-only mount, which renders no Delete. */
   edit?: {
     onDelete: () => void
+    /** The node's current directive line, edited in a popover. */
+    directive?: string
+    /** Applies an edited directive; returns the problem when it is refused, null once applied. */
+    onEditDirective?: (directive: string) => string | null
   }
   /** Trailing surface-specific buttons, rendered between Fullscreen and Delete (chat). */
   extra?: ReactNode
+}
+
+function EditDirective({ directive, onSave }: { directive: string; onSave: (directive: string) => string | null }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState(directive)
+  const [error, setError] = useState<string | null>(null)
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) {
+          setText(directive)
+          setError(null)
+        }
+      }}
+    >
+      <PopoverTrigger render={<IconButton label="Edit directive" variant="ghost" size="icon-sm" shape="pill" />}>
+        <Pencil />
+      </PopoverTrigger>
+      <PopoverContent className="w-96 gap-2">
+        <Textarea
+          aria-label="Chart directive"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="min-h-32 font-mono text-xs"
+        />
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end">
+          <Button
+            size="sm"
+            onClick={() => {
+              const problem = onSave(text)
+              setError(problem)
+              if (!problem) setOpen(false)
+            }}
+          >
+            Save
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 function WidthControl({ value, onChange }: { value: WidthClass; onChange: (w: WidthClass) => void }) {
@@ -111,6 +167,18 @@ export function ChartPill({
         <Download />
       </IconButton>
 
+      {actions.data && (
+        <IconButton
+          label="Download CSV"
+          variant="ghost"
+          size="icon-sm"
+          shape="pill"
+          onClick={() => downloadCsv(actions.data!, actions.title)}
+        >
+          <FileSpreadsheet />
+        </IconButton>
+      )}
+
       <IconButton
         label="Fullscreen"
         variant="ghost"
@@ -122,6 +190,10 @@ export function ChartPill({
       </IconButton>
 
       {actions.extra}
+
+      {edit?.directive !== undefined && edit.onEditDirective && (
+        <EditDirective directive={edit.directive} onSave={edit.onEditDirective} />
+      )}
 
       {edit && (
         <IconButton label="Delete" variant="ghost" size="icon-sm" shape="pill" onClick={edit.onDelete}>

@@ -10,7 +10,7 @@
  */
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import type { ChangeCardPart, ChartPart, FigurePart, MessagePart, ReportRefPart, ToolCallPart } from "./client"
+import type { ChangeCardPart, ChartPart, MessagePart, ReportRefPart, ToolCallPart } from "./client"
 import { applyGeneratedTitles } from "./queries/agent"
 import { keys } from "./queries/keys"
 import { toolEffectKeys, type ToolEffectContext } from "./tool-effects"
@@ -192,18 +192,6 @@ export function useAgentTurn(
       if (projectId) invalidateAll(qcRef.current, [keys.projectWorkdirRoot(projectId)])
       dirty = true
     })
-    source.addEventListener("figure", (e) => {
-      const data = parse<Omit<FigurePart, "type">>(e, "figure")
-      if (!data) return
-      const part: FigurePart = { type: "figure", ...data }
-      // An edit re-attaches under the same figure_id: replace that chip in
-      // place instead of appending a second one.
-      const replaces = partsRef.current.some((p) => p.type === "figure" && p.figure_id === data.figure_id)
-      partsRef.current = replaces
-        ? partsRef.current.map((p) => (p.type === "figure" && p.figure_id === data.figure_id ? part : p))
-        : [...partsRef.current, part]
-      dirty = true
-    })
     source.addEventListener("report-ref", (e) => {
       const data = parse<{ report_id: string; name: string }>(e, "report-ref")
       if (!data) return
@@ -221,17 +209,16 @@ export function useAgentTurn(
       if (!data) return
       const part: ChartPart = {
         type: "chart",
-        chart_id: data.chart_id,
+        definition: data.definition,
         project_id: data.project_id,
         title: data.title,
         directive: data.directive,
       }
-      // A repeat under the same chart_id replaces that chart in place.
-      const replaces = partsRef.current.some((p) => p.type === "chart" && p.chart_id === data.chart_id)
+      // A repeat of the same directive replaces that chart in place.
+      const replaces = partsRef.current.some((p) => p.type === "chart" && p.directive === data.directive)
       partsRef.current = replaces
-        ? partsRef.current.map((p) => (p.type === "chart" && p.chart_id === data.chart_id ? part : p))
+        ? partsRef.current.map((p) => (p.type === "chart" && p.directive === data.directive ? part : p))
         : [...partsRef.current, part]
-      invalidateAll(qcRef.current, [keys.projectCharts(data.project_id)])
       dirty = true
     })
     source.addEventListener("usage", (e) => {

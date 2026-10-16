@@ -26,8 +26,7 @@ import { clearChatDraft, peekChatDraft, sessionDraftKey, stashChatDraft } from "
 
 /**
  * One conversation. The turns so far, the turn in flight, and the composer.
- * A project id scopes the tool-effects table (workdir, workflow status,
- * figures) a streamed tool call refreshes; this pane's own session and
+ * A project id scopes the tool-effects table (workdir, workflow status) a streamed tool call refreshes; this pane's own session and
  * message queries key off `sessionId` alone. An `initialMessage` is the first
  * message of a just-created session, sent once on mount then cleared by the
  * parent through `onInitialSent`.

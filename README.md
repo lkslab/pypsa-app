@@ -150,8 +150,7 @@ npx --package typescript@5.9.3 --package openapi-typescript@7.13.0 openapi-types
   editor seam and the directive node schema), autosaved on an 800ms debounce with conflict
   adoption and stash-and-recover on a failed save (`use-report-doc.ts`); new reports start from the
   sidebar Reports heading's plus button or the project overview's "New report" action, and the
-  slash menu's Chart and Figure items (the latter backed by a picker dialog) insert plot content
-  into the document.
+  slash menu's Chart item inserts plot content into the document.
 - `src/components/` — cross-feature UI. `shell/` is the app chrome (`AppShell`, tab strip, URL
   sync, `AppDialogs.tsx` as the dialog host, see below); `ui/` is shadcn primitives;
   `components/run-status` (`RunStatusBadge`/`RunStatusDot`/`RunProgress`) with `lib/run-status`

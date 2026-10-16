@@ -8,7 +8,7 @@ export {
   type FigureSpec,
   type FigureStyle,
 } from "./figure-spec"
-export { downloadEChartPng } from "./export"
+export { downloadCsv, downloadEChartPng, toCsv } from "./export"
 export { layoutOption } from "./layout"
 export { loadEcharts } from "./load-echarts"
 export { layoutBottomLegends, legendRows, legendHeight, DEFAULT_FIGURE_WIDTH } from "./legend-layout"
