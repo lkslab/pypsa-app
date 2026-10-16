@@ -1,4 +1,4 @@
-"""The statistics parameters the agent tool and chart recipes share.
+"""The statistics vocabulary the agent tool, chart recipes and engine share.
 
 `StatisticsParams` is a metric and the options pypsa's `n.statistics` takes for
 it, without the networks to compute it over. Plain pydantic, so the agent and

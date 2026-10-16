@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, cast
 
-from agent_contract.statistics import MAX_NETWORKS, StatisticsParams
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.lines import lines
@@ -14,15 +13,13 @@ from pypsa_app.backend.services.charts.spec import (
     ChartSpec,
     Encoding,
 )
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsFrame,
-    StatisticsQuery,
-)
 from pypsa_app.backend.services.statistics.service import (
     MAX_ROWS,
     StatisticsResultTooLargeError,
 )
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsFrame, StatisticsQuery
+from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, NamedTuple
 import pandas as pd
 from pydantic import BaseModel, ConfigDict
 
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.graph import (
     Link,
@@ -19,6 +18,7 @@ from pypsa_app.backend.services.charts.compilers.graph import (
     conversion_graph,
 )
 from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

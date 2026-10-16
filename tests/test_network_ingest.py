@@ -32,7 +32,7 @@ from pypsa_app.backend.errors import (
     UnsupportedSourceError,
 )
 from pypsa_app.backend.kernel import workdir as workdir_mod
-from pypsa_app.backend.kernel.record_views import component_page
+from pypsa_app.backend.kernel.record import read_stamp
 from pypsa_app.backend.kernel.workdir import (
     dir_holds_only_app_dir,
     list_staged_uploads,
@@ -42,6 +42,7 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import Project, ProjectRole, RunStatus
 from pypsa_app.backend.services.networks import store
+from pypsa_app.backend.services.networks.tables import component_page
 from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import conversions
@@ -113,8 +114,8 @@ def upload_url(client: TestClient, project_id: str, url: str) -> httpx.Response:
     return client.post(f"/projects/{project_id}/networks/upload-url", json={"url": url})
 
 
-def assert_only_records(root: Path, *names: str) -> None:
-    """`networks/` holds exactly the records `names`, and nothing is staged."""
+def assert_networks_dir(root: Path, *names: str) -> None:
+    """`networks/` holds exactly `names` (records and their sources), nothing staged."""
     assert sorted(child.name for child in (root / "networks").iterdir()) == sorted(
         names
     )
@@ -126,7 +127,7 @@ def assert_only_records(root: Path, *names: str) -> None:
 
 
 @pytest.mark.parametrize("suffix", FORMATS)
-def test_a_file_upload_keeps_only_its_record(
+def test_a_file_upload_keeps_its_record_and_source_side_by_side(
     app: FastAPI, sources: dict[str, Path], suffix: str, db: Session
 ) -> None:
     client = TestClient(app)
@@ -137,7 +138,7 @@ def test_a_file_upload_keeps_only_its_record(
     assert result["status"] == "success", result
     assert result["data"]["path"] == "networks/grid.record"
     root = workdir_of(project.id)
-    assert_only_records(root, "grid.record")
+    assert_networks_dir(root, "grid.record", f"grid{suffix}")
     entry = listing(client, project.id)["networks/grid.record"]
     assert entry["state"] == "ready"
     assert entry["origin"] == "upload"
@@ -146,6 +147,10 @@ def test_a_file_upload_keeps_only_its_record(
         root / "networks" / "grid.record", "Generator", offset=0, limit=100
     )
     assert page["index"] == ["g0"]
+    stamp = read_stamp(root / "networks" / "grid.record")
+    assert stamp is not None
+    assert stamp.source_path == f"networks/grid{suffix}"
+    assert (root / stamp.source_path).is_file()
 
 
 def test_a_second_upload_of_the_same_name_lands_beside_the_first(
@@ -158,7 +163,13 @@ def test_a_second_upload_of_the_same_name_lands_beside_the_first(
     second = await_task(client, upload(client, sources[".nc"], str(project.id)))
 
     assert second["data"]["path"] == "networks/grid-2.record"
-    assert_only_records(workdir_of(project.id), "grid.record", "grid-2.record")
+    assert_networks_dir(
+        workdir_of(project.id),
+        "grid.record",
+        "grid.nc",
+        "grid-2.record",
+        "grid-2.nc",
+    )
     assert {"networks/grid.record", "networks/grid-2.record"} <= set(
         listing(client, project.id)
     )
@@ -298,7 +309,7 @@ def public_urls(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("public_urls")
 @pytest.mark.parametrize("suffix", FORMATS)
-def test_a_url_upload_keeps_only_its_record(
+def test_a_url_upload_keeps_its_record_and_source_side_by_side(
     app: FastAPI, sources: dict[str, Path], suffix: str, db: Session
 ) -> None:
     client = TestClient(app)
@@ -315,7 +326,7 @@ def test_a_url_upload_keeps_only_its_record(
 
     assert result["status"] == "success", result
     assert result["data"]["path"] == "networks/grid.record"
-    assert_only_records(workdir_of(project.id), "grid.record")
+    assert_networks_dir(workdir_of(project.id), "grid.record", f"grid{suffix}")
     assert listing(client, project.id)["networks/grid.record"]["origin"] == "upload"
 
 
@@ -432,10 +443,43 @@ def test_opening_a_file_makes_a_project_and_leaves_the_source_directory_alone(
     project_id = res.json()["id"]
     assert res.json()["name"] == "grid"
     assert snapshot(sources[suffix].parent) == before
-    assert_only_records(workdir_of(project_id), "grid.record")
+    assert_networks_dir(workdir_of(project_id), "grid.record", f"grid{suffix}")
     entry = listing(client, project_id)["networks/grid.record"]
     assert entry["state"] == "ready"
     assert entry["origin"] == "upload"
+
+
+def test_open_file_keeps_a_copy_of_the_source(
+    app: FastAPI, sources: dict[str, Path]
+) -> None:
+    client = TestClient(app)
+    original = sources[".nc"]
+
+    res = client.post("/projects/open-file", json={"path": str(original)})
+
+    assert res.status_code == 201, res.text
+    kept = workdir_of(res.json()["id"]) / "networks" / "grid.nc"
+    assert kept.read_bytes() == original.read_bytes()
+    original.unlink()
+    assert kept.is_file()
+    assert listing(client, res.json()["id"])["networks/grid.record"]["state"] == "ready"
+
+
+def test_writing_the_opened_copy_leaves_the_original_alone(
+    app: FastAPI, sources: dict[str, Path]
+) -> None:
+    client = TestClient(app)
+    original = sources[".nc"]
+    before = original.read_bytes()
+
+    res = client.post("/projects/open-file", json={"path": str(original)})
+
+    assert res.status_code == 201, res.text
+    kept = workdir_of(res.json()["id"]) / "networks" / "grid.nc"
+    assert kept.stat().st_ino != original.stat().st_ino
+    with kept.open("wb") as handle:
+        handle.write(b"clobbered")
+    assert original.read_bytes() == before
 
 
 def test_every_open_is_a_new_project(app: FastAPI, sources: dict[str, Path]) -> None:
@@ -458,7 +502,7 @@ def test_an_uppercase_suffix_opens(
     res = TestClient(app).post("/projects/open-file", json={"path": str(source)})
 
     assert res.status_code == 201, res.text
-    assert_only_records(workdir_of(res.json()["id"]), "STUDY.record")
+    assert_networks_dir(workdir_of(res.json()["id"]), "STUDY.record", "STUDY.NC")
 
 
 def test_a_failed_open_deletes_the_project_again(

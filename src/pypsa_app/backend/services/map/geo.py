@@ -1,6 +1,6 @@
 """The map lens' payload, one bus carrier's locations, branches, units and conversions.
 
-Pure pandas over the two frame readers `kernel.record_views` exposes
+Pure pandas over the two frame readers `recordstats.views` exposes
 (`static_table`, `connection_table`). Reads the record directly, never
 building a `pypsa.Network`, so a map read stays cheap next to the component
 table endpoints it sits beside.
@@ -22,8 +22,8 @@ from shapely.geometry import LineString, MultiLineString
 from shapely.ops import linemerge
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.kernel.record_views import connection_table, static_table
 from pypsa_app.backend.utils.serializers import clean_float
+from recordstats.views import connection_table, static_table
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

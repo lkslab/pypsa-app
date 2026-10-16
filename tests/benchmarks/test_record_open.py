@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pypsa_app.backend.kernel.record import open_record
-from pypsa_app.backend.kernel.record_views import _ported_network, record_sql
+from recordstats.record import open_record
+from recordstats.views import _ported_network, record_sql
 from tests.helpers.bench import check_budget, measure
 
 if TYPE_CHECKING:

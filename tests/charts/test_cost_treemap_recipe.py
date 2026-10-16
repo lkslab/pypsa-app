@@ -10,8 +10,8 @@ import pytest
 from pypsa_app.backend.services.charts.recipes import cost_treemap
 from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
 from pypsa_app.backend.services.charts.spec import ChartRenderError
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
 
 if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore

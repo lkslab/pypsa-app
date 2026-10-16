@@ -17,7 +17,10 @@ are:
 
 - `.pypsa-app/` content;
 - the `*.record/` directory it converts next to a network file (and, for an upload, the record in
-  the project's `networks/` folder);
+  the project's `networks/` folder, plus the uploaded or opened source kept beside it as
+  `networks/<stem><suffix>`: a hardlink of the app's staged file or a copy of a user's, deliberately
+  not git-excluded since it is the project's input and its per-upload name would only accumulate
+  exclude lines);
 - the idempotent `.pypsa-app/` and `*.record/` lines in `.git/info/exclude`;
 - after a run on a remote backend, the files that run produced, pulled newer-local-wins and never
   deleting anything local.

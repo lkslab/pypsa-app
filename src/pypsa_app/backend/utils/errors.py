@@ -4,12 +4,13 @@ import httpx
 from sqlalchemy.exc import SQLAlchemyError
 
 from pypsa_app.backend.errors import DomainError
+from recordstats.errors import RecordStatsError
 
 
 def sanitize_task_error(exc: Exception) -> str:
     """Return a safe error message for the frontend."""
     # Checked before OSError, which PermissionError and FileNotFoundError are.
-    if isinstance(exc, DomainError):
+    if isinstance(exc, DomainError | RecordStatsError):
         return exc.detail
     # Replace DB/filesystem internals with generic messages
     if isinstance(exc, SQLAlchemyError):

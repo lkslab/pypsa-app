@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import TYPE_CHECKING
 
@@ -13,8 +14,8 @@ from pypsa_app.backend.api.routes.statistics import router as statistics_router
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.services.statistics import service as statistics_service
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
 from tests.helpers.networks import add_record_network, dispatch_network, solved
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
 
@@ -252,3 +253,28 @@ def test_non_finite_values_are_null() -> None:
     assert _cell(pd.NaT) is None
     assert _cell(1.5) == 1.5
     assert _cell(pd.Timestamp("2024-01-01")) == "2024-01-01T00:00:00"
+
+
+def test_a_stale_record_is_a_409_through_the_recordstats_handler(
+    app: FastAPI, db: Session, solved_network
+) -> None:
+    project = _viewer(app, db)
+    network = _row(project, solved_network)
+    manifest = _dir(project, network) / "manifest.json"
+    body = json.loads(manifest.read_text())
+    body["meta"]["pypsa"].pop("attributes")
+    manifest.write_text(json.dumps(body))
+
+    res = TestClient(app).post(
+        "/statistics",
+        json={
+            "metric": "supply",
+            "project_id": str(project.id),
+            "networks": [network],
+        },
+    )
+
+    assert res.status_code == 409, res.text
+    assert res.json() == {
+        "detail": "the network was stored by an older app version; re-import it"
+    }

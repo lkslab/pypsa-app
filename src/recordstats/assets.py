@@ -27,17 +27,14 @@ from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
-from pypsa_app.backend.kernel.record import RecordError
-from pypsa_app.backend.services.statistics.groupers import GROUPERS
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsQuery,
-    StatisticsQueryError,
-)
+from recordstats.errors import RecordReadError, StatisticsQueryError
+from recordstats.groupers import GROUPERS
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from pypsa_app.backend.kernel.record_views import RecordSQL
+    from recordstats.query import StatisticsQuery
+    from recordstats.views import RecordSQL
 
 __all__ = [
     "BRANCH_COMPONENTS",
@@ -512,7 +509,7 @@ def _compiles(sql: RecordSQL, pattern: str) -> bool:
     """Whether the record's regex engine (RE2) compiles `pattern`."""
     try:
         sql.query("SELECT regexp_matches('', $p)", {"p": pattern})
-    except RecordError:
+    except RecordReadError:
         return False
     return True
 

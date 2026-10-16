@@ -18,12 +18,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
-from pypsa_app.backend.kernel.record import RecordError, write_network_record
-from pypsa_app.backend.kernel.record_views import record_sql
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.map.metrics import (
     bus_energy_unit,
     transmission_carriers,
 )
+from recordstats.errors import RecordReadError
+from recordstats.views import record_sql
 from tests.helpers.networks import (
     RecordedNetwork,
     sited_network,
@@ -300,7 +301,7 @@ def test_a_query_failure_is_a_chained_record_error(
 
     with (
         record_sql(record_path) as sql,
-        pytest.raises(RecordError) as exc_info,
+        pytest.raises(RecordReadError) as exc_info,
     ):
         sql.query("SELECT * FROM does_not_exist")
 
@@ -313,7 +314,7 @@ def test_a_non_identifier_attribute_is_rejected_before_building_a_view(
     record = write_record_network(pypsa.Network(), tmp_path)
     record_path = record.record_dir
 
-    with record_sql(record_path) as sql, pytest.raises(RecordError):
+    with record_sql(record_path) as sql, pytest.raises(RecordReadError):
         sql.output("bad; DROP TABLE static_Bus; --")
 
 

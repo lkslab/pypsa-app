@@ -6,52 +6,41 @@ window and a horizon. `network_map_snapshots` also serves the
 `/map/snapshots` route directly, the whole axis the map's time strip scrubs
 over.
 
-A step is one of `"all"`, `"M"`, `"W"`, `"D"`, `"snapshot"`. A record whose
-snapshot axis is not a timestamp supports only `"all"` and `"snapshot"`. A
-step's weight is the sum of the `generators` snapshot weighting over its
-snapshots, the weighting every bucket mean divides by.
+The step and window types live in `recordstats.time`. A step is one of
+`"all"`, `"M"`, `"W"`, `"D"`, `"snapshot"`. A record whose snapshot axis is not
+a timestamp supports only `"all"` and `"snapshot"`. A step's weight is the
+sum of the `generators` snapshot weighting over its snapshots, the weighting
+every bucket mean divides by.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import UTC
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 import pandas as pd
 
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.statistics.support import require_flat_record
+from recordstats.time import step_expr, window_conditions
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
-    from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.kernel.record_views import RecordSQL
+    from recordstats.time import Step, Window
+    from recordstats.views import RecordSQL
 
 __all__ = [
     "MapFrameSteps",
     "MapHorizon",
     "MapSnapshots",
-    "Step",
-    "Window",
     "axis",
     "bucketed_axis",
     "effective_step",
     "horizon",
     "horizon_weight",
     "network_map_snapshots",
-    "step_expr",
     "steps_metadata",
-    "to_naive_utc",
-    "window_conditions",
 ]
-
-Step = Literal["all", "M", "W", "D", "snapshot"]
-
-# DuckDB `date_trunc` unit per timestamp step. `snapshot` and `all` truncate
-# to nothing (`all` is instead the constant `0` `step_expr` returns).
-_TRUNC_UNIT: dict[Step, str] = {"M": "month", "W": "week", "D": "day"}
 
 # `end - start`, for a single-snapshot horizon, has no real spacing to read.
 _FALLBACK_SPACING_HOURS = 1.0
@@ -136,62 +125,6 @@ def effective_step(step: Step | None, *, is_datetime: bool) -> Step:
     if not is_datetime and resolved != "all":
         return "snapshot"
     return resolved
-
-
-def to_naive_utc(value: datetime) -> datetime:
-    """`value` converted to UTC with tzinfo dropped, unchanged if already naive.
-
-    The snapshot axis is a naive TIMESTAMP. DuckDB compares a TIMESTAMPTZ
-    against it through its own session time zone, not necessarily UTC, so an
-    aware bound must be normalised before binding.
-    """
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(UTC).replace(tzinfo=None)
-
-
-@dataclass(frozen=True, slots=True)
-class Window:
-    """The step and optional snapshot window shared by every bucketing query."""
-
-    is_datetime: bool
-    step: Step
-    start: datetime | None
-    end: datetime | None
-
-
-def step_expr(column: str, window: Window) -> str:
-    """DuckDB expression truncating `column` to the window's step bucket start.
-
-    `"all"` collapses every row into the constant bucket `0`, regardless of
-    axis kind. `M`/`W`/`D` truncate on a timestamp axis. Anything else (a
-    non-timestamp axis, or `"snapshot"`) reads the bare column.
-    """
-    if window.step == "all":
-        return "0"
-    if window.is_datetime and window.step in _TRUNC_UNIT:
-        return f"date_trunc('{_TRUNC_UNIT[window.step]}', {column})"
-    return column
-
-
-def window_conditions(column: str, window: Window) -> tuple[str, dict[str, object]]:
-    """A `WHERE` clause and its bind params windowing `column`.
-
-    Empty off a non-timestamp axis, where the window is never applied. Aware
-    bounds are normalised to naive UTC before binding.
-    """
-    if not window.is_datetime:
-        return "", {}
-    conditions = []
-    params: dict[str, object] = {}
-    if window.start is not None:
-        conditions.append(f"{column} >= $start")
-        params["start"] = to_naive_utc(window.start)
-    if window.end is not None:
-        conditions.append(f"{column} < $end")
-        params["end"] = to_naive_utc(window.end)
-    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-    return where, params
 
 
 def bucketed_axis(sql: RecordSQL, window: Window) -> pd.DataFrame:

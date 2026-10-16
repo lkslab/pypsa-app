@@ -7,12 +7,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.groupers import GROUPERS, known_groupers
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsQuery,
-    StatisticsQueryError,
-)
+from recordstats.engine import compute_statistics
+from recordstats.errors import StatisticsQueryError
+from recordstats.groupers import GROUPERS, known_groupers
+from recordstats.query import StatisticsQuery
 from tests.helpers.networks import dispatch_network
 
 if TYPE_CHECKING:
