@@ -20,17 +20,9 @@ from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
 
 import pandas as pd
 
-from pypsa_app.backend.kernel.record_views import record_sql
-from pypsa_app.backend.services.statistics.assets import transmission_branches
-from pypsa_app.backend.services.statistics.engine import compute_on_record
-from pypsa_app.backend.services.statistics.geo import (
+from pypsa_app.backend.services.map.geo import (
     UnknownBusCarrierError,
     resolve_bus_carrier,
-)
-from pypsa_app.backend.services.statistics.query import (
-    SnapshotWindow,
-    StatisticsFilters,
-    StatisticsQuery,
 )
 from pypsa_app.backend.services.statistics.support import (
     RESULT_OUTPUTS,
@@ -38,12 +30,16 @@ from pypsa_app.backend.services.statistics.support import (
     require_flat_record,
 )
 from pypsa_app.backend.utils.serializers import clean_float
+from recordstats.assets import transmission_branches
+from recordstats.engine import compute_on_record
+from recordstats.query import SnapshotWindow, StatisticsFilters, StatisticsQuery
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.kernel.record_views import RecordSQL
+    from recordstats.views import RecordSQL
 
 __all__ = [
     "BRANCH_TYPES",

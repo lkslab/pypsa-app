@@ -25,10 +25,11 @@ from typing import TYPE_CHECKING, Any, TypedDict
 from sqlalchemy import func, select
 
 from pypsa_app.backend.kernel import workdir
-from pypsa_app.backend.kernel.record_views import has_results, record_info
 from pypsa_app.backend.models import AgentMessage, MessageStatus
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
+from pypsa_app.backend.services.networks.info import record_info
 from pypsa_app.backend.services.networks.store import scan_project_networks
+from recordstats.views import has_results
 
 if TYPE_CHECKING:
     import uuid

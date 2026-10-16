@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from agent_contract.statistics import MAX_NETWORKS, StatisticsParams
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.duration import duration
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.recipes.statistics import compute_encoded
 from pypsa_app.backend.services.charts.spec import ChartRenderError, ChartSpec
-from pypsa_app.backend.services.statistics.query import STATIC_METRICS
+from recordstats.query import STATIC_METRICS
+from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

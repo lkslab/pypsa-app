@@ -64,16 +64,15 @@ from pypsa_app.backend.services.statistics.sources import (
 )
 from pypsa_app.backend.services.statistics.support import RESULT_OUTPUTS
 from pypsa_app.backend.services.statistics.time import (
-    Step,
-    Window,
     bucketed_axis,
     horizon_weight,
     steps_metadata,
 )
 from pypsa_app.backend.utils.serializers import clean_float
+from recordstats.time import Step, Window
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.kernel.record_views import RecordSQL
+    from recordstats.views import RecordSQL
 
 __all__ = ["AttributeKind"]
 

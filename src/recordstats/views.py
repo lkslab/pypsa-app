@@ -5,43 +5,40 @@ consumer reads: `static_<C>`, `conn_<C>`, `input_<a>`, `output_<a>`,
 `dim_snapshot`, `snapshot_weightings`, `period_weightings`,
 `scenario_weightings`, `network_meta` (typed as `RecordMeta`) and
 `network_metadata` (the network's `n.meta`, one row per top-level key).
-It also pages a component's static and connection tables (`component_page`,
-`static_table`, `connection_table`).
+It also reads a component's static and connection tables (`static_table`,
+`connection_table`).
 
-`record_views` builds on `kernel.record` (the datarecord adapter), never the
-other way round.
+`views` builds on `recordstats.record`, the datarecord opener.
 """
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import math
-import operator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from functools import cache, cached_property, reduce
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict, cast
+from functools import cache, cached_property
+from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict, cast
 
 import narwhals as nw
-import pandas as pd
 import pypsa
 from pypsa.components.types import all_components
 from pypsa.descriptors import _update_ports_component_attrs
 from pypsa.network.io.datarecord import port_columns, pypsa_name, record_name
 
-from pypsa_app.backend.kernel.record import (
+from recordstats.errors import (
+    ComponentNotFoundError,
+    CorruptRecordError,
+    RecordReadError,
+)
+from recordstats.record import (
     BOOKKEEPING_COLUMNS,
     LONG_COLUMNS,
     NAME_COLUMN,
-    ComponentNotFoundError,
-    CorruptRecordError,
-    RecordError,
     corrupt,
     open_record,
 )
-from pypsa_app.backend.utils.serializers import is_nonfinite_float, sanitize_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -49,116 +46,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    import pandas as pd
+    from datarecord import Record
     from duckdb import DuckDBPyRelation
-
-    from pypsa_app.backend.kernel.record import OpenRecord
-
-
-class ComponentPage(TypedDict):
-    """One page of a component's static table, as ComponentDataResponse expects."""
-
-    component: str
-    columns: list[str]
-    dtypes: dict[str, str]
-    index: list[str]
-    data: list[list[Any]]
-    total: int
-    offset: int
-    limit: int
-
-
-# The table client switches on `bool` and on an `int`/`float` prefix, so the
-# dtype strings stay pandas' spelling rather than narwhals'.
-_DTYPE_NAMES = {
-    "Boolean": "bool",
-    "String": "object",
-    "Categorical": "object",
-    "Enum": "object",
-    "Date": "datetime64[ns]",
-    "Datetime": "datetime64[ns]",
-    "Duration": "timedelta64[ns]",
-}
-
-
-def component_page(  # noqa: PLR0913
-    record_path: Path,
-    component: str,
-    *,
-    offset: int,
-    limit: int,
-    sort_by: str | None = None,
-    sort_dir: Literal["asc", "desc"] = "asc",
-    search: str | None = None,
-    name_eq: str | None = None,
-) -> ComponentPage:
-    """One page of `component`'s static table, read out of the record at `record_path`.
-
-    Filtering, sorting and the slice are all pushed into the frame, so the only
-    rows that leave the parquet files are the page itself plus the count behind
-    `total`. A component table never loads the network.
-
-    Static means non-varying, an attribute that varies over a snapshot lives in
-    the record's long frames and is no column here.
-
-    Raises `ComponentNotFoundError` for a component type the record does not hold.
-    """
-    with record_sql(record_path) as sql:
-        return _component_page(
-            sql,
-            component,
-            offset=offset,
-            limit=limit,
-            sort_by=sort_by,
-            sort_dir=sort_dir,
-            search=search,
-            name_eq=name_eq,
-        )
-
-
-def _component_page(  # noqa: PLR0913
-    sql: RecordSQL,
-    component: str,
-    *,
-    offset: int,
-    limit: int,
-    sort_by: str | None,
-    sort_dir: Literal["asc", "desc"],
-    search: str | None,
-    name_eq: str | None,
-) -> ComponentPage:
-    frame = nw.from_native(sql.con.table(sql.static(component)))
-    schema = frame.collect_schema()
-    columns = [
-        name
-        for name in schema.names()
-        if name != NAME_COLUMN and name not in BOOKKEEPING_COLUMNS
-    ]
-    frame = frame.select(NAME_COLUMN, *columns)
-
-    if name_eq is not None:
-        frame = frame.filter(nw.col(NAME_COLUMN) == name_eq)
-    if search:
-        frame = frame.filter(_search_expr([NAME_COLUMN, *columns], search))
-
-    total = int(frame.select(nw.len()).collect().rows()[0][0])
-
-    if sort_by and (sort_by == NAME_COLUMN or sort_by in columns):
-        frame = frame.sort(sort_by, descending=sort_dir == "desc")
-
-    rows = _sliced(frame, offset, limit).collect().rows()
-    return {
-        "component": component,
-        "columns": columns,
-        "dtypes": {name: _dtype_name(schema[name]) for name in columns},
-        "index": [str(row[0]) for row in rows],
-        "data": [
-            [None if is_nonfinite_float(value) else value for value in row[1:]]
-            for row in rows
-        ],
-        "total": total,
-        "offset": offset,
-        "limit": limit,
-    }
 
 
 def static_table(record_path: Path, component: str) -> pd.DataFrame | None:
@@ -189,48 +79,6 @@ def connection_table(record_path: Path, component: str) -> pd.DataFrame | None:
         return sql.query(
             f'SELECT name, bus, role, order_key FROM "{view}"'  # noqa: S608
         )
-
-
-def _search_expr(columns: list[str], search: str) -> nw.Expr:
-    """Case-insensitive substring match on any of `columns`, read as text.
-
-    Non-regex, so a user typing `[` searches for a bracket. A null column reads
-    as no match rather than as a null that would drop the row.
-    """
-    needle = search.lower()
-    return reduce(
-        operator.or_,
-        (
-            nw.col(name)
-            .cast(nw.String)
-            .str.to_lowercase()
-            .str.contains(needle, literal=True)
-            .fill_null(value=False)
-            for name in columns
-        ),
-    )
-
-
-def _sliced(frame: nw.LazyFrame[Any], offset: int, limit: int) -> nw.LazyFrame[Any]:
-    """`frame` narrowed to the `offset`/`limit` window, still unexecuted.
-
-    narwhals' lazy API has `head` but no offset, and taking `offset + limit`
-    rows to throw the first `offset` away reads the whole table on a deep page.
-    Every frame a record hands over is DuckDB-backed, so its own LIMIT is there.
-    """
-    relation = cast("DuckDBPyRelation", frame.to_native())
-    return cast(
-        "nw.LazyFrame[Any]", nw.from_native(relation.limit(limit, offset=offset))
-    )
-
-
-def _dtype_name(dtype: object) -> str:
-    """A frame dtype as the pandas-style string the table client reads.
-
-    Parameterised dtypes (`Datetime(time_unit='us', ...)`) drop their parameters.
-    """
-    base = str(dtype).split("(")[0]
-    return _DTYPE_NAMES.get(base, base.lower())
 
 
 class SourceSpec(TypedDict):
@@ -419,7 +267,7 @@ def _nullable(value: float | None) -> str:
 _WEIGHTINGS = ("objective", "generators", "stores")
 
 
-def _quoted(identifier: str) -> str:
+def quoted(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
 
 
@@ -431,7 +279,7 @@ class RecordSQL:
     frame reader instead of raw SQL should use one of the functions above.
     """
 
-    def __init__(self, record: OpenRecord) -> None:
+    def __init__(self, record: Record) -> None:
         self._record = record
         self.con = record.con
         meta = record.schema.meta.get("pypsa") or {}
@@ -581,7 +429,7 @@ class RecordSQL:
             return cast("pd.DataFrame", self.con.execute(sql, params or {}).fetchdf())
         except Exception as exc:
             msg = "the record could not be queried"
-            raise RecordError(msg) from exc
+            raise RecordReadError(msg) from exc
 
     @property
     def snapshot_axis(self) -> str:
@@ -791,7 +639,7 @@ class RecordSQL:
 
     def _create(self, view: str, sql: str) -> None:
         with corrupt(f"the {view.removeprefix(_INTERNAL_PREFIX)} view"):
-            self.con.execute(f"CREATE OR REPLACE VIEW {_quoted(view)} AS {sql}")
+            self.con.execute(f"CREATE OR REPLACE VIEW {quoted(view)} AS {sql}")
         self._views.add(view)
 
     def _frame(
@@ -804,11 +652,11 @@ class RecordSQL:
             with corrupt(f"the {view.removeprefix(_INTERNAL_PREFIX)} frame"):
                 native.create_view(raw)
                 self.con.execute(
-                    f"CREATE OR REPLACE VIEW {_quoted(view)} AS "
-                    f"{select} FROM {_quoted(raw)} {tail}"
+                    f"CREATE OR REPLACE VIEW {quoted(view)} AS "
+                    f"{select} FROM {quoted(raw)} {tail}"
                 )
             self._internal.add(view)
-        return _quoted(view)
+        return quoted(view)
 
     def _shared(self, kind: str) -> str:
         """An internal view over one of the record's shared frames.
@@ -851,11 +699,11 @@ class RecordSQL:
             # A record with no rows for the frame has no file for it either.
             if view not in self._internal:
                 self.con.execute(
-                    f"CREATE OR REPLACE VIEW {_quoted(view)} AS "
+                    f"CREATE OR REPLACE VIEW {quoted(view)} AS "
                     f"{_EMPTY_FRAMES[kind]} WHERE FALSE"
                 )
                 self._internal.add(view)
-            return _quoted(view)
+            return quoted(view)
         return self._frame(view, relation, select, tail)
 
     def _port_labels(self) -> tuple[str, ...]:
@@ -901,15 +749,13 @@ class RecordSQL:
                 continue
             duck = _duckdb_type(spec.dtype)
             value = (
-                f"CAST(t.{_quoted(record)} AS {duck})"
+                f"CAST(t.{quoted(record)} AS {duck})"
                 if record in present
                 else f"CAST(NULL AS {duck})"
             )
             if grant.default is not None:
                 value = f"COALESCE({value}, {_literal(grant.default)})"
-            select.append(
-                f"{value} AS {_quoted(self._pypsa_column(component, record))}"
-            )
+            select.append(f"{value} AS {quoted(self._pypsa_column(component, record))}")
         joins = ""
         defaults = self._defaults[component]
         if "carrier" in defaults.index:
@@ -927,7 +773,7 @@ class RecordSQL:
     def _long_view(self, prefix: str, attribute: str) -> str:
         if not attribute.isidentifier():
             msg = f"Attribute '{attribute}' is not a valid view name"
-            raise RecordError(msg)
+            raise RecordReadError(msg)
         view = f"{prefix}_{attribute}"
         if view in self._views:
             return view
@@ -1055,119 +901,3 @@ def has_results(path: Path) -> bool:
     except Exception:  # noqa: BLE001 - probe; False is the whole report
         logger.debug("record at %s not readable, reported unsolved", path)
         return False
-
-
-class RecordInfo(TypedDict):
-    """A record's headline facts: axes, component counts, `n.meta` and facets."""
-
-    dimensions: dict[str, Any]
-    components_count: dict[str, int]
-    meta: dict[str, Any]
-    facets: dict[str, Any] | None
-
-
-def _axis_info(idx: pd.Index) -> dict[str, Any]:
-    """Count, and for a timestamp axis start, end and inferred freq."""
-    info: dict[str, Any] = {"count": len(idx)}
-    if len(idx) and isinstance(idx, pd.DatetimeIndex):
-        info["start"] = idx[0].isoformat()
-        info["end"] = idx[-1].isoformat()
-    if len(idx) >= 3 and isinstance(idx, pd.DatetimeIndex):  # noqa: PLR2004
-        with contextlib.suppress(ValueError, TypeError):
-            info["freq"] = pd.infer_freq(idx)
-    return info
-
-
-def _plain(value: object) -> object:
-    """A numpy scalar as its Python value."""
-    return value.item() if hasattr(value, "item") else value
-
-
-def _carrier_facets(sql: RecordSQL) -> dict[str, dict[str, Any]]:
-    """Each carrier a bus uses, with the finite attributes its Carrier row sets."""
-    if "Bus" not in sql.components:
-        return {}
-    bus_view = sql.static("Bus")
-    if "carrier" not in sql.static_columns("Bus"):
-        return {}
-    used = sql.query(
-        f'SELECT DISTINCT carrier FROM "{bus_view}" WHERE carrier IS NOT NULL'  # noqa: S608
-    )["carrier"]
-    attributes: dict[str, dict[str, Any]] = {}
-    if "Carrier" in sql.components:
-        columns = list(sql.static_columns("Carrier"))
-        frame = sql.query(
-            f"SELECT name, {', '.join(f'{_quoted(c)}' for c in columns)} "  # noqa: S608
-            f'FROM "{sql.static("Carrier")}"'
-        ).drop_duplicates("name")
-        for row in frame.to_dict("records"):
-            attributes[row["name"]] = {
-                col: _plain(row[col])
-                for col in columns
-                if row[col] is not None and not is_nonfinite_float(row[col])
-            }
-    return {str(carrier): attributes.get(carrier, {}) for carrier in used}
-
-
-def _countries(sql: RecordSQL) -> list[str]:
-    if "Bus" not in sql.components or "country" not in sql.static_columns("Bus"):
-        return []
-    frame = sql.query(
-        f'SELECT DISTINCT country FROM "{sql.static("Bus")}" '  # noqa: S608
-        "WHERE country IS NOT NULL"
-    )
-    return sorted(str(c) for c in frame["country"])
-
-
-def record_info(record_dir: Path) -> RecordInfo:
-    """The headline facts of the record at `record_dir`, read lazily from it.
-
-    Dimensions count the snapshot axis (with start, end and frequency when it
-    holds timestamps), the investment periods and the scenarios. Component
-    counts skip the `*Type` registries. Facets list the carriers buses use and
-    the countries they sit in, `None` when neither is present.
-    """
-    with record_sql(record_dir) as sql:
-        axis = sql.query(
-            f'SELECT snapshot FROM "{sql.snapshot_axis}"'  # noqa: S608
-        )
-        snapshots = axis["snapshot"].drop_duplicates()
-        timesteps = (
-            pd.DatetimeIndex(snapshots)
-            if sql.snapshot_is_timestamp
-            else pd.Index(snapshots)
-        )
-        meta = sql.meta
-        counts = {
-            component: int(
-                sql.query(
-                    f'SELECT count(DISTINCT name) AS n FROM "{sql.static(component)}"'  # noqa: S608
-                )["n"][0]
-            )
-            for component in sorted(sql.components)
-            if not component.endswith("Type")
-        }
-        meta_view = sql.network_metadata
-        meta_rows = sql.query(
-            f'SELECT key, CAST(value AS VARCHAR) AS value FROM "{meta_view}"'  # noqa: S608
-        )
-        user_meta = {
-            row.key: json.loads(row.value)
-            for row in meta_rows.itertuples()
-            if row.key is not None
-        }
-        facets: dict[str, Any] = {}
-        if carriers := _carrier_facets(sql):
-            facets["carriers"] = carriers
-        if countries := _countries(sql):
-            facets["countries"] = countries
-        return {
-            "dimensions": {
-                "timesteps": _axis_info(timesteps),
-                "periods": {"count": len(meta.periods)},
-                "scenarios": {"count": len(meta.scenarios)},
-            },
-            "components_count": counts,
-            "meta": sanitize_metadata(user_meta),
-            "facets": facets or None,
-        }

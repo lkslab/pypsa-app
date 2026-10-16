@@ -41,10 +41,10 @@ from pypsa_app.backend.services.plots.base import (
 )
 from pypsa_app.backend.services.plots.options import categorical_bar, time_series
 from pypsa_app.backend.services.statistics.support import FLOW_OUTPUTS
-from pypsa_app.backend.services.statistics.time import Window
+from recordstats.time import Window
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.kernel.record_views import RecordSQL
+    from recordstats.views import RecordSQL
 
 __all__ = ["TransmissionKind"]
 

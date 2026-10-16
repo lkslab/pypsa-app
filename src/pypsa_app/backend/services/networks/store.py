@@ -10,7 +10,9 @@ one path finalize, registration, the scan and upload share.
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -24,22 +26,25 @@ from pypsa_app.backend.errors import DomainError, NotFoundError, UnsupportedSour
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
+    RECORD_FORMAT,
     SUPPORTED_SOURCE_SUFFIXES,
     ConversionStamp,
     RecordError,
+    TransientRecordError,
     convert_to_record,
     is_network_source,
     read_stamp,
     record_version,
 )
-from pypsa_app.backend.kernel.record_views import record_info
 from pypsa_app.backend.kernel.workdir import (
+    NetworkNotFoundError,
     ScannedRecord,
     ScannedSource,
     SourceVerdict,
     set_source_verdict,
 )
 from pypsa_app.backend.schemas.network import NetworkDetail, NetworkEntry
+from pypsa_app.backend.services.networks.info import record_info
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from pypsa_app.backend.utils.validation import validate_external_url
@@ -55,7 +60,14 @@ logger = logging.getLogger(__name__)
 
 INTERRUPTED_DETAIL = "conversion did not complete"
 _UNREADABLE_DETAIL = "the network file could not be read"
+# Wait before the next attempt, indexed by the attempts made so far; a source
+# that fails transiently `MAX_CONVERSION_ATTEMPTS` times fails for good.
+CONVERSION_RETRY_DELAYS = (60.0, 300.0)
+MAX_CONVERSION_ATTEMPTS = 3
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+# A record younger than this is never swept as an orphan: an upload publishes its
+# record a moment before its source is renamed into place.
+ORPHAN_GRACE_SECONDS = 60.0
 
 
 class NetworkNotDeletableError(DomainError):
@@ -76,6 +88,9 @@ class NetworkListing:
 
     entries: list[NetworkEntry] = field(default_factory=list)
     to_queue: list[ScannedSource] = field(default_factory=list)
+    # Records whose source is gone, left out of `entries` and removed by `drop_orphans`.
+    orphans: list[str] = field(default_factory=list)
+    sources: set[str] = field(default_factory=set)
 
 
 def _display_name(stamp: ConversionStamp | None, path: str) -> str:
@@ -123,7 +138,30 @@ def _is_due(source: ScannedSource, record: ScannedRecord | None) -> bool:
     stamp = record.stamp
     if stamp is None:
         return False
-    return stamp.source_size != source.size or stamp.source_mtime_ns != source.mtime_ns
+    return (
+        stamp.format != RECORD_FORMAT
+        or stamp.source_size != source.size
+        or stamp.source_mtime_ns != source.mtime_ns
+    )
+
+
+def _is_orphan(
+    record: ScannedRecord, sources: set[str], source_records: set[str]
+) -> bool:
+    """Whether the app converted `record` from a source that is gone.
+
+    A stamp naming no source counts when no source converts to the record's
+    path either (a stamp too damaged to name one is not a gone source). A
+    record without a stamp is a workflow's own output and never is one.
+    """
+    stamp = record.stamp
+    if stamp is None:
+        return False
+    if time.time() - int(record.version) / 1e9 < ORPHAN_GRACE_SECONDS:
+        return False
+    if stamp.source_path is None:
+        return record.path not in source_records
+    return stamp.source_path not in sources
 
 
 def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
@@ -135,11 +173,16 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
     scan = workdir.scan_networks(project)
     verdicts = workdir.read_network_state(project)
     records = {record.path: record for record in scan.records}
-    listing = NetworkListing()
-    superseded: set[str] = set()
+    listing = NetworkListing(sources={source.path for source in scan.sources})
+    source_records = {source.record for source in scan.sources}
+    listing.orphans = [
+        r.path for r in scan.records if _is_orphan(r, listing.sources, source_records)
+    ]
+    superseded: set[str] = set(listing.orphans)
     pending: list[NetworkEntry] = []
 
     claimed: set[str] = set()
+    now = time.time()
     for source in scan.sources:
         record = records.get(source.record)
         conflict = source.record in claimed
@@ -166,6 +209,7 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
                 continue
         elif verdict.kind == "not_network":
             continue
+        retry = verdict is not None and verdict.transient
         if conflict:
             error = f"another network file already converts to {source.record}"
             pending.append(
@@ -176,13 +220,14 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
         if record is not None:
             superseded.add(record.path)
         path = source.record if record is not None else source.path
-        if verdict is not None:
+        if verdict is not None and not retry:
             pending.append(
                 _pending_entry(source, "failed", path=path, error=verdict.detail)
             )
         else:
             pending.append(_pending_entry(source, "converting", path=path))
-            if not live:
+            due = verdict is None or verdict.retry_at is None or verdict.retry_at <= now
+            if not live and due:
                 listing.to_queue.append(source)
 
     ready = [_ready_entry(r) for r in scan.records if r.path not in superseded]
@@ -190,11 +235,82 @@ def scan_project_networks(project: Project, *, live: bool) -> NetworkListing:
     return listing
 
 
+def drop_orphans(project: Project, listing: NetworkListing) -> None:
+    """Remove the records whose source is gone, and the verdicts of sources gone.
+
+    Only for a project no run is live on: a run may be about to write the
+    source a record still waits for.
+    """
+    for rel in listing.orphans:
+        workdir.discard_orphan_record(project, rel)
+    workdir.prune_network_state(project, listing.sources)
+
+
 def _started_ns(run: Run | None) -> int | None:
     if run is None or run.started_at is None:
         return None
     started = run.started_at.replace(tzinfo=UTC)
     return (started - _EPOCH) // timedelta(microseconds=1) * 1000
+
+
+def _attempts_made(verdict: SourceVerdict | None, size: int, mtime_ns: int) -> int:
+    """Transient attempts already recorded for this stat of the source."""
+    if verdict is None or (verdict.size, verdict.mtime_ns) != (size, mtime_ns):
+        return 0
+    return verdict.attempts if verdict.transient else 0
+
+
+def _known_origin(project: Project, rel: str) -> Literal["converted", "upload"]:
+    """The origin of the source's record, or the one its failure verdict kept.
+
+    A failed conversion discards the stamped record, so the verdict carries the
+    origin for the retry.
+    """
+    verdict = workdir.read_network_state(project).get(rel)
+    if verdict is not None and verdict.origin == "upload":
+        return "upload"
+    existing = read_stamp(workdir.record_dest(project, rel))
+    return "upload" if existing and existing.origin == "upload" else "converted"
+
+
+def _record_failure(
+    project: Project,
+    rel: str,
+    *,
+    size: int,
+    mtime_ns: int,
+    detail: str,
+    transient: bool,
+    origin: Literal["converted", "upload"],
+) -> None:
+    """Write the verdict for a failed conversion of the source at this stat.
+
+    A transient failure schedules a retry, counting the attempts already made
+    on this stat; the last allowed attempt, or a permanent failure, is final.
+    The write is skipped when another writer recorded an attempt meanwhile, so
+    one failure is never counted twice.
+    """
+    made = _attempts_made(workdir.read_network_state(project).get(rel), size, mtime_ns)
+    attempts = made + 1
+    transient = transient and attempts < MAX_CONVERSION_ATTEMPTS
+    retry_at = (
+        time.time() + CONVERSION_RETRY_DELAYS[attempts - 1] if transient else None
+    )
+    set_source_verdict(
+        project,
+        rel,
+        SourceVerdict(
+            size=size,
+            mtime_ns=mtime_ns,
+            kind="failed",
+            detail=f"{detail}; it will be retried" if transient else detail,
+            transient=transient,
+            attempts=attempts,
+            retry_at=retry_at,
+            origin=origin,
+        ),
+        only_if=lambda stored: _attempts_made(stored, size, mtime_ns) == made,
+    )
 
 
 def convert_project_source(
@@ -213,13 +329,14 @@ def convert_project_source(
     except OSError:
         return
     workdir.exclude_records(project)
+    origin = _known_origin(project, source_rel)
     run_id = run.id if run and stat.st_mtime_ns >= (_started_ns(run) or 0) else None
     try:
         convert_to_record(
             source,
             workdir.record_dest(project, source_rel),
             staging_root=workdir.conversion_staging_root(project),
-            origin="converted",
+            origin=origin,
             source_path=source_rel,
             run_id=run_id,
             display_name=PurePosixPath(source_rel).name,
@@ -233,15 +350,15 @@ def convert_project_source(
         )
         detail = exc.detail if isinstance(exc, DomainError) else _UNREADABLE_DETAIL
         workdir.discard_record(project, source_rel)
-        set_source_verdict(
+        transient = isinstance(exc, TransientRecordError | OSError)
+        _record_failure(
             project,
             source_rel,
-            SourceVerdict(
-                size=stat.st_size,
-                mtime_ns=stat.st_mtime_ns,
-                kind="failed",
-                detail=detail,
-            ),
+            size=stat.st_size,
+            mtime_ns=stat.st_mtime_ns,
+            detail=detail,
+            transient=transient,
+            origin=origin,
         )
         return
     set_source_verdict(project, source_rel, None)
@@ -254,22 +371,21 @@ def convert_due(project: Project, *, run: Run | None = None) -> None:
 
 
 def mark_interrupted(project: Project, source: ScannedSource) -> None:
-    """Fail a source whose conversion ended without producing its record.
+    """Fail, for a retry, a source whose conversion ended without its record.
 
     A record that has meanwhile caught up with the source means the conversion
     finished after all, and nothing is marked.
     """
     if workdir.record_matches(project, source):
         return
-    set_source_verdict(
+    _record_failure(
         project,
         source.path,
-        SourceVerdict(
-            size=source.size,
-            mtime_ns=source.mtime_ns,
-            kind="failed",
-            detail=INTERRUPTED_DETAIL,
-        ),
+        size=source.size,
+        mtime_ns=source.mtime_ns,
+        detail=INTERRUPTED_DETAIL,
+        transient=True,
+        origin=_known_origin(project, source.path),
     )
 
 
@@ -342,7 +458,13 @@ def delete_network(project: Project, path: str) -> str:
     stamp = read_stamp(record_dir)
     if stamp is None or stamp.origin != "upload":
         raise NetworkNotDeletableError
-    workdir.delete_network_record(project, path)
+    # Source first: a failed unlink leaves a record-less source the sweep never
+    # sees, but a record deleted ahead of it would resurrect as a converted one.
+    if stamp.source_path and workdir.record_rel_for(stamp.source_path) == path:
+        workdir.remove_source(project, stamp.source_path)
+    # A sweep that got there first leaves the delete done all the same.
+    with contextlib.suppress(NetworkNotFoundError):
+        workdir.delete_network_record(project, path)
     return PurePosixPath(path).stem
 
 
@@ -432,11 +554,14 @@ def download_upload(project: Project, upload_id: str, url: str) -> None:
 def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
     """Convert the staged upload into the next free `networks/<stem>.record`.
 
-    Never replaces a record: a name taken meanwhile moves on to the next free
-    one. Only the record is kept, the staging goes whether this succeeds or not.
+    The source is kept next to its record as `networks/<stem><suffix>`, from
+    then on an ordinary scanned source. A name taken meanwhile moves on to the
+    next free one. The staging goes whether this succeeds or not, and a failed
+    conversion takes the placed source with it. The source stays hidden
+    until its record is published.
     """
-    source = workdir.staged_upload_path(project, upload_id)
-    filename = source.name
+    staged = workdir.staged_upload_path(project, upload_id)
+    filename = staged.name
     workdir.exclude_records(project)
     try:
         while True:
@@ -444,17 +569,28 @@ def convert_upload(project: Project, upload_id: str) -> dict[str, str | None]:
             with new_session() as db:
                 workdir.require_workdir_writable(db, project)
             rel = workdir.upload_record_rel(project, filename)
+            source_rel = workdir.upload_source_rel(rel, filename)
+            # Hidden until the record is out, so no scan queues it meanwhile.
+            placed = workdir.place_upload_source(project, staged, source_rel, link=True)
             try:
                 stamp = convert_to_record(
-                    source,
+                    placed,
                     workdir.upload_record_dest(project, rel),
                     staging_root=workdir.conversion_staging_root(project),
                     origin="upload",
-                    source_path=None,
+                    source_path=source_rel,
                     run_id=None,
                     display_name=filename,
                     replace=False,
                 )
+            except FileExistsError:
+                placed.unlink(missing_ok=True)
+                continue
+            except BaseException:
+                placed.unlink(missing_ok=True)
+                raise
+            try:
+                workdir.publish_upload_source(project, placed, source_rel, rel)
             except FileExistsError:
                 continue
             return {"path": rel, "rename_note": stamp.rename_note}

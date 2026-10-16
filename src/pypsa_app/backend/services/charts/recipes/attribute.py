@@ -18,7 +18,6 @@ from pydantic import (
     model_validator,
 )
 
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
@@ -41,8 +40,6 @@ from pypsa_app.backend.services.statistics.sources import (
 )
 from pypsa_app.backend.services.statistics.support import RESULT_OUTPUTS
 from pypsa_app.backend.services.statistics.time import (
-    Step,
-    Window,
     axis,
     bucketed_axis,
     effective_step,
@@ -51,12 +48,14 @@ from pypsa_app.backend.services.statistics.time import (
     steps_metadata,
 )
 from pypsa_app.backend.utils.serializers import clean_float
+from recordstats.time import Step, Window
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from pypsa_app.backend.kernel.record_views import RecordSQL
+    from recordstats.views import RecordSQL
 
 MEMBER = "member"
 STEP = "step"

@@ -9,11 +9,11 @@ import pandas as pd
 
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.kernel.record_views import has_results
 from pypsa_app.backend.services.networks.load import load_network_service
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.serializers import SerializedDataFrame, serialize_df
+from recordstats.views import has_results
 
 logger = logging.getLogger(__name__)
 

@@ -9,22 +9,20 @@ import pypsa
 import pytest
 
 from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.kernel.record_views import record_sql
-from pypsa_app.backend.services.statistics.assets import (
+from recordstats.assets import (
     prepare,
     transmission_branches,
 )
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsQuery,
-    StatisticsQueryError,
-)
+from recordstats.errors import StatisticsQueryError
+from recordstats.query import StatisticsQuery
+from recordstats.views import record_sql
 from tests.helpers.networks import dispatch_network
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from pypsa_app.backend.kernel.record_views import RecordSQL
+    from recordstats.views import RecordSQL
 
 COMPONENTS = [
     "Generator",

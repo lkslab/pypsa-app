@@ -51,9 +51,13 @@ from pypsa_app.backend.kernel.workdir import (
     SUBMISSION_CONFIG,
     SUBMISSION_SCENARIOS,
     BundleRunKey,
+    ScannedSource,
     bundle_run_key,
     next_submission_index,
     project_dir,
+    record_dest,
+    record_matches,
+    record_rel_for,
     session_dir,
     submission_dir,
     submission_file_relpath,
@@ -955,8 +959,22 @@ def _scenario_entries(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return [entry for entry in entries if isinstance(entry, dict)]
 
 
+def _current_record(project: Project, workdir: Path, relpath: str) -> Path | None:
+    """The record converted from the source at `relpath`, only when it was
+    converted from the source's current stat."""
+    try:
+        stat = (workdir / relpath).stat()
+    except FileNotFoundError:
+        return None
+    source = ScannedSource(
+        relpath, stat.st_size, stat.st_mtime_ns, record_rel_for(relpath)
+    )
+    return record_dest(project, relpath) if record_matches(project, source) else None
+
+
 def _settle_scenario(
     bundle: Bundle,
+    project: Project,
     workdir: Path,
     entry: dict[str, Any],
     extraction_dir: Path,
@@ -976,9 +994,10 @@ def _settle_scenario(
         network_path = relpath
         network_stage = stage
         network = workdir / relpath
+        record = _current_record(project, workdir, relpath)
         checks.merge(
             check_network_asserts(
-                bundle, network, stage, settings.knowledge_path, knowledge_model
+                bundle, record, stage, settings.knowledge_path, knowledge_model
             )
         )
         checks.merge(
@@ -1039,7 +1058,7 @@ def _settle_scenarios(
     reference: tuple[NetworkStage, str] | None = None
     for index, entry in enumerate(_scenario_entries(manifest)):
         result = _settle_scenario(
-            bundle, workdir, entry, extraction_dir, reference, knowledge_model
+            bundle, project, workdir, entry, extraction_dir, reference, knowledge_model
         )
         if index == 0 and result.network_stage and result.network_path:
             reference = (result.network_stage, result.network_path)

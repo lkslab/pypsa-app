@@ -19,10 +19,7 @@ from pypsa_app.backend.services.charts.registry import (
     render_recipe,
 )
 from pypsa_app.backend.services.charts.spec import ENGINE_SALT, ChartRenderError
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsFrame,
-    StatisticsQuery,
-)
+from recordstats.query import StatisticsFrame, StatisticsQuery
 
 if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore

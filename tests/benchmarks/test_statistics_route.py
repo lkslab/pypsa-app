@@ -17,8 +17,8 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.statistics import router as statistics_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from pypsa_app.backend.services.statistics.service import statistics_table
+from recordstats.query import StatisticsQuery
 from tests.helpers.bench import check_budget, measure
 from tests.helpers.users import add_project, add_user, authenticate_as
 

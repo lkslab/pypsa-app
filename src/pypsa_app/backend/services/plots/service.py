@@ -21,7 +21,6 @@ import pydantic
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.record import record_version
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.plots import all_kinds, get_kind
 from pypsa_app.backend.services.plots.base import (
     BatchErrorPayload,
@@ -38,6 +37,7 @@ from pypsa_app.backend.services.statistics.support import (
     require_flat_record,
 )
 from pypsa_app.backend.utils.serializers import clean_float
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

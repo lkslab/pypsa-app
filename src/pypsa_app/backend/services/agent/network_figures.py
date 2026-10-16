@@ -16,7 +16,6 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.kernel.record import read_stamp
-from pypsa_app.backend.kernel.record_views import has_results
 from pypsa_app.backend.services.agent.figure_draw import draw_and_store
 from pypsa_app.backend.services.agent.network_charts import (
     ChartDataError,
@@ -35,6 +34,7 @@ from pypsa_app.backend.services.agent.network_charts import (
 )
 from pypsa_app.backend.services.figures.bundles import figure_directive
 from pypsa_app.backend.services.networks.store import require_network
+from recordstats.views import has_results
 
 if TYPE_CHECKING:
     import uuid

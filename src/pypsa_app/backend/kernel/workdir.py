@@ -13,6 +13,7 @@ else in pypsa-app may touch workdir paths.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import itertools
 import json
@@ -56,7 +57,7 @@ from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
     from sqlalchemy.orm import Session
 
@@ -239,8 +240,11 @@ def _is_empty_dir(path: Path) -> bool:
 
 
 def _holds_only_records(path: Path) -> bool:
+    """Whether `path` holds only records and the network files they came from."""
     return path.is_dir() and all(
-        child.is_dir() and is_record_dir(child) for child in path.iterdir()
+        (child.is_dir() and is_record_dir(child))
+        or (child.suffix.lower() in SUPPORTED_SOURCE_SUFFIXES and child.is_file())
+        for child in path.iterdir()
     )
 
 
@@ -250,7 +254,8 @@ def dir_holds_only_app_dir(path: Path) -> bool:
     A provisioned project's `.pypsa-app/` container exists before its first
     clone, and an empty `.git` is a VM mountpoint (`is_checkout`) that `git
     init` fills in place, so both count as empty for cloning purposes. So does
-    an upload folder holding only records, which a clone lands beside.
+    an upload folder holding only records and the network files they came from,
+    which a clone lands beside.
     """
     if not path.is_dir():
         return True
@@ -1067,13 +1072,17 @@ def check_ingest_name(filename: str) -> str:
 
 
 def _source_stems(directory: Path) -> set[str]:
-    """Stems of the source files in `directory`, whose records would share a path."""
+    """Case-folded stems of the source files in `directory`.
+
+    Their records would share a path. Folded so a case-insensitive filesystem
+    cannot keep picking a taken name.
+    """
     try:
         names = os.listdir(directory)  # noqa: PTH208 - names only
     except OSError:
         return set()
     return {
-        Path(n).stem
+        Path(n).stem.casefold()
         for n in names
         if Path(n).suffix.lower() in SUPPORTED_SOURCE_SUFFIXES
     }
@@ -1091,7 +1100,7 @@ def upload_record_rel(project: Project, filename: str) -> str:
     for index in itertools.count(1):
         name = stem if index == 1 else f"{stem}-{index}"
         rel = f"{UPLOADS_DIR}/{name}{RECORD_SUFFIX}"
-        if name not in sources and not os.path.lexists(root / rel):
+        if name.casefold() not in sources and not os.path.lexists(root / rel):
             return rel
     raise AssertionError  # pragma: no cover - the count is unbounded
 
@@ -1099,6 +1108,72 @@ def upload_record_rel(project: Project, filename: str) -> str:
 def upload_record_dest(project: Project, rel: str) -> Path:
     """Where the upload record `rel` (from `upload_record_rel`) is published."""
     return _resolve_visible(project_dir(project), rel, must_exist=False)
+
+
+def upload_source_rel(record_rel: str, filename: str) -> str:
+    """The source path kept beside upload record `record_rel`, in its file's suffix."""
+    return (
+        PurePosixPath(record_rel).with_suffix(PurePosixPath(filename).suffix).as_posix()
+    )
+
+
+def place_upload_source(
+    project: Project, source: Path, source_rel: str, *, link: bool
+) -> Path:
+    """Put `source` beside its record under a hidden name, for `publish_upload_source`.
+
+    The dot-prefixed name keeps scans from queueing a conversion before the
+    record is published. `link` hardlinks, only safe for app-owned staging, else
+    the file is copied. Nothing is left behind on failure.
+    """
+    final = _resolve_visible(project_dir(project), source_rel, must_exist=False)
+    final.parent.mkdir(parents=True, exist_ok=True)
+    dest = final.with_name(f".{uuid.uuid4().hex[:12]}-{final.name}")
+    if link:
+        try:
+            os.link(source, dest)
+        except OSError:
+            pass
+        else:
+            return dest
+    try:
+        shutil.copy2(source, dest)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+    return dest
+
+
+def publish_upload_source(
+    project: Project, placed: Path, source_rel: str, record_rel: str
+) -> None:
+    """Move the file `place_upload_source` returned to its final name `source_rel`.
+
+    A hardlink then unlink, so the inode and stat the record's stamp holds
+    survive and a file that appeared at `source_rel` meanwhile is never
+    overwritten. On any failure `placed` is removed and the record just
+    published at `record_rel` is discarded, since a record without its source
+    would be swept as an orphan; a name taken meanwhile is a `FileExistsError`.
+    """
+    final = _resolve_visible(project_dir(project), source_rel, must_exist=False)
+    try:
+        os.link(placed, final)
+    except BaseException:
+        placed.unlink(missing_ok=True)
+        with contextlib.suppress(NetworkNotFoundError):
+            delete_network_record(project, record_rel)
+        raise
+    placed.unlink(missing_ok=True)
+
+
+def remove_source(project: Project, source_rel: str) -> None:
+    """Delete the source file at `source_rel`, tolerating one already gone.
+
+    A failed unlink raises: the caller must not report the source deleted.
+    """
+    _resolve_visible(project_dir(project), source_rel, must_exist=False).unlink(
+        missing_ok=True
+    )
 
 
 def _staged_dir(project: Project, upload_id: str) -> Path:
@@ -1200,6 +1275,32 @@ def discard_record(project: Project, source_rel: str) -> None:
     shutil.rmtree(record_dest(project, source_rel), ignore_errors=True)
 
 
+def discard_orphan_record(project: Project, record_rel: str) -> None:
+    """Remove the record at `record_rel` as a delete does; one already gone is fine.
+
+    The source is looked at again first: one that has reappeared since the scan
+    (an upload renamed into place after its record) keeps its record. A removal
+    that fails is logged and skipped, so a listing never fails on a sweep.
+    """
+    try:
+        stamp = read_stamp(network_record_dir(project, record_rel))
+        if (
+            stamp is not None
+            and stamp.source_path
+            and os.path.lexists(project_dir(project) / stamp.source_path)
+        ):
+            return
+        delete_network_record(project, record_rel)
+    except NetworkNotFoundError:
+        return
+    except OSError:
+        logger.warning(
+            "Orphan record could not be removed",
+            extra={"project_id": str(project.id), "record_path": record_rel},
+            exc_info=True,
+        )
+
+
 def exclude_records(project: Project) -> None:
     """Keep converted records out of the checkout's git status, once it is one.
 
@@ -1217,13 +1318,22 @@ class SourceVerdict(BaseModel):
     """Why a source file is not listed as converting, valid for one stat of it.
 
     `not_network` is a header check that refused the file; `failed` is a
-    conversion that raised, with the client-facing `detail`.
+    conversion that raised, with the client-facing `detail`, `transient` when
+    it may pass on a retry.
     """
 
     size: int
     mtime_ns: int
     kind: Literal["failed", "not_network"]
     detail: str | None = None
+    # A transient failure lists as converting and is queued again from
+    # `retry_at` (epoch seconds), `attempts` conversions in.
+    transient: bool = False
+    attempts: int = 1
+    retry_at: float | None = None
+    # The origin a retry restores, since a failed conversion discards the
+    # stamped record that carried it.
+    origin: Literal["converted", "upload"] = "converted"
 
 
 def _network_state_path(project: Project) -> Path:
@@ -1251,27 +1361,60 @@ def read_network_state(project: Project) -> dict[str, SourceVerdict]:
     return verdicts
 
 
-def set_source_verdict(
-    project: Project, rel: str, verdict: SourceVerdict | None
+def _rewrite_network_state(
+    project: Project, update: Callable[[dict[str, SourceVerdict]], None]
 ) -> None:
-    """Record, or with `None` clear, the verdict on source `rel`.
+    """Apply `update` to the verdicts under the state lock and replace the file.
 
     Serialised across processes by an `flock` on a sibling lock file, and the
     state replaced atomically, so concurrent writers lose nothing and a reader
     never sees half a file.
     """
-    if verdict is None and rel not in read_network_state(project):
-        return
     directory = ensure_app_dir(project)
     with (directory / _NETWORK_STATE_LOCK).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         state = read_network_state(project)
-        if verdict is None:
-            state.pop(rel, None)
-        else:
-            state[rel] = verdict
+        update(state)
         scratch = directory / f"{NETWORK_STATE_FILE}.{uuid.uuid4().hex}.tmp"
         scratch.write_text(
             json.dumps({key: value.model_dump() for key, value in state.items()})
         )
         scratch.replace(directory / NETWORK_STATE_FILE)
+
+
+def set_source_verdict(
+    project: Project,
+    rel: str,
+    verdict: SourceVerdict | None,
+    *,
+    only_if: Callable[[SourceVerdict | None], bool] | None = None,
+) -> None:
+    """Record, or with `None` clear, the verdict on source `rel`.
+
+    With `only_if`, the write is skipped unless it holds for the verdict stored
+    at the time the state lock is taken.
+    """
+    if only_if is None and verdict is None and rel not in read_network_state(project):
+        return
+
+    def update(state: dict[str, SourceVerdict]) -> None:
+        if only_if is not None and not only_if(state.get(rel)):
+            return
+        if verdict is None:
+            state.pop(rel, None)
+        else:
+            state[rel] = verdict
+
+    _rewrite_network_state(project, update)
+
+
+def prune_network_state(project: Project, keep: set[str]) -> None:
+    """Drop every verdict whose source path is not in `keep`."""
+    if not any(rel not in keep for rel in read_network_state(project)):
+        return
+
+    def update(state: dict[str, SourceVerdict]) -> None:
+        for rel in [rel for rel in state if rel not in keep]:
+            del state[rel]
+
+    _rewrite_network_state(project, update)

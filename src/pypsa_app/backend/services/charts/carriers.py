@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.kernel.record import ComponentNotFoundError
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.charts.spec import CarrierStyle
+from recordstats.errors import ComponentNotFoundError
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence

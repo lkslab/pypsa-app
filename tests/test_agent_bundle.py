@@ -24,9 +24,11 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
+from pypsa_app.backend.kernel.record import convert_to_record
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
+    record_dest,
     session_dir,
     submission_dir,
     submission_file_relpath,
@@ -1701,10 +1703,23 @@ def _write_manifest(
     (path / "manifest.json").write_text(json.dumps(manifest))
 
 
-def _place_network(project: Project, relpath: str) -> None:
+def _place_network(project: Project, relpath: str, *, convert: bool = True) -> None:
+    """Copy the fixture network into the workdir and, unless `convert` is off,
+    convert it to the current record the referee reads."""
     dest = project_dir(project) / relpath
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(FIXTURE_NETWORK, dest)
+    if convert:
+        convert_to_record(
+            dest,
+            record_dest(project, relpath),
+            staging_root=project_dir(project) / ".pypsa-app" / "staging",
+            origin="converted",
+            source_path=relpath,
+            run_id=None,
+            display_name=dest.name,
+            replace=True,
+        )
 
 
 def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
@@ -1999,6 +2014,57 @@ def test_settle_bundle_run_missing_solved_falls_back_to_prepared(
     )
     assert any(f["code"] == "assert-pass" for f in findings)
     assert manifest["verdict"] == "pass"
+
+
+def test_settle_bundle_run_unconverted_network_fails_network_missing(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user, project, session = _system_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    _place_network(project, "results/networks/prepared.nc", convert=False)
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
+    )
+
+    settle_bundle_run(db, run)
+
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "fail"
+    assert any(
+        f["code"] == "network-missing"
+        and f["msg"].endswith("the network has no current record")
+        for f in manifest["findings"]
+    )
+
+
+def test_settle_bundle_run_stale_record_fails_network_missing(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user, project, session = _system_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    _place_network(project, "results/networks/prepared.nc")
+    source = project_dir(project) / "results/networks/prepared.nc"
+    stat = source.stat()
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
+    )
+
+    settle_bundle_run(db, run)
+
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == "fail"
+    assert any(f["code"] == "network-missing" for f in manifest["findings"])
 
 
 def test_settle_bundle_run_no_network_at_all_fails(

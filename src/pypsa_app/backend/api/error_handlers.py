@@ -1,4 +1,4 @@
-"""The two exception handlers every deployment answers errors through."""
+"""The exception handlers every deployment answers errors through."""
 
 import logging
 from http import HTTPStatus
@@ -6,18 +6,19 @@ from http import HTTPStatus
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import DomainError, recordstats_status
 from pypsa_app.backend.observability.correlation import (
     REQUEST_ID_HEADER,
     request_id_var,
 )
 from pypsa_app.backend.settings import settings
+from recordstats.errors import RecordStatsError
 
 logger = logging.getLogger(__name__)
 
 
 def install_exception_handlers(app: FastAPI) -> None:
-    """Register the DomainError handler and the catch-all, in that order."""
+    """Register the DomainError, RecordStatsError and catch-all handlers."""
 
     @app.exception_handler(DomainError)
     async def domain_error_handler(
@@ -29,6 +30,16 @@ def install_exception_handlers(app: FastAPI) -> None:
         else:
             logger.info("Domain error: %s", exc.detail)
         return JSONResponse(status_code=exc.status_code, content=exc.body())
+
+    @app.exception_handler(RecordStatsError)
+    async def recordstats_error_handler(
+        request: Request,  # noqa: ARG001 FastAPI exception handler signature
+        exc: RecordStatsError,
+    ) -> JSONResponse:
+        logger.info("Record statistics error: %s", exc.detail)
+        return JSONResponse(
+            status_code=recordstats_status(exc), content={"detail": exc.detail}
+        )
 
     @app.exception_handler(Exception)
     async def global_exception_handler(

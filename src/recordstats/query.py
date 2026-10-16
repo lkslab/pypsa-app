@@ -10,11 +10,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Self
-from uuid import UUID  # noqa: TC003 - pydantic resolves it at runtime
 
 from pydantic import Field, ValidationError, model_validator
 
-from agent_contract.statistics import (
+from recordstats.errors import StatisticsQueryError
+from recordstats.groupers import known_groupers
+from recordstats.vocabulary import (
     MAX_NETWORKS,
     CostType,
     Metric,
@@ -22,8 +23,6 @@ from agent_contract.statistics import (
     StatisticsFilters,
     StatisticsParams,
 )
-from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.statistics.groupers import known_groupers
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -67,12 +66,6 @@ _DIRECTIONS: dict[str, frozenset[str]] = {
 }
 
 
-class StatisticsQueryError(DomainError):
-    """A statistics query the engine refuses, naming the offending field."""
-
-    status_code = 422
-
-
 class StatisticsQuery(StatisticsParams):
     """One statistics request: a metric over one or several networks."""
 
@@ -82,13 +75,6 @@ class StatisticsQuery(StatisticsParams):
     def _check(self) -> Self:
         _check_options(self)
         return self
-
-
-class StatisticsRequest(StatisticsQuery):
-    """`StatisticsQuery` as the HTTP surfaces take it: `networks` are record
-    paths inside the workdir of `project_id`."""
-
-    project_id: UUID
 
 
 def parse_query(payload: object) -> StatisticsQuery:
@@ -232,7 +218,5 @@ __all__ = [
     "StatisticsFilters",
     "StatisticsFrame",
     "StatisticsQuery",
-    "StatisticsQueryError",
-    "StatisticsRequest",
     "parse_query",
 ]

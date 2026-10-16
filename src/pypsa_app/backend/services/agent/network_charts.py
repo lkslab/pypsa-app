@@ -25,21 +25,21 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.kernel.record_views import (
+from pypsa_app.backend.services.agent.figure_templates import kept_areas
+from pypsa_app.backend.services.figures.spec import MAX_SERIES
+from pypsa_app.backend.services.map.geo import (
+    UnknownBusCarrierError,
+    resolve_bus_carrier,
+    resolve_bus_locations,
+)
+from pypsa_app.backend.services.map.metrics import network_map_metrics
+from recordstats.costs import HOURS_PER_YEAR
+from recordstats.views import (
     RESULT_OUTPUTS,
     RecordSQL,
     connection_table,
     record_sql,
     static_table,
-)
-from pypsa_app.backend.services.agent.figure_templates import kept_areas
-from pypsa_app.backend.services.figures.spec import MAX_SERIES
-from pypsa_app.backend.services.map.metrics import network_map_metrics
-from pypsa_app.backend.services.statistics.costs import HOURS_PER_YEAR
-from pypsa_app.backend.services.statistics.geo import (
-    UnknownBusCarrierError,
-    resolve_bus_carrier,
-    resolve_bus_locations,
 )
 
 if TYPE_CHECKING:

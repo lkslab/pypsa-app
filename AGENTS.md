@@ -60,7 +60,11 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
   (`backend/auth/credentials.py`). A private module under `routes/agent/backchannel/` needs a row in
   the [docs/threat-model.md](docs/threat-model.md) inventory; `tests/test_backchannel_inventory.py`
   enforces it.
-- `backend/kernel/record.py` is the only module that imports datarecord.
+- `src/recordstats` (standalone, like `runner`) owns read-side record opening, the SQL views over
+  an opened record, the statistics vocabulary the agent imports and the read errors the backend maps
+  to statuses (`RECORDSTATS_STATUS`). `backend/kernel/record.py` is the write-side door (conversion,
+  stamps); nothing else imports datarecord (`record-doors`; ruff `TID251` bans
+  `pypsa.network.io.datarecord` outside those two).
 - `backend/kernel/workdir.py` is the only module that touches workdir paths.
 - Agent tools write project paths through the executor seam (`Executor.write_text`, or `stage` for
   a command's inputs), never with host Python, so under `microvm` the VM mount table stays the one

@@ -20,6 +20,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import (
+    RECORD_FORMAT,
     ConversionStamp,
     _stamp_manifest,
     write_network_record,
@@ -363,7 +364,10 @@ def stamp_record(
     _stamp_manifest(
         project_dir(project) / rel,
         ConversionStamp(
-            name=name, origin="converted", run_id=str(run_id) if run_id else None
+            format=RECORD_FORMAT,
+            name=name,
+            origin="converted",
+            run_id=str(run_id) if run_id else None,
         ),
     )
 

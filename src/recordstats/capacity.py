@@ -13,12 +13,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.statistics.aggregate import (
+from recordstats.aggregate import (
     dimension_columns,
     group_ports,
     group_sql,
 )
-from pypsa_app.backend.services.statistics.assets import (
+from recordstats.assets import (
     in_scenario,
     lit,
     period_expansion,
@@ -28,9 +28,9 @@ from pypsa_app.backend.services.statistics.assets import (
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.kernel.record_views import RecordSQL
-    from pypsa_app.backend.services.statistics.assets import Computation
-    from pypsa_app.backend.services.statistics.query import StatisticsQuery
+    from recordstats.assets import Computation
+    from recordstats.query import StatisticsQuery
+    from recordstats.views import RecordSQL
 
 __all__ = [
     "NOMINAL_ATTRS",

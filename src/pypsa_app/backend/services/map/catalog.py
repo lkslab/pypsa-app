@@ -24,8 +24,6 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 import pandas as pd
 
-from pypsa_app.backend.kernel.record import ComponentNotFoundError
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.sources import (
     RegistryAttr,
@@ -44,19 +42,17 @@ from pypsa_app.backend.services.statistics.support import (
     UNITS,
     require_flat_record,
 )
-from pypsa_app.backend.services.statistics.time import (
-    MapFrameSteps,
-    MapHorizon,
-    Step,
-    Window,
-)
 from pypsa_app.backend.utils.serializers import clean_float
+from recordstats.errors import ComponentNotFoundError
+from recordstats.time import Step, Window
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.kernel.record_views import RecordSQL, SourceSpec
+    from pypsa_app.backend.services.statistics.time import MapFrameSteps, MapHorizon
+    from recordstats.views import RecordSQL, SourceSpec
 
 # The map's node type and its three branch types, the only ones the map lens
 # renders.

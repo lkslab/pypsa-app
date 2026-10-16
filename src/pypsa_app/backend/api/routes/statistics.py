@@ -10,8 +10,10 @@ from pypsa_app.backend.models import ProjectRole, User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.statistics import StatisticsResponse
 from pypsa_app.backend.services.networks.store import require_network
-from pypsa_app.backend.services.statistics.query import StatisticsRequest
-from pypsa_app.backend.services.statistics.service import statistics_table
+from pypsa_app.backend.services.statistics.service import (
+    StatisticsRequest,
+    statistics_table,
+)
 
 router = APIRouter()
 

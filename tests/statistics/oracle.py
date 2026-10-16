@@ -21,10 +21,7 @@ import pandas as pd
 import pypsa
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.services.statistics.query import (
-        StatisticsFrame,
-        StatisticsQuery,
-    )
+    from recordstats.query import StatisticsFrame, StatisticsQuery
     from tests.statistics.fixtures import Fixture
 
 RTOL = 1e-6

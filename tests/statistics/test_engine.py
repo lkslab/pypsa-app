@@ -6,20 +6,18 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from pypsa_app.backend.services.statistics.engine import (
+from recordstats.engine import (
     METRICS,
     MetricSpec,
     compute_statistics,
 )
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsQuery,
-    StatisticsQueryError,
-)
+from recordstats.errors import StatisticsQueryError
+from recordstats.query import StatisticsQuery
 
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.services.statistics.query import StatisticsFrame
+    from recordstats.query import StatisticsFrame
     from tests.statistics.fixtures import FixtureStore
 
 

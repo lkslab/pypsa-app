@@ -17,11 +17,8 @@ from pypsa_app.backend.services.charts.compilers.sankey import (
 from pypsa_app.backend.services.charts.recipes import sankey as sankey_recipe
 from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
 from pypsa_app.backend.services.charts.spec import ChartRenderError
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import (
-    StatisticsFrame,
-    StatisticsQuery,
-)
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsFrame, StatisticsQuery
 
 if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore

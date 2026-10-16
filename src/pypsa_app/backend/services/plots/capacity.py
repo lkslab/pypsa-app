@@ -30,7 +30,7 @@ from pypsa_app.backend.services.plots.base import ChartType, FrameDefaults, Plot
 from pypsa_app.backend.services.plots.options import categorical_bar
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.kernel.record_views import RecordSQL
+    from recordstats.views import RecordSQL
 
 __all__ = [
     "CapexKind",

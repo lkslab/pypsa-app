@@ -15,6 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from recordstats.groupers import known_groupers
 from tests.statistics.fixtures import LARGE_FIXTURES, SMALL_FIXTURES
 
 if TYPE_CHECKING:
@@ -22,15 +23,10 @@ if TYPE_CHECKING:
 
     from tests.statistics.fixtures import Fixture
 
-BUILTIN_GROUPERS = (
-    "bus",
-    "bus_carrier",
-    "carrier",
-    "country",
-    "location",
-    "name",
-    "unit",
-)
+GROUPER_NAMES = tuple(known_groupers())
+
+# The fixtures that also run every `[grouper, "carrier"]` pair.
+PAIR_FIXTURES = ("ac_dc_meshed", "model_energy")
 
 
 @dataclass(frozen=True)
@@ -152,7 +148,7 @@ def _filters(**make: Callable[[Fixture], Any]) -> Callable[[Fixture], dict[str, 
 
 def _option_cases() -> dict[str, Callable[[Fixture], dict[str, Any]]]:
     cases: dict[str, Callable[[Fixture], dict[str, Any]]] = {"default": _fixed()}
-    for grouper in BUILTIN_GROUPERS:
+    for grouper in GROUPER_NAMES:
         cases[f"groupby-{grouper}"] = _fixed(groupby=[grouper])
     cases["groupby-bus-carrier"] = _fixed(groupby=["bus", "carrier"])
     cases["groupby-false"] = _fixed(groupby=False)
@@ -175,7 +171,7 @@ def _option_cases() -> dict[str, Callable[[Fixture], dict[str, Any]]]:
 def _price_cases() -> dict[str, Callable[[Fixture], dict[str, Any]]]:
     """`prices` takes a bus grouper, a weighting, a time mode and a bus carrier."""
     cases: dict[str, Callable[[Fixture], dict[str, Any]]] = {"default": _fixed()}
-    for grouper in ("bus_carrier", "carrier", "country", "location", "name", "unit"):
+    for grouper in GROUPER_NAMES:
         cases[f"groupby-{grouper}"] = _fixed(groupby=[grouper])
         cases[f"groupby-{grouper}-time"] = _fixed(groupby=[grouper], weighting="time")
     cases["groupby-false"] = _fixed(groupby=False)
@@ -206,6 +202,16 @@ PROFILES["prices"] = Profile(
         "price_buses": frozenset({"default", "groupby-name"}),
     },
 )
+
+
+def _pair_cases() -> dict[str, Callable[[Fixture], dict[str, Any]]]:
+    """`groupby=[g, "carrier"]` for every grouper but `carrier` itself."""
+    return {
+        f"groupby-{g}-carrier": _fixed(groupby=[g, "carrier"])
+        for g in GROUPER_NAMES
+        if g != "carrier"
+    }
+
 
 _LARGE_CASES = {
     "default": _fixed(),
@@ -264,8 +270,14 @@ def build_cases() -> list[Case]:
                 variants[f"groupby_time-{mode}"] = _fixed(groupby_time=mode)
         for slug, extra in profile.extras.items():
             variants[slug] = _fixed(**extra)
+        # prices x ["bus", "carrier"] is refused by the engine at construction
+        # and by pypsa ("Grouping prices by 'bus' is not supported"): the
+        # harness counts that as refusal parity.
+        pairs = {s: b for s, b in _pair_cases().items() if s not in variants}
         for fixture in SMALL_FIXTURES:
             cases.extend(Case(metric, fixture, s, b) for s, b in variants.items())
+            if fixture in PAIR_FIXTURES:
+                cases.extend(Case(metric, fixture, s, b) for s, b in pairs.items())
         for fixture in LARGE_FIXTURES:
             cases.extend(Case(metric, fixture, s, b) for s, b in _LARGE_CASES.items())
         for fixture, focused in FOCUSED_CASES.items():

@@ -18,9 +18,9 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
     statistics as backchannel_statistics,
 )
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from pypsa_app.backend.settings import API_V1_PREFIX
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
 from tests.helpers.agent import mint_turn
 from tests.helpers.networks import add_record_network, dispatch_network, solved
 from tests.helpers.users import add_project, add_user

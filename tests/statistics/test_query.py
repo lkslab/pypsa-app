@@ -6,15 +6,10 @@ from typing import Any
 
 import pytest
 
-from agent_contract.statistics import StatisticsParams
-from pypsa_app.backend.services.statistics.groupers import known_groupers
-from pypsa_app.backend.services.statistics.query import (
-    COMPONENTS,
-    STATIC_METRICS,
-    StatisticsQuery,
-    StatisticsQueryError,
-    parse_query,
-)
+from recordstats.errors import StatisticsQueryError
+from recordstats.groupers import known_groupers
+from recordstats.query import COMPONENTS, STATIC_METRICS, StatisticsQuery, parse_query
+from recordstats.vocabulary import StatisticsParams
 
 NET = "00000000-0000-0000-0000-000000000001"
 
@@ -35,7 +30,6 @@ def test_defaults() -> None:
 def test_unknown_grouper_lists_the_known_ones() -> None:
     with pytest.raises(StatisticsQueryError) as err:
         query(groupby=["carrier", "nonsense"])
-    assert err.value.status_code == 422
     assert "groupby" in err.value.detail
     assert "'nonsense'" in err.value.detail
     for name in known_groupers():

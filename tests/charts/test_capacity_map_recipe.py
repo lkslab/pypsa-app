@@ -7,15 +7,15 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from agent_contract.statistics import StatisticsFilters
 from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, basemap
 from pypsa_app.backend.services.charts.recipes.capacity_map import _coordinates
 from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
 from pypsa_app.backend.services.charts.spec import ChartRenderError
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
+from recordstats.views import record_sql
+from recordstats.vocabulary import StatisticsFilters
 from tests.helpers.networks import sited_network
 
 if TYPE_CHECKING:

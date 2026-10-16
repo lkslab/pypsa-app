@@ -39,7 +39,7 @@ repos:
   hooks:
   - id: codespell
     # statics is pypsa-app's own word for a component's non-time-varying
-    # attributes, e.g. `statics = static_table(...)` in statistics/geo.py, not a typo
+    # attributes, e.g. `statics = static_table(...)` in services/map/geo.py, not a typo
     # of statistics. bloc/blocs is the agent registry's own term for a policy
     # bloc (e.g. the EU), not a typo of block/blocks.
     args: ['--ignore-regex=(\b[A-Z]+\b)', "--ignore-words-list=fom,statics,bloc,blocs"]
@@ -80,7 +80,7 @@ repos:
     entry: uv run python scripts/generate_architecture_docs.py
     language: system
     pass_filenames: false
-    files: ^(src/(pypsa_app|agent|runner)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|scripts/generate_architecture_docs\.py|pyproject\.toml)$
+    files: ^(src/(pypsa_app|agent|runner|recordstats)/.*\.py|frontend/app/src/features/[^/]+/index\.ts|scripts/generate_architecture_docs\.py|pyproject\.toml)$
   - id: route-thinness
     name: routes hold no ORM or session work
     entry: uv run python scripts/check_route_thinness.py
