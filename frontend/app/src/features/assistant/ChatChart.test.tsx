@@ -10,7 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
-import type { CustomFigurePart, PlotPart, PlotRender } from "@/lib/api/client"
+import type { ChartPart, ChartRenderResponse, CustomFigurePart, PlotPart, PlotRender } from "@/lib/api/client"
 import { PlotDataProvider } from "@/features/reports"
 import { editorMarkdown, newReportEditor } from "@/features/reports/doc/editor"
 import { registerReportEditor } from "@/features/reports/report-editors"
@@ -80,7 +80,33 @@ const FIGURE_PART: CustomFigurePart = {
   directive: "::figure{id=fig1 project=demo}",
 }
 
-function mount(part: PlotPart | CustomFigurePart, http: FetchStub) {
+const NET = NETWORK_PATH
+const DEFINITION: ChartPart["definition"] = {
+  source: "statistics",
+  form: "bar",
+  query: { metric: "installed_capacity" },
+  networks: [NET],
+}
+const DIRECTIVE = `::chart{source="statistics" form="bar" networks='["${NET}"]' query='{"metric":"installed_capacity"}'}`
+
+const CHART_PART: ChartPart = {
+  type: "chart",
+  project_id: PROJECT_ID,
+  definition: DEFINITION,
+  title: "Capacity by carrier",
+  directive: DIRECTIVE,
+}
+
+const RENDERED: ChartRenderResponse = {
+  definition: DEFINITION,
+  directive: DIRECTIVE,
+  lint: { facet: null, notes: [], panels: 1, points: 1, series: null, series_count: 1, unit: null, x: null },
+  networks: [{ id: NET, name: "Base case" }],
+  title: "Capacity by carrier",
+  spec: { source: "statistics", form: "bar", height: 300, option: { series: [{ type: "bar", name: "Gas", data: [1] }] } },
+}
+
+function mount(part: PlotPart | CustomFigurePart | ChartPart, http: FetchStub) {
   // PlotChart reads its project off the active tab, so every plot part needs
   // one even when no report tab is focused.
   useTabStore.setState((s) => ({ activeProjectId: s.activeProjectId ?? REPORT_PROJECT }))
@@ -101,13 +127,14 @@ function mount(part: PlotPart | CustomFigurePart, http: FetchStub) {
   // so FigureChart's network lookup for it needs its own listing too.
   http.route(`/api/v1/projects/${PROJECT_ID}/networks`, { data: [] })
   const qc = testQueryClient()
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <PlotDataProvider>
         <ChatChart part={part} />
       </PlotDataProvider>
     </QueryClientProvider>,
   )
+  return { ...view, http }
 }
 
 describe("ChatChart", () => {
@@ -120,6 +147,23 @@ describe("ChatChart", () => {
     expect(await screen.findByText("capacity default title")).toBeInTheDocument()
     await waitFor(() => expect(setOption).toHaveBeenCalled())
     expect(container.querySelector('[data-slot="card"]')).not.toBeInTheDocument()
+  })
+
+  it("posts a chart part's definition against the part's project", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/charts/render", RENDERED)
+
+    mount(CHART_PART, http)
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+
+    expect(http.requests.find((r) => r.path === "/api/v1/charts/render")?.body).toEqual({
+      project_id: PROJECT_ID,
+      source: "statistics",
+      form: "bar",
+      query: { metric: "installed_capacity" },
+      networks: [NET],
+      facet: null,
+    })
   })
 
   it("exposes Download PNG, Fullscreen and Copy directive, no Delete", async () => {

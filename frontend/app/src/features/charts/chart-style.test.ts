@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { bindFigure } from "@/components/chart"
-import type { ChartResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/client"
 import { CARRIER_TOKENS, chartTheme } from "@/lib/registry/chart-tokens"
 import { liftForDark } from "@/lib/registry/colour"
 import { hashColor } from "@/lib/registry/carriers"
@@ -9,13 +9,13 @@ import { chartStyle } from "./chart-style"
 const NET_A = "results/networks/base.record"
 const NET_B = "results/networks/net-zero.record"
 
-function chart(spec: Partial<ChartResponse["spec"]>): Pick<ChartResponse, "networks" | "spec"> {
+function chart(spec: Partial<ChartRenderResponse["spec"]>): Pick<ChartRenderResponse, "networks" | "spec"> {
   return {
     networks: [
       { id: NET_A, name: "Base case" },
       { id: NET_B, name: "Net zero" },
     ],
-    spec: { recipe: "statistics", option: {}, height: 360, ...spec },
+    spec: { source: "statistics", form: "bar", option: {}, height: 360, ...spec },
   }
 }
 

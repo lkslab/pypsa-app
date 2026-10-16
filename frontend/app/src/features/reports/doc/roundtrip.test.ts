@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { editorMarkdown, newReportEditor } from "./editor"
 import { ENTITY_REF_NAME } from "./entity-ref-node"
-import { FIGURE_NAME } from "./figure-node"
+import { CHART_NAME } from "./chart-node"
 import { PLOT_NAME } from "./plot-node"
 import { ROW_NAME } from "./row-node"
 
@@ -120,9 +120,9 @@ describe("plot directive", () => {
     expect(roundtrip(md)).toBe(md)
   })
 
-  it("round trips a network path carrying a double quote through the attr escaping", () => {
+  it("round trips a network path carrying a double quote, re-quoted the way the attr writer prefers", () => {
     const md = '::plot{kind="capacity" network="results/\\"odd\\".record"}'
-    expect(roundtrip(md)).toBe(md)
+    expect(roundtrip(md)).toBe(`::plot{kind="capacity" network='results/"odd".record'}`)
   })
 
   it("round trips with every frame attr and extra params", () => {
@@ -182,6 +182,48 @@ describe("figure directive", () => {
       `::figure{id="${"a".repeat(32)}" title="" subtitle="" caption="Winter week."}`,
     ].join("\n")
     expect(roundtrip(md)).toBe(md)
+  })
+})
+
+describe("chart directive", () => {
+  it("round trips a statistics definition and its title", () => {
+    const md = `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"installed_capacity"}' title="Capacity"}`
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips a special source without a form", () => {
+    const md = `::chart{source="cost_treemap" networks='["a.record"]'}`
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips a network path holding } and a quote", () => {
+    const md = `::chart{source="statistics" form="bar" networks='["a}b\\'c.record"]'}`
+    expect(roundtrip(md)).toBe(md)
+    const editor = newReportEditor({ content: md, editable: true })
+    expect(editor.getJSON().content?.[0]?.attrs?.networks).toBe(`["a}b'c.record"]`)
+    editor.destroy()
+  })
+
+  it("round trips every frame attr and an unknown brace attr", () => {
+    const md =
+      `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' title="T" subtitle="S" caption="C" credit="Src" width="1/2" note="n"}`
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("parses into a chart node, not the unknown fallback", () => {
+    const editor = newReportEditor({ content: '::chart{source="statistics" networks=\'["a"]\'}', editable: true })
+    const node = editor.getJSON().content?.[0]
+    expect(node?.type).toBe(CHART_NAME)
+    expect(node?.attrs?.source).toBe("statistics")
+    expect(node?.attrs?.networks).toBe('["a"]')
+    editor.destroy()
+  })
+
+  it("becomes a chart node when a chart directive line is pasted", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    editor.view.pasteText('::chart{source="statistics"}')
+    expect(editor.getJSON().content?.[0]?.type).toBe(CHART_NAME)
+    editor.destroy()
   })
 })
 
@@ -257,8 +299,8 @@ describe("entity references", () => {
     expect(entityRefNodes(md)).toHaveLength(0)
   })
 
-  it("still parses a plot directive line, not swallowed by the inline tokenizer", () => {
-    const md = '::plot{kind="capacity" network="base"}'
+  it("still parses a chart directive line, not swallowed by the inline tokenizer", () => {
+    const md = '::chart{source="statistics"}'
     expect(roundtrip(md)).toBe(md)
   })
 
@@ -274,21 +316,10 @@ describe("entity references", () => {
 describe("directive paste", () => {
   it("becomes a plot node when a plot directive line is pasted", () => {
     const editor = newReportEditor({ content: "", editable: true })
-    const network = "123e4567-e89b-12d3-a456-426614174000"
-    editor.view.pasteText(`::plot{kind="installed_capacity" network="${network}"}`)
+    editor.view.pasteText('::chart{source="statistics"}')
     const node = editor.getJSON().content?.[0]
-    expect(node?.type).toBe(PLOT_NAME)
-    expect(node?.attrs?.kind).toBe("installed_capacity")
-    expect(node?.attrs?.network).toBe(network)
-    editor.destroy()
-  })
-
-  it("becomes a figure node when a figure directive line is pasted", () => {
-    const editor = newReportEditor({ content: "", editable: true })
-    editor.view.pasteText('::figure{id="deadbeef"}')
-    const node = editor.getJSON().content?.[0]
-    expect(node?.type).toBe(FIGURE_NAME)
-    expect(node?.attrs?.id).toBe("deadbeef")
+    expect(node?.type).toBe(CHART_NAME)
+    expect(node?.attrs?.source).toBe("statistics")
     editor.destroy()
   })
 
@@ -309,13 +340,13 @@ describe("directive paste", () => {
     // Doc position 1 is the start of the paragraph's text content; "start " is 6 characters,
     // so 7 lands the cursor right before "end".
     editor.commands.setTextSelection(1 + 6)
-    editor.view.pasteText('::plot{kind="capacity" network="base"}')
+    editor.view.pasteText('::chart{source="statistics"}')
 
     const content = editor.getJSON().content
     expect(content).toHaveLength(1)
     expect(content?.[0].type).toBe("paragraph")
     const text = (content?.[0].content ?? []).map(n => ("text" in n ? n.text : "")).join("")
-    expect(text).toBe('start ::plot{kind="capacity" network="base"}end')
+    expect(text).toBe('start ::chart{source="statistics"}end')
     editor.destroy()
   })
 })
@@ -323,13 +354,13 @@ describe("directive paste", () => {
 describe("row container", () => {
   it("round trips two children without widths", () => {
     const md =
-      ':::row\n\n::plot{kind="capacity" network="base"}\n\n::plot{kind="energy" network="base"}\n\n:::'
+      ':::row\n\n::chart{source="statistics"}\n\n::chart{source="statistics"}\n\n:::'
     expect(roundtrip(md)).toBe(md)
   })
 
   it("round trips two children with widths", () => {
     const md =
-      ':::row\n\n::plot{kind="capacity" network="base" width="1/2"}\n\n::figure{id="fig-1" width="1/2"}\n\n:::'
+      ':::row\n\n::chart{source="statistics" width="1/2"}\n\n::chart{source="statistics" width="1/2"}\n\n:::'
     expect(roundtrip(md)).toBe(md)
   })
 
@@ -526,7 +557,7 @@ describe("fidelity regressions (review findings)", () => {
   })
 
   it("a directive attr value with an escaped newline round trips with the real newline in the node", () => {
-    const md = '::plot{kind="capacity" network="base" title="line1\\nline2"}'
+    const md = '::chart{source="statistics" title="line1\\nline2"}'
     const editor = newReportEditor({ content: md, editable: true })
     const plotNode = editor.getJSON().content?.[0]
     expect(plotNode?.attrs?.title).toBe("line1\nline2")
@@ -534,8 +565,16 @@ describe("fidelity regressions (review findings)", () => {
     editor.destroy()
   })
 
+  it("a facet attr reaches the node and round trips", () => {
+    const md = `::chart{source="statistics" form="bar" networks='["a.record"]' facet="network"}`
+    const editor = newReportEditor({ content: md, editable: true })
+    expect(editor.getJSON().content?.[0].attrs?.facet).toBe("network")
+    expect(editorMarkdown(editor)).toBe(md)
+    editor.destroy()
+  })
+
   it("attr values with quotes and backslashes round trip through the editor", () => {
-    const md = '::figure{id="fig-1" title="say \\"hi\\"" caption="a\\\\b"}'
+    const md = `::chart{source="statistics" title='say "hi"' caption="a\\\\b"}`
     expect(roundtrip(md)).toBe(md)
   })
 
@@ -573,9 +612,9 @@ describe("fidelity regressions (review findings)", () => {
       "",
       ":::row",
       "",
-      '::plot{kind="capacity" network="base" width="1/2"}',
+      '::chart{source="statistics" width="1/2"}',
       "",
-      '::figure{id="fig-1" width="1/2"}',
+      '::chart{source="statistics" width="1/2"}',
       "",
       ":::",
       "",

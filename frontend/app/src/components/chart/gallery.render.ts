@@ -6,7 +6,7 @@ import * as echarts from "echarts"
 import "echarts/theme/dark"
 import { expect, test } from "vitest"
 import { chartStyle } from "@/features/charts"
-import type { ChartResponse } from "@/lib/api/client"
+import type { ChartRenderResponse } from "@/lib/api/client"
 import { bindFigure, type FigureSpec } from "./figure-spec"
 
 const WIDTH = 900
@@ -15,14 +15,15 @@ const MODES = ["light", "dark"] as const
 
 interface GalleryDoc {
   case: string
-  recipe: string
+  source: string
+  form: string
   networks: { id: string; name: string }[]
   spec: FigureSpec
 }
 
 function renderSvg(doc: GalleryDoc, mode: (typeof MODES)[number]): string {
   const isDark = mode === "dark"
-  const chart = { networks: doc.networks, spec: doc.spec } as unknown as Pick<ChartResponse, "networks" | "spec">
+  const chart = { networks: doc.networks, spec: doc.spec } as unknown as Pick<ChartRenderResponse, "networks" | "spec">
   const bound = bindFigure(doc.spec, chartStyle(chart, isDark), { width: WIDTH })
   for (const [name, geojson] of Object.entries(bound.maps)) {
     echarts.registerMap(name, geojson as Parameters<typeof echarts.registerMap>[1])
@@ -46,7 +47,7 @@ const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;
 function indexHtml(docs: GalleryDoc[]): string {
   const cells = docs
     .map(
-      (doc) => `<section><h2>${escape(doc.case)} <small>${escape(doc.recipe)}</small></h2>
+      (doc) => `<section><h2>${escape(doc.case)} <small>${escape(doc.source)} / ${escape(doc.form)}</small></h2>
 <div class="pair">${MODES.map((mode) => `<img src="${doc.case}-${mode}.svg" alt="${escape(doc.case)} ${mode}">`).join("")}</div></section>`,
     )
     .join("\n")

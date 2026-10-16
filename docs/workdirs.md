@@ -45,10 +45,9 @@ figure ops.
 Listings and file resolution hide every dot-prefixed segment, so `.pypsa-app/`, `.git/` and
 `.snakemake/` never surface through the API.
 
-## Charts and figures
+## Charts
 
-Main's chart recipes coexist with figure bundles on dev: a chart can be a stored recipe row in the
-DB, drawn live from the networks' records, with no bundle directory, or a project-owned figure
-bundle under `.pypsa-app/figures/<id>/`. A session's own figures, opaque uploads a tool call drops
-into chat (`.png`/`.svg` only), live under its own session dir instead, distinct from a
-project-owned bundle.
+Charts are not files and not rows: a chart is an inline definition (source, form, networks,
+query) the app renders live from the networks' records, so no stored chart exists. On dev the
+project-owned figure bundles under `.pypsa-app/figures/<id>/` and a session's own figures
+(opaque `.png`/`.svg` uploads under the session dir) still coexist with them, pending removal.

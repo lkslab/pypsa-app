@@ -1,33 +1,39 @@
 /**
- * `::chart{...}`, an atom leaf node referencing a stored chart by id. The
+ * `::chart{...}`, an atom leaf node carrying a whole inline chart definition (`source`,
+ * `form`, `networks`, `query`, the last two as their raw JSON strings) plus frame attrs. The
  * leaf directive grammar itself lives in `unknown-directive.ts`, shared with
  * the unknown-directive fallback. The React view it renders through
  * (`ChartNodeView.tsx`) lives one level up, since it needs JSX.
  */
 import { Node } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"
+import { CHART_ATTRS } from "@/features/charts"
 import { ChartNodeView } from "../ChartNodeView"
 import { formatAttrs } from "@/lib/directive-attrs"
 
+export interface ChartDirectiveOptions {
+  /** The project the chart renders against; the node view reads it. */
+  projectId?: string
+}
+
 export const CHART_NAME = "chartDirective"
 
-const NAMED_ATTRS = ["id", "width", "title", "subtitle", "caption", "source"] as const
+const NAMED_ATTRS = CHART_ATTRS
 
-export const ChartDirective = Node.create({
+export const ChartDirective = Node.create<ChartDirectiveOptions>({
   name: CHART_NAME,
   group: "block",
   atom: true,
   content: "",
   selectable: true,
 
+  addOptions() {
+    return { projectId: undefined }
+  },
+
   addAttributes() {
     return {
-      id: { default: null },
-      width: { default: null },
-      title: { default: null },
-      subtitle: { default: null },
-      caption: { default: null },
-      source: { default: null },
+      ...Object.fromEntries(NAMED_ATTRS.map((key) => [key, { default: null }])),
       params: { default: {} },
     }
   },

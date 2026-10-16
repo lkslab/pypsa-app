@@ -72,7 +72,7 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
     title: attrs.title,
     subtitle: attrs.subtitle,
     caption: attrs.caption,
-    source: attrs.source,
+    credit: attrs.source,
   }
   // A Findings block writes `title=""` to keep the headline above the chart
   // from repeating inside the frame; the export filename and the fullscreen

@@ -264,7 +264,6 @@ def test_tree_has_no_dead_surface() -> None:
         "gap_assessment",
         "schema_version",
         "usable",
-        "get_recipe",
         "ensure_baseline",
         "resolution_variant",
         "energy_brockhaus",

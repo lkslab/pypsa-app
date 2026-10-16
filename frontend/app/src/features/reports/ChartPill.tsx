@@ -1,12 +1,9 @@
 /**
- * The floating pill above a selected chart node, the row-width segmented control (only
- * inside a row, a full-column chart has no width to pick between), a primary edit action
- * (`ParamsPopover` for a plot node, Regenerate for a figure node, or a disabled stand-in when
- * neither applies, which is what `FigureNodeView` gets when it passes `kind: undefined` with
- * its own `regenerate` action), PNG export, Fullscreen, surface-specific `extra` buttons and
- * Delete. `PlotNodeView` and `FigureNodeView` mount it only for a selected node in an editable
- * document and own every callback, this component is pure props in, the same seam
- * `MapPalette`/`MoreEditor` use.
+ * The floating pill above a chart, the row-width segmented control (only inside a row, a
+ * full-column chart has no width to pick between), PNG and CSV export, Fullscreen, surface-specific
+ * `extra` buttons and Delete. `ChartNodeView` mounts it only for a selected node in an
+ * editable document and `ChatChart` as a view-only bar; this component is pure props in, the
+ * same seam `MapPalette`/`MoreEditor` use.
  *
  * `actions.edit` is the report-only bundle: Parameters/Regenerate and Delete only render when
  * it's present, so a read-only mount (a bare view-only action bar) gets Download and Fullscreen
@@ -18,9 +15,12 @@
  * off the same bound option rather than reparenting the on-page one.
  */
 import { useState, type ReactNode } from "react"
-import { Download, Loader2, Maximize2, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react"
+import { Download, FileSpreadsheet, Loader2, Maximize2, Pencil, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
-import { downloadEChartPng, EChart, type ECharts, type EChartsOption } from "@/components/chart"
+import { downloadCsv, downloadEChartPng, EChart, type ECharts, type EChartsOption } from "@/components/chart"
+import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Textarea } from "@/components/ui/textarea"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { PlotKindInfo } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
@@ -51,21 +51,24 @@ export interface ChartPillActions {
   title: string
   /** Report-only actions: params/regenerate plus delete. Absent for a
    * view-only mount, which renders no Parameters/Regenerate and no Delete. */
+  /** The spec's data table for the CSV export; the button hides when null. */
+  data?: { columns: string[]; rows: (string | number | null)[][] } | null
+  /** Report-only actions. Absent for a view-only mount, which renders no Delete. */
   edit?: {
     /** Undefined while `/plots/kinds` hasn't resolved yet, or the node's `kind`
      * doesn't match a registered one, Parameters renders disabled. */
-    kind: PlotKindInfo | undefined
+    kind?: PlotKindInfo | undefined
     /** The full plot registry, for the popover's Kind select. Only read when
      * `kind` is set, so `FigureNodeView` (always `kind: undefined`) never
      * needs to supply it. */
     kinds?: PlotKindInfo[]
-    paramValues: Record<string, string>
-    onParamChange: (name: string, value: string) => void
+    paramValues?: Record<string, string>
+    onParamChange?: (name: string, value: string) => void
     /** The chart type the current render actually drew, from the last
      * `PlotRender`. The backend derives this when the directive
      * carries no `chart` override, so it can disagree with the field's own
      * static discovery default. Null while nothing has rendered yet. */
-    effectiveChart: string | null
+    effectiveChart?: string | null
     /** The directive's own network id and the project's network list, for the
      * popover's Network select. Same undefined-for-figures carve-out as `kinds`. */
     network?: string | null
@@ -82,9 +85,61 @@ export interface ChartPillActions {
      * kind that resolves to neither a registered kind nor a figure. */
     regenerate?: { run: () => void; pending: boolean; disabled?: boolean }
     onDelete: () => void
+    /** The node's current directive line, edited in a popover. */
+    directive?: string
+    /** Applies an edited directive; returns the problem when it is refused, null once applied. */
+    onEditDirective?: (directive: string) => string | null
   }
   /** Trailing surface-specific buttons, rendered between Fullscreen and Delete (chat). */
   extra?: ReactNode
+}
+
+function EditDirective({ directive, onSave }: { directive: string; onSave: (directive: string) => string | null }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState(directive)
+  const [error, setError] = useState<string | null>(null)
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) {
+          setText(directive)
+          setError(null)
+        }
+      }}
+    >
+      <PopoverTrigger render={<IconButton label="Edit directive" variant="ghost" size="icon-sm" shape="pill" />}>
+        <Pencil />
+      </PopoverTrigger>
+      <PopoverContent className="w-96 gap-2">
+        <Textarea
+          aria-label="Chart directive"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="min-h-32 font-mono text-xs"
+        />
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end">
+          <Button
+            size="sm"
+            onClick={() => {
+              const problem = onSave(text)
+              setError(problem)
+              if (!problem) setOpen(false)
+            }}
+          >
+            Save
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
 }
 
 function WidthControl({ value, onChange }: { value: WidthClass; onChange: (w: WidthClass) => void }) {
@@ -140,11 +195,11 @@ export function ChartPill({
             kinds={edit.kinds ?? []}
             network={edit.network ?? null}
             networks={edit.networks ?? []}
-            values={edit.paramValues}
-            onChange={edit.onParamChange}
+            values={edit.paramValues ?? {}}
+            onChange={edit.onParamChange ?? (() => {})}
             onKindChange={edit.onKindChange ?? (() => {})}
             onNetworkChange={edit.onNetworkChange ?? (() => {})}
-            effectiveChart={edit.effectiveChart}
+            effectiveChart={edit.effectiveChart ?? null}
             defaultOpen={edit.defaultOpen}
           />
         ) : edit.regenerate ? (
@@ -158,11 +213,11 @@ export function ChartPill({
           >
             {edit.regenerate.pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
           </IconButton>
-        ) : (
+        ) : edit.directive === undefined ? (
           <IconButton label="Parameters" variant="ghost" size="icon-sm" shape="pill" disabled>
             <SlidersHorizontal />
           </IconButton>
-        ))}
+        ) : null)}
 
       <IconButton
         label="Download PNG"
@@ -176,6 +231,18 @@ export function ChartPill({
         <Download />
       </IconButton>
 
+      {actions.data && (
+        <IconButton
+          label="Download CSV"
+          variant="ghost"
+          size="icon-sm"
+          shape="pill"
+          onClick={() => downloadCsv(actions.data!, actions.title)}
+        >
+          <FileSpreadsheet />
+        </IconButton>
+      )}
+
       <IconButton
         label="Fullscreen"
         variant="ghost"
@@ -187,6 +254,10 @@ export function ChartPill({
       </IconButton>
 
       {actions.extra}
+
+      {edit?.directive !== undefined && edit.onEditDirective && (
+        <EditDirective directive={edit.directive} onSave={edit.onEditDirective} />
+      )}
 
       {edit && (
         <IconButton label="Delete" variant="ghost" size="icon-sm" shape="pill" onClick={edit.onDelete}>

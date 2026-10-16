@@ -12,7 +12,7 @@ export {
   type FigureStyle,
 } from "./figure-spec"
 export { useContainerWidth } from "./use-container-width"
-export { downloadEChartPng } from "./export"
+export { downloadCsv, downloadEChartPng, toCsv } from "./export"
 export { layoutOption } from "./layout"
 export { loadEcharts } from "./load-echarts"
 export { layoutBottomLegends, legendRows, legendHeight, DEFAULT_FIGURE_WIDTH } from "./legend-layout"

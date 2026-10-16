@@ -1,4 +1,4 @@
-"""The sankey recipe: flows from the engine's energy balance."""
+"""The sankey source: flows from the engine's energy balance."""
 
 from __future__ import annotations
 
@@ -14,11 +14,13 @@ from pypsa_app.backend.services.charts.compilers.sankey import (
     break_cycles,
     find_cycle,
 )
-from pypsa_app.backend.services.charts.recipes import sankey as sankey_recipe
-from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
+from pypsa_app.backend.services.charts.definition import FORMS
+from pypsa_app.backend.services.charts.registry import SOURCES
+from pypsa_app.backend.services.charts.sources import sankey as sankey_source
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsFrame, StatisticsQuery
+from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore
@@ -28,7 +30,7 @@ FIXTURES = ["ac_dc_meshed", "storage_hvdc", "model_energy"]
 
 def render(store: FixtureStore, fixture: str, **params: Any) -> dict[str, Any]:
     f = store.get(fixture)
-    return render_recipe("sankey", params, f.records, f.networks).model_dump()
+    return render_spec("sankey", params, f.records, f.networks).model_dump()
 
 
 def engine_supply(
@@ -37,7 +39,7 @@ def engine_supply(
     """The engine's positive `(carrier, bus_carrier)` rows, summed over time.
 
     Rows whose bus carrier is in `skip` are left out, and so are those under
-    the recipe's float-noise floor (1e-9 of the remaining total flow).
+    the source's float-noise floor (1e-9 of the remaining total flow).
     """
     f = store.get(fixture)
     query = StatisticsQuery(
@@ -75,12 +77,11 @@ def drawn_supply(spec: dict[str, Any]) -> dict[tuple[str, str], float]:
 
 
 def test_registered_after_attribute() -> None:
-    names = list(RECIPES)
+    names = list(SOURCES)
     assert names.index("sankey") < names.index("cost_treemap")
     assert names.index("cost_treemap") < names.index("capacity_map")
     assert names.index("attribute") < names.index("sankey")
-    assert RECIPES["sankey"].max_networks == 1
-    assert RECIPES["sankey"].lint is False
+    assert FORMS["sankey"]["sankey"].max_networks == 1
 
 
 @pytest.mark.parametrize("fixture", FIXTURES)
@@ -150,7 +151,7 @@ def test_threshold_drops_small_flows_and_notes_them(
 def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get("comparison")
     with pytest.raises(ChartRenderError, match="at most 1"):
-        render_recipe("sankey", {}, f.records, f.networks)
+        render_spec("sankey", {}, f.records, f.networks)
 
 
 def test_cycle_ends_in_a_back_to_leaf_and_keeps_every_flow() -> None:
@@ -183,7 +184,7 @@ def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
         ("passive", "AC", "AC", -4.0),  # a line's loss, not an AC load
         ("passive", "DC", "DC", -1.0),
     ]
-    edges, raw, own_ports = sankey_recipe._edges(rows)
+    edges, raw, own_ports, _noise = sankey_source._edges(rows)
     drawn = {(e.source, e.target): e.value for e in edges}
     assert drawn == {
         ("gas supply", "gas"): 5.0,
@@ -207,7 +208,7 @@ def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
 
 def test_same_name_generator_and_load_do_not_cancel() -> None:
     rows = [("rest", "heat", "heat", 5.0), ("rest", "heat", "heat", -3.0)]
-    edges, _raw, _ports = sankey_recipe._edges(rows)
+    edges, _raw, _ports, _noise = sankey_source._edges(rows)
     assert {(e.source, e.target): e.value for e in edges} == {
         ("heat supply", "heat"): 5.0,
         ("heat", "heat load"): 3.0,
@@ -219,7 +220,7 @@ def test_large_network_excludes_mass_and_keeps_self_named_flows(
 ) -> None:
     fixture = "carbon_management"
     f = stats_fixtures.get(fixture)
-    mass = sankey_recipe._mass_bus_carriers(f.records[0])
+    mass = sankey_source._mass_bus_carriers(f.records[0])
     assert mass
     spec = render(stats_fixtures, fixture, threshold=0)
     series = spec["option"]["series"][0]
@@ -246,11 +247,11 @@ def test_energy_networks_have_no_mass_bus_carriers(
     stats_fixtures: FixtureStore,
 ) -> None:
     f = stats_fixtures.get("model_energy")
-    assert sankey_recipe._mass_bus_carriers(f.records[0]) == {}
-    assert sankey_recipe._TONNE_UNIT.match("t_co2")
-    assert sankey_recipe._TONNE_UNIT.match("Mt")
-    assert not sankey_recipe._TONNE_UNIT.match("MWh")
-    assert not sankey_recipe._TONNE_UNIT.match("MW")
+    assert sankey_source._mass_bus_carriers(f.records[0]) == {}
+    assert sankey_source._TONNE_UNIT.match("t_co2")
+    assert sankey_source._TONNE_UNIT.match("Mt")
+    assert not sankey_source._TONNE_UNIT.match("MWh")
+    assert not sankey_source._TONNE_UNIT.match("MW")
 
 
 def test_empty_and_missing_names_are_one_label(
@@ -286,3 +287,64 @@ def test_several_periods_or_scenarios_are_refused(stats_fixtures: FixtureStore) 
         render(stats_fixtures, "multi_period")
     with pytest.raises(ChartRenderError, match="several scenarios"):
         render(stats_fixtures, "stochastic_network")
+
+
+def test_cross_carrier_line_loss_reads_net_losses() -> None:
+    rows = [("passive", "AC line", "AC", -4.0), ("passive", "AC", "AC", -1.0)]
+    edges, raw, _ports, _noise = sankey_source._edges(rows)
+    drawn = {(e.source, e.target): e.value for e in edges}
+    assert drawn == {("AC", "AC line net losses"): 4.0, ("AC", "AC losses"): 1.0}
+    assert raw["AC line net losses"] == "AC line"
+
+
+def test_noise_floor_rows_are_counted() -> None:
+    rows = [("rest", "wind", "AC", 100.0), ("rest", "solar", "AC", 1e-12)]
+    edges, _raw, _ports, noise = sankey_source._edges(rows)
+    assert len(edges) == 1
+    assert noise[0] == 1
+    assert noise[1] == pytest.approx(1e-12)
+
+
+def test_noise_floor_row_is_in_the_left_out_note(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "carrier": ["wind", "solar"],
+            "bus_carrier": ["AC", "AC"],
+            "value": [100.0, 1e-12],
+        }
+    )
+    monkeypatch.setattr(
+        aggregate,
+        "compute_statistics",
+        lambda _q, _r: StatisticsFrame(frame, "MWh", ("carrier", "bus_carrier")),
+    )
+    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0)
+    assert any("flows under" in n and "left out" in n for n in spec["notes"]), spec[
+        "notes"
+    ]
+
+
+def test_focused_note_excludes_out_of_focus_noise(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = pd.DataFrame(
+        {
+            "carrier": ["wind", "solar", "gas"],
+            "bus_carrier": ["AC", "AC", "H2"],
+            "value": [100.0, 1e-12, 1e-12],
+        }
+    )
+    calls: list[int] = []
+
+    def fake(_q: object, _r: object) -> StatisticsFrame:
+        calls.append(1)
+        empty = frame.iloc[:0] if len(calls) > 1 else frame
+        return StatisticsFrame(empty, "MWh", ("carrier", "bus_carrier"))
+
+    monkeypatch.setattr(aggregate, "compute_statistics", fake)
+    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0, bus_carrier="AC")
+    notes = [n for n in spec["notes"] if "flows under" in n]
+    assert len(notes) == 1
+    assert notes[0].startswith("1 flows under"), notes

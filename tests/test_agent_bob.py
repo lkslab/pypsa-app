@@ -93,7 +93,7 @@ def test_landing_text_reads_a_studys_results() -> None:
 
 def test_landing_text_reads_the_users_own_network() -> None:
     project = _project(
-        networks=[_network(solved=False, name="")], specs=specs_scaffold()
+        networks=[_network(solved=False, name="")], specs=specs_scaffold(None)
     )
 
     text = landing_text(project)
@@ -106,7 +106,7 @@ def test_landing_text_reads_the_users_own_network() -> None:
 def test_landing_text_marks_a_network_added_since_the_last_reply() -> None:
     project = _project(
         networks=[_network(), _network(path="n2", name="fresh", new_since_reply=True)],
-        specs=specs_scaffold(),
+        specs=specs_scaffold(None),
     )
 
     text = landing_text(project)

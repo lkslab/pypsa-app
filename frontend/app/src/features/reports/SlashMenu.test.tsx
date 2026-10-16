@@ -10,12 +10,10 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
-import { NodeSelection } from "@tiptap/pm/state"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkEntry, PlotKindsResponse, PlotRender, ProjectContentsResponse } from "@/lib/api/client"
+import type { PlotKindsResponse } from "@/lib/api/client"
 import { queryClient } from "@/lib/api/query-client"
-import { keys } from "@/lib/api/queries/keys"
 import { stubFetch, type FetchStub } from "@/test/query-harness"
 import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
@@ -51,6 +49,7 @@ function Harness() {
 
 const setup = () => render(<Harness />)
 
+const DIRECTIVE = `::chart{source="statistics" networks='["a.record"]'}`
 const PROJECT_ID = "p1"
 
 const PLOT_KINDS: PlotKindsResponse = {
@@ -65,46 +64,6 @@ const PLOT_KINDS: PlotKindsResponse = {
       frame_defaults: { title: "installed capacity default title", subtitle: null, unit: "MW" },
     },
   ],
-}
-
-/** Seeds the caches the Chart item's `run` reads synchronously off `queryClient`, the same
- *  cache-first access `usePlotKinds`/`useProjectNetworks` give the node view once it mounts. */
-function seedCaches(contents: ProjectContentsResponse, networks: NetworkEntry[] = []) {
-  queryClient.setQueryData(keys.plotKinds(), PLOT_KINDS)
-  queryClient.setQueryData(keys.projectContents(PROJECT_ID), contents)
-  queryClient.setQueryData(keys.projectNetworks(PROJECT_ID), { data: networks })
-  useTabStore.setState({ activeProjectId: PROJECT_ID })
-}
-
-function networkEntry(path: string): NetworkEntry {
-  return { path, name: path, state: "ready", origin: "workflow" }
-}
-
-/** Everything a mounted `plotDirective` node view fetches for one network path, once inserted:
- *  its (empty) carrier table and a batch render result. Mirrors `PlotNodeView.test.tsx`'s own
- *  `routeNetwork`, the real routes a selected chart's own hooks hit once
- *  `usePlotKinds`/`useProjectNetworks` resolve past this test's synchronous seed. */
-function routeNetwork(http: FetchStub, path: string) {
-  http.route(
-    `/api/v1/projects/${PROJECT_ID}/networks/components/Carrier`,
-    { columns: [], component: "Carrier", data: [], dtypes: {}, index: [], limit: 500, offset: 0, total: 0 },
-    200,
-  )
-  http.route("/api/v1/plots/batch", () => ({
-    results: {
-      "0": {
-        ok: {
-          kind: "installed_capacity",
-          network: path,
-          chart: "bar",
-          params: {},
-          option: { series: [] },
-          frame: { columns: [], rows: [] },
-          frame_defaults: { title: "installed capacity", subtitle: null, unit: null },
-        } satisfies PlotRender,
-      },
-    },
-  }))
 }
 
 /** Types `/` through the editor's own transaction API, the suggestion plugin
@@ -211,50 +170,30 @@ describe("SlashMenu", () => {
     expect(row?.content?.every((child) => child.type === "paragraph")).toBe(true)
   })
 
-  it("picking Chart inserts a plot node with the first cached kind and network, selected", async () => {
-    seedCaches({ reports: [], runs: [], sessions: [] }, [networkEntry("net-1"), networkEntry("net-2")])
-    routeNetwork(http, "net-1")
+  it("picking Chart with no active project does nothing", async () => {
     setup()
     await openMenu()
     await userEvent.click(screen.getByRole("option", { name: "Chart" }))
 
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
-    expect(editor.getJSON().content?.[0]).toMatchObject({
-      type: "plotDirective",
-      attrs: { kind: "installed_capacity", network: "net-1" },
-    })
-    // A NodeSelection, not a text cursor, is what makes the pill (and its defaultOpen popover)
-    // show the instant the node lands.
-    expect(editor.state.selection).toBeInstanceOf(NodeSelection)
-    expect(editorMarkdown(editor)).toBe('::plot{kind="installed_capacity" network="net-1"}')
-    // `PlotNodeView` mounts on this same selected render and, with both caches already warm,
-    // resolves its own `kindInfo` synchronously — so the pill consumes `fresh` and clears it
-    // right away rather than leaving it set (`PlotNodeView.test.tsx` covers the case where
-    // that consumption instead waits on a cold `usePlotKinds` fetch).
-    await waitFor(() => {
-      expect(editor.getJSON().content?.[0]?.attrs?.fresh).toBe(false)
-    })
+    expect(useDialogStore.getState().open).toBeNull()
   })
 
-  it("picking Chart with no promoted networks carries only kind", async () => {
-    seedCaches({ reports: [], runs: [], sessions: [] })
+  it("picking Chart opens the insertChart dialog, whose insert writes a ::chart node", async () => {
+    useTabStore.setState({ activeProjectId: PROJECT_ID })
     setup()
     await openMenu()
     await userEvent.click(screen.getByRole("option", { name: "Chart" }))
 
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
-    expect(editorMarkdown(editor)).toBe('::plot{kind="installed_capacity"}')
-  })
+    await waitFor(() => expect(useDialogStore.getState().open?.kind).toBe("insertChart"))
+    const request = useDialogStore.getState().open
+    if (request?.kind !== "insertChart") throw new Error("expected an insertChart request")
+    expect(request.projectId).toBe(PROJECT_ID)
 
-  it("picking Chart with a cold plot-kinds cache falls back to installed_capacity", async () => {
-    // No seedCaches call: both caches stay cold, the way a session that hasn't opened the
-    // params popover yet would find them.
-    setup()
-    await openMenu()
-    await userEvent.click(screen.getByRole("option", { name: "Chart" }))
-
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
-    expect(editorMarkdown(editor)).toBe('::plot{kind="installed_capacity"}')
+    // Re-resolved at apply time, so a doc replace while the dialog was open is survived.
+    editor.commands.setContent("Some other paragraph", { contentType: "markdown", emitUpdate: false })
+    expect(() => request.insert(DIRECTIVE)).not.toThrow()
+    expect(editorMarkdown(editor)).toContain(DIRECTIVE)
   })
 
   it("picking Figure with no active project does nothing", async () => {
@@ -283,7 +222,6 @@ describe("SlashMenu", () => {
     // back when the item was picked would now point at a doc that no longer
     // exists in that shape; `insert` has to re-resolve fresh instead.
     editor.commands.setContent("Some other paragraph", { contentType: "markdown", emitUpdate: false })
-
     expect(() => request.insert("fig-1")).not.toThrow()
     expect(editorMarkdown(editor)).toContain('::figure{id="fig-1"}')
   })

@@ -9,8 +9,8 @@ export { FigureChart } from "./FigureChart"
 export { PlotDataProvider } from "./plot-data"
 export {
   ChartPill,
-  CHART_PILL_ROOT_CLASSES,
   CHART_PILL_HOVER_REVEAL_CLASSES,
+  CHART_PILL_ROOT_CLASSES,
   type ChartPillActions,
 } from "./ChartPill"
 export { ChartFrame } from "./ChartFrame"

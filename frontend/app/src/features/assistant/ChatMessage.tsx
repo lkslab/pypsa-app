@@ -1,13 +1,13 @@
 import { format } from "date-fns"
 import {
+  Download,
+  ExternalLink,
   Bot,
   Check,
   ChevronLeft,
   ChevronRight,
   CircleStop,
   Copy,
-  Download,
-  ExternalLink,
   Info,
   RotateCw,
   TriangleAlert,
@@ -29,14 +29,14 @@ import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
 import { ReferenceChip } from "@/components/references/ReferenceChip"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
+import { cn } from "@/lib/utils"
+import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
-import { cn } from "@/lib/utils"
 import { ChangeCard } from "@/features/changes"
 import { TurnFeedback } from "@/features/feedback"
 import { useAuth } from "@/stores/auth"
 import { RunChip } from "@/features/runs"
-import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
 import { ChatChart } from "./ChatChart"
 import { dispatchedAgent, subagentLabel } from "./context"
 import { FigureCard } from "./FigureCard"
@@ -143,9 +143,9 @@ function AssistantMessage({
             )
           return (
             <PartView
+              sessionId={view.sessionId}
               key={i}
               part={part}
-              sessionId={view.sessionId}
               hideTrailing={view.status === "streaming" && i === lastTextIndex}
             />
           )
@@ -416,14 +416,14 @@ function TurnActions({
   )
 }
 
-/** Text, change cards and figures. Tool calls are grouped a level up. */
+/** Text, change cards, reports and charts. Tool calls are grouped a level up. */
 function PartView({
-  part,
   sessionId,
+  part,
   hideTrailing,
 }: {
-  part: Exclude<MessagePart, { type: "tool-call" }>
   sessionId: string
+  part: Exclude<MessagePart, { type: "tool-call" }>
   /** While the turn is still streaming, hides a trailing fragment of the last text part
    * that could still turn into a reference chip once more tokens arrive. */
   hideTrailing?: boolean

@@ -29,7 +29,7 @@ a command's inputs (which writes VM-shadowed scratch). That is the single write
 policy. Under `microvm` the VM mount table enforces it, so a path the policy
 refuses is also a path the VM cannot write. Agent tools never write a project path
 with host Python. The backchannel routes and the marked public routes (e.g. close-study) are the
-app-side writers (reports, charts, artifacts, figures, bundles, study closing), acting for the
+app-side writers (reports, artifacts, bundles, study closing), acting for the
 agent with the credential's scope.
 
 ## Agent credential
@@ -108,7 +108,6 @@ nothing equivalent.
 | `GET` | `/api/v1/agent/reports` | `GET /api/v1/reports/` | Session-bound: the session's own report |
 | `POST` | `/api/v1/agent/reports` | `POST /api/v1/reports/` | Session-bound: the session owns its report |
 | `POST` | `/api/v1/agent/reports/edit` | `PUT /api/v1/reports/{report_id}` | Session-bound: edits the session's report in place |
-| `POST` | `/api/v1/agent/figures` | - | Session-bound: figures live in the session directory |
 | `GET` | `/api/v1/agent/workdir/live-run` | - | Session-bound: reports whether the session can cancel the blocking run |
 | `POST` | `/api/v1/agent/bundle/submit` | - | Session-bound: gates the session's bundle and dispatches it as the session's run |
 | `POST` | `/api/v1/agent/bundle/stage` | - | Session-bound: materializes the session's next submission in its own dir for the agent's dry run; `submit` dispatches it by index |
@@ -127,6 +126,7 @@ nothing equivalent.
 | `POST` | `/api/v1/agent/statistics` | `POST /api/v1/statistics` | Shape drift: row cap plus `total_rows` in the response |
 | `GET` | `/api/v1/agent/bundle/preview` | - | Session-bound: previews the session's own bundle fold before submission |
 | `GET` | `/api/v1/agent/files` | - | Agent-only data: lists the session directory's files, a bundle `data` change's sources |
+| `POST` | `/api/v1/agent/figures` | - | Session-bound: figures live in the session directory |
 | `GET` | `/api/v1/agent/files/{path:path}` | - | Agent-only data: reads a session file |
 | `PUT` | `/api/v1/agent/files/{path:path}` | - | Agent-only data: writes a session file |
 | `GET` | `/api/v1/agent/figures/assumptions/catalogue` | - | Agent-only data: the workflow's cost rows the assumptions planner chooses from |
@@ -136,5 +136,3 @@ nothing equivalent.
 | `POST` | `/api/v1/agent/networks/statistics` | - | Agent-only data: batch `n.statistics` off the record with an app-side resample and row cap |
 | `POST` | `/api/v1/agent/networks/figures/compare` | - | Agent-only data: draws a comparison figure over several project networks |
 | `POST` | `/api/v1/agent/networks/{network_path:path}/figures` | - | Agent-only data: draws a network's standard figures off its record |
-| `GET` | `/api/v1/agent/charts/recipes` | `GET /api/v1/charts/recipes` | Shape drift: same recipe list, served under the agent prefix so the credential reaches it |
-| `POST` | `/api/v1/agent/charts` | `POST /api/v1/projects/{project_id}/charts` | Shape drift: project is the turn's, and the response is the directive and lint rather than the row |

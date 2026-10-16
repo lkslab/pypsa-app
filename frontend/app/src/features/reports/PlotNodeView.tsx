@@ -91,7 +91,7 @@ export function PlotNodeView({
     title: attrs.title,
     subtitle: attrs.subtitle,
     caption: attrs.caption,
-    source: attrs.source,
+    credit: attrs.source,
   }
 
   const kindInfo = kindsData?.kinds.find((k) => k.name === attrs.kind)

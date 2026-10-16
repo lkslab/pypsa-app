@@ -24,12 +24,17 @@ the maximum.
 | `open.record_sql.warm.*` | entering and leaving `recordstats.views.record_sql(path)` with the ported-network cache warm |
 | `open.record_sql.cold.*` | the same with `recordstats.views._ported_network` cleared before each call |
 | `open.first_views.*` | `record_sql` plus the first static and output view queries, the first work any statistic does |
-| `render.<case>.*` | one `render_cached` miss per `BENCH_CASES` entry (`tests/benchmarks/chart_cases.py`: every chart recipe and statistics kind), chart LRU cleared before each call |
+| `render.<case>.*` | one `render_cached` miss per `BENCH_CASES` entry (`tests/benchmarks/chart_cases.py`: every chart source and form but the attribute heatmap), chart LRU cleared before each call |
 | `multi.statistics_bar.<k>.*` | the `statistics_bar` render over k networks (k = 1, 2, 4, 8), LRU cleared each call |
+| `multi.facet_network.<k>.*` | the same query as a `stacked_bar` with `facet="network"` over k networks (k = 2, 4, 8; one network has nothing to facet by), LRU cleared each call; same budget as `multi.statistics_bar.<k>.*`, being the same compute plus a compiler pass |
 | `multi.compute.<k>.*` | `compute_statistics` alone on the same query, no chart on top |
 | `cache.hit.*` | a repeat `render_cached` served by the chart LRU |
 | `route.statistics.<k>.*` | `POST /statistics` through the ASGI app, with k = 1 or 8 networks |
 | `export.nc.*` | `export_netcdf` of the record |
+
+A faceted render computes statistics once for all its networks: the panels fan
+out from one frame, not from one request each. A non-timed test spies
+`compute_statistics` and asserts a 4-network facet calls it exactly once.
 
 `cache.redis_hit.*` also exists but only runs when `TEST_REDIS_URL` is set, so
 it has no budget. The k-network cases reuse one record path k times, so the

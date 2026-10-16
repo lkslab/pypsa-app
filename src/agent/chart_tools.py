@@ -1,6 +1,6 @@
-"""Chart tools: recipe discovery and chart creation over the app's back
-channel. A chart is a stored recipe call the app renders live, so neither
-tool needs an exec config, only a project.
+"""Chart tools: source discovery and chart creation over the app's back
+channel. A chart is a definition the app renders live, so neither tool needs
+an exec config, only a project.
 """
 
 from typing import Any
@@ -15,61 +15,88 @@ from agent.project_dir import project_present as _project_present
 chart_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
 
-async def list_recipes_impl(deps: TurnDeps) -> dict[str, Any]:
-    """Every registered chart recipe, under one `recipes` key."""
+async def list_chart_sources_impl(deps: TurnDeps) -> dict[str, Any]:
+    """Every chart source with its forms and query schema, under `sources`."""
     try:
-        response = await send(deps, "GET", "/agent/charts/recipes")
+        response = await send(deps, "GET", "/charts/sources")
     except BackChannelError as e:
         return await error_result(deps, e)
-    return {"recipes": json_list(response)}
+    return {"sources": json_list(response)}
 
 
 async def create_chart_impl(
     deps: TurnDeps,
-    recipe: str,
+    source: str,
     networks: list[str],
-    params: dict[str, Any],
+    query: dict[str, Any] | None = None,
+    form: str | None = None,
+    facet: str | None = None,
 ) -> dict[str, Any]:
-    """Store one chart and return what the model needs to place it."""
+    """Validate and render one chart definition; return what the model places."""
+    assert deps.project is not None  # noqa: S101 prepare=_project_present
     result = await back_channel(
         deps,
         "POST",
-        "/agent/charts",
-        json={"recipe": recipe, "networks": networks, "params": params},
+        "/charts/render",
+        json={
+            "project_id": deps.project.project_id,
+            "source": source,
+            "form": form,
+            "query": query or {},
+            "networks": networks,
+            "facet": facet,
+        },
     )
-    if "chart_id" in result and deps.project is not None:
-        # The chat part links the chart to its project; the route's response
-        # leaves that to the turn, which already knows it.
-        result["project_id"] = deps.project.project_id
-    return result
+    if "error" in result:
+        return result
+    return {
+        "definition": result["definition"],
+        "directive": result["directive"],
+        "title": result["title"],
+        "lint": result["lint"],
+        "project_id": deps.project.project_id,
+    }
 
 
 @chart_toolset.tool(prepare=_project_present)
-async def list_recipes(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
-    """List every chart recipe: its name, description, how many networks it
-    takes (max_networks) and the JSON schema of its params.
+async def list_chart_sources(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+    """List every chart source: its description, the forms it draws (each with
+    how many networks it takes and whether it needs a time axis) and the JSON
+    schema of its query.
 
-    Call this before create_chart, and read a recipe's params_schema before
-    filling params.
+    Call this before create_chart, and read a source's query_schema before
+    filling query.
     """
-    return await list_recipes_impl(ctx.deps)
+    return await list_chart_sources_impl(ctx.deps)
 
 
 @chart_toolset.tool(prepare=_project_present)
 async def create_chart(
     ctx: RunContext[TurnDeps],
-    recipe: str,
+    source: str,
     networks: list[str],
-    params: dict[str, Any],
+    query: dict[str, Any] | None = None,
+    form: str | None = None,
+    facet: str | None = None,
 ) -> dict[str, Any]:
-    """Store a chart from a recipe over one or more networks.
+    """Validate and render a chart: a source, optionally a form, its query and
+    the networks it draws.
 
     `networks` are record paths from list_networks, in the order the chart
-    draws them. A refusal names the field or rule to change; fix params and
-    call again. The result carries `directive` (the `::chart{id="..."}` line
-    to paste into a finding or a message), `title`, and `lint` when present:
-    the encoding the chart resolved to (x, series, series_count, points,
-    unit) plus notes about anything collapsed. Read it to check the chart
-    says what you intend before you quote it.
+    draws them. `form` defaults to the source's own; list_chart_sources says
+    which forms a source draws. A refusal names the field or rule to change;
+    fix the arguments and call again. Nothing is stored: the result's
+    `directive` is the whole chart (source, form, networks, query), a
+    `::chart{...}` line to paste as is into a finding or a message. To change
+    the chart's content (source, form, query, networks), call again; the
+    directive's own attributes are for the frame (title, subtitle, caption, credit,
+    width)
+    and a network path repair. `facet` splits a statistics chart into small
+    multiples, one panel per value of `network` or a groupby column (at most
+    9 panels), with x and series chosen per panel as usual. The
+    result also carries `title` and `lint`: the encoding the chart resolved to
+    (x, series, series_count, points, unit) plus notes about anything
+    collapsed. Read it to check the chart says what you intend before you
+    quote it.
     """
-    return await create_chart_impl(ctx.deps, recipe, networks, params)
+    return await create_chart_impl(ctx.deps, source, networks, query, form, facet)

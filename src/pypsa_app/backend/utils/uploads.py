@@ -1,8 +1,8 @@
 """Streaming an incoming file to disk under a size limit.
 
 Shared by every path that hands the app someone else's bytes rather than a
-path it can read directly: the upload route, URL ingest, the agent's figure
-delivery, and workdir writes.
+path it can read directly: the upload route, URL ingest, and the agent's workdir
+writes.
 """
 
 from __future__ import annotations

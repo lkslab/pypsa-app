@@ -20,16 +20,12 @@ import {
   StickyNote,
   type LucideIcon,
 } from "lucide-react"
-import type { PlotKindsResponse, ProjectNetworkListResponse } from "@/lib/api/client"
 import { requestNewChat } from "@/features/assistant"
-import { queryClient } from "@/lib/api/query-client"
-import { keys } from "@/lib/api/queries/keys"
 import { showDialog } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
 import { CALLOUT_NAME } from "./doc/callout"
 import { CELL_LANGUAGE } from "./doc/code-block"
 import { FIGURE_NAME } from "./doc/figure-node"
-import { PLOT_NAME } from "./doc/plot-node"
 import { ROW_NAME } from "./doc/row-node"
 
 export interface SlashItem {
@@ -110,18 +106,22 @@ export const SLASH_ITEMS: SlashItem[] = [
     label: "Chart",
     icon: BarChart3,
     run: (editor) => {
-      const kindsData = queryClient.getQueryData<PlotKindsResponse>(keys.plotKinds())
-      const kind = kindsData?.kinds[0]?.name ?? "installed_capacity"
-
       const projectId = useTabStore.getState().activeProjectId
-      const listing = queryClient.getQueryData<ProjectNetworkListResponse>(keys.projectNetworks(projectId ?? undefined))
-      const network = listing?.data.find((n) => n.state === "ready")?.path ?? null
+      if (!projectId) return
 
-      const from = replaceCurrentBlock(editor, { type: PLOT_NAME, attrs: { kind, network, fresh: true } })
-      // A `NodeSelection` (rather than leaving the cursor wherever the replace left it) is what
-      // makes `PlotNodeView` render its pill immediately, the same selection state clicking the
-      // freshly inserted chart would produce.
-      editor.commands.setNodeSelection(from)
+      showDialog({
+        kind: "insertChart",
+        projectId,
+        insert: (directive) => {
+          // Re-resolved at apply time, not captured in `run`: the dialog awaits a fetch and a
+          // pick, and the doc can change under it (`use-report-doc.ts`'s save-conflict path calls `setContent` on this same live editor).
+          if (editor.isDestroyed) return
+          const node = editor.markdown?.parse(directive)?.content?.[0]
+          if (!node) return
+          const { $from } = editor.state.selection
+          editor.chain().focus().insertContentAt({ from: $from.before(), to: $from.after() }, node).run()
+        },
+      })
     },
   },
   {

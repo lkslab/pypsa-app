@@ -46,6 +46,14 @@ def _dir(project, rel: str) -> Path:
     return project_dir(project) / rel
 
 
+def _body(project_id: str | None, networks: list[str], **query: object) -> dict:
+    """The route's body: `{project_id, networks, query}`."""
+    body: dict = {"networks": networks, "query": query}
+    if project_id is not None:
+        body["project_id"] = project_id
+    return body
+
+
 def _viewer(app: FastAPI, db: Session):
     user = add_user(db)
     project = add_project(db, user)
@@ -63,12 +71,7 @@ def test_route_equals_the_engine_for_two_networks(
 
     res = TestClient(app).post(
         "/statistics",
-        json={
-            "metric": "supply",
-            "project_id": str(project.id),
-            "networks": ids,
-            "groupby_time": "none",
-        },
+        json=_body(str(project.id), ids, metric="supply", groupby_time="none"),
     )
 
     assert res.status_code == 200, res.text
@@ -97,12 +100,7 @@ def test_unknown_grouper_is_422_with_the_known_list(
 
     res = TestClient(app).post(
         "/statistics",
-        json={
-            "metric": "supply",
-            "project_id": str(project.id),
-            "networks": [network],
-            "groupby": ["nonsense"],
-        },
+        json=_body(str(project.id), [network], metric="supply", groupby=["nonsense"]),
     )
 
     assert res.status_code == 422, res.text
@@ -119,11 +117,7 @@ def test_another_users_network_is_404(
 
     res = TestClient(app).post(
         "/statistics",
-        json={
-            "metric": "supply",
-            "project_id": str(owner_project.id),
-            "networks": [network],
-        },
+        json=_body(str(owner_project.id), [network], metric="supply"),
     )
 
     assert res.status_code == 404, res.text
@@ -139,11 +133,7 @@ def test_a_list_with_another_users_network_is_404(
 
     res = TestClient(app).post(
         "/statistics",
-        json={
-            "metric": "supply",
-            "project_id": str(project.id),
-            "networks": [own, other],
-        },
+        json=_body(str(project.id), [own, other], metric="supply"),
     )
 
     assert res.status_code == 404, res.text
@@ -154,11 +144,7 @@ def test_an_unknown_network_is_404(app: FastAPI, db: Session) -> None:
 
     res = TestClient(app).post(
         "/statistics",
-        json={
-            "metric": "supply",
-            "project_id": str(project.id),
-            "networks": ["networks/none.record"],
-        },
+        json=_body(str(project.id), ["networks/none.record"], metric="supply"),
     )
 
     assert res.status_code == 404, res.text
@@ -173,11 +159,7 @@ def test_viewer_may_read(app: FastAPI, db: Session, solved_network) -> None:
 
     res = TestClient(app).post(
         "/statistics",
-        json={
-            "metric": "installed_capacity",
-            "project_id": str(project.id),
-            "networks": [network],
-        },
+        json=_body(str(project.id), [network], metric="installed_capacity"),
     )
 
     assert res.status_code == 200, res.text
@@ -191,11 +173,7 @@ def test_a_path_outside_the_visible_workdir_is_404(
 
     res = TestClient(app).post(
         "/statistics",
-        json={
-            "metric": "installed_capacity",
-            "project_id": str(project.id),
-            "networks": [path],
-        },
+        json=_body(str(project.id), [path], metric="installed_capacity"),
     )
 
     assert res.status_code == 404, res.text
@@ -206,7 +184,7 @@ def test_a_body_without_a_project_is_422(app: FastAPI, db: Session) -> None:
 
     res = TestClient(app).post(
         "/statistics",
-        json={"metric": "installed_capacity", "networks": ["a.record"]},
+        json=_body(None, ["a.record"], metric="installed_capacity"),
     )
 
     assert res.status_code == 422, res.text
@@ -221,18 +199,16 @@ def test_oversized_result_is_422_with_the_row_count(
     project = _viewer(app, db)
     network = _row(project, solved_network)
     monkeypatch.setattr(statistics_service, "MAX_ROWS", 2)
-    query = {
-        "metric": "supply",
-        "networks": [network],
-        "groupby_time": "none",
-    }
+    query = {"metric": "supply", "groupby_time": "none"}
     rows = len(
-        compute_statistics(StatisticsQuery(**query), [_dir(project, network)]).frame
+        compute_statistics(
+            StatisticsQuery(networks=[network], **query), [_dir(project, network)]
+        ).frame
     )
     assert rows > 2
 
     res = TestClient(app).post(
-        "/statistics", json={**query, "project_id": str(project.id)}
+        "/statistics", json=_body(str(project.id), [network], **query)
     )
 
     assert res.status_code == 422, res.text
@@ -267,6 +243,36 @@ def test_a_stale_record_is_a_409_through_the_recordstats_handler(
 
     res = TestClient(app).post(
         "/statistics",
+        json=_body(str(project.id), [network], metric="supply"),
+    )
+
+    assert res.status_code == 409, res.text
+    assert res.json() == {
+        "detail": "the network was stored by an older app version; re-import it"
+    }
+
+
+def test_an_option_the_metric_does_not_take_is_422(
+    app: FastAPI, db: Session, solved_network
+) -> None:
+    project = _viewer(app, db)
+    network = _row(project, solved_network)
+
+    res = TestClient(app).post(
+        "/statistics",
+        json=_body(str(project.id), [network], metric="supply", storage=True),
+    )
+
+    assert res.status_code == 422, res.text
+    assert "storage: is not an option of supply" in res.json()["detail"]
+
+
+def test_the_old_flat_body_is_422(app: FastAPI, db: Session, solved_network) -> None:
+    project = _viewer(app, db)
+    network = _row(project, solved_network)
+
+    res = TestClient(app).post(
+        "/statistics",
         json={
             "metric": "supply",
             "project_id": str(project.id),
@@ -274,7 +280,4 @@ def test_a_stale_record_is_a_409_through_the_recordstats_handler(
         },
     )
 
-    assert res.status_code == 409, res.text
-    assert res.json() == {
-        "detail": "the network was stored by an older app version; re-import it"
-    }
+    assert res.status_code == 422, res.text

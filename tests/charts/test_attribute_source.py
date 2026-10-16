@@ -1,7 +1,7 @@
-"""The `attribute` recipe against pandas on in-memory networks.
+"""The `attribute` source against pandas on in-memory networks.
 
 `resolve_source`/`time_varying_values` behaviour is covered by
-`tests/test_map_sources.py`; this file exercises the recipe's own reduction on
+`tests/test_map_sources.py`; this file exercises the source's own reduction on
 top of it: member ranking and `limit`, the horizon-wide aggregation, the
 heatmap shape and the refusals.
 """
@@ -18,10 +18,14 @@ import pytest
 
 from pypsa_app.backend.errors import DomainError, recordstats_status
 from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.services.charts.recipes.attribute import _zero_noise
-from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
+from pypsa_app.backend.services.charts.definition import FORMS
+from pypsa_app.backend.services.charts.sources.attribute import (
+    _step_typing,
+    _zero_noise,
+)
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.errors import RecordStatsError
+from tests.charts.helpers import render_spec
 from tests.helpers.networks import (
     dispatch_network,
     drop_record_rows,
@@ -39,8 +43,8 @@ def record(n: pypsa.Network, tmp_path: Path) -> Path:
     return path
 
 
-def render(path: Path, **params: Any) -> dict[str, Any]:
-    return render_recipe("attribute", params, [path], ["n"]).model_dump()
+def render(path: Path, form: str | None = None, **query: Any) -> dict[str, Any]:
+    return render_spec("attribute", query, [path], ["n"], form).model_dump()
 
 
 def bar_values(body: dict[str, Any]) -> dict[str, float | None]:
@@ -145,12 +149,11 @@ def test_float_noise_snaps_to_zero_but_real_values_survive() -> None:
 
 
 def test_registered() -> None:
-    recipe = RECIPES["attribute"]
-    assert recipe.max_networks == 1
-    assert recipe.lint is False
+    assert set(FORMS["attribute"]) == {"bar", "line", "heatmap"}
+    assert all(rule.max_networks == 1 for rule in FORMS["attribute"].values())
 
 
-# --- over=members, a static attribute ---------------------------------------
+# --- form=bar, a static attribute ---------------------------------------
 
 
 def test_static_member_values_match_the_component_frame(tmp_path: Path) -> None:
@@ -175,7 +178,7 @@ def test_member_limit_truncates_to_the_top_members(tmp_path: Path) -> None:
     assert set(bar_values(body)) == set(expected_top)
 
 
-# --- over=members, time-varying sources aggregate over the whole horizon ----
+# --- form=bar, time-varying sources aggregate over the whole horizon ----
 
 
 def test_time_varying_member_values_aggregate_over_the_whole_horizon(
@@ -303,7 +306,7 @@ def test_a_power_source_means_over_the_generators_weighted_horizon(
     )
 
 
-# --- over=time ---------------------------------------------------------------
+# --- form=line, heatmap ---------------------------------------------------------------
 
 
 def test_time_line_of_a_mean_rule_input_matches_the_switchable_frame(
@@ -314,7 +317,7 @@ def test_time_line_of_a_mean_rule_input_matches_the_switchable_frame(
         record(n, tmp_path),
         component="Load",
         attribute="p_set",
-        over="time",
+        form="line",
         step="snapshot",
     )
 
@@ -335,7 +338,7 @@ def test_time_line_of_a_sum_rule_input_matches_the_switchable_frame(
         record(n, tmp_path),
         component="Store",
         attribute="e_set",
-        over="time",
+        form="line",
         step="snapshot",
     )
 
@@ -353,7 +356,7 @@ def test_automatic_step_gives_per_snapshot_buckets_on_a_short_horizon(
         record(dispatch_network(), tmp_path),
         component="Load",
         attribute="p_set",
-        over="time",
+        form="line",
     )
 
     assert len(body["option"]["series"][0]["data"]) == 6
@@ -365,8 +368,7 @@ def test_heatmap_carries_every_kept_member_at_every_step(tmp_path: Path) -> None
         record(n, tmp_path),
         component="Store",
         attribute="e_set",
-        over="time",
-        chart="heatmap",
+        form="heatmap",
         step="snapshot",
         limit=2,
     )
@@ -416,8 +418,7 @@ def test_heatmap_omits_missing_cells_and_keeps_visualmap_finite(
         sparse_output_record,
         component="Link",
         attribute="mu_upper",
-        over="time",
-        chart="heatmap",
+        form="heatmap",
         limit=2,
     )
 
@@ -520,11 +521,25 @@ def test_a_blank_component_is_refused_by_validation(tmp_path: Path) -> None:
         render(path, component="", attribute="p_nom")
 
 
-def test_incompatible_chart_and_over_is_refused(tmp_path: Path) -> None:
+def test_over_and_chart_are_no_longer_query_fields(tmp_path: Path) -> None:
     path = record(dispatch_network(), tmp_path)
 
-    with pytest.raises(ChartRenderError, match="chart"):
-        render(path, component="Link", attribute="p_nom", over="members", chart="line")
+    for extra in ({"over": "time"}, {"chart": "line"}):
+        with pytest.raises(ChartRenderError, match="Extra inputs"):
+            render(path, component="Link", attribute="p_nom", **extra)
+
+
+def test_the_form_decides_members_or_time(tmp_path: Path) -> None:
+    path = record(dispatch_network(), tmp_path)
+
+    bar = render(path, "bar", component="Load", attribute="p_set")
+    line = render(path, "line", component="Load", attribute="p_set", step="snapshot")
+
+    assert bar["encoding"]["x"] == "member"
+    assert line["encoding"] == {"x": "step", "series": None, "time": True}
+    assert line["option"]["series"][0]["type"] == "line"
+    assert bar["data"]["columns"] == ["member", "value"]
+    assert line["data"]["columns"] == ["step", "value"]
 
 
 def test_option_has_no_title(tmp_path: Path) -> None:
@@ -533,3 +548,34 @@ def test_option_has_no_title(tmp_path: Path) -> None:
     )
 
     assert "title" not in body["option"]
+
+
+def test_heatmap_orders_x_by_given_steps_not_first_appearance() -> None:
+    from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
+    from pypsa_app.backend.services.charts.spec import Encoding
+
+    # the first series misses "a" and "b", so first appearance would read c, a, b
+    frame = pd.DataFrame(
+        {
+            "step": ["c", "a", "b", "c"],
+            "member": ["m1", "m2", "m2", "m2"],
+            "value": [1.0, 2.0, 3.0, 4.0],
+        }
+    )
+    drawn = heatmap(
+        frame, Encoding(x="step", series="member"), None, steps=["a", "b", "c"]
+    )
+    assert drawn.option["xAxis"]["data"] == ["a", "b", "c"]
+    cells = {tuple(c[:2]): c[2] for c in drawn.option["series"][0]["data"]}
+    assert cells[(2, 0)] == 1.0
+    assert cells[(0, 1)] == 2.0
+
+
+def test_step_typing_follows_the_full_order_not_the_frame_subset() -> None:
+    order = ["1", "2", "total"]
+    typed = _step_typing(order, is_datetime=False)
+    # a frame holding only the numeric-looking steps stays strings, like the order
+    assert typed(pd.Series(["1", "2"])).tolist() == ["1", "2"]
+    assert typed(pd.Series(order)).tolist() == order
+    numeric = _step_typing(["1", "2"], is_datetime=False)
+    assert numeric(pd.Series(["2"])).tolist() == [2]

@@ -16,10 +16,12 @@ export function newReportEditor(opts: {
   slashMenu?: boolean
   /** Opts into the `@` reference picker, see `reportExtensions` for why it's off by default. */
   atPicker?: { projectId: string }
+  /** The project charts render against; without it a chart node shows no canvas. */
+  projectId?: string
 }): Editor {
-  const { content, editable, onUpdate, placeholder, slashMenu, atPicker } = opts
+  const { content, editable, onUpdate, placeholder, slashMenu, atPicker, projectId } = opts
   return new Editor({
-    extensions: reportExtensions({ placeholder, slashMenu, atPicker }),
+    extensions: reportExtensions({ placeholder, slashMenu, atPicker, projectId }),
     content,
     contentType: "markdown",
     editable,

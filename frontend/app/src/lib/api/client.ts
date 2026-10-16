@@ -93,9 +93,8 @@ export type PlotKindsResponse = Schemas["PlotKindsResponse"]
 export type PlotParamFieldInfo = Schemas["PlotParamFieldInfo"]
 export type FigureMetaResponse = Schemas["FigureMetaResponse"]
 export type FigureListItemResponse = Schemas["FigureListItemResponse"]
-export type ChartResponse = Schemas["ChartResponse"]
+export type ChartRenderResponse = Schemas["ChartRenderResponse"]
 export type ChartSpec = Schemas["ChartSpec"]
-export type ChartListItem = Schemas["ChartListItem"]
 export type WorkflowStatusResponse = Schemas["WorkflowStatusResponse"]
 export type RatingRequest = Schemas["RatingRequest"]
 export type FeedbackContext = Schemas["FeedbackContext"]
@@ -110,12 +109,12 @@ export type SkillName = NonNullable<Schemas["AgentMessageCreate"]["skill"]>
 export type MessagePart = NonNullable<AgentMessageParts["parts"]>[number]
 export type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>
 export type RunRefPart = Extract<MessagePart, { type: "run-ref" }>
-export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
 export type TaskRefPart = Extract<MessagePart, { type: "task-ref" }>
 export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 export type FigurePart = Extract<MessagePart, { type: "figure" }>
 export type PlotPart = Extract<MessagePart, { type: "plot" }>
 export type CustomFigurePart = Extract<MessagePart, { type: "custom-figure" }>
+export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
 export type ChartPart = Extract<MessagePart, { type: "chart" }>
 
 export class ApiError extends Error {

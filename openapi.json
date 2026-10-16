@@ -818,42 +818,6 @@
     "title": "AgentBundleSubmitResponse",
     "type": "object"
    },
-   "AgentChartResponse": {
-    "description": "What the agent's chart tool gets back: the directive to paste, never the spec.",
-    "properties": {
-     "chart_id": {
-      "format": "uuid",
-      "title": "Chart Id",
-      "type": "string"
-     },
-     "directive": {
-      "title": "Directive",
-      "type": "string"
-     },
-     "lint": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/ChartLint"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     }
-    },
-    "required": [
-     "chart_id",
-     "directive",
-     "title",
-     "lint"
-    ],
-    "title": "AgentChartResponse",
-    "type": "object"
-   },
    "AgentComparedNetwork": {
     "description": "One network of a comparison, with the label its bars carry.",
     "properties": {
@@ -3484,6 +3448,30 @@
     "title": "AgentStatisticSpec",
     "type": "object"
    },
+   "AgentStatisticsRequest": {
+    "additionalProperties": false,
+    "description": "The agent's statistics body: the turn's project is the credential's.",
+    "properties": {
+     "networks": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 1,
+      "title": "Networks",
+      "type": "array"
+     },
+     "query": {
+      "$ref": "#/components/schemas/StatisticsParams"
+     }
+    },
+    "required": [
+     "networks",
+     "query"
+    ],
+    "title": "AgentStatisticsRequest",
+    "type": "object"
+   },
    "AgentStatisticsResponse": {
     "description": "The statistics response for the agent: the first rows and the full count.",
     "properties": {
@@ -4058,44 +4046,155 @@
     "title": "ChangedFileEntry",
     "type": "object"
    },
-   "ChartCreate": {
+   "ChartData": {
+    "description": "The tidy frame a source drew: column names and row-major cells.",
     "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Rows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "title": "ChartData",
+    "type": "object"
+   },
+   "ChartDefinition": {
+    "additionalProperties": false,
+    "description": "A chart as data: the source, its form, the source's query and the networks.",
+    "properties": {
+     "facet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Facet"
+     },
+     "form": {
+      "title": "Form",
+      "type": "string"
+     },
      "networks": {
       "items": {
        "type": "string"
       },
-      "minItems": 1,
       "title": "Networks",
       "type": "array"
      },
-     "params": {
+     "query": {
       "additionalProperties": true,
-      "title": "Params",
+      "title": "Query",
       "type": "object"
      },
-     "recipe": {
-      "maxLength": 64,
-      "minLength": 1,
-      "title": "Recipe",
+     "source": {
+      "enum": [
+       "statistics",
+       "attribute",
+       "sankey",
+       "cost_treemap",
+       "capacity_map",
+       "conversion_graph"
+      ],
+      "title": "Source",
       "type": "string"
      }
     },
     "required": [
-     "recipe",
+     "source",
+     "form",
+     "query",
      "networks"
     ],
-    "title": "ChartCreate",
+    "title": "ChartDefinition",
+    "type": "object"
+   },
+   "ChartFormInfo": {
+    "description": "One form of a source, as the listing endpoint describes it.",
+    "properties": {
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "facets": {
+      "title": "Facets",
+      "type": "boolean"
+     },
+     "max_networks": {
+      "title": "Max Networks",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "needs_time": {
+      "title": "Needs Time",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "name",
+     "description",
+     "max_networks",
+     "needs_time",
+     "facets"
+    ],
+    "title": "ChartFormInfo",
     "type": "object"
    },
    "ChartLint": {
     "description": "What a generic chart would draw, so the agent can check before citing it.",
     "properties": {
+     "facet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Facet"
+     },
      "notes": {
       "items": {
        "type": "string"
       },
       "title": "Notes",
       "type": "array"
+     },
+     "panels": {
+      "title": "Panels",
+      "type": "integer"
      },
      "points": {
       "title": "Points",
@@ -4145,60 +4244,11 @@
      "series_count",
      "points",
      "unit",
-     "notes"
+     "notes",
+     "facet",
+     "panels"
     ],
     "title": "ChartLint",
-    "type": "object"
-   },
-   "ChartListItem": {
-    "properties": {
-     "created_at": {
-      "format": "date-time",
-      "title": "Created At",
-      "type": "string"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "meta": {
-      "additionalProperties": true,
-      "title": "Meta",
-      "type": "object"
-     },
-     "network_ids": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Network Ids",
-      "type": "array"
-     },
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     },
-     "recipe": {
-      "title": "Recipe",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "project_id",
-     "recipe",
-     "params",
-     "network_ids",
-     "meta",
-     "created_at"
-    ],
-    "title": "ChartListItem",
     "type": "object"
    },
    "ChartNetwork": {
@@ -4221,11 +4271,10 @@
     "type": "object"
    },
    "ChartPart": {
-    "description": "A stored chart a turn created, drawn live from its recipe in chat.",
+    "description": "A chart a turn created: its definition, drawn live in chat.",
     "properties": {
-     "chart_id": {
-      "title": "Chart Id",
-      "type": "string"
+     "definition": {
+      "$ref": "#/components/schemas/ChartDefinition"
      },
      "directive": {
       "title": "Directive",
@@ -4248,32 +4297,84 @@
     },
     "required": [
      "type",
-     "chart_id",
      "project_id",
+     "definition",
      "title",
      "directive"
     ],
     "title": "ChartPart",
     "type": "object"
    },
-   "ChartResponse": {
+   "ChartRenderRequest": {
+    "additionalProperties": false,
+    "description": "A chart to draw: `{source, form, query, networks, facet}` plus the project.\n\n`form` and `query` are validated by the service, which knows the source.",
     "properties": {
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
+     "facet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Facet"
      },
-     "meta": {
-      "additionalProperties": true,
-      "title": "Meta",
-      "type": "object"
+     "form": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Form"
      },
-     "network_ids": {
+     "networks": {
       "items": {
        "type": "string"
       },
-      "title": "Network Ids",
+      "title": "Networks",
       "type": "array"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "query": {
+      "additionalProperties": true,
+      "title": "Query",
+      "type": "object"
+     },
+     "source": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "project_id",
+     "source",
+     "networks"
+    ],
+    "title": "ChartRenderRequest",
+    "type": "object"
+   },
+   "ChartRenderResponse": {
+    "description": "A rendered chart: the canonical definition, its spec and the directive.",
+    "properties": {
+     "definition": {
+      "$ref": "#/components/schemas/ChartDefinition"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "lint": {
+      "$ref": "#/components/schemas/ChartLint"
      },
      "networks": {
       "items": {
@@ -4282,35 +4383,56 @@
       "title": "Networks",
       "type": "array"
      },
-     "params": {
-      "additionalProperties": true,
-      "title": "Params",
-      "type": "object"
-     },
-     "project_id": {
-      "format": "uuid",
-      "title": "Project Id",
-      "type": "string"
-     },
-     "recipe": {
-      "title": "Recipe",
-      "type": "string"
-     },
      "spec": {
       "$ref": "#/components/schemas/ChartSpec"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
      }
     },
     "required": [
-     "id",
-     "project_id",
-     "recipe",
-     "params",
-     "network_ids",
-     "meta",
+     "definition",
+     "spec",
      "networks",
-     "spec"
+     "title",
+     "directive",
+     "lint"
     ],
-    "title": "ChartResponse",
+    "title": "ChartRenderResponse",
+    "type": "object"
+   },
+   "ChartSourceInfo": {
+    "description": "A source with its forms and its query's JSON schema.",
+    "properties": {
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "forms": {
+      "items": {
+       "$ref": "#/components/schemas/ChartFormInfo"
+      },
+      "title": "Forms",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "query_schema": {
+      "additionalProperties": true,
+      "title": "Query Schema",
+      "type": "object"
+     }
+    },
+    "required": [
+     "name",
+     "description",
+     "forms",
+     "query_schema"
+    ],
+    "title": "ChartSourceInfo",
     "type": "object"
    },
    "ChartSpec": {
@@ -4323,6 +4445,16 @@
       "title": "Carriers",
       "type": "object"
      },
+     "data": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartData"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "encoding": {
       "anyOf": [
        {
@@ -4332,6 +4464,10 @@
         "type": "null"
        }
       ]
+     },
+     "form": {
+      "title": "Form",
+      "type": "string"
      },
      "height": {
       "default": 360,
@@ -4355,8 +4491,8 @@
       "title": "Option",
       "type": "object"
      },
-     "recipe": {
-      "title": "Recipe",
+     "source": {
+      "title": "Source",
       "type": "string"
      },
      "unit": {
@@ -4372,7 +4508,8 @@
      }
     },
     "required": [
-     "recipe",
+     "source",
+     "form",
      "option"
     ],
     "title": "ChartSpec",
@@ -7924,36 +8061,6 @@
     "title": "RatingRequest",
     "type": "object"
    },
-   "RecipeInfo": {
-    "description": "A recipe as the listing endpoint and the model's tool describe it.",
-    "properties": {
-     "description": {
-      "title": "Description",
-      "type": "string"
-     },
-     "max_networks": {
-      "title": "Max Networks",
-      "type": "integer"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "params_schema": {
-      "additionalProperties": true,
-      "title": "Params Schema",
-      "type": "object"
-     }
-    },
-    "required": [
-     "name",
-     "description",
-     "max_networks",
-     "params_schema"
-    ],
-    "title": "RecipeInfo",
-    "type": "object"
-   },
    "RedisStatsResponse": {
     "properties": {
      "available": {
@@ -9908,9 +10015,9 @@
     "title": "StatisticsFilters",
     "type": "object"
    },
-   "StatisticsQuery": {
+   "StatisticsParams": {
     "additionalProperties": false,
-    "description": "One statistics request: a metric over one or several networks.",
+    "description": "A metric and its options, over whichever networks the caller names.",
     "properties": {
      "cost_types": {
       "anyOf": [
@@ -10026,15 +10133,6 @@
       ],
       "title": "Metric",
       "type": "string"
-     },
-     "networks": {
-      "items": {
-       "type": "string"
-      },
-      "maxItems": 8,
-      "minItems": 1,
-      "title": "Networks",
-      "type": "array"
      },
      "step": {
       "anyOf": [
@@ -10083,131 +10181,15 @@
      }
     },
     "required": [
-     "metric",
-     "networks"
+     "metric"
     ],
-    "title": "StatisticsQuery",
+    "title": "StatisticsParams",
     "type": "object"
    },
    "StatisticsRequest": {
     "additionalProperties": false,
-    "description": "`StatisticsQuery` as the HTTP surfaces take it: `networks` are record\npaths inside the workdir of `project_id`.",
+    "description": "What the public route takes: the agent's body plus the `project_id` whose\nworkdir holds the `networks` record paths.",
     "properties": {
-     "cost_types": {
-      "anyOf": [
-       {
-        "items": {
-         "enum": [
-          "marginal_cost",
-          "marginal_cost_quadratic",
-          "marginal_cost_storage",
-          "spill_cost",
-          "start_up_cost",
-          "shut_down_cost",
-          "stand_by_cost"
-         ],
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "opex and system_cost only: cost types to count.",
-      "title": "Cost Types"
-     },
-     "direction": {
-      "anyOf": [
-       {
-        "enum": [
-         "supply",
-         "withdrawal",
-         "both",
-         "input",
-         "output"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "energy_balance: supply, withdrawal or both; revenue: input, output or both.",
-      "title": "Direction"
-     },
-     "drop_zero": {
-      "default": true,
-      "description": "Drop all-zero rows.",
-      "title": "Drop Zero",
-      "type": "boolean"
-     },
-     "filters": {
-      "$ref": "#/components/schemas/StatisticsFilters",
-      "description": "Which assets to count: carrier, bus_carrier, at_port, components."
-     },
-     "groupby": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "const": false,
-        "type": "boolean"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Omit for the metric's default (usually carrier); false keeps every asset.",
-      "title": "Groupby"
-     },
-     "groupby_time": {
-      "anyOf": [
-       {
-        "enum": [
-         "sum",
-         "mean",
-         "none"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Time aggregation; \"none\" keeps one row per snapshot.",
-      "title": "Groupby Time"
-     },
-     "metric": {
-      "description": "The statistic to compute.",
-      "enum": [
-       "system_cost",
-       "capex",
-       "installed_capex",
-       "expanded_capex",
-       "overnight_cost",
-       "fom",
-       "optimal_capacity",
-       "installed_capacity",
-       "expanded_capacity",
-       "opex",
-       "supply",
-       "withdrawal",
-       "transmission",
-       "energy_balance",
-       "curtailment",
-       "capacity_factor",
-       "revenue",
-       "market_value",
-       "prices"
-      ],
-      "title": "Metric",
-      "type": "string"
-     },
      "networks": {
       "items": {
        "type": "string"
@@ -10222,55 +10204,13 @@
       "title": "Project Id",
       "type": "string"
      },
-     "step": {
-      "anyOf": [
-       {
-        "enum": [
-         "M",
-         "W",
-         "D",
-         "snapshot"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Time resolution of the result.",
-      "title": "Step"
-     },
-     "storage": {
-      "default": false,
-      "description": "Capacity metrics only: count storage units.",
-      "title": "Storage",
-      "type": "boolean"
-     },
-     "weighting": {
-      "default": "load",
-      "description": "prices only: weight by load or by time. Leave unset unless metric is \"prices\"; any other metric refuses an explicit value.",
-      "enum": [
-       "load",
-       "time"
-      ],
-      "title": "Weighting",
-      "type": "string"
-     },
-     "window": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/SnapshotWindow"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "Restrict a time metric to a snapshot range."
+     "query": {
+      "$ref": "#/components/schemas/StatisticsParams"
      }
     },
     "required": [
-     "metric",
      "networks",
+     "query",
      "project_id"
     ],
     "title": "StatisticsRequest",
@@ -12884,74 +12824,6 @@
     ]
    }
   },
-  "/api/v1/agent/charts": {
-   "post": {
-    "description": "Store a chart on the turn's project; 404 for a network outside it.",
-    "operationId": "agent_create_chart_api_v1_agent_charts_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/ChartCreate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentChartResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Agent Create Chart",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/charts/recipes": {
-   "get": {
-    "description": "Every registered recipe with its params schema.",
-    "operationId": "agent_chart_recipes_api_v1_agent_charts_recipes_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/RecipeInfo"
-         },
-         "title": "Response Agent Chart Recipes Api V1 Agent Charts Recipes Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Agent Chart Recipes",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/figures": {
    "post": {
     "description": "Store a figure a turn produced, under the session's app-owned dir.",
@@ -15055,13 +14927,13 @@
   },
   "/api/v1/agent/statistics": {
    "post": {
-    "description": "The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.\n\n`query.networks` are record paths in the session's project, whose id the\ncredential already carries. 404, same message either way, when one is no\nnetwork record there, as in `query_agent_network`.",
+    "description": "The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.\n\n`body.networks` are record paths in the session's project, whose id the\ncredential already carries. 404, same message either way, when one is no\nnetwork record there, as in `query_agent_network`.",
     "operationId": "agent_statistics_api_v1_agent_statistics_post",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/StatisticsQuery"
+        "$ref": "#/components/schemas/AgentStatisticsRequest"
        }
       }
      },
@@ -15434,56 +15306,26 @@
     ]
    }
   },
-  "/api/v1/charts/recipes": {
-   "get": {
-    "description": "Every registered recipe with its params schema.",
-    "operationId": "get_chart_recipes_api_v1_charts_recipes_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/RecipeInfo"
-         },
-         "title": "Response Get Chart Recipes Api V1 Charts Recipes Get",
-         "type": "array"
-        }
+  "/api/v1/charts/render": {
+   "post": {
+    "description": "Draw a chart definition fresh from the networks' current records.\n\n404 for an unknown project, one the caller may not view, or a network path\nthat is no record in it (naming the path); 422 for an unknown source or\nform, an invalid query or too many networks.",
+    "operationId": "render_chart_route_api_v1_charts_render_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChartRenderRequest"
        }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Chart Recipes",
-    "tags": [
-     "charts"
-    ]
-   }
-  },
-  "/api/v1/charts/{chart_id}": {
-   "get": {
-    "description": "A chart with its spec, rendered from the networks' current records.\n\n404 for an unknown chart, one whose project the caller holds no role on, or\none of whose networks is gone.",
-    "operationId": "get_chart_route_api_v1_charts__chart_id__get",
-    "parameters": [
-     {
-      "description": "Chart UUID",
-      "in": "path",
-      "name": "chart_id",
-      "required": true,
-      "schema": {
-       "description": "Chart UUID",
-       "format": "uuid",
-       "title": "Chart Id",
-       "type": "string"
       }
-     }
-    ],
+     },
+     "required": true
+    },
     "responses": {
      "200": {
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/ChartResponse"
+         "$ref": "#/components/schemas/ChartRenderResponse"
         }
        }
       },
@@ -15500,10 +15342,38 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Get Chart Route",
+    "summary": "Render Chart Route",
     "tags": [
      "charts"
-    ]
+    ],
+    "x-scoped-credential": "turn"
+   }
+  },
+  "/api/v1/charts/sources": {
+   "get": {
+    "description": "Every chart source with its forms and query schema.",
+    "operationId": "get_chart_sources_api_v1_charts_sources_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ChartSourceInfo"
+         },
+         "title": "Response Get Chart Sources Api V1 Charts Sources Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Chart Sources",
+    "tags": [
+     "charts"
+    ],
+    "x-scoped-credential": "turn"
    }
   },
   "/api/v1/feedback": {
@@ -16082,110 +15952,6 @@
     "summary": "Update Project Endpoint",
     "tags": [
      "projects"
-    ]
-   }
-  },
-  "/api/v1/projects/{project_id}/charts": {
-   "get": {
-    "description": "The project's charts, newest first.",
-    "operationId": "list_project_charts_api_v1_projects__project_id__charts_get",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/ChartListItem"
-         },
-         "title": "Response List Project Charts Api V1 Projects  Project Id  Charts Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "List Project Charts",
-    "tags": [
-     "charts"
-    ]
-   },
-   "post": {
-    "description": "Store a recipe call over the project's networks (editor).",
-    "operationId": "create_project_chart_api_v1_projects__project_id__charts_post",
-    "parameters": [
-     {
-      "description": "Project UUID",
-      "in": "path",
-      "name": "project_id",
-      "required": true,
-      "schema": {
-       "description": "Project UUID",
-       "format": "uuid",
-       "title": "Project Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/ChartCreate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ChartListItem"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Project Chart",
-    "tags": [
-     "charts"
     ]
    }
   },

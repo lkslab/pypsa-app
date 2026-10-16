@@ -153,7 +153,7 @@ export function FigureChart({
     caption: meta?.caption ?? null,
     // "custom" only once the bundle itself says so, never a placeholder for a network name
     // that just hasn't loaded yet (or 404ed). ChartFrame renders nothing for a null source.
-    source:
+    credit:
       meta?.source ??
       (meta?.networks === "custom" ? "custom" : firstNetwork?.missing ? "network missing" : (networkName ?? null)),
   }

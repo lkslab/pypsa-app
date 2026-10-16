@@ -1,72 +1,138 @@
-"""Rendering a stored chart: records from its networks, through the cache."""
+"""Rendering a chart definition: records from its networks, through the cache."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.errors import NotFoundError
+from pypsa_app.backend.schemas.charts import ChartLint
 from pypsa_app.backend.services.charts.cache import cached_spec
-from pypsa_app.backend.services.charts.registry import render_recipe, validate_params
+from pypsa_app.backend.services.charts.compilers.facets import MAX_PANELS
+from pypsa_app.backend.services.charts.definition import query_model
+from pypsa_app.backend.services.charts.registry import render_definition
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.networks.store import network_name, optional_network
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from pypsa_app.backend.models import Chart
+    from pypsa_app.backend.models import Project
+    from pypsa_app.backend.services.charts.definition import ChartDefinition
     from pypsa_app.backend.services.charts.spec import ChartSpec
 
-__all__ = ["RenderedChart", "render_cached", "render_chart"]
+__all__ = [
+    "RenderedChart",
+    "cache_dump",
+    "chart_lint",
+    "render_cached",
+    "render_chart",
+    "resolve_records",
+]
 
 
 @dataclass(frozen=True)
 class RenderedChart:
-    chart: Chart
+    definition: ChartDefinition
     spec: ChartSpec
-    networks: list[dict[str, Any]]
+    networks: list[dict[str, str]]
 
 
-def render_cached(
-    recipe: str,
-    params: dict[str, Any],
-    records: Sequence[Path],
-    network_ids: Sequence[str],
-) -> ChartSpec:
-    """`render_recipe` through the cache, keyed on the validated params' dump.
+def cache_dump(definition: ChartDefinition) -> dict[str, Any]:
+    """The definition as the cache hashes it: the query in full, defaults included."""
+    query = query_model(definition.source).model_validate(definition.query)
+    return {
+        "source": definition.source,
+        "form": definition.form,
+        "query": query.model_dump(mode="json"),
+        "networks": list(definition.networks),
+        "facet": definition.facet,
+    }
 
-    Params are validated before the lookup, so a bad param refuses before any
-    cache access.
+
+def chart_lint(spec: ChartSpec, facet: str | None = None) -> ChartLint:
+    """What `spec` draws, so the agent can check it before citing it.
+
+    `facet` comes from the definition, the cached spec's encoding omits it.
     """
-    canonical = validate_params(recipe, params).model_dump(mode="json")
-    return cached_spec(
-        recipe,
-        canonical,
-        records,
-        lambda: render_recipe(recipe, params, records, network_ids),
+    series = spec.option.get("series", [])
+    points = sum(len(s.get("data", [])) for s in series)
+    enc = spec.encoding
+    x = enc.x if enc else None
+    split = enc.series if enc else None
+    names = {s.get("name", f"#{i}") for i, s in enumerate(series)}
+    notes = list(spec.notes)
+    panels = 1
+    if facet is not None:
+        panels = len(spec.option.get("grid", [])) or 1
+        notes.append(
+            f"{panels} panels by {facet} (at most {MAX_PANELS}); "
+            f"each panel: x={x}, series={split}"
+        )
+    return ChartLint(
+        x=x,
+        series=split,
+        series_count=len(names),
+        points=points,
+        unit=spec.unit,
+        notes=notes,
+        facet=facet,
+        panels=panels,
     )
 
 
-def render_chart(chart: Chart) -> RenderedChart:
-    """The chart's spec and its networks' current names.
+def resolve_records(
+    project: Project, definition: ChartDefinition
+) -> tuple[list[str], list[Path]]:
+    """The definition's canonical network paths and their record directories.
 
-    404 naming the network when one of the chart's records has left the
-    workdir. Names are read after the cache, so a rename never serves a stale
-    one.
+    404 naming the path when a network is no record in the project, 422 for the
+    same record named twice.
     """
+    paths = [PurePosixPath(p).as_posix() for p in definition.networks]
     records: list[Path] = []
-    for path in chart.network_ids:
-        record = optional_network(chart.project, path)
+    for path in paths:
+        record = optional_network(project, path)
         if record is None:
-            msg = f"Network {path} of this chart not found"
+            msg = f"Network {path} not found"
             raise NotFoundError(msg)
         records.append(record)
-    spec = render_cached(chart.recipe, chart.params, records, chart.network_ids)
+    if len(set(records)) != len(records):
+        dup = next(
+            path
+            for path, record in zip(paths, records, strict=True)
+            if records.count(record) > 1
+        )
+        msg = f"duplicate network {dup} in the chart's networks"
+        raise ChartRenderError(msg)
+    return paths, records
+
+
+def render_cached(
+    definition: ChartDefinition, records: Sequence[Path], network_ids: Sequence[str]
+) -> ChartSpec:
+    """`render_definition` through the cache, keyed on `cache_dump(definition)`."""
+    return cached_spec(
+        cache_dump(definition),
+        records,
+        lambda: render_definition(definition, records, network_ids),
+    )
+
+
+def render_chart(project: Project, definition: ChartDefinition) -> RenderedChart:
+    """The definition's spec and its networks' current names.
+
+    Names are read after the cache, so a rename never serves a stale one.
+    """
+    paths, records = resolve_records(project, definition)
+    spec = render_cached(definition, records, paths)
     return RenderedChart(
-        chart=chart,
+        definition=definition,
         spec=spec,
         networks=[
             {"id": path, "name": network_name(record, path)}
-            for path, record in zip(chart.network_ids, records, strict=True)
+            for path, record in zip(paths, records, strict=True)
         ],
     )
