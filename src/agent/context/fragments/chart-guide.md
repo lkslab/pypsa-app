@@ -18,9 +18,9 @@ single form.
 
 A statistics chart's query is exactly the `statistics` tool's query: the
 same metric and options, so a query you already ran as a table charts
-unchanged. Nothing else shapes the chart: there is no x, y, colour, facet or
-stacked option. The encoding is a deterministic rule on the frame the query
-returns. x is the time column (snapshot or step) when the frame has one,
+unchanged. Nothing else shapes the chart: there is no x, y, colour or
+stacked option; the one layout choice is facet, below. The encoding
+is a deterministic rule on the frame the query returns. x is the time column (snapshot or step) when the frame has one,
 else the first groupby column, else a structural level (network, period,
 scenario). The series are the next remaining dimension. A dimension holding
 one value is dropped and reported in the result's `lint.notes`. The
@@ -39,6 +39,14 @@ unit) after each call to confirm the chart says what you mean.
 
 A question about sectors (heating, transport, industry) groups by
 bus_carrier; there is no sector grouper.
+
+Facets. Pass facet to `create_chart` to split a statistics chart into small
+multiples, one panel per value of a dimension, each with x and series chosen
+as usual. Facet by network to compare scenarios over time and carrier, or
+by a groupby column. Only bar, stacked_bar, line, area and duration_curve
+facet. At most 9 panels. Read the lint's panels and its note to confirm the
+split. A refusal for more than two dimensions is fixed by a facet on one of
+them.
 
 Prefer a form that fits: stacked_bar for a mix, bar for a comparison, line or
 area over time, duration_curve (each series sorted descending over the share

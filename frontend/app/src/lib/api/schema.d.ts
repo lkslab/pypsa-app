@@ -3186,6 +3186,8 @@ export interface components {
          * @description A chart as data: the source, its form, the source's query and the networks.
          */
         ChartDefinition: {
+            /** Facet */
+            facet?: string | null;
             /** Form */
             form: string;
             /** Networks */
@@ -3207,6 +3209,8 @@ export interface components {
         ChartFormInfo: {
             /** Description */
             description: string;
+            /** Facets */
+            facets: boolean;
             /** Max Networks */
             max_networks: number;
             /** Name */
@@ -3219,8 +3223,12 @@ export interface components {
          * @description What a generic chart would draw, so the agent can check before citing it.
          */
         ChartLint: {
+            /** Facet */
+            facet: string | null;
             /** Notes */
             notes: string[];
+            /** Panels */
+            panels: number;
             /** Points */
             points: number;
             /** Series */
@@ -3265,11 +3273,13 @@ export interface components {
         };
         /**
          * ChartRenderRequest
-         * @description A chart to draw: `{source, form, query, networks}` plus the project.
+         * @description A chart to draw: `{source, form, query, networks, facet}` plus the project.
          *
          *     `form` and `query` are validated by the service, which knows the source.
          */
         ChartRenderRequest: {
+            /** Facet */
+            facet?: string | null;
             /** Form */
             form?: string | null;
             /** Networks */

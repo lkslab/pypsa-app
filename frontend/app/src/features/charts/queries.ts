@@ -19,6 +19,7 @@ export function useChartRender(projectId: string | undefined, definition: ChartD
             project_id: projectId!,
             source: definition!.source,
             form: definition!.form ?? null,
+            facet: definition!.facet ?? null,
             query: definition!.query,
             networks: definition!.networks,
           },

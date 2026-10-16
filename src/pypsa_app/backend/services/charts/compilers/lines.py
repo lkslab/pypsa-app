@@ -29,14 +29,25 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.charts.spec import Encoding
 
 
-def lines(frame: pd.DataFrame, enc: Encoding, unit: str | None, *, area: bool) -> Drawn:
+def lines(
+    frame: pd.DataFrame,
+    enc: Encoding,
+    unit: str | None,
+    *,
+    area: bool,
+    categories: list[str] | None = None,
+) -> Drawn:
     """Lines (or stacked areas) over `enc.x`, one series per `enc.series` value.
 
     Stacked kinds use `stackStrategy: "samesign"`, so withdrawal stacks
-    below zero instead of cancelling supply.
+    below zero instead of cancelling supply. Given `categories` set a category
+    x (panels of one facet share them).
     """
     groups = series_groups(frame, enc)
-    categories = [] if enc.time else x_labels(frame, enc)
+    if enc.time:
+        categories = []
+    elif categories is None:
+        categories = x_labels(frame, enc)
     series: list[dict[str, Any]] = []
     for name, part in groups:
         item: dict[str, Any] = {

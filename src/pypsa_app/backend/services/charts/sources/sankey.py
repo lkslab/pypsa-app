@@ -127,6 +127,8 @@ class SankeySource:
         query: BaseModel,
         records: Sequence[Path],
         network_ids: Sequence[str],
+        *,
+        facet: str | None = None,  # noqa: ARG002
     ) -> ChartSpec:
         """Compute the balance, build the edges and compile them."""
         params = cast("SankeyQuery", query)  # parse_definition validated it

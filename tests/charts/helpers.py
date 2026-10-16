@@ -20,7 +20,8 @@ def render_spec(
     records: Sequence[Path],
     network_ids: Sequence[str],
     form: str | None = None,
+    facet: str | None = None,
 ) -> ChartSpec:
     """Validate `(source, form, query)` and draw it over `records`."""
-    definition = parse_definition(source, form, query, list(network_ids))
+    definition = parse_definition(source, form, query, list(network_ids), facet)
     return render_definition(definition, records, network_ids)

@@ -121,6 +121,7 @@ async def test_create_chart_posts_the_definition_and_drops_the_spec(
         "form": "bar",
         "query": query,
         "networks": [NETWORK_ID],
+        "facet": None,
     }
     assert "spec" not in result
     assert result["directive"] == DIRECTIVE
@@ -128,6 +129,30 @@ async def test_create_chart_posts_the_definition_and_drops_the_spec(
     assert result["title"] == "Capacity"
     assert result["lint"]["unit"] == "GW"
     assert result["project_id"] == PROJECT_ID
+
+
+@respx.mock
+async def test_create_chart_posts_the_facet(deps: TurnDeps) -> None:
+    route = respx.post(RENDER_URL).mock(
+        return_value=httpx.Response(200, json=_rendered())
+    )
+
+    await create_chart_impl(
+        deps, "statistics", [NETWORK_ID], {}, form="bar", facet="network"
+    )
+
+    assert json.loads(route.calls[0].request.content)["facet"] == "network"
+
+
+@respx.mock
+async def test_create_chart_facet_is_null_when_omitted(deps: TurnDeps) -> None:
+    route = respx.post(RENDER_URL).mock(
+        return_value=httpx.Response(200, json=_rendered())
+    )
+
+    await create_chart_impl(deps, "statistics", [NETWORK_ID])
+
+    assert json.loads(route.calls[0].request.content)["facet"] is None
 
 
 @respx.mock

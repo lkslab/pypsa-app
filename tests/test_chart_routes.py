@@ -78,6 +78,12 @@ def test_sources_lists_the_six_with_forms(app: FastAPI, db: Session) -> None:
     ]
     assert {f["name"] for f in by_name["statistics"]["forms"]} >= {"bar", "heatmap"}
     assert all(s["forms"] and s["query_schema"] for s in by_name.values())
+    faceting = {f["name"] for s in by_name.values() for f in s["forms"] if f["facets"]}
+    assert faceting == {"bar", "stacked_bar", "line", "area", "duration_curve"}
+    assert not any(f["facets"] for f in by_name["sankey"]["forms"])
+    assert not any(
+        f["facets"] for f in by_name["statistics"]["forms"] if f["name"] == "heatmap"
+    )
 
 
 def test_a_viewer_gets_spec_lint_directive_and_names(
@@ -98,7 +104,9 @@ def test_a_viewer_gets_spec_lint_directive_and_names(
         "form": "stacked_bar",
         "query": _QUERY,
         "networks": [path],
+        "facet": None,
     }
+    assert body["lint"]["panels"] == 1
     assert body["spec"]["option"]["series"]
     assert body["lint"]["points"] > 0
     assert body["title"] == "Optimal capacity"
@@ -232,3 +240,48 @@ def test_a_rate_limited_render_is_429(
     ]
 
     assert codes == [404, 404, 429], codes
+
+
+def test_a_facet_returns_two_panels_the_lint_and_the_directive(
+    app: FastAPI, db: Session, solved_network
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    first, second = _row(project, solved_network), _row(project, solved_network)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).post(
+        "/charts/render", json=_body(project, [first, second], facet="network")
+    )
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["definition"]["facet"] == "network"
+    assert len(body["spec"]["option"]["grid"]) == 2
+    assert body["lint"]["facet"] == "network"
+    assert body["lint"]["panels"] == 2
+    assert body["title"] == "Optimal capacity by network"
+    [parsed] = parse_chart_directives(body["directive"])
+    assert parsed.attrs["facet"] == "network"
+
+
+def test_a_facet_on_a_non_faceting_form_is_422(
+    app: FastAPI, db: Session, solved_network
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    path = _row(project, solved_network)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).post(
+        "/charts/render",
+        json={
+            "project_id": str(project.id),
+            "source": "sankey",
+            "networks": [path],
+            "facet": "network",
+        },
+    )
+
+    assert res.status_code == 422, res.text
+    assert "draws no facets" in res.text

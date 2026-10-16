@@ -100,6 +100,8 @@ class CapacityMapSource:
         query: BaseModel,
         records: Sequence[Path],
         network_ids: Sequence[str],
+        *,
+        facet: str | None = None,  # noqa: ARG002
     ) -> ChartSpec:
         """Compute the capacity by (bus, carrier), place the buses, compile."""
         params = cast("CapacityMapQuery", query)  # parse_definition validated it

@@ -54,7 +54,7 @@ const PART: ChartPart = {
 const RENDERED: ChartRenderResponse = {
   definition: DEFINITION,
   directive: DIRECTIVE,
-  lint: { notes: [], points: 1, series: null, series_count: 1, unit: null, x: null },
+  lint: { facet: null, notes: [], panels: 1, points: 1, series: null, series_count: 1, unit: null, x: null },
   networks: [{ id: NET, name: "Base case" }],
   title: "Capacity by carrier",
   spec: { source: "statistics", form: "bar", height: 300, option: { series: [{ type: "bar", name: "Gas", data: [1] }] } },
@@ -90,6 +90,7 @@ describe("ChatChart", () => {
       form: "bar",
       query: { metric: "installed_capacity" },
       networks: [NET],
+      facet: null,
     })
   })
 

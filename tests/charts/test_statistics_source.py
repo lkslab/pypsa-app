@@ -269,7 +269,7 @@ def test_param_order_does_not_change_the_spec(stats_fixtures: FixtureStore) -> N
     assert render(stats_fixtures, "ac_dc_meshed", one) == render(
         stats_fixtures, "ac_dc_meshed", two
     )
-    assert ENGINE_SALT == "3"
+    assert ENGINE_SALT == "4"
 
 
 def test_registry_lists_statistics_with_its_six_forms() -> None:
@@ -477,3 +477,148 @@ def test_heatmap_string_steps_keep_first_seen_order() -> None:
     )
     drawn = heatmap(frame, Encoding(x="step", series="carrier", time=True), None)
     assert drawn.option["xAxis"]["data"] == ["t1", "t10", "t2"]
+
+
+FACET_CAPACITY: dict[str, Any] = {"metric": "optimal_capacity", "groupby": ["carrier"]}
+
+
+def render_facet(
+    store: FixtureStore,
+    fixture: str,
+    form: str,
+    query: dict[str, Any],
+    facet: str | None,
+) -> dict[str, Any]:
+    f = store.get(fixture)
+    return render_spec(
+        "statistics", query, f.records, f.networks, form, facet
+    ).model_dump()
+
+
+def test_two_networks_faceted_by_network_draw_two_titled_grids(
+    stats_fixtures: FixtureStore,
+) -> None:
+    f = stats_fixtures.get("comparison")
+    spec = render_facet(
+        stats_fixtures, "comparison", "stacked_bar", FACET_CAPACITY, "network"
+    )
+    option = spec["option"]
+    assert len(option["grid"]) == 2
+    assert [t["text"] for t in option["title"]] == list(f.networks)
+    assert [t["labelKey"]["dimension"] for t in option["title"]] == ["network"] * 2
+    assert spec["encoding"] == {"x": "carrier", "series": None, "time": False}
+
+
+def test_carrier_facet_with_a_second_groupby_draws_it_as_x(
+    stats_fixtures: FixtureStore,
+) -> None:
+    spec = render_facet(
+        stats_fixtures,
+        "storage_hvdc",
+        "stacked_bar",
+        {"metric": "optimal_capacity", "groupby": ["carrier", "bus_carrier"]},
+        "carrier",
+    )
+    assert spec["encoding"]["x"] == "bus_carrier"
+    assert spec["encoding"]["series"] is None
+    assert len(spec["option"]["grid"]) > 1
+    # the carrier styles cover the faceted carriers
+    titles = {t["text"] for t in spec["option"]["title"]}
+    assert titles <= set(spec["carriers"])
+
+
+def test_a_facet_outside_the_groupby_is_refused_naming_the_dimensions(
+    stats_fixtures: FixtureStore,
+) -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        render_facet(
+            stats_fixtures, "storage_hvdc", "bar", FACET_CAPACITY, "bus_carrier"
+        )
+    detail = raised.value.detail
+    assert "facet 'bus_carrier' is not a dimension of this statistic" in detail
+    assert "carrier" in detail
+    assert detail.endswith("add bus_carrier to groupby to facet by it")
+
+
+def test_a_structural_facet_advises_more_networks(
+    stats_fixtures: FixtureStore,
+) -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        render_facet(stats_fixtures, "storage_hvdc", "bar", FACET_CAPACITY, "network")
+    detail = raised.value.detail
+    assert "groupby" not in detail
+    assert detail.endswith("select more networks to facet by it")
+
+
+def test_a_third_dimension_without_a_facet_suggests_one() -> None:
+    frame = pd.DataFrame(
+        {
+            "carrier": ["a", "a", "b", "b"],
+            "bus": ["x", "y", "x", "y"],
+            "bus_carrier": ["p", "q", "p", "q"],
+            "snapshot": ["t"] * 4,
+            "value": 1.0,
+        }
+    )
+    with pytest.raises(ChartRenderError, match=r"; or facet by one of them$"):
+        assign_encoding(*synthetic(frame, groupby=["carrier", "bus", "bus_carrier"]))
+
+
+def test_a_facet_sets_the_column_aside_before_the_axis_rule() -> None:
+    frame = pd.DataFrame(
+        {
+            "carrier": ["a", "b", "a", "b"],
+            "bus": ["x", "x", "y", "y"],
+            "bus_carrier": ["p", "p", "p", "p"],
+            "value": 1.0,
+        }
+    )
+    data, enc, _ = assign_encoding(
+        *synthetic(frame, groupby=["carrier", "bus", "bus_carrier"]), facet="bus"
+    )
+    assert enc.facet == "bus"
+    assert (enc.x, enc.series) == ("carrier", None)
+    assert "bus" in data.columns
+
+
+def test_the_beyond_two_refusal_with_a_facet_does_not_repeat_the_suggestion() -> None:
+    frame = pd.DataFrame(
+        {
+            "carrier": ["a", "b", "a", "b"],
+            "bus": ["1", "2", "1", "2"],
+            "bus_carrier": ["1", "1", "2", "2"],
+            "country": ["1", "2", "2", "1"],
+            "value": 1.0,
+        }
+    )
+    with pytest.raises(ChartRenderError) as raised:
+        assign_encoding(
+            *synthetic(frame, groupby=["carrier", "bus", "bus_carrier", "country"]),
+            facet="carrier",
+        )
+    assert "beyond the two" in raised.value.detail
+    assert "facet by one of them" not in raised.value.detail
+
+
+def test_facet_form_table_marks_the_five_cartesian_forms() -> None:
+    assert {n for n, r in FORMS["statistics"].items() if r.facets} == {
+        "bar",
+        "stacked_bar",
+        "line",
+        "area",
+        "duration_curve",
+    }
+    assert not any(
+        r.facets
+        for s, forms in FORMS.items()
+        if s != "statistics"
+        for r in forms.values()
+    )
+    (info,) = [i for i in source_infos() if i.name == "statistics"]
+    assert {f.name for f in info.forms if f.facets} == {
+        "bar",
+        "stacked_bar",
+        "line",
+        "area",
+        "duration_curve",
+    }

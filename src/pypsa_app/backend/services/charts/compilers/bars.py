@@ -31,27 +31,50 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.charts.spec import Encoding
 
 
+def bar_layout(frame: pd.DataFrame, enc: Encoding) -> tuple[list[str], bool]:
+    """The category order and horizontal choice `bars` draws `frame` with.
+
+    Many or long categories flip the chart horizontal, biggest on top. With
+    `enc.facet` set the totals add up over the panels, so they share one order.
+    """
+    categories = x_labels(frame, enc)
+    horizontal = not enc.time and goes_horizontal(categories)
+    if not horizontal:
+        return categories, horizontal
+    parts = (
+        [frame]
+        if enc.facet is None
+        else [part for _, part in frame.groupby(enc.facet, sort=False)]
+    )
+    totals = [0.0] * len(categories)
+    for part in parts:
+        values = [align(p, enc, categories) for _, p in series_groups(part, enc)]
+        for i in range(len(categories)):
+            totals[i] += abs(sum(v[i] or 0.0 for v in values))
+    order = sorted(range(len(categories)), key=lambda i: -totals[i])
+    return [categories[i] for i in order], horizontal
+
+
 def bars(
-    frame: pd.DataFrame, enc: Encoding, unit: str | None, *, stacked: bool
+    frame: pd.DataFrame,
+    enc: Encoding,
+    unit: str | None,
+    *,
+    stacked: bool,
+    categories: list[str] | None = None,
 ) -> Drawn:
     """Bars over `enc.x`, one series per `enc.series` value.
 
-    Many or long categories flip the chart horizontal, biggest on top; time
-    stays vertical in order. A chart without a series dimension is one series
-    whose bars each carry their category's `colorKey`.
+    The categories come from `bar_layout` unless given, in which case they keep
+    their order (panels of one facet share them). A chart without a series
+    dimension is one series whose bars each carry their category's `colorKey`.
     """
-    categories = x_labels(frame, enc)
+    if categories is None:
+        categories, horizontal = bar_layout(frame, enc)
+    else:
+        horizontal = not enc.time and goes_horizontal(categories)
     groups = series_groups(frame, enc)
     values = {name: align(part, enc, categories) for name, part in groups}
-    horizontal = not enc.time and goes_horizontal(categories)
-    if horizontal:
-        totals = [
-            abs(sum(v[i] or 0.0 for v in values.values()))
-            for i in range(len(categories))
-        ]
-        order = sorted(range(len(categories)), key=lambda i: -totals[i])
-        categories = [categories[i] for i in order]
-        values = {name: [v[i] for i in order] for name, v in values.items()}
 
     dimension = x_dimension(enc)
     series: list[dict[str, Any]] = []

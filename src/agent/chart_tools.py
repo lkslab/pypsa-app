@@ -30,6 +30,7 @@ async def create_chart_impl(
     networks: list[str],
     query: dict[str, Any] | None = None,
     form: str | None = None,
+    facet: str | None = None,
 ) -> dict[str, Any]:
     """Validate and render one chart definition; return what the model places."""
     assert deps.project is not None  # noqa: S101 prepare=_project_present
@@ -43,6 +44,7 @@ async def create_chart_impl(
             "form": form,
             "query": query or {},
             "networks": networks,
+            "facet": facet,
         },
     )
     if "error" in result:
@@ -75,6 +77,7 @@ async def create_chart(
     networks: list[str],
     query: dict[str, Any] | None = None,
     form: str | None = None,
+    facet: str | None = None,
 ) -> dict[str, Any]:
     """Validate and render a chart: a source, optionally a form, its query and
     the networks it draws.
@@ -88,10 +91,12 @@ async def create_chart(
     the chart's content (source, form, query, networks), call again; the
     directive's own attributes are for the frame (title, subtitle, caption, credit,
     width)
-    and a network path repair. The
+    and a network path repair. `facet` splits a statistics chart into small
+    multiples, one panel per value of `network` or a groupby column (at most
+    9 panels), with x and series chosen per panel as usual. The
     result also carries `title` and `lint`: the encoding the chart resolved to
     (x, series, series_count, points, unit) plus notes about anything
     collapsed. Read it to check the chart says what you intend before you
     quote it.
     """
-    return await create_chart_impl(ctx.deps, source, networks, query, form)
+    return await create_chart_impl(ctx.deps, source, networks, query, form, facet)

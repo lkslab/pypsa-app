@@ -401,6 +401,8 @@ class AttributeSource:
         query: BaseModel,
         records: Sequence[Path],
         network_ids: Sequence[str],  # noqa: ARG002
+        *,
+        facet: str | None = None,  # noqa: ARG002
     ) -> ChartSpec:
         """Build the attribute frame from the one record and compile it."""
         params = cast("AttributeQuery", query)  # parse_definition validated it

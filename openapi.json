@@ -2321,6 +2321,17 @@
     "additionalProperties": false,
     "description": "A chart as data: the source, its form, the source's query and the networks.",
     "properties": {
+     "facet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Facet"
+     },
      "form": {
       "title": "Form",
       "type": "string"
@@ -2366,6 +2377,10 @@
       "title": "Description",
       "type": "string"
      },
+     "facets": {
+      "title": "Facets",
+      "type": "boolean"
+     },
      "max_networks": {
       "title": "Max Networks",
       "type": "integer"
@@ -2383,7 +2398,8 @@
      "name",
      "description",
      "max_networks",
-     "needs_time"
+     "needs_time",
+     "facets"
     ],
     "title": "ChartFormInfo",
     "type": "object"
@@ -2391,12 +2407,27 @@
    "ChartLint": {
     "description": "What a generic chart would draw, so the agent can check before citing it.",
     "properties": {
+     "facet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Facet"
+     },
      "notes": {
       "items": {
        "type": "string"
       },
       "title": "Notes",
       "type": "array"
+     },
+     "panels": {
+      "title": "Panels",
+      "type": "integer"
      },
      "points": {
       "title": "Points",
@@ -2446,7 +2477,9 @@
      "series_count",
      "points",
      "unit",
-     "notes"
+     "notes",
+     "facet",
+     "panels"
     ],
     "title": "ChartLint",
     "type": "object"
@@ -2507,8 +2540,19 @@
    },
    "ChartRenderRequest": {
     "additionalProperties": false,
-    "description": "A chart to draw: `{source, form, query, networks}` plus the project.\n\n`form` and `query` are validated by the service, which knows the source.",
+    "description": "A chart to draw: `{source, form, query, networks, facet}` plus the project.\n\n`form` and `query` are validated by the service, which knows the source.",
     "properties": {
+     "facet": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Facet"
+     },
      "form": {
       "anyOf": [
        {

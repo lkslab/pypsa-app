@@ -13,7 +13,7 @@ from pypsa_app.backend.errors import DomainError
 
 # The render cache key carries this. Bump it whenever any compiler or source
 # changes its output, so cached renders from the old engine are never served.
-ENGINE_SALT = "3"
+ENGINE_SALT = "4"
 
 # A chart is drawn between these heights, in pixels.
 MIN_HEIGHT = 240
@@ -47,6 +47,8 @@ class Encoding(BaseModel):
     x: str | None = None
     series: str | None = None
     time: bool = False
+    # Server-side only, excluded so the public encoding and schema are unchanged.
+    facet: str | None = Field(default=None, exclude=True)
 
 
 class ChartData(BaseModel):

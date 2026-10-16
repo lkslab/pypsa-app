@@ -1,7 +1,7 @@
 """The inline `::chart{...}` report directive: write and parse.
 
 A directive carries the whole definition (`source`, `form`, `networks`,
-`query`), so a report needs no stored chart. `networks` and `query` are compact
+`query`, `facet`), so a report needs no stored chart. `networks` and `query` are compact
 JSON, quoted so a path holding `}`, `,` or a quote survives the round trip.
 """
 
@@ -61,6 +61,8 @@ def chart_directive(
     attrs.append(("networks", _json(definition.networks)))
     if definition.query:
         attrs.append(("query", _json(definition.query)))
+    if definition.facet:
+        attrs.append(("facet", definition.facet))
     for name in _FRAME_ATTRS:
         value = (frame or {}).get(name)
         if value:

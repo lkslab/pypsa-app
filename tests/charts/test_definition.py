@@ -8,7 +8,8 @@ import pytest
 
 from pypsa_app.backend.services.charts.cache import cache_key
 from pypsa_app.backend.services.charts.definition import FORMS, parse_definition
-from pypsa_app.backend.services.charts.render import cache_dump
+from pypsa_app.backend.services.charts.registry import render_definition
+from pypsa_app.backend.services.charts.render import cache_dump, chart_lint
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from pypsa_app.backend.services.charts.titles import default_title
 from tests.charts.gallery_cases import GALLERY_CASES
@@ -110,6 +111,83 @@ def test_the_cache_key_follows_source_form_and_query(tmp_path: Path) -> None:
 
     assert key("bar") != key("stacked_bar")
     assert key("bar") != key("bar", drop_zero=False)
+
+
+def test_a_facet_is_kept_and_defaults_to_none() -> None:
+    assert parse_definition("statistics", "bar", CAPACITY, ["a"]).facet is None
+    kept = parse_definition("statistics", "bar", CAPACITY, ["a"], "network")
+    assert kept.facet == "network"
+
+
+def test_a_facet_on_a_non_faceting_form_names_the_faceting_forms() -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        parse_definition("statistics", "heatmap", CAPACITY, ["a"], "network")
+    assert raised.value.detail == (
+        "source 'statistics' form 'heatmap' draws no facets; facets work on "
+        "statistics's forms ['bar', 'stacked_bar', 'line', 'area', 'duration_curve']"
+    )
+
+
+def test_a_facet_on_a_source_without_facets_is_refused() -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        parse_definition("sankey", None, {}, ["a"], "network")
+    assert raised.value.detail == "source 'sankey' draws no facets"
+
+
+def test_a_value_facet_is_refused() -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        parse_definition("statistics", "bar", CAPACITY, ["a"], "value")
+    assert raised.value.detail == (
+        "facet 'value' is the measured number, not a dimension to split by"
+    )
+
+
+@pytest.mark.parametrize("column", ["snapshot", "step"])
+def test_a_time_facet_is_refused(column: str) -> None:
+    with pytest.raises(ChartRenderError) as raised:
+        parse_definition("statistics", "bar", CAPACITY, ["a"], column)
+    assert raised.value.detail == (
+        f"facet {column!r} is a time column; chart time on x instead"
+    )
+
+
+def test_the_cache_key_differs_with_a_facet(tmp_path: Path) -> None:
+    plain = parse_definition("statistics", "bar", CAPACITY, ["a"])
+    faceted = parse_definition("statistics", "bar", CAPACITY, ["a"], "network")
+    assert cache_dump(faceted)["facet"] == "network"
+    assert cache_key(cache_dump(plain), [tmp_path], ["1"]) != cache_key(
+        cache_dump(faceted), [tmp_path], ["1"]
+    )
+
+
+def test_the_title_names_the_facet() -> None:
+    definition = parse_definition(
+        "statistics", "bar", {"metric": "optimal_capacity"}, ["a"], "bus_carrier"
+    )
+    assert default_title(definition) == "Optimal capacity by bus carrier"
+
+
+def test_the_lint_carries_panels_facet_and_the_note(
+    stats_fixtures: FixtureStore,
+) -> None:
+    f = stats_fixtures.get("comparison")
+    definition = parse_definition(
+        "statistics", "stacked_bar", CAPACITY, list(f.networks), "network"
+    )
+    spec = render_definition(definition, f.records, f.networks)
+    lint = chart_lint(spec, definition.facet)
+    assert (lint.facet, lint.panels) == ("network", 2)
+    assert lint.notes[-1] == (
+        "2 panels by network (at most 9); each panel: x=carrier, series=None"
+    )
+    assert not any("panels by" in n for n in spec.notes)
+    names = {s["name"] for s in spec.option["series"]}
+    assert lint.series_count == len(names)
+
+    plain = parse_definition("statistics", "bar", CAPACITY, [f.networks[0]])
+    plain_lint = chart_lint(render_definition(plain, f.records[:1], f.networks[:1]))
+    assert (plain_lint.facet, plain_lint.panels) == (None, 1)
+    assert not any("panels by" in n for n in plain_lint.notes)
 
 
 @pytest.mark.parametrize(
