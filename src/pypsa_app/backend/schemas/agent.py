@@ -18,6 +18,7 @@ from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunSta
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
+from pypsa_app.backend.services.charts.definition import ChartDefinition
 from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
 from pypsa_app.backend.utils.refs import report_ref, run_ref
 
@@ -87,22 +88,12 @@ class ChangeCardPart(BaseModel):
     to_tree: str
 
 
-class FigurePart(BaseModel):
-    """A figure a turn stored under the session, rendered inline in chat."""
-
-    type: Literal["figure"]
-    figure_id: str
-    name: str
-    caption: str = ""
-    media_type: str
-
-
 class ChartPart(BaseModel):
-    """A stored chart a turn created, drawn live from its recipe in chat."""
+    """A chart a turn created: its definition, drawn live in chat."""
 
     type: Literal["chart"]
-    chart_id: str
     project_id: UUID
+    definition: ChartDefinition
     title: str
     directive: str
 
@@ -128,7 +119,6 @@ MessagePart = Annotated[
     | RunRefPart
     | TaskRefPart
     | ChangeCardPart
-    | FigurePart
     | ChartPart
     | ReportRefPart
     | CompactionPart,
@@ -451,13 +441,6 @@ class AgentWorkflowClonedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
     monitor_id: UUID
-
-
-class AgentFigureCreatedResponse(BaseModel):
-    figure_id: str
-    name: str
-    caption: str
-    media_type: str
 
 
 class AgentLiveRunResponse(BaseModel):

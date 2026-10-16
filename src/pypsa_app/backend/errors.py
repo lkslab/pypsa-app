@@ -3,8 +3,17 @@
 from typing import Any, ClassVar
 
 from agent_contract.errors import ErrorCode
+from recordstats.errors import (
+    ComponentNotFoundError,
+    CorruptRecordError,
+    RecordReadError,
+    RecordStatsError,
+    StaleRecordError,
+    StatisticsQueryError,
+)
 
 __all__ = [
+    "RECORDSTATS_STATUS",
     "DomainError",
     "ErrorCode",
     "NotFoundError",
@@ -80,3 +89,22 @@ class SharingDisabledError(DomainError):
 
     def __init__(self) -> None:
         super().__init__("Instance-wide visibility is disabled on this instance")
+
+
+# `recordstats` errors carry no HTTP status; the handler reads it from here.
+# Subclasses precede their base, since lookup walks the exception's MRO.
+RECORDSTATS_STATUS: dict[type[RecordStatsError], int] = {
+    StatisticsQueryError: 422,
+    CorruptRecordError: 422,
+    RecordReadError: 422,
+    StaleRecordError: 409,
+    ComponentNotFoundError: 404,
+}
+
+
+def recordstats_status(exc: RecordStatsError) -> int:
+    """The HTTP status for `exc`, from its nearest class in `RECORDSTATS_STATUS`."""
+    for cls in type(exc).__mro__:
+        if cls in RECORDSTATS_STATUS:
+            return RECORDSTATS_STATUS[cls]
+    return 422

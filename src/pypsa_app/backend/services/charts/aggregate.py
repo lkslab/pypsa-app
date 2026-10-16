@@ -6,20 +6,20 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from agent_contract.statistics import StatisticsFilters
 from pypsa_app.backend.services.charts.spec import ChartRenderError
-from pypsa_app.backend.services.statistics.engine import compute_statistics
-from pypsa_app.backend.services.statistics.query import StatisticsQuery
 from pypsa_app.backend.services.statistics.service import (
     MAX_ROWS,
     StatisticsResultTooLargeError,
 )
+from recordstats.engine import compute_statistics
+from recordstats.query import StatisticsQuery
+from recordstats.vocabulary import StatisticsFilters
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from agent_contract.statistics import Metric, SnapshotWindow
+    from recordstats.vocabulary import Metric, SnapshotWindow
 
 _STRUCTURAL = ("period", "scenario")
 
@@ -78,7 +78,7 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
         if column in data.columns and (data[column] != data[column].iloc[0]).any():
             msg = (
                 f"the network has several {column}s; this chart draws one "
-                f"total, so use a recipe that keeps {column} as a dimension"
+                f"total, so use a source that keeps {column} as a dimension"
             )
             raise ChartRenderError(msg)
     data = data.assign(**{key: data[key].map(_named) for key in keys})

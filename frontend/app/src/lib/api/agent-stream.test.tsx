@@ -212,42 +212,17 @@ describe("useAgentTurn", () => {
     invalidateSpy.mockRestore()
   })
 
-  it("folds a figure event into a figure part", () => {
+  it("folds a chart event into a chart part, replacing a repeat of the same directive", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
     const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("figure", {
-        figure_id: "abc123.png",
-        name: "Capacity chart",
-        caption: "Installed capacity by carrier",
-        media_type: "image/png",
-      })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([
-      {
-        type: "figure",
-        figure_id: "abc123.png",
-        name: "Capacity chart",
-        caption: "Installed capacity by carrier",
-        media_type: "image/png",
-      },
-    ])
-  })
-
-  it("folds a chart event into a chart part, replacing a repeat of the same chart_id", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+    const definition = { source: "statistics", form: "bar", query: {}, networks: ["a.record"] }
+    const directive = '::chart{source="statistics" form="bar" networks=\'["a.record"]\'}'
     const event = {
-      chart_id: "c1",
       project_id: "p1",
+      definition,
       title: "Capacity",
-      directive: '::chart{id="c1"}',
+      directive,
       lint: null,
     }
 
@@ -259,7 +234,7 @@ describe("useAgentTurn", () => {
     })
 
     expect(result.current.parts).toEqual([
-      { type: "chart", chart_id: "c1", project_id: "p1", title: "Capacity v2", directive: '::chart{id="c1"}' },
+      { type: "chart", project_id: "p1", definition, title: "Capacity v2", directive },
     ])
   })
 
@@ -287,42 +262,6 @@ describe("useAgentTurn", () => {
     const calls = invalidateSpy.mock.calls.map(([f]) => f?.queryKey)
     expect(calls).toContainEqual(keys.report("r1"))
     invalidateSpy.mockRestore()
-  })
-
-  it("replaces a figure part with the same figure_id instead of appending a duplicate chip", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("figure", {
-        figure_id: "fig1",
-        name: "Capacity chart",
-        caption: "Draft",
-        media_type: "image/png",
-      })
-      vi.advanceTimersByTime(200)
-    })
-    act(() => {
-      source.emit("figure", {
-        figure_id: "fig1",
-        name: "Capacity chart",
-        caption: "Final",
-        media_type: "image/png",
-      })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([
-      {
-        type: "figure",
-        figure_id: "fig1",
-        name: "Capacity chart",
-        caption: "Final",
-        media_type: "image/png",
-      },
-    ])
   })
 
   describe("tool-effects table", () => {

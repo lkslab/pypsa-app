@@ -1,1 +1,1 @@
-"""Charts as recipe calls, rendered to theme-neutral ECharts options."""
+"""Charts as definitions (source, form, query, networks), drawn as ECharts options."""

@@ -34,7 +34,6 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import (
     AgentSession,
-    Chart,
     Project,
     ProjectRole,
     Report,
@@ -45,6 +44,8 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
+from pypsa_app.backend.services.charts.definition import ChartDefinition
+from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
@@ -600,17 +601,10 @@ def test_contents_lists_runs_and_reports_newest_first(
     ]
 
 
-def _chart(db: Session, project: Project, networks: list[str]) -> Chart:
-    chart = Chart(
-        project_id=project.id,
-        recipe="statistics",
-        params={},
-        network_ids=networks,
-        meta={},
+def _chart(networks: list[str]) -> str:
+    return chart_directive(
+        ChartDefinition(source="statistics", form="bar", query={}, networks=networks)
     )
-    db.add(chart)
-    db.commit()
-    return chart
 
 
 def _report_with(db: Session, project: Project, body: str) -> Report:
@@ -636,8 +630,9 @@ def test_contents_report_lists_the_networks_of_its_charts(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
-    chart = _chart(db, project, ["networks/b.record", "networks/a.record"])
-    report = _report_with(db, project, f'::chart{{id="{chart.id.hex}"}}\n')
+    report = _report_with(
+        db, project, _chart(["networks/b.record", "networks/a.record"]) + "\n"
+    )
 
     assert _report_network_paths(app, project, report) == [
         "networks/b.record",
@@ -656,9 +651,8 @@ def test_contents_report_unions_chart_and_inline_networks_without_duplicates(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
-    chart = _chart(db, project, ["a.record"])
     body = (
-        f'::chart{{id="{chart.id.hex}"}}\n\n'
+        f"{_chart(['a.record'])}\n\n"
         ':network{id="a.record"} and :network{id="b.record"} '
         ':network{id="b.record"}\n'
     )
@@ -667,16 +661,29 @@ def test_contents_report_unions_chart_and_inline_networks_without_duplicates(
     assert _report_network_paths(app, project, report) == ["a.record", "b.record"]
 
 
-def test_contents_report_ignores_unknown_and_foreign_charts(
+def test_contents_report_skips_malformed_chart_directives(
     app: FastAPI, db: Session
 ) -> None:
-    owner = admin_user(db)
-    project = add_project(db, owner)
-    foreign = _chart(db, add_project(db, owner, name="other"), ["a.record"])
-    body = f'::chart{{id="{foreign.id.hex}"}}\n\n::chart{{id="{"a" * 32}"}}\n'
+    project = add_project(db, admin_user(db))
+    body = (
+        "::chart{source=\"statistics\" networks='not json'}\n\n"
+        '::chart{source="statistics" networks=\'{"a":1}\'}\n\n'
+        '::chart{source="statistics"}\n\n'
+        f"{_chart(['ok.record'])}\n"
+    )
     report = _report_with(db, project, body)
 
-    assert _report_network_paths(app, project, report) == []
+    assert _report_network_paths(app, project, report) == ["ok.record"]
+
+
+def test_contents_report_reads_paths_with_json_punctuation(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    path = "networks/it's, {odd}.record"
+    report = _report_with(db, project, _chart([path]) + "\n")
+
+    assert _report_network_paths(app, project, report) == [path]
 
 
 def test_contents_report_keeps_refs_whose_record_is_gone(
@@ -701,8 +708,7 @@ def test_contents_report_network_paths_follow_document_order(
     app: FastAPI, db: Session
 ) -> None:
     project = add_project(db, admin_user(db))
-    chart = _chart(db, project, ["figured.record"])
-    body = f':network{{id="inline.record"}}\n\n::chart{{id="{chart.id.hex}"}}\n'
+    body = f':network{{id="inline.record"}}\n\n{_chart(["figured.record"])}\n'
     report = _report_with(db, project, body)
 
     assert _report_network_paths(app, project, report) == [

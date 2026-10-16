@@ -44,6 +44,7 @@ function Harness() {
 
 const setup = () => render(<Harness />)
 
+const DIRECTIVE = `::chart{source="statistics" networks='["a.record"]'}`
 const PROJECT_ID = "p1"
 
 /** Types `/` through the editor's own transaction API, the suggestion plugin
@@ -162,8 +163,8 @@ describe("SlashMenu", () => {
 
     // Re-resolved at apply time, so a doc replace while the dialog was open is survived.
     editor.commands.setContent("Some other paragraph", { contentType: "markdown", emitUpdate: false })
-    expect(() => request.insert("abc123")).not.toThrow()
-    expect(editorMarkdown(editor)).toContain('::chart{id="abc123"}')
+    expect(() => request.insert(DIRECTIVE)).not.toThrow()
+    expect(editorMarkdown(editor)).toContain(DIRECTIVE)
   })
 
   it("picking Ask the assistant requests a new chat for the active project, with no prefill", async () => {

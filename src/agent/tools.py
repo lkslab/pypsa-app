@@ -57,7 +57,6 @@ from agent.exec_tools import (
     snakemake_impl,
     write_file_impl,
 )
-from agent.figure_tools import figure_toolset
 from agent.knowledge_tools import knowledge_toolset
 from agent.policy_tools import policy_toolset
 from agent.project_dir import exec_enabled as _exec_enabled
@@ -78,7 +77,7 @@ from agent.subagents import (
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import ArmedMonitor, BackendInfo, MonitorContext
 from agent_contract.skills import LOAD_TOOL_NAME
-from agent_contract.statistics import StatisticsParams
+from recordstats.vocabulary import StatisticsParams
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +95,6 @@ TOOLSETS: dict[str, AbstractToolset[TurnDeps]] = {
     "knowledge": knowledge_toolset,
     "policy": policy_toolset,
     "chart": chart_toolset,
-    "figure": figure_toolset,
     "runs": runs_toolset,
     "artifact": artifact_toolset,
     "bundle": bundle_toolset,
@@ -287,7 +285,10 @@ async def statistics_impl(
     query: StatisticsParams,
 ) -> dict[str, Any]:
     """Post a statistics query through the back channel, rows capped."""
-    body = {"networks": networks, **query.model_dump(exclude_unset=True, mode="json")}
+    body = {
+        "networks": networks,
+        "query": query.model_dump(exclude_unset=True, mode="json"),
+    }
     result = await back_channel(deps, "POST", "/agent/statistics", json=body)
     if "error" in result:
         return result
@@ -338,7 +339,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     The working-directory and clone guidance applies whenever a project
     exists, exec on or off, since clone_workflow only queues an app-owned
     clone, and the chart guide too, since the chart tools need no exec. The
-    code-execution workflow lines (dispatch, attach_figure) only apply when
+    code-execution workflow lines (dispatch) only apply when
     the turn also carries an exec config. The study skill's body
     (`skills/study/SKILL.md`) carries the .pypsa-app/ artifact-tools clause
     instead. The backends list shows

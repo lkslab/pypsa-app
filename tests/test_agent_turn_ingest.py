@@ -521,48 +521,58 @@ def test_fold_does_not_mutate_its_input() -> None:
     assert out == [{"type": "text", "text": "ab"}]
 
 
-def test_fold_figure_event_into_figure_part() -> None:
+def test_fold_ignores_a_figure_event() -> None:
     data = {
-        "figure_id": "1-capacity_mix/figure.png",
+        "figure_id": "abc123.png",
         "name": "Chart",
         "caption": "a caption",
         "media_type": "image/png",
     }
-    assert _fold(("figure", data)) == [{"type": "figure", **data}]
 
+    out = _fold(("text-delta", {"delta": "before"}), ("figure", data))
 
-def test_fold_replaces_figure_part_with_same_figure_id() -> None:
-    def fig(caption: str) -> tuple[str, dict[str, Any]]:
-        return (
-            "figure",
-            {
-                "figure_id": "1-chart.json",
-                "name": "Chart",
-                "caption": caption,
-                "media_type": "application/json",
-            },
-        )
-
-    out = _fold(("text-delta", {"delta": "before"}), fig("v1"), fig("v2"))
-
-    assert [p["type"] for p in out] == ["text", "figure"]
-    assert out[1]["caption"] == "v2"
+    assert out == [{"type": "text", "text": "before"}]
 
 
 def test_fold_chart_event_into_a_chart_part() -> None:
+    definition = {
+        "source": "statistics",
+        "form": "bar",
+        "query": {"metric": "optimal_capacity"},
+        "networks": ["n1"],
+    }
     data = {
-        "chart_id": "c1",
-        "project_id": "p1",
+        "project_id": "11111111-1111-1111-1111-111111111111",
+        "definition": definition,
         "title": "Capacity",
-        "directive": '::chart{id="c1"}',
+        "directive": '::chart{source="statistics" networks=\'["n1"]\'}',
         "lint": {"x": "carrier"},
     }
 
     out = _fold(("chart", data), ("chart", {**data, "title": "Again"}))
 
-    assert out == [
-        {"type": "chart", **{k: data[k] for k in list(data)[:4]}, "title": "Again"}
-    ]
+    expected = {k: v for k, v in data.items() if k != "lint"}
+    assert out == [{"type": "chart", **expected, "title": "Again"}]
+
+
+def test_chart_part_validates_the_definition() -> None:
+    from pypsa_app.backend.schemas.agent import ChartPart
+
+    part = ChartPart.model_validate(
+        {
+            "type": "chart",
+            "project_id": "11111111-1111-1111-1111-111111111111",
+            "definition": {
+                "source": "statistics",
+                "form": "bar",
+                "query": {},
+                "networks": ["n1"],
+            },
+            "title": "t",
+            "directive": "::chart{}",
+        }
+    )
+    assert part.definition.source == "statistics"
 
 
 def test_fold_merges_text_and_fills_tool_summaries_by_id() -> None:

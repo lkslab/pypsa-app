@@ -552,50 +552,6 @@ describe("ChatPane live turn", () => {
   // under "ChatPane waiting on monitors" below exercises end to end.
 })
 
-describe("ChatPane figures", () => {
-  it("renders a figure event streamed live as a session-scoped image", async () => {
-    ScriptedEventSource.script = [
-      [
-        "figure",
-        {
-          figure_id: "abc123.png",
-          name: "Capacity chart",
-          caption: "Installed capacity by carrier",
-          media_type: "image/png",
-        },
-      ],
-    ]
-    setup({ messages: [streamingMessage] })
-
-    const img = await screen.findByRole("img", { name: "Capacity chart" })
-    expect(img).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/abc123.png")
-  })
-
-  it("renders a persisted figure part after a reload", async () => {
-    setup({
-      messages: [
-        assistantMessage({
-          parts: {
-            version: 1,
-            parts: [
-              {
-                type: "figure",
-                figure_id: "abc123.png",
-                name: "Capacity chart",
-                caption: "Installed capacity by carrier",
-                media_type: "image/png",
-              },
-            ],
-          },
-        }),
-      ],
-    })
-
-    const img = await screen.findByRole("img", { name: "Capacity chart" })
-    expect(img).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/abc123.png")
-  })
-})
-
 describe("ChatPane persisted turn states", () => {
   it("keeps the stopped treatment on a cancelled message after a reload", async () => {
     setup({

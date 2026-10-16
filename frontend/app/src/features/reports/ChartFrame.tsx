@@ -1,6 +1,6 @@
 /**
  * Shared editorial chrome around a chart's canvas, title and subtitle above, a caption and
- * a source line below. `children` is the canvas itself (a chart, or a loading/error
+ * a credit line below. `children` is the canvas itself (a chart, or a loading/error
  * stand-in the same size).
  *
  * A frame attr overrides its kind's own default. A field that still resolves to nothing
@@ -10,35 +10,27 @@
  * to write it back to.
  */
 import type { ReactNode } from "react"
+import type { ChartFrameAttrs } from "@/features/charts"
 import { cn } from "@/lib/utils"
-
-export interface ChartFrameAttrs {
-  title?: string | null
-  subtitle?: string | null
-  caption?: string | null
-  source?: string | null
-}
 
 export interface ChartFrameDefaults {
   title?: string | null
   subtitle?: string | null
-  /** The stored chart's own `meta.caption`. */
   caption?: string | null
   /** The rendered chart's unit, not shown by name here. */
   unit?: string | null
-  /** The kind's own wording for the source line, composed by the caller before the
-   * `Source: ` label this frame adds. ChartFrame stays agnostic of what that line means
-   * for a given node kind, a chart's default source names its networks. */
-  source?: string | null
+  /** The wording for the credit line, composed by the caller before the `Source: ` label
+   * this frame adds; a chart's default names its networks. */
+  credit?: string | null
 }
 
-type FieldKey = "title" | "subtitle" | "caption" | "source"
+type FieldKey = "title" | "subtitle" | "caption" | "credit"
 
 const PLACEHOLDERS: Record<FieldKey, string> = {
   title: "Add a title…",
   subtitle: "Add a subtitle…",
   caption: "Add a caption…",
-  source: "Add a source…",
+  credit: "Add a source…",
 }
 
 function Field({
@@ -111,7 +103,7 @@ export function ChartFrame({
   const title = frame.title ?? defaults.title
   const subtitle = frame.subtitle ?? defaults.subtitle
   const caption = frame.caption ?? defaults.caption
-  const source = frame.source ?? defaults.source
+  const credit = frame.credit ?? defaults.credit
 
   const patch = (key: FieldKey) => (value: string) => onFrameChange({ [key]: value || null })
 
@@ -146,14 +138,14 @@ export function ChartFrame({
         onChange={patch("caption")}
       />
       <Field
-        field="source"
-        rawValue={frame.source}
-        resolvedValue={source}
+        field="credit"
+        rawValue={frame.credit}
+        resolvedValue={credit}
         editable={editable}
         selected={selected}
         className="text-muted-foreground text-caption"
         prefix="Source: "
-        onChange={patch("source")}
+        onChange={patch("credit")}
       />
     </div>
   )

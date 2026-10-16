@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { downloadEChartPng } from "./export"
+import { downloadEChartPng, toCsv } from "./export"
 
 function fakeChart(): ECharts {
   return { getDataURL: vi.fn(() => "data:image/png;base64,xxx") } as unknown as ECharts
@@ -29,5 +29,13 @@ describe("downloadEChartPng", () => {
     downloadEChartPng(chart, "Load duration curve")
 
     expect(chart.getDataURL).toHaveBeenCalledWith({ pixelRatio: 2, backgroundColor: "#191919" })
+  })
+})
+
+describe("toCsv", () => {
+  it("quotes commas, quotes and newlines and ends lines with CRLF", () => {
+    expect(toCsv({ columns: ["a,b", "c"], rows: [['say "hi"', null], ["x\ny", 2]] })).toBe(
+      '"a,b",c\r\n"say ""hi""",\r\n"x\ny",2\r\n',
+    )
   })
 })

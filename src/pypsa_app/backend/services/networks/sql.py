@@ -26,8 +26,8 @@ from typing import TYPE_CHECKING, TypedDict
 import duckdb
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.kernel.record_views import record_sql
 from pypsa_app.backend.utils.serializers import clean_float
+from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from pathlib import Path
