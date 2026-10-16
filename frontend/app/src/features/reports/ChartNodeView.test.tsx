@@ -25,7 +25,7 @@ const DIRECTIVE = `::chart{source="statistics" form="bar" networks='["${NET}"]' 
 const RENDERED: ChartRenderResponse = {
   definition: { source: "statistics", form: "bar", query: { metric: "installed_capacity" }, networks: [NET] },
   directive: DIRECTIVE,
-  lint: { notes: [], points: 1, series: null, series_count: 1, unit: null, x: null },
+  lint: { facet: null, notes: [], panels: 1, points: 1, series: null, series_count: 1, unit: null, x: null },
   networks: [{ id: NET, name: "Base case" }],
   title: "Capacity",
   spec: { source: "statistics", form: "bar", height: 300, option: { series: [{ type: "bar", name: "Gas", data: [1] }] } },
@@ -58,6 +58,19 @@ describe("ChartNodeView", () => {
     // The lone node is selected, so its frame fields are inputs.
     expect(screen.getByLabelText("title")).toHaveValue("Mine")
     await waitFor(() => expect(screen.getByLabelText("credit")).toHaveAttribute("placeholder", "Base case"))
+  })
+
+  it("carries the facet attr into the render POST body", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/charts/render", RENDERED)
+
+    mount(DIRECTIVE.replace(/\}$/, ' facet="network"}'))
+
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    expect(http.requests.find((r) => r.path === "/api/v1/charts/render")).toMatchObject({
+      method: "POST",
+      body: { facet: "network" },
+    })
   })
 
   it("shows the server's 404 detail naming the path", async () => {

@@ -214,6 +214,8 @@ class ConversionGraphSource:
         query: BaseModel,  # noqa: ARG002
         records: Sequence[Path],
         network_ids: Sequence[str],  # noqa: ARG002
+        *,
+        facet: str | None = None,  # noqa: ARG002
     ) -> ChartSpec:
         """Read the topology and compile the graph."""
         found, notes = topology(records[0])

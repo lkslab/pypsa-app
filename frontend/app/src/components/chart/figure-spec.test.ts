@@ -617,6 +617,41 @@ describe("bindFigure display names, item colours and maps", () => {
   })
 })
 
+describe("bindFigure facet titles", () => {
+  const theme = {
+    categorical: ["#111111"], sequential: ["#000000"], diverging: ["#000000"], ink: "#123456", muted: "#888888",
+    grid: "#dddddd", axis: "#cccccc", land: "#eeeeee", landBorder: "#bbbbbb", surface: "#fafafa",
+  }
+  const faceted = (): FigureSpec => ({
+    option: {
+      title: [
+        { text: "n1", labelKey: { dimension: "network", value: "n1" } },
+        { text: "n2", labelKey: { dimension: "network", value: "n2" } },
+        { text: "plain" },
+      ],
+      series: [{ type: "bar", name: "gas", data: [1] }],
+    },
+  })
+  const names: Record<string, string> = { n1: "Base case", n2: "Stressed" }
+
+  it.each(["#123456", "#f0f0f0"])("names panels after their network and inks them with %s", (ink) => {
+    const style: FigureStyle = {
+      colorFor: () => undefined,
+      nameFor: (name, dimension) => (dimension === "network" ? (names[name] ?? name) : name),
+      theme: { ...theme, ink },
+    }
+    const out = bindFigure(faceted(), style).option as { title: Array<{ text: string; textStyle?: { color?: string } }> }
+    expect(out.title.map((t) => t.text)).toEqual(["Base case", "Stressed", "plain"])
+    expect(out.title.map((t) => t.textStyle?.color)).toEqual([ink, ink, ink])
+  })
+
+  it("leaves a title without a labelKey untouched", () => {
+    const style: FigureStyle = { colorFor: () => undefined, nameFor: () => "X" }
+    const out = bindFigure(faceted(), style).option as { title: Array<{ text: string }> }
+    expect(out.title[2].text).toBe("plain")
+  })
+})
+
 describe("bindFigure colorKey and layout", () => {
   const keyed = (dimension: string, value: string) => ({ type: "bar", name: value, colorKey: { dimension, value }, data: [1] })
 

@@ -73,6 +73,13 @@ interface ColorKey {
   value: string
 }
 
+interface TitleEntry {
+  text?: unknown
+  /** A facet panel's title names a member of this dimension; the text is its display name. */
+  labelKey?: ColorKey
+  [key: string]: unknown
+}
+
 interface StyledItem {
   name?: string
   colorKey?: ColorKey
@@ -186,6 +193,9 @@ function collectDimensions(option: Record<string, unknown>, encoding: FigureSpec
       if (item.colorKey) note(item.name, item.colorKey.dimension)
       visit(item.children)
     }
+  }
+  for (const title of asList<TitleEntry>(option.title)) {
+    if (title?.labelKey) note(title.labelKey.value, title.labelKey.dimension)
   }
   const series = asList<SeriesEntry>(option.series)
   for (const entry of series) {
@@ -427,6 +437,7 @@ function applyTheme(option: Record<string, unknown>, theme: ChartTheme) {
     axis.splitLine = split
   }
   for (const legend of asList<Styled>(option.legend)) tint(legend, "textStyle", theme.ink)
+  for (const title of asList<Styled>(option.title)) tint(title, "textStyle", theme.ink)
   // Land is a step off the ground, not ECharts' mid-grey, and the border a hairline.
   for (const geo of asList<Styled>(option.geo)) {
     const item = (geo.itemStyle ?? {}) as Styled
@@ -535,6 +546,10 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     if (entry.type === "treemap" && rawTemplate(entry.upperLabel?.formatter)) {
       entry.upperLabel = { ...entry.upperLabel, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
     }
+  }
+
+  for (const title of asList<TitleEntry>(option.title)) {
+    if (title?.labelKey) title.text = nameFor(title.labelKey.value)
   }
 
   const legends = asList<LegendBox & { formatter?: unknown }>(option.legend)

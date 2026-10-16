@@ -44,6 +44,8 @@ class CostTreemapSource:
         query: BaseModel,  # noqa: ARG002
         records: Sequence[Path],
         network_ids: Sequence[str],
+        *,
+        facet: str | None = None,  # noqa: ARG002
     ) -> ChartSpec:
         """Compute the cost by (bus_carrier, carrier) and compile it."""
         frame, unit = pair_frame(

@@ -99,3 +99,15 @@ def test_bare_values_parse() -> None:
 )
 def test_malformed_networks_are_empty(attrs: dict[str, str]) -> None:
     assert directive_networks(attrs) == []
+
+
+def test_the_facet_follows_the_query_and_round_trips() -> None:
+    definition = _definition(facet="bus_carrier")
+
+    line = chart_directive(definition)
+    [parsed] = parse_chart_directives(line)
+
+    assert list(parsed.attrs) == ["source", "form", "networks", "query", "facet"]
+    assert parsed.attrs["facet"] == "bus_carrier"
+    assert 'facet="bus_carrier"' in line
+    assert "facet" not in chart_directive(_definition())

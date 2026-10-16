@@ -17,6 +17,7 @@ class GalleryCase(NamedTuple):
     form: str
     fixture: str
     query: dict[str, Any]
+    facet: str | None = None
 
 
 _CAPACITY = {"metric": "installed_capacity", "groupby": ["carrier"]}
@@ -38,6 +39,14 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
         "stacked_bar",
         "storage_hvdc",
         {"metric": "optimal_capacity", "groupby": ["bus_carrier", "carrier"]},
+    ),
+    GalleryCase(
+        "statistics-stacked-bar-facet",
+        "statistics",
+        "stacked_bar",
+        "storage_hvdc",
+        {"metric": "energy_balance", "groupby": ["carrier", "bus_carrier"]},
+        "bus_carrier",
     ),
     GalleryCase(
         "statistics-line", "statistics", "line", "ac_dc_meshed", dict(_BALANCE)

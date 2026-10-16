@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Final, cast
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.bars import bars
 from pypsa_app.backend.services.charts.compilers.duration import duration
+from pypsa_app.backend.services.charts.compilers.facets import facet_panels
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.compilers.lines import lines
 from pypsa_app.backend.services.charts.definition import FORMS
@@ -43,10 +44,12 @@ def compute_encoded(
     network_ids: Sequence[str],
     *,
     require_time: bool = False,
+    facet: str | None = None,
 ) -> tuple[StatisticsFrame, pd.DataFrame, Encoding, list[str]]:
     """Run the statistics query `params` names and encode its frame.
 
-    `require_time` refuses a frame with no time column before encoding.
+    `require_time` refuses a frame with no time column before encoding; `facet`
+    names the column to split into panels.
     """
     query = StatisticsQuery(
         networks=list(network_ids), **params.model_dump(exclude_unset=True)
@@ -56,11 +59,21 @@ def compute_encoded(
         raise StatisticsResultTooLargeError(len(result.frame), MAX_ROWS)
     if require_time and not set(TIME_COLUMNS) & set(result.frame.columns):
         raise ChartRenderError(NO_TIME_AXIS)
-    frame, enc, notes = assign_encoding(result, query)
+    frame, enc, notes = assign_encoding(result, query, facet=facet)
     return result, frame, enc, notes
 
 
-def _draw(form: str, frame: pd.DataFrame, enc: Encoding, unit: str | None) -> Drawn:
+def _draw(
+    form: str,
+    frame: pd.DataFrame,
+    enc: Encoding,
+    unit: str | None,
+    order: Sequence[str],
+) -> Drawn:
+    if enc.facet is not None:
+        return facet_panels(
+            frame, enc, unit, form, order=order if enc.facet == "network" else None
+        )
     if form in ("bar", "stacked_bar"):
         return bars(frame, enc, unit, stacked=form == "stacked_bar")
     if form in ("line", "area"):
@@ -87,6 +100,8 @@ class StatisticsSource:
         query: BaseModel,
         records: Sequence[Path],
         network_ids: Sequence[str],
+        *,
+        facet: str | None = None,
     ) -> ChartSpec:
         """Compute the statistic, encode its frame and draw it as `form`."""
         params = cast("StatisticsParams", query)  # parse_definition validated it
@@ -98,12 +113,12 @@ class StatisticsSource:
             )
             raise ChartRenderError(msg)
         result, frame, enc, notes = compute_encoded(
-            params, records, network_ids, require_time=needs_time
+            params, records, network_ids, require_time=needs_time, facet=facet
         )
-        drawn = _draw(form, frame, enc, result.unit)
+        drawn = _draw(form, frame, enc, result.unit, network_ids)
         used = {
             str(v)
-            for dim in (enc.x, enc.series)
+            for dim in (enc.x, enc.series, enc.facet)
             if dim == "carrier"
             for v in frame[dim].unique()
         }

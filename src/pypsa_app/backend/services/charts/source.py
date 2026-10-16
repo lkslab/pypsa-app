@@ -43,6 +43,12 @@ class ChartSource(Protocol):
         query: BaseModel,
         records: Sequence[Path],
         network_ids: Sequence[str],
+        *,
+        facet: str | None = None,
     ) -> ChartSpec:
-        """Draw `query` as `form` over `records`, aligned with `network_ids`."""
+        """Draw `query` as `form` over `records`, aligned with `network_ids`.
+
+        `facet` splits the chart into panels, `parse_definition` refuses it
+        for sources whose forms do not facet.
+        """
         ...

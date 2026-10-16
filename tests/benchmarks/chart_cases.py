@@ -9,12 +9,13 @@ from typing import Any, NamedTuple
 
 
 class BenchCase(NamedTuple):
-    """One chart to time: its case name, source, form and query."""
+    """One chart to time: its case name, source, form, query and facet."""
 
     name: str
     source: str
     form: str
     query: dict[str, Any]
+    facet: str | None = None
 
 
 _CAPACITY: dict[str, Any] = {"metric": "optimal_capacity", "groupby": ["carrier"]}

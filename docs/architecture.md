@@ -326,6 +326,7 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 - `axes.py`: Axes, grid, legend and tooltip shared by the cartesian compilers.
 - `bars.py`: Bar charts: one bar per x category, one series per series value.
 - `duration.py`: Duration curves: each series sorted descending over the share of snapshots.
+- `facets.py`: Facets: one frame fanned out into panels on ECharts grids with shared axes.
 - `frames.py`: Frame to series plumbing shared by the compilers.
 - `geo.py`: Pies on a map: one pie of capacity by carrier at every located bus.
 - `graph.py`: The conversion graph: bus carriers as hubs, components drawn between them.
