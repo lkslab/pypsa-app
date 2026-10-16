@@ -1,6 +1,6 @@
 """Exec composition evals: does the model reach for `run_python` over the typed reads?
 
-Gated by `conftest.py` like the figure evals. Each turn's final `ANSWER:` line
+Gated by `conftest.py` like the chart evals. Each turn's final `ANSWER:` line
 is graded against a truth from the fixture network, in two modes. `withheld`
 hides the typed reads so the model must compose them in exec. `taught` leaves
 every tool visible so the `analysis-exec` guidance alone must pick `run_python`.
