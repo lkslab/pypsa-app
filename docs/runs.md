@@ -48,7 +48,10 @@ without the container running as root or gaining capabilities. It refuses to boo
 
 The `microvm` runtime needs a warm pixi cache. One setting, `VM_PIXI_CACHE_DIR`
 (`runner.settings.VmSettings`, plus the optional `VM_DOWNLOAD_CACHE_DIR`), points the `exec-host`
-container, the only one that holds it, at the host-side `data/runner/pixi-cache` bind mount. A cold
+container, the only one that holds it, at the host-side `data-exec/runner/pixi-cache` bind mount. `data-exec/`
+(guest image and caches) sits beside `data/`, not inside it, because the api and worker mount all
+of `data/` and `scripts/check_exec_host_isolation.py` rejects any other service whose bind contains
+those paths. A cold
 cache measured 48x slower installing a workflow's conda env than a warm one. Warm it once with
 `docker compose exec exec-host pixi install --manifest-path <workdir>/pyproject.toml`, or by
 running a workflow once under `EXEC_RUNTIME=unsafe-process` first.

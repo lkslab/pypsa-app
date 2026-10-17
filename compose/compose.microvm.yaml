@@ -22,9 +22,9 @@ services:
       KVM_GID: ${KVM_GID:?stat -c %g /dev/kvm}
       EXEC_RUNTIME: microvm
     volumes:
-    - ../data/guest-image:/data/guest-image:ro
-    - ../data/runner/pixi-cache:/data/runner/pixi-cache
-    - ../data/runner/download-cache:/data/runner/download-cache
+    # The caches under /data/runner come from compose.yaml's ../data-exec/runner bind.
+    # Both host dirs sit outside ../data, which the api and worker mount whole.
+    - ../data-exec/guest-image:/data/guest-image:ro
     healthcheck:
       # Loading the guest image tarball at boot is slow.
       start_period: 180s

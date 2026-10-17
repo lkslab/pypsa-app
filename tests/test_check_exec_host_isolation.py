@@ -29,8 +29,13 @@ def _compliant() -> dict[str, Any]:
                     {"type": "bind", "source": "/r/src", "target": "/app/src"},
                     {
                         "type": "bind",
-                        "source": "/r/data/guest-image",
+                        "source": "/r/data-exec/guest-image",
                         "target": "/data/guest-image",
+                    },
+                    {
+                        "type": "bind",
+                        "source": "/r/data-exec/runner",
+                        "target": "/data/runner",
                     },
                 ],
             },
@@ -126,3 +131,38 @@ def test_environment_as_list_is_understood(tmp_path: Path) -> None:
     result = _run(tmp_path, render)
     assert result.returncode == 1
     assert "api: env VM_IMAGE" in result.stdout + result.stderr
+
+
+def test_a_bind_that_contains_exec_host_only_paths_is_a_violation(
+    tmp_path: Path,
+) -> None:
+    render = _compliant()
+    host = render["services"]["exec-host"]
+    host["volumes"] = [
+        {"type": "bind", "source": "/r/data/guest-image", "target": "/g"},
+        {"type": "bind", "source": "/r/data/runner/pixi-cache", "target": "/p"},
+    ]
+    render["services"]["api"]["volumes"].append(
+        {"type": "bind", "source": "/r/data", "target": "/data"}
+    )
+    render["services"]["prefect-worker"]["volumes"] = [
+        {"type": "bind", "source": "/r/data/runner", "target": "/x"},
+        {"type": "bind", "source": "/r/data/projects", "target": "/data/projects"},
+    ]
+    result = _run(tmp_path, render)
+
+    assert result.returncode == 1
+    lines = result.stdout.splitlines() + result.stderr.splitlines()
+    assert len(lines) == 2
+    assert any(l.startswith("api: volume /r/data contains") for l in lines)
+    assert any(l.startswith("prefect-worker: volume /r/data/runner") for l in lines)
+
+
+def test_sibling_binds_outside_the_exec_host_tree_pass(tmp_path: Path) -> None:
+    render = _compliant()
+    render["services"]["api"]["volumes"].append(
+        {"type": "bind", "source": "/r/data", "target": "/data"}
+    )
+    result = _run(tmp_path, render)
+
+    assert result.returncode == 0, result.stderr

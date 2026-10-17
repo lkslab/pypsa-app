@@ -58,7 +58,7 @@ unconfined (`EXEC_RUNTIME=unsafe-process` in `compose/.env.local`, one line feed
 overlay that switches `EXEC_RUNTIME` to `microvm`, per-call/per-run libkrun microVMs: it gives the
 `exec-host` container, and only it, the KVM device and group id, and configures it with the one
 guest image it needs through one `VM_*` env surface (`runner.settings.VmSettings`):
-`VM_IMAGE` (`data/guest-image/guest.tar`, the Dockerfile's `guest` stage: pixi, git, CA
+`VM_IMAGE` (`data-exec/guest-image/guest.tar`, the Dockerfile's `guest` stage: pixi, git, CA
 certificates, no app code, no python interpreter on the default PATH, plus a baked pixi env at
 `/opt/tools` the assistant's tool-call jobs put ahead of it). `make guest-image` builds the one
 tarball; `make dev` picks the overlay up automatically when `/dev/kvm` exists (`KVM_GID` in the
@@ -67,7 +67,7 @@ tarball; `make dev` picks the overlay up automatically when `/dev/kvm` exists (`
 `tests/runner/test_transport_microvm_kvm.py` boots the guest image in the `kvm` test suite.
 
 The exec host's pixi and download caches (`VM_PIXI_CACHE_DIR`/`VM_DOWNLOAD_CACHE_DIR`,
-bind-mounted from `data/runner/pixi-cache` on the host) must be warm before the first VM
+bind-mounted from `data-exec/runner/pixi-cache` on the host) must be warm before the first VM
 run: a cold cache measured 48x slower installing a workflow's conda env than a warm one. Warm it
 with `docker compose exec exec-host pixi install --manifest-path <workdir>/pyproject.toml`, or
 just run once with `EXEC_RUNTIME=unsafe-process` first. microsandbox's own state

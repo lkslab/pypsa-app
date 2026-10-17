@@ -52,7 +52,7 @@ _REPO_ROOT = Path(__file__).parent.parent
 
 def _default_guest_image() -> str:
     return os.environ.get("GUEST_TEST_IMAGE") or str(
-        _REPO_ROOT / "data" / "guest-image" / "guest.tar"
+        _REPO_ROOT / "data-exec" / "guest-image" / "guest.tar"
     )
 
 

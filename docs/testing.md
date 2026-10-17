@@ -53,7 +53,7 @@ fails instead of passing green (pytest exits 5 when a marker selects nothing). T
 `.github/actions/enable-kvm` composite action fails the job outright when `/dev/kvm` is absent or
 stays unwritable, so no KVM job can go green having skipped the microvm suite.
 `make guest-image` (or `bash scripts/build_guest_image.sh`) builds the guest tarball
-`data/guest-image/guest.tar` that `tests/runner/test_transport_microvm_kvm.py` boots.
+`data-exec/guest-image/guest.tar` that `tests/runner/test_transport_microvm_kvm.py` boots.
 
 ## Conformance
 

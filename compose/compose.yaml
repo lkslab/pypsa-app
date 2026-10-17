@@ -133,12 +133,13 @@ services:
       EXEC_RUNTIME: ${EXEC_RUNTIME:-disabled}
       EXEC_HOST_SECRET: ${EXEC_HOST_SECRET}
       EXEC_HOST_PROJECTS_ROOT: /data/projects
-      # On the bind mount so a CI cache step can persist it.
+      # On the bind mount so a CI cache step can persist it. The host side lives in
+      # data-exec/, outside the ../data tree the api and worker mount.
       PIXI_CACHE_DIR: /data/runner/pixi-cache
     volumes:
     - ../src:/app/src
     - ../data/projects:/data/projects
-    - ../data/runner:/data/runner
+    - ../data-exec/runner:/data/runner
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 10s

@@ -6,7 +6,7 @@ Stdlib only, so it runs under `python -I`.
 import json
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 EXEC_HOST = "exec-host"
@@ -20,6 +20,8 @@ EXEC_HOST_FORBIDDEN_ENV = (
     "BACKENDS_FILE",
 )
 FORBIDDEN_TARGET = "/etc/pypsa-app"
+# Host paths only the exec host may see: the guest image and the VM caches.
+EXEC_ONLY_SOURCE = re.compile(r"(^|/)(guest-image|(data|data-exec)/runner)(/|$)")
 MAX_ARGV = 2
 
 
@@ -53,9 +55,20 @@ def _volumes(service: dict[str, Any]) -> list[tuple[str, str]]:
     return volumes
 
 
+def _exec_only_sources(render: dict[str, Any]) -> list[PurePosixPath]:
+    """The exec host's bind sources holding the guest image or VM caches."""
+    host = render.get("services", {}).get(EXEC_HOST, {})
+    return [
+        PurePosixPath(source)
+        for source, _ in _volumes(host)
+        if EXEC_ONLY_SOURCE.search(source.rstrip("/"))
+    ]
+
+
 def check(render: dict[str, Any]) -> list[str]:
     """Return one line per isolation violation in a rendered compose model."""
     violations = []
+    protected = _exec_only_sources(render)
     for name, service in render.get("services", {}).items():
         if name != EXEC_HOST:
             if "/dev/kvm" in _device_paths(service):
@@ -65,11 +78,20 @@ def check(render: dict[str, Any]) -> list[str]:
                 for key in _env_keys(service)
                 if EXEC_ONLY_ENV.match(key)
             )
-            violations.extend(
-                f"{name}: guest-image volume {source} outside {EXEC_HOST}"
-                for source, _ in _volumes(service)
-                if source.rstrip("/").endswith("guest-image")
-            )
+            for source, _ in _volumes(service):
+                if source.rstrip("/").endswith("guest-image"):
+                    violations.append(
+                        f"{name}: guest-image volume {source} outside {EXEC_HOST}"
+                    )
+                    continue
+                # A parent bind carries the exec-host-only path with it.
+                path = PurePosixPath(source)
+                if path.is_absolute() and any(
+                    p == path or path in p.parents for p in protected
+                ):
+                    violations.append(
+                        f"{name}: volume {source} contains an {EXEC_HOST}-only path"
+                    )
             continue
         violations.extend(
             f"{name}: env {key} must not be set"
