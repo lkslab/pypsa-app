@@ -5,24 +5,26 @@ through the API.
 
 ## Runtimes
 
-`AGENT_EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
-`agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
-defaults to `unsafe-process` (tool calls run unconfined).
+`EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
+`exec-host` both read it, and `/health` compares the api's expectation with the runtime the exec
+host reports. The exec host is the one process that executes workflow runs and assistant tool
+calls; the `api`, `prefect-worker` and `agent` reach it over HTTP with `EXEC_HOST_SECRET`. The
+setting defaults to `disabled` (fail-safe); `compose/.env.local` sets it to `unsafe-process` for
+the dev and test stacks, and the preview overlay sets it explicitly. Local mode pins
+`unsafe-process` in process, with no exec host.
 
-`RUN_RUNTIME` is the same shape for runs: one line feeding the `api` and `prefect-worker`
-containers, so the api's own `/health` reflects the worker's resolved runtime. `Settings` defaults
-it to `disabled` (fail-safe, mirroring `AGENT_EXEC_RUNTIME`); `compose/.env.local` sets it to
-`unsafe-process` for the dev and test stacks, and the preview overlay sets it explicitly.
-
-The `agent` container's `data/projects` mount carries every network record too, since a record is
+The `exec-host` and `agent` containers' `data/projects` mount carries every network record too, since a record is
 a directory inside its project's workdir, at the same absolute path `ProjectNetworkInfo.record_path`
 stores. Under `microvm`, every exec tool call and the figure-script runner bind those records
 read-only (the mount table is the write policy), so they read a project's networks without
-writing to them; `unsafe-process` runs unconfined.
+writing to them. Under `unsafe-process` the same `MountPolicy` is enforced by path: while a run
+is live in the workdir, `run` and `stream` are refused outright and `write_text` is refused by
+path (`.pixi/**` and `.snakemake/**` stay writable, `.git/**` and `.pypsa-app/**` are always
+refused).
 
 ## KVM overlay
 
-`compose/compose.microvm.yaml` is an opt-in overlay switching both runtimes to `microvm`, picked
+`compose/compose.microvm.yaml` is an opt-in overlay switching `EXEC_RUNTIME` to `microvm`, picked
 up only on a host with `/dev/kvm`. The Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no
 overlay, on any host without the device, including a Mac, where `stat -c` isn't even the right
@@ -34,7 +36,9 @@ Where the overlay is in play, `make dev`, `make test-stack-up` and `make test-st
 also depend on `make guest-image`, which calls the build script's own `--check` first so a tarball
 already reflecting the current Dockerfile and pinned tool lock isn't rebuilt every time.
 
-The overlay gives the `agent` and `prefect-worker` containers `/dev/kvm` and `KVM_GID`.
+The overlay gives the `exec-host` container, and only it, `/dev/kvm` and `KVM_GID`; the `api`,
+`prefect-worker` and `agent` containers get none (the overlay only mirrors `EXEC_RUNTIME` into
+the `api` and `prefect-worker`).
 `entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the host's doesn't
 exist in the container) before dropping to it via `gosu`, so the microvm runtime opens the device
 without the container running as root or gaining capabilities. It refuses to boot if
@@ -42,29 +46,32 @@ without the container running as root or gaining capabilities. It refuses to boo
 
 ## Pixi cache
 
-Both `microvm` runtimes need a warm pixi cache. One setting, `VM_PIXI_CACHE_DIR`
-(`runner.settings.VmSettings`, plus the optional `VM_DOWNLOAD_CACHE_DIR`), points every container
-(api, prefect-worker and agent) at the same host-side `data/runner/pixi-cache` bind mount. A cold
+The `microvm` runtime needs a warm pixi cache. One setting, `VM_PIXI_CACHE_DIR`
+(`runner.settings.VmSettings`, plus the optional `VM_DOWNLOAD_CACHE_DIR`), points the `exec-host`
+container, the only one that holds it, at the host-side `data/runner/pixi-cache` bind mount. A cold
 cache measured 48x slower installing a workflow's conda env than a warm one. Warm it once with
-`docker compose exec prefect-worker pixi install --manifest-path <workdir>/pyproject.toml`, or by
-running a workflow once under `RUN_RUNTIME=unsafe-process` first.
+`docker compose exec exec-host pixi install --manifest-path <workdir>/pyproject.toml`, or by
+running a workflow once under `EXEC_RUNTIME=unsafe-process` first.
 
-microsandbox keeps no state outside the spawner container (`/home/appuser/.microsandbox`), so
-restarting `agent` ends every tool-call VM it held and restarting `prefect-worker` (the run
-spawner) ends every run VM it held; the tick loop (`run_sync_interval`) notices and marks those
-runs crashed.
+microsandbox keeps no state outside the `exec-host` container (`/home/appuser/.microsandbox`), so
+restarting `exec-host` ends every call VM and reattaches run VMs on boot; restarting
+`prefect-worker` or `agent` ends none. A run VM the exec host cannot reattach is noticed by the
+tick loop (`run_sync_interval`), which marks that run crashed.
 
 ## Concurrency
 
-`RUN_VM_SLOTS` (`Settings`, server-only) caps concurrent run VMs host-wide. It is mirrored into a
-Prefect global concurrency limit (`services/runs/limits.py`) the run flow acquires before
-launching, and doubles as the library's own `max_vms` cap, so one setting feeds both and there is
-no cross-knob mismatch to check at boot. Every run, on any runtime, also holds its project's
-size-1 `project-run-<id>` limit, so a second run on the same project waits QUEUED instead of
-hitting a workdir-busy refusal.
+`EXEC_HOST_MAX_VMS` (`runner.exechost.settings`, default 4) caps run and call VMs together on the
+exec host, through one `VmCap` (`runner/vmlifecycle.py`; VMs carry the label `pypsa-app.kind`
+`run` or `call`). There is no host-wide Prefect lease. The two surfaces handle a full cap
+differently: a tool call (`/calls/*`) waits up to `EXEC_HOST_BUSY_WAIT` (default 30 s) for a slot
+and then answers 503; the job surface answers 503 at once, which surfaces as `ComputeBusyError`,
+and the run flow's `launch` retries `create` every `BUSY_POLL_SECONDS` while bumping the row's
+`heartbeat_at`, so the run stays QUEUED. Every run, on any runtime, also holds its project's
+size-1 `project-run-<id>` limit (per-project serialization stays on Prefect's lease), so a second
+run on the same project waits QUEUED instead of hitting a workdir-busy refusal.
 
-A run waiting on either limit stays QUEUED and alive rather than blocking or crashing:
-`limits.py` acquires both through explicit lease primitives (a per-attempt acquire timeout, a
+A run waiting on that limit stays QUEUED and alive rather than blocking or crashing:
+`limits.py` acquires it through explicit lease primitives (a per-attempt acquire timeout, a
 background renewal while held, release by id) instead of Prefect's own `concurrency()` context
 manager, and the run flow bumps the row's `heartbeat_at` every ~30s while it waits. The reconciler
 (`services/runs/reconcile.py`) reads a fresh-heartbeat QUEUED row as alive and never promotes it to
@@ -72,7 +79,7 @@ RUNNING on Prefect's say-so alone; only the row's own `launch` step does that.
 
 The lease id lives on the row (`Run.concurrency_lease_id`). When a flow dies mid-wait or mid-run,
 the reconciler renews that stored lease before dispatching adoption, and the adoption flow resumes
-holding the same slots rather than racing a fresh acquire against the dead flow's still-live lease.
+holding the same slot rather than racing a fresh acquire against the dead flow's still-live lease.
 
 ## Execution flow
 
@@ -80,11 +87,10 @@ Client → FastAPI → the run flow (`tasks/run_flow.py`) → `ComputeBackend`. 
 is one Prefect flow run. The flow-run id is the run id, so the flow loads its own row instead of
 being handed one, and executes the same four Prefect tasks (prepare, launch, monitor, finalize)
 over a synchronous `ComputeBackend` protocol (`services/runs/compute/`) whose vocabulary is
-runner's own pydantic models. `LocalComputeBackend` wraps runner's `ShellBackend`, built from the
-app's `RUN_*` settings, running in-process over `unsafe-process` or a `microvm` transport (the same
-`/dev/kvm` mechanism the agent container uses) in both deployment modes. The api process only ever
-constructs the adapter; the worker's per-flow instance lazily starts the shell, and so pays any
-guest-image boot probe, on its first `create`.
+runner's own pydantic models. `LocalComputeBackend` wraps an `ExecHostClient` in server mode, so
+the run executes on the `exec-host` process over its job surface (`PUT/GET/POST/DELETE
+/jobs/{id}`); in local mode it wraps an in-process `ShellBackend` over `ProcessTransport`. The api
+process only ever constructs the adapter; the worker's per-flow instance does the calls.
 
 `launch` and `monitor` only observe (the RUNNING move, events, console, heartbeats): `monitor`
 tails the backend's console and event streams by byte offset, appending console text to the

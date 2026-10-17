@@ -62,8 +62,9 @@ stays unwritable, so no KVM job can go green having skipped the microvm suite.
 over several runtimes, so a gap in one shows up as a failure of a shared case. Four legs: the
 in-process `unsafe-process` runtime; the `http` leg, an `ExecHostClient` over the exec-host app on
 an in-process ASGI transport (`tests/helpers/exec_host_asgi.py`); the `microvm` leg, `kvm`-marked
-and run in the KVM job; and the job-surface half against slurm-ssh, which the integration-slurm job
-exercises through the shimmed `slurm` kind of the contract suite.
+and run in the KVM job; and the job-surface half against slurm-ssh, the shimmed `slurm` kind of the contract suite, which
+runs in the plain unit suite. The integration-slurm job runs the black-box
+`tests/integration -m "integration and slurm"` suite, the real-cluster check.
 
 ## xdist
 

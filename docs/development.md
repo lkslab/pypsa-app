@@ -30,6 +30,8 @@ bumped id makes an old one refuse to boot). Staging data is disposable.
 - Tests build settings with `settings_override(**overrides)` from `tests/helpers/settings.py`,
   the one way to get a validated, installed `Settings`. Attribute patches
   (`monkeypatch.setattr(settings, ...)`) are legacy (#309).
+- Server mode needs `EXEC_HOST_SECRET` (shared by `api`, `prefect-worker`, `agent` and `exec-host`) with
+  `EXEC_HOST_URL` whenever `EXEC_RUNTIME` is not `disabled`; `compose/.env.local` sets a dev value.
 - Local mode's env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the
   both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is
   server-only and rejected with "is a server-mode setting".
@@ -47,8 +49,8 @@ separate infra repo watches those tags and deploys each open PR to `pr-<n>.dev.p
 topology: pulls the tag instead of building, no host ports, routed through the VM's traefik).
 
 The persistent `dev.pypsa.org` adds `compose/compose.dev.yaml` on top and tracks `:main`, plus
-`compose/compose.preview-sandbox.yaml`: the image-run counterpart of `compose.microvm.yaml` (exec,
-cells and runs in microVMs, guest images pulled from ghcr at the app's short sha,
+`compose/compose.preview-sandbox.yaml`: the image-run counterpart of `compose.microvm.yaml` (the
+`exec-host` runs exec, cells and runs in microVMs, guest images pulled from ghcr at the app's short sha,
 `KVM_GID`/`SANDBOX_TAG` from the reconciler). The persistent stack reads an infra-owned
 `/etc/pypsa-app/cluster/backends.yaml` through `compose.dev.yaml`, so previews never see a cluster.
 

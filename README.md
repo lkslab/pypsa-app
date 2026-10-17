@@ -37,9 +37,9 @@ make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
-Runs execute in-process on the `prefect-worker` container (`RUN_RUNTIME=unsafe-process` by
-default), so the runs feature is enabled out of the box (`compose/backends.yaml`, mounted into
-the `api` and `prefect-worker` containers and named by `BACKENDS_FILE` in `compose/compose.yaml`).
+Runs execute on the `exec-host` service (`EXEC_RUNTIME=unsafe-process` by default), so the runs
+feature is enabled out of the box (`compose/backends.yaml`, mounted into the `api` and
+`prefect-worker` containers and named by `BACKENDS_FILE` in `compose/compose.yaml`).
 
 ### Compute backends
 
@@ -50,14 +50,14 @@ gets for free: a `slurm-ssh` entry, a Slurm cluster's login node reached over th
 boot sync semantics, `${VAR}` expansion, the sync excludes, and a compose example.
 `compose/backends.yaml` carries a commented `slurm-ssh` example with every field.
 
-By default the assistant's tool calls run unconfined (`AGENT_EXEC_RUNTIME=unsafe-process` in
-`compose/.env.local`, one line feeding both the `api` and `agent` containers) and runs execute
-unconfined too (`RUN_RUNTIME=unsafe-process`, the same one-line-two-containers shape feeding
-the `api` and `prefect-worker` containers). On a host with `/dev/kvm`, `compose/compose.microvm.yaml`
-is an opt-in overlay that switches both to per-call/per-run libkrun microVMs: it gives the `agent`
-and `prefect-worker` containers the KVM device and group id, sets `AGENT_EXEC_RUNTIME=microvm` and
-`RUN_RUNTIME=microvm`, and points every container (`api`, `prefect-worker`, `agent`) at the one
-guest image it needs through one shared `VM_*` env surface (`runner.settings.VmSettings`):
+The server stack runs five services around the data stores: `api`, `prefect-worker`, `agent`,
+`exec-host` and `prefect-server`. The `exec-host` executes both the assistant's tool calls and
+workflow runs, and the other three reach it over HTTP with `EXEC_HOST_SECRET`. By default they run
+unconfined (`EXEC_RUNTIME=unsafe-process` in `compose/.env.local`, one line feeding the `api` and
+`exec-host` containers). On a host with `/dev/kvm`, `compose/compose.microvm.yaml` is an opt-in
+overlay that switches `EXEC_RUNTIME` to `microvm`, per-call/per-run libkrun microVMs: it gives the
+`exec-host` container, and only it, the KVM device and group id, and configures it with the one
+guest image it needs through one `VM_*` env surface (`runner.settings.VmSettings`):
 `VM_IMAGE` (`data/guest-image/guest.tar`, the Dockerfile's `guest` stage: pixi, git, CA
 certificates, no app code, no python interpreter on the default PATH, plus a baked pixi env at
 `/opt/tools` the assistant's tool-call jobs put ahead of it). `make guest-image` builds the one
@@ -66,16 +66,15 @@ tarball; `make dev` picks the overlay up automatically when `/dev/kvm` exists (`
 `KVM_GID= make dev`.
 `tests/runner/test_transport_microvm_kvm.py` boots the guest image in the `kvm` test suite.
 
-The run VM's pixi and download caches (`VM_PIXI_CACHE_DIR`/`VM_DOWNLOAD_CACHE_DIR`,
+The exec host's pixi and download caches (`VM_PIXI_CACHE_DIR`/`VM_DOWNLOAD_CACHE_DIR`,
 bind-mounted from `data/runner/pixi-cache` on the host) must be warm before the first VM
 run: a cold cache measured 48x slower installing a workflow's conda env than a warm one. Warm it
-with `docker compose exec prefect-worker pixi install --manifest-path <workdir>/pyproject.toml`, or
-just run once with `RUN_RUNTIME=unsafe-process` first. microsandbox's own state
-(`/home/appuser/.microsandbox` inside each spawner container) is not persisted, so it dies with the
-container: restarting `agent` ends every tool-call VM it held and restarting `prefect-worker` ends
-every run VM it held, and the reconcile poller then marks those runs crashed. `RUN_VM_SLOTS` caps
-how many run VMs may exist on the host at once, and doubles as the library's own concurrency cap,
-so there is no separate knob to keep in sync. See `AGENTS.md`'s Commands section for more.
+with `docker compose exec exec-host pixi install --manifest-path <workdir>/pyproject.toml`, or
+just run once with `EXEC_RUNTIME=unsafe-process` first. microsandbox's own state
+(`/home/appuser/.microsandbox` inside the `exec-host` container) is not persisted, so it dies with
+the container: restarting `exec-host` ends every call VM and reattaches run VMs on boot, while
+restarting `prefect-worker` or `agent` ends none. `EXEC_HOST_MAX_VMS` caps run and call VMs
+together on the host. See `AGENTS.md`'s Commands section for more.
 
 ### Local mode
 
