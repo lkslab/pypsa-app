@@ -95,7 +95,11 @@ and fix what a cited carrier actually supports; at most two
 `submit_bundle` attempts per study leg, otherwise write why the study was
 not achieved as plain prose in Findings, outside any finding. On
 infra-error, stop and tell the user; never retry an infrastructure failure
-yourself.
+yourself. On transient, the run died on an external outage named on the
+Cause line: tell the user so in one sentence, and that resubmitting the same
+bundle will most likely succeed. Once the user agrees, resubmit with one
+`submit_bundle` call, which counts against no attempt; never diagnose or
+change the bundle for it.
 
 Open stage. After a result, the user decides what happens next: more
 figures, more conversation, or a changed study. A changed study is a new

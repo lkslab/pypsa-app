@@ -4629,6 +4629,12 @@ export interface components {
          */
         RunJobCache: "HIT" | "STORED";
         /**
+         * RunJobCauseClass
+         * @description Why a job failed, as filed by the hub's rules or the diagnostician.
+         * @enum {string}
+         */
+        RunJobCauseClass: "config" | "input-data" | "solver" | "resource-kill" | "external-transient" | "scheduler-infra" | "unknown";
+        /**
          * RunJobFailure
          * @description Summary of a run's earliest failed job, surfaced on ``RunResponse``.
          *
@@ -4637,12 +4643,17 @@ export interface components {
          *     ``RunJobResponse``.
          */
         RunJobFailure: {
+            /** Cause */
+            cause?: string | null;
+            cause_class?: components["schemas"]["RunJobCauseClass"] | null;
             /** Error Message */
             error_message?: string | null;
             /** Log Path */
             log_path?: string | null;
             /** Rule */
             rule: string;
+            /** Scheduler Job Id */
+            scheduler_job_id?: string | null;
             /** Snakemake Job Id */
             snakemake_job_id: number;
             /** Traceback */
@@ -4660,6 +4671,9 @@ export interface components {
             /** Benchmark Path */
             benchmark_path?: string | null;
             cache?: components["schemas"]["RunJobCache"] | null;
+            /** Cause */
+            cause?: string | null;
+            cause_class?: components["schemas"]["RunJobCauseClass"] | null;
             /** Cpu Seconds */
             cpu_seconds?: number | null;
             /** Error Message */
@@ -4682,6 +4696,8 @@ export interface components {
             } | null;
             /** Rule */
             rule: string;
+            /** Scheduler Job Id */
+            scheduler_job_id?: string | null;
             /** Shellcmd */
             shellcmd?: string | null;
             /** Snakemake Job Id */

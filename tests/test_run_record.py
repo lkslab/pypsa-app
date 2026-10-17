@@ -7,13 +7,26 @@ seam the spec calls out: no Prefect, no backend, no plugin involved.
 
 from __future__ import annotations
 
+import logging
+import os
 import uuid
 from typing import TYPE_CHECKING
 
 import pytest
 
+from agent_contract.causes import CAUSE_CLASSES
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunJobCache, RunJobStatus, RunStatus
+from pypsa_app.backend.models import (
+    Project,
+    Run,
+    RunJobCache,
+    RunJobCauseClass,
+    RunJobStatus,
+    RunStatus,
+)
+from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.runs.cause import VERDICT_HEADER
+from pypsa_app.backend.services.runs.failures import failed_jobs_block
 from pypsa_app.backend.services.runs.record import (
     TAIL_HEADER,
     FailedJobLogs,
@@ -24,8 +37,17 @@ from pypsa_app.backend.services.runs.record import (
     job_rows,
     rule_aggregates,
 )
+from runner.events import parse_events
+from runner.plugin.snakemake_logger_plugin_pypsa_app import (
+    LogHandler,
+    LogHandlerSettings,
+)
+from tests.helpers import evidence
+from tests.helpers.bundle import failed_run_with_job
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
@@ -702,3 +724,262 @@ class TestDeletingRunDeletesJobRows:
 
         with new_session() as fresh:
             assert job_rows(fresh, run_id) == []
+
+
+def _evidence_job(db: Session, event: dict):
+    run = _run(db)
+    failures = apply_events(db, run, [event])
+    db.commit()
+    (job,) = _reload(db, run).jobs
+    return job, failures, run
+
+
+class TestApplyEventsEvidence:
+    def test_scheduler_log_cause_and_class(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid="5346061",
+            sections=[
+                ("rule-log", "logs/solve.log", ""),
+                (
+                    "scheduler-log",
+                    "logs/slurm-5346061.out",
+                    evidence.SCHEDULER_LOG_ZENODO_504,
+                ),
+            ],
+            sacct=None,
+        )
+        job, failures, _ = _evidence_job(db, event)
+
+        assert failures == []
+        assert job.cause == evidence.ZENODO_CAUSE
+        assert job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+        assert job.scheduler_job_id == "5346061"
+        assert job.traceback.index("logs/solve.log") < job.traceback.index(
+            "scheduler job 5346061, "
+        )
+        assert job.error_message.startswith(f"{evidence.ZENODO_CAUSE}\n")
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            (
+                "HTTPError: 504 Server Error: Gateway Time-out for url: "
+                "https://zenodo.org/api/records/4767098\n"
+            ),
+            (
+                "Traceback (most recent call last):\n"
+                '  File "scripts/retrieve.py", line 9, in <module>\n'
+                "requests.exceptions.HTTPError: 504 Server Error: Gateway Time-out "
+                "for url: https://zenodo.org/api/records/4767098\n"
+            ),
+        ],
+        ids=["frameless", "traceback"],
+    )
+    def test_wrapper_exception_keeps_transient_class_from_rule_log_tail(
+        self, db: Session, tail: str
+    ) -> None:
+        wrapper = (
+            "CalledProcessError: Command 'python scripts/retrieve.py' "
+            "returned non-zero exit status 1."
+        )
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[("rule-log", "logs/retrieve.log", tail)],
+            sacct=None,
+        )
+        event["exception"] = wrapper
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause == wrapper
+        assert job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+
+    def test_sacct_oom_without_sections(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7, external_jobid="5346061", sections=[], sacct=evidence.SACCT_OOM
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.RESOURCE_KILL
+        assert job.traceback == (
+            "== scheduler verdict (sacct job 5346061) ==\n"
+            "State: OUT_OF_MEMORY\n"
+            "ExitCode: 0:125\n"
+            "Reason: None"
+        )
+        assert job.cause == "Slurm job 5346061 ended OUT_OF_MEMORY (exit code 0:125)"
+
+    def test_solver_log(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[
+                ("rule-log", "logs/solve.log", evidence.RULE_LOG_SOLVER_INFEASIBLE)
+            ],
+            sacct=None,
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.SOLVER
+        assert job.scheduler_job_id is None
+
+    def test_noise_is_unknown_with_bare_message(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[("rule-log", "logs/solve.log", evidence.RULE_LOG_NOISE)],
+            sacct=None,
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.UNKNOWN
+        assert job.cause is None
+        assert job.error_message == event["message"]
+
+    def test_node_fail_is_scheduler_infra(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7, external_jobid="12", sections=[], sacct=evidence.SACCT_NODE_FAIL
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.SCHEDULER_INFRA
+
+    def test_paired_traceback_keeps_exception_and_leads(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[("rule-log", "logs/solve.log", evidence.RULE_LOG_NOISE)],
+            sacct=None,
+        )
+        event["exception"] = "ValueError: boom"
+        event["traceback"] = "Traceback (most recent call last):\nValueError: boom"
+        job, failures, _ = _evidence_job(db, event)
+
+        assert failures == []
+        assert job.cause == "ValueError: boom"
+        assert job.error_message.startswith("ValueError: boom\n")
+        assert job.traceback.startswith("Traceback (most recent call last):")
+        assert job.traceback.index("Traceback") < job.traceback.index(TAIL_HEADER)
+
+    @pytest.mark.parametrize(
+        "patch",
+        [
+            {"evidence": {"sections": 5, "signals": {}}},
+            {"traceback": ["not", "a", "string"]},
+            {"traceback": {"a": 1}},
+            {"exception": ["ValueError"]},
+            {"external_jobid": "9" * 80},
+            {"external_jobid": "12; rm -rf"},
+        ],
+    )
+    def test_malformed_evidence_does_not_crash(self, db: Session, patch: dict) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid="5346061",
+            sections=[("rule-log", "logs/solve.log", evidence.RULE_LOG_NOISE)],
+            sacct=None,
+        )
+        event.update(patch)
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause is None or isinstance(job.cause, str)
+        assert job.traceback is None or isinstance(job.traceback, str)
+        assert job.scheduler_job_id in (None, "5346061")
+
+    def test_replay_is_idempotent(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid="5346061",
+            sections=[
+                ("scheduler-log", "logs/s.out", evidence.SCHEDULER_LOG_ZENODO_504)
+            ],
+            sacct=evidence.SACCT_OOM,
+        )
+        run = _run(db)
+        apply_events(db, run, [event])
+        db.commit()
+        (first,) = _reload(db, run).jobs
+        snapshot = (
+            first.traceback,
+            first.error_message,
+            first.cause,
+            first.cause_class,
+        )
+        apply_events(db, run, [event])
+        db.commit()
+        (second,) = _reload(db, run).jobs
+        assert snapshot == (
+            second.traceback,
+            second.error_message,
+            second.cause,
+            second.cause_class,
+        )
+
+    def test_event_without_evidence_still_returns_failed_logs(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        failures = apply_events(
+            db,
+            run,
+            [{"event": "job_error", "jobid": 1, "message": "Error", "log": ["a.log"]}],
+        )
+        assert len(failures) == 1
+        assert failures[0].job.cause_class is None
+
+
+def test_plugin_to_bundle_verdict_chain(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plugin `job_error` line -> `parse_events` -> `apply_events` ->
+    `failed_jobs_block` and bundle settlement, on the Zenodo-504 failure."""
+    work = tmp_path / "work"
+    (work / "logs/slurm").mkdir(parents=True)
+    (work / "logs/solve.log").write_text("")
+    (work / "logs/slurm/smk-build_gas_input_locations-5346061.out").write_text(
+        evidence.SCHEDULER_LOG_ZENODO_504
+    )
+    monkeypatch.chdir(work)
+    bin_dir = tmp_path / "bin"
+    evidence.write_sacct_stub(bin_dir, "FAILED|1:0|None")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    events_path = tmp_path / "events.jsonl"
+    handler = LogHandler(
+        common_settings=object(),  # type: ignore[arg-type]
+        settings=LogHandlerSettings(events=str(events_path)),
+    )
+    log_record = logging.LogRecord("snakemake", logging.ERROR, "", 0, "", (), None)
+    log_record.event = "job_error"  # type: ignore[attr-defined]
+    log_record.msg = "Error in rule build_gas_input_locations:"
+    log_record.jobid = 3  # type: ignore[attr-defined]
+    log_record.rule_name = "build_gas_input_locations"  # type: ignore[attr-defined]
+    log_record.log = ["logs/solve.log"]  # type: ignore[attr-defined]
+    log_record.shellcmd = None  # type: ignore[attr-defined]
+    log_record.aux = {"external_jobid": 5346061}  # type: ignore[attr-defined]
+    log_record.thread = 1
+    handler.emit(log_record)
+    handler.close()
+
+    run, project, _session = failed_run_with_job(db, tmp_path, None)
+    assert apply_events(db, run, parse_events(events_path.read_text())) == []
+    db.commit()
+    db.refresh(run)
+
+    (job,) = run.jobs
+    assert job.scheduler_job_id == "5346061"
+    assert job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+    assert job.cause == evidence.ZENODO_CAUSE
+    rule_log = job.traceback.index(TAIL_HEADER + "logs/solve.log")
+    scheduler_log = job.traceback.index("scheduler job 5346061, ")
+    verdict = job.traceback.index(VERDICT_HEADER)
+    assert rule_log < scheduler_log < verdict
+    assert "State: FAILED" in job.traceback[verdict:]
+
+    assert "[external-transient]" in failed_jobs_block(project, [job])
+    assert settle_bundle_run(db, run).startswith("Bundle verdict: transient")
+
+
+def test_cause_class_enum_matches_contract() -> None:
+    assert {c.value for c in RunJobCauseClass} == set(CAUSE_CLASSES)

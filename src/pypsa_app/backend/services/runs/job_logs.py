@@ -1,18 +1,19 @@
 """Enrich failed job rows with the tail of the logs their rule wrote.
 
-Reads the tails through the compute backend, stores them in `RunJob.traceback`
-and prefixes the cause line onto `error_message`.
+Reads the tails through the compute backend, stores them in `RunJob.traceback`,
+prefixes the cause line onto `error_message`, and sets `cause` and `cause_class`
+from the evidence.
 """
 
 from __future__ import annotations
 
 import logging
-import re
 import time
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.services.runs.cause import classify
 from pypsa_app.backend.services.runs.compute import ComputeError
-from pypsa_app.backend.services.runs.record import TAIL_HEADER
+from pypsa_app.backend.services.runs.record import TAIL_BYTES, TAIL_HEADER
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -22,30 +23,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-TAIL_BYTES = 4096
 MAX_LOG_FILES = 3
 ENRICH_BUDGET_SECONDS = 30.0
-
-_TRACEBACK_MARKER = "Traceback (most recent call last):"
-_EXCEPTION_LINE = re.compile(r"[A-Za-z_][\w.]*: \S")
-_SLURM_KILL = re.compile(
-    r"oom[-_ ]?kill|out of memory|due to time limit|cancelled at", re.IGNORECASE
-)
-
-
-def cause_line(text: str) -> str | None:
-    """The last exception line after the final traceback, else a slurm kill line."""
-    lines = text.splitlines()
-    for index in range(len(lines) - 1, -1, -1):
-        if lines[index].startswith(_TRACEBACK_MARKER):
-            for line in reversed(lines[index + 1 :]):
-                if _EXCEPTION_LINE.match(line):
-                    return line.strip()
-            break
-    for line in reversed(lines):
-        if _SLURM_KILL.search(line):
-            return line.strip()
-    return None
 
 
 def _capped(paths: list[str]) -> list[str]:
@@ -81,7 +60,7 @@ def enrich_failed_jobs(
         if job.traceback is not None or not failure.log_paths:
             continue
         sections: list[str] = []
-        cause: str | None = None
+        tails: list[str] = []
         out_of_time = False
         try:
             for raw in _capped(failure.log_paths):
@@ -97,7 +76,7 @@ def enrich_failed_jobs(
                 sections.append(
                     f"{TAIL_HEADER}{path} (last {TAIL_BYTES} bytes) ==\n{tail}"
                 )
-                cause = cause or cause_line(tail)
+                tails.append(tail)
         except (ComputeError, OSError):
             logger.warning(
                 "reading failed job logs failed; skipping enrichment",
@@ -107,7 +86,10 @@ def enrich_failed_jobs(
             return
         if sections:
             job.traceback = "\n".join(sections)
-        if cause:
-            job.error_message = f"{cause}\n{job.error_message}"
+            result = classify(exception=None, traceback=None, tails=tails, verdict=None)
+            job.cause = result.cause
+            job.cause_class = result.cause_class
+            if result.cause:
+                job.error_message = f"{result.cause}\n{job.error_message}"
         if out_of_time:
             return
