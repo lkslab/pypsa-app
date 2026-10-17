@@ -6,7 +6,7 @@ from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.observability.tracking import init_error_tracking
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.observability.tracking import Settings
+    from pypsa_app.backend.settings import Settings
 
 
 def bootstrap(settings: "Settings") -> None:
