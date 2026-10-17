@@ -91,7 +91,8 @@ export function PlotNodeView({
     title: attrs.title,
     subtitle: attrs.subtitle,
     caption: attrs.caption,
-    source: attrs.source,
+    // The directive attr stays `source`; ChartFrame's field is `credit`.
+    credit: attrs.source,
   }
 
   const kindInfo = kindsData?.kinds.find((k) => k.name === attrs.kind)
@@ -186,7 +187,7 @@ export function PlotNodeView({
           stacked={stacked}
           selected={selected}
           editable={editor.isEditable}
-          onFrameChange={(patch) => updateAttributes(patch)}
+          onFrameChange={({ credit, ...rest }) => updateAttributes(credit === undefined ? rest : { ...rest, source: credit })}
           onChart={onChart}
         />
       </div>

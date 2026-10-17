@@ -72,7 +72,8 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
     title: attrs.title,
     subtitle: attrs.subtitle,
     caption: attrs.caption,
-    source: attrs.source,
+    // The directive attr stays `source`; ChartFrame's field is `credit`.
+    credit: attrs.source,
   }
   // A Findings block writes `title=""` to keep the headline above the chart
   // from repeating inside the frame; the export filename and the fullscreen
@@ -110,7 +111,7 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
             defaults={{}}
             selected={selected}
             editable={editor.isEditable}
-            onFrameChange={(patch) => updateAttributes(patch)}
+            onFrameChange={({ credit, ...rest }) => updateAttributes(credit === undefined ? rest : { ...rest, source: credit })}
           >
             {missingId && (
               <Placeholder height={height} tone="error">
@@ -133,7 +134,7 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
             stacked={stacked}
             selected={selected}
             editable={editor.isEditable}
-            onFrameChange={(patch) => updateAttributes(patch)}
+            onFrameChange={({ credit, ...rest }) => updateAttributes(credit === undefined ? rest : { ...rest, source: credit })}
             onChart={onChart}
           />
         )}

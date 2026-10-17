@@ -89,7 +89,7 @@ export function PlotChart({
         title: frameDefaults.title,
         subtitle: frameDefaults.subtitle,
         unit: frameDefaults.unit,
-        source: networkName,
+        credit: networkName,
       }
     : {}
 

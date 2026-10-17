@@ -1,4 +1,4 @@
-"""The conversion graph recipe: carrier topology from the record."""
+"""The conversion graph source: carrier topology from the record."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ import pytest
 
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts.compilers import graph
-from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
+from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.spec import ChartRenderError
+from tests.charts.helpers import render_spec
 from tests.helpers.networks import sited_network
 
 if TYPE_CHECKING:
@@ -25,13 +26,11 @@ def record_of(network: pypsa.Network, tmp_path: Path) -> Path:
 
 
 def render(record: Path) -> dict[str, Any]:
-    return render_recipe("conversion_graph", {}, [record], ["n"]).model_dump()
+    return render_spec("conversion_graph", {}, [record], ["n"]).model_dump()
 
 
 def test_registered_with_one_network() -> None:
-    assert "conversion_graph" in RECIPES
-    assert RECIPES["conversion_graph"].max_networks == 1
-    assert RECIPES["conversion_graph"].lint is False
+    assert FORMS["conversion_graph"]["conversion_graph"].max_networks == 1
 
 
 def test_every_bus_carrier_is_a_hub(tmp_path: Path) -> None:

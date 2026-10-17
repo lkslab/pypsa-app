@@ -270,17 +270,16 @@ export function useAgentTurn(
       if (!data) return
       const part: ChartPart = {
         type: "chart",
-        chart_id: data.chart_id,
+        definition: data.definition,
         project_id: data.project_id,
         title: data.title,
         directive: data.directive,
       }
-      // A repeat under the same chart_id replaces that chart in place.
-      const replaces = partsRef.current.some((p) => p.type === "chart" && p.chart_id === data.chart_id)
+      // A repeat of the same directive replaces that chart in place.
+      const replaces = partsRef.current.some((p) => p.type === "chart" && p.directive === data.directive)
       partsRef.current = replaces
-        ? partsRef.current.map((p) => (p.type === "chart" && p.chart_id === data.chart_id ? part : p))
+        ? partsRef.current.map((p) => (p.type === "chart" && p.directive === data.directive ? part : p))
         : [...partsRef.current, part]
-      invalidateAll(qcRef.current, [keys.projectCharts(data.project_id)])
       dirty = true
     })
     source.addEventListener("usage", (e) => {

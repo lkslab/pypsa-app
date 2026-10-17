@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react"
 import { Check, Copy } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import type { ECharts, EChartsOption } from "@/components/chart"
-import type { ChartPart, CustomFigurePart, PlotPart } from "@/lib/api/client"
+import type { ChartPart, ChartRenderResponse, CustomFigurePart, PlotPart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { ChartView } from "@/features/charts"
 import { CHART_PILL_HOVER_REVEAL_CLASSES, ChartPill, FigureChart, PlotChart } from "@/features/reports"
@@ -21,6 +21,7 @@ export function ChatChart({ part }: { part: PlotPart | CustomFigurePart | ChartP
   const [chart, setChart] = useState<ECharts | null>(null)
   const [option, setOption] = useState<EChartsOption | null>(null)
   const [title, setTitle] = useState<string | null>(null)
+  const [response, setResponse] = useState<ChartRenderResponse | undefined>()
   const [copied, setCopied] = useState(false)
   const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(resetTimer.current), [])
@@ -42,6 +43,7 @@ export function ChatChart({ part }: { part: PlotPart | CustomFigurePart | ChartP
         actions={{
           chart,
           option,
+          data: response?.spec.data ?? null,
           title: title ?? (part.type === "chart" ? part.title : null) ?? "chart",
           extra: (
             <>
@@ -93,10 +95,12 @@ export function ChatChart({ part }: { part: PlotPart | CustomFigurePart | ChartP
         <>
           {part.title && <div className="mb-1 pr-24 text-sm font-semibold text-foreground">{part.title}</div>}
           <ChartView
-            chartId={part.chart_id}
-            onChart={(c, opt) => {
+            projectId={part.project_id}
+            definition={part.definition}
+            onChart={(c, opt, res) => {
               setChart(c)
               setOption(opt)
+              setResponse(res)
             }}
           />
         </>

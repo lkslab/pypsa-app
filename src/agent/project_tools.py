@@ -162,22 +162,22 @@ def _statistics_body(
     metric: str,
     options: dict[str, Any],
 ) -> dict[str, Any]:
-    """The `StatisticsQuery` body, leaving out whatever the model left unset."""
+    """The `AgentStatisticsRequest` body, leaving out whatever the model left unset."""
     filter_keys = ("carrier", "bus_carrier", "at_port", "components")
     filters = {k: options[k] for k in filter_keys if options.get(k) is not None}
-    body: dict[str, Any] = {"metric": metric, "networks": networks}
+    query: dict[str, Any] = {"metric": metric}
     if filters:
-        body["filters"] = filters
+        query["filters"] = filters
     if options.get("groupby") is not None:
-        body["groupby"] = options["groupby"]  # false keeps every asset
-    body |= {
+        query["groupby"] = options["groupby"]  # false keeps every asset
+    query |= {
         key: value
         for key, value in options.items()
         if key not in {*filter_keys, "groupby"}
         and value is not None
         and value is not False
     }
-    return body
+    return {"networks": networks, "query": query}
 
 
 def _statistics_view(table: dict[str, Any]) -> dict[str, Any]:

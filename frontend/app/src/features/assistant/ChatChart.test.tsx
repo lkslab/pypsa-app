@@ -10,7 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
-import type { CustomFigurePart, PlotPart, PlotRender } from "@/lib/api/client"
+import type { ChartPart, ChartRenderResponse, CustomFigurePart, PlotPart, PlotRender } from "@/lib/api/client"
 import { PlotDataProvider } from "@/features/reports"
 import { editorMarkdown, newReportEditor } from "@/features/reports/doc/editor"
 import { registerReportEditor } from "@/features/reports/report-editors"
@@ -213,5 +213,94 @@ describe("ChatChart", () => {
 
     expect(await screen.findByText("Meta title")).toBeInTheDocument()
     await waitFor(() => expect(setOption).toHaveBeenCalled())
+  })
+})
+
+const CHART_PROJECT_ID = "44444444-4444-4444-8444-444444444444"
+const CHART_DEFINITION: ChartPart["definition"] = {
+  source: "statistics",
+  form: "bar",
+  query: { metric: "installed_capacity" },
+  networks: [NETWORK_PATH],
+}
+const CHART_DIRECTIVE = `::chart{source="statistics" form="bar" networks='["${NETWORK_PATH}"]' query='{"metric":"installed_capacity"}'}`
+
+const CHART_PART: ChartPart = {
+  type: "chart",
+  project_id: CHART_PROJECT_ID,
+  definition: CHART_DEFINITION,
+  title: "Capacity by carrier",
+  directive: CHART_DIRECTIVE,
+}
+
+const CHART_RENDERED: ChartRenderResponse = {
+  definition: CHART_DEFINITION,
+  directive: CHART_DIRECTIVE,
+  lint: { facet: null, notes: [], panels: 1, points: 1, series: null, series_count: 1, unit: null, x: null },
+  networks: [{ id: NETWORK_PATH, name: "Base case" }],
+  title: "Capacity by carrier",
+  spec: { source: "statistics", form: "bar", height: 300, option: { series: [{ type: "bar", name: "Gas", data: [1] }] } },
+}
+
+function chartMount() {
+  const http = stubFetch()
+  http.route("/api/v1/charts/render", CHART_RENDERED)
+  const view = render(
+    <QueryClientProvider client={testQueryClient()}>
+      <ChatChart part={CHART_PART} />
+    </QueryClientProvider>,
+  )
+  return { ...view, http }
+}
+
+describe("ChatChart (chart part)", () => {
+  it("renders the part's title and draws the chart with no card", async () => {
+    const { container } = chartMount()
+
+    expect(screen.getByText("Capacity by carrier")).toBeInTheDocument()
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    expect(container.querySelector('[data-slot="card"]')).not.toBeInTheDocument()
+  })
+
+  it("posts the part's definition against the part's project", async () => {
+    const { http } = chartMount()
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+
+    expect(http.requests.find((r) => r.path === "/api/v1/charts/render")?.body).toEqual({
+      project_id: CHART_PROJECT_ID,
+      source: "statistics",
+      form: "bar",
+      query: { metric: "installed_capacity" },
+      networks: [NETWORK_PATH],
+      facet: null,
+    })
+  })
+
+  it("copies the part's directive and flips the label to Copied", async () => {
+    const user = userEvent.setup()
+    chartMount()
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
+
+    await user.click(screen.getByRole("button", { name: "Copy directive" }))
+
+    expect(writeText).toHaveBeenCalledWith(CHART_DIRECTIVE)
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument()
+  })
+
+  it("adds the directive to the focused report's editor", async () => {
+    const user = userEvent.setup()
+    const editor: Editor = newReportEditor({ content: "", editable: true })
+    const unregister = registerReportEditor(REPORT_ID, "g1", editor)
+    focusReportTab(REPORT_ID)
+
+    chartMount()
+    await user.click(await screen.findByRole("button", { name: "Add to report" }))
+
+    expect(editorMarkdown(editor)).toBe(CHART_DIRECTIVE)
+    expect(toast.success).toHaveBeenCalledWith("Added to report")
+
+    unregister()
+    editor.destroy()
   })
 })

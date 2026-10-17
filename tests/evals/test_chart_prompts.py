@@ -1,8 +1,8 @@
-"""Prompt evals: can a real model author a valid stored chart?
+"""Prompt evals: can a real model author a valid chart definition?
 
 Marker `eval`, gated by `conftest.py` on EVAL_MODEL_URL/EVAL_MODEL_KEY/EVAL_MODEL.
 Each case drives one turn through the real HTTP surface and asserts one `chart`
-event that renders, matches the family's recipe and took at most two attempts.
+event that renders, matches the family's source and form and took at most two attempts.
 """
 
 import json
@@ -18,10 +18,10 @@ from pypsa_app.backend.models import Project
 from pypsa_app.backend.settings import API_V1_PREFIX
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
-CHARTS_PREFIX = f"{API_V1_PREFIX}/charts"
+RENDER_URL = f"{API_V1_PREFIX}/charts/render"
 MAX_CREATE_ATTEMPTS = 2
 # A family whose prompt does not pin one chart form (see the "vague" case in
-# prompts.json) uses this sentinel instead of a specific recipe or series type.
+# prompts.json) uses this sentinel instead of a specific source, form or series type.
 ANY = "any"
 
 FAMILIES: list[dict[str, Any]] = json.loads(
@@ -89,8 +89,11 @@ def _create_chart_attempts(events: list[TurnEvent]) -> int:
     )
 
 
-async def _fetch_chart(http: httpx.AsyncClient, chart_id: str) -> dict[str, Any]:
-    got = await http.get(f"{CHARTS_PREFIX}/{chart_id}")
+async def _render(
+    http: httpx.AsyncClient, project_id: str, definition: dict[str, Any]
+) -> dict[str, Any]:
+    """Re-render the event's definition, as the chat does when it draws the part."""
+    got = await http.post(RENDER_URL, json={"project_id": project_id, **definition})
     assert got.status_code == 200, got.text
     return got.json()
 
@@ -114,7 +117,8 @@ async def test_family_produces_a_valid_chart(
         f"more than the {MAX_CREATE_ATTEMPTS} budget"
     )
 
-    chart = await _fetch_chart(http, charts[0]["chart_id"])
+    definition = charts[0]["definition"]
+    chart = await _render(http, str(project.id), definition)
     raw_series = chart["spec"]["option"].get("series")
     # `series` may be a single object rather than an array: wrap it so
     # series[0] below reads the object itself instead of raising KeyError.
@@ -124,11 +128,14 @@ async def test_family_produces_a_valid_chart(
 
     print(
         f"[eval] {family['name']}: create_chart attempts={attempts}, "
-        f"recipe={chart['recipe']!r} (expected {family['expected_recipe']!r}), "
+        f"source={definition['source']!r}/{definition['form']!r} "
+        f"(expected {family['expected_source']!r}/{family['expected_form']!r}), "
         f"series[0].type={actual_type!r} (expected {family['expected_series_type']!r})"
     )
-    if family["expected_recipe"] != ANY:
-        assert chart["recipe"] == family["expected_recipe"]
+    if family["expected_source"] != ANY:
+        assert definition["source"] == family["expected_source"]
+    if family["expected_form"] != ANY:
+        assert definition["form"] == family["expected_form"]
     if family["expected_series_type"] != ANY:
         assert actual_type == family["expected_series_type"]
     else:

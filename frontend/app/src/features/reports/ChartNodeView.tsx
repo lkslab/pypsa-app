@@ -1,28 +1,37 @@
-/** The view `chartDirective` renders through: a stored chart in a `ChartFrame`, with no edit action. */
-import { useState } from "react"
+/** The view `chartDirective` renders through: an inline chart definition in a `ChartFrame`, with the pill's Edit-directive popover. */
+import { useMemo, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts, EChartsOption } from "@/components/chart"
-import { ChartView, useChart } from "@/features/charts"
-import { ChartFrame, type ChartFrameAttrs } from "./ChartFrame"
+import { CHART_ATTRS, ChartView, parseChartAttrs, parseChartDirective } from "@/features/charts"
+import type { ChartRenderResponse } from "@/lib/api/client"
+import { formatAttrs } from "@/lib/directive-attrs"
+import { ChartFrame } from "./ChartFrame"
 import { ChartPill } from "./ChartPill"
 import { WIDTH_CLASSES, type WidthClass } from "./chart-heights"
+import type { ChartDirectiveOptions } from "./doc/chart-node"
 import { ROW_NAME } from "./doc/row-node"
 
-interface ChartAttrs {
-  id: string | null
-  width: string | null
-  title: string | null
-  subtitle: string | null
-  caption: string | null
-  source: string | null
-}
+type ChartAttrs = Record<string, string | null | undefined>
 
-export function ChartNodeView({ node, editor, getPos, updateAttributes, deleteNode, selected }: ReactNodeViewProps) {
+export function ChartNodeView({
+  node,
+  editor,
+  extension,
+  getPos,
+  updateAttributes,
+  deleteNode,
+  selected,
+}: ReactNodeViewProps) {
   const attrs = node.attrs as ChartAttrs
-  const chartId = attrs.id ?? undefined
-  const { data } = useChart(chartId)
+  const projectId = (extension.options as ChartDirectiveOptions).projectId
+  const { source, form, networks, query, facet, title, subtitle, caption, credit, width: rawWidth } = attrs
+  const { definition, problem, frame } = useMemo(
+    () => parseChartAttrs({ source, form, networks, query, facet, title, subtitle, caption, credit, width: rawWidth }),
+    [source, form, networks, query, facet, title, subtitle, caption, credit, rawWidth],
+  )
   const [chart, setChart] = useState<ECharts | null>(null)
   const [option, setOption] = useState<EChartsOption | null>(null)
+  const [response, setResponse] = useState<ChartRenderResponse | undefined>()
 
   // A bare chart at the top level always reads the column's full width, whatever
   // stray attr it kept from being moved out of a row.
@@ -31,15 +40,26 @@ export function ChartNodeView({ node, editor, getPos, updateAttributes, deleteNo
   const width: WidthClass =
     inRow && WIDTH_CLASSES.includes(attrs.width as WidthClass) ? (attrs.width as WidthClass) : "full"
 
-  const frame: ChartFrameAttrs = {
-    title: attrs.title,
-    subtitle: attrs.subtitle,
-    caption: attrs.caption,
-    source: attrs.source,
+  // From the raw attrs, so a query's JSON text (`1.0`) is shown as the author wrote it.
+  const params = (attrs.params ?? {}) as Record<string, string>
+  const directive = `::chart{${formatAttrs({
+    ...Object.fromEntries(CHART_ATTRS.filter((key) => attrs[key]).map((key) => [key, attrs[key]!])),
+    ...params,
+  })}}`
+
+  const editDirective = (text: string) => {
+    const parsed = parseChartDirective(text)
+    if (!parsed.ok) return parsed.problem
+    const named = CHART_ATTRS as readonly string[]
+    updateAttributes({
+      ...Object.fromEntries(CHART_ATTRS.map((key) => [key, parsed.attrs[key] ?? null])),
+      params: Object.fromEntries(Object.entries(parsed.attrs).filter(([key]) => !named.includes(key))),
+    })
+    return null
   }
-  const meta = data?.meta as { title?: unknown; subtitle?: unknown; caption?: unknown; source?: unknown } | undefined
-  const text = (value: unknown) => (typeof value === "string" && value ? value : null)
-  const networkNames = data?.networks.map((n) => n.name).join(", ")
+
+  const networkNames = response?.networks.map((n) => n.name).join(", ")
+  const failure = problem ?? (projectId ? null : "no project")
 
   return (
     <NodeViewWrapper data-type="chartDirective" data-width={inRow ? width : undefined}>
@@ -52,40 +72,32 @@ export function ChartNodeView({ node, editor, getPos, updateAttributes, deleteNo
             actions={{
               chart,
               option,
-              title: frame.title ?? text(meta?.title) ?? "chart",
-              edit: {
-                kind: undefined,
-                paramValues: {},
-                onParamChange: () => {},
-                effectiveChart: null,
-                onDelete: deleteNode,
-              },
+              title: frame.title ?? response?.title ?? "chart",
+              data: response?.spec.data ?? null,
+              edit: { onDelete: deleteNode, directive, onEditDirective: editDirective },
             }}
           />
         )}
         <ChartFrame
           frame={frame}
-          defaults={{
-            title: text(meta?.title),
-            subtitle: text(meta?.subtitle),
-            caption: text(meta?.caption),
-            source: text(meta?.source) ?? (networkNames || null),
-          }}
+          defaults={{ title: response?.title || null, credit: networkNames || null }}
           selected={selected}
           editable={editor.isEditable}
           onFrameChange={(patch) => updateAttributes(patch)}
         >
-          {chartId ? (
+          {!failure ? (
             <ChartView
-              chartId={chartId}
-              onChart={(c, opt) => {
+              projectId={projectId}
+              definition={definition}
+              onChart={(c, opt, res) => {
                 setChart(c)
                 setOption(opt)
+                setResponse(res)
               }}
             />
           ) : (
             <div className="flex h-40 items-center justify-center rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-              This chart names no id
+              This chart's definition is incomplete: {failure}
             </div>
           )}
         </ChartFrame>

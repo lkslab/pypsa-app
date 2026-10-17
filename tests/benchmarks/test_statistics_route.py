@@ -74,7 +74,7 @@ class _Setup:
         self.client = TestClient(app)
 
     def body(self, spec: dict[str, Any]) -> dict[str, Any]:
-        return {**spec, "project_id": self.project_id, "networks": self.paths}
+        return {"project_id": self.project_id, "networks": self.paths, "query": spec}
 
     def post(self, spec: dict[str, Any]) -> Any:
         res = self.client.post("/statistics", json=self.body(spec))

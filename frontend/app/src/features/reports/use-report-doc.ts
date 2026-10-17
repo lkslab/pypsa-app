@@ -323,6 +323,7 @@ export function useReportDoc(reportId: string | undefined, groupId: string): Rep
       placeholder: PLACEHOLDER,
       slashMenu: true,
       atPicker: { projectId: source.project_id },
+      projectId: source.project_id,
       onUpdate: () => schedule(),
     })
     editorRef.current = created

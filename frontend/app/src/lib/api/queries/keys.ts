@@ -116,10 +116,8 @@ export const keys = {
     figureId,
     "meta",
   ],
-  /** One stored chart's rendered response (recipe call, networks, spec). */
-  chart: (chartId: string | undefined) => ["chart", chartId],
-  /** A project's chart list, the Chart slash item's picker. */
-  projectCharts: (projectId: string | undefined) => ["project", projectId, "charts"],
+  /** One inline definition's render, `canonicalJSON` of the definition. */
+  chartRender: (projectId: string | undefined, definition: string | undefined) => ["chart-render", projectId, definition],
   /** One search's results, nested under the member list its own invalidation also covers. */
   memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q],
 

@@ -27,8 +27,10 @@ from pypsa_app.backend.kernel.workdir import (
 from pypsa_app.backend.models import Project, Report, ReportCellRun, utcnow
 from pypsa_app.backend.policy import effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
-from pypsa_app.backend.services.charts.directive import parse_chart_directives
-from pypsa_app.backend.services.charts.store import charts_by_id
+from pypsa_app.backend.services.charts.directive import (
+    directive_networks,
+    parse_chart_directives,
+)
 from pypsa_app.backend.services.reports.cell_runs import fence_report
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.refs import parse_entity_ref_offsets
@@ -149,34 +151,29 @@ def report_response(report: Report, access: Access) -> ReportResponse:
 
 
 def report_network_paths(
-    db: Session, project: Project, reports: Sequence[Report]
+    project: Project, reports: Sequence[Report]
 ) -> dict[uuid.UUID, list[str]]:
     """Per report id, the network paths it draws on, in order of appearance.
 
-    `::chart` directives resolve through the chart store. A path whose record
-    is gone stays listed: the reference is the report's own.
+    `::chart` directives carry their networks inline; a malformed one names
+    none. A path whose record is gone stays listed: the reference is the
+    report's own.
     """
-    bodies = {r.id: read_report_file(project, r.id) for r in reports}
-    chart_directives = {
-        rid: parse_chart_directives(body) for rid, body in bodies.items()
-    }
-    charts = charts_by_id(
-        db, {cid for ds in chart_directives.values() for _, cid in ds}
-    )
     result: dict[uuid.UUID, list[str]] = {}
-    for report_id, body in bodies.items():
-        found: list[tuple[int, str]] = []
-        for offset, chart_id in chart_directives[report_id]:
-            chart = charts.get(chart_id)
-            if chart is not None and chart.project_id == project.id:
-                found.extend((offset, path) for path in chart.network_ids)
+    for report in reports:
+        body = read_report_file(project, report.id)
+        found: list[tuple[int, str]] = [
+            (chart.offset, path)
+            for chart in parse_chart_directives(body)
+            for path in directive_networks(chart.attrs)
+        ]
         found.extend(
             (offset, ref)
             for offset, (kind, ref) in parse_entity_ref_offsets(body)
             if kind == "network"
         )
         found.sort(key=lambda pair: pair[0])
-        result[report_id] = list(dict.fromkeys(path for _, path in found))
+        result[report.id] = list(dict.fromkeys(path for _, path in found))
     return result
 
 

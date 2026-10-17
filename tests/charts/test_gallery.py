@@ -9,12 +9,17 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 import pytest
 
-from pypsa_app.backend.services.charts.registry import RECIPES, render_recipe
+from pypsa_app.backend.services.charts.definition import (
+    FORMS,
+    AttributeForm,
+    StatisticsForm,
+)
 from tests.charts.gallery_cases import GALLERY_CASES, GalleryCase
+from tests.charts.helpers import render_spec
 
 if TYPE_CHECKING:
     from tests.statistics.fixtures import FixtureStore
@@ -61,7 +66,9 @@ def _all_zero(series: list[dict[str, Any]]) -> bool:
 @pytest.mark.parametrize("case", GALLERY_CASES, ids=lambda c: c.name)
 def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
     f = stats_fixtures.get(case.fixture)
-    spec = render_recipe(case.recipe, case.params, f.records, f.networks).model_dump()
+    spec = render_spec(
+        case.source, case.query, f.records, f.networks, case.form, case.facet
+    ).model_dump()
 
     payload = json.dumps(spec)  # raises on anything unserialisable
     series = spec["option"].get("series", [])
@@ -77,7 +84,7 @@ def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
             if "colorKey" not in s
         ]
         assert not missing, f"no colorKey at {missing}"
-        # a constant attribute is float noise, snapped to a flat zero by the recipe
+        # a constant attribute is float noise, snapped to a flat zero by the source
         if case.name != "attribute-line":
             assert not _all_zero(series), "every plotted value is zero"
 
@@ -87,7 +94,8 @@ def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
         # named as the app resolves them from ChartResponse.networks, never by id
         doc = {
             "case": case.name,
-            "recipe": case.recipe,
+            "source": case.source,
+            "form": case.form,
             "networks": [
                 {"id": n, "name": f"Network {chr(ord('A') + i)}"}
                 for i, n in enumerate(f.networks)
@@ -97,8 +105,16 @@ def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
         (Path(out) / f"{case.name}.json").write_text(json.dumps(doc))
 
 
-def test_every_recipe_has_a_case() -> None:
-    assert {c.recipe for c in GALLERY_CASES} == set(RECIPES)
+def test_every_source_and_form_has_a_case() -> None:
+    """Each `(source, form)` of the compatibility table renders a fixture network."""
+    assert {(c.source, c.form) for c in GALLERY_CASES} == {
+        (source, form) for source, forms in FORMS.items() for form in forms
+    }
+
+
+def test_form_literals_equal_the_table() -> None:
+    assert set(get_args(StatisticsForm)) == set(FORMS["statistics"])
+    assert set(get_args(AttributeForm)) == set(FORMS["attribute"])
 
 
 def test_case_names_are_unique() -> None:

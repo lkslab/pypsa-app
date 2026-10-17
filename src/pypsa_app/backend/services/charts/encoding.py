@@ -23,13 +23,14 @@ VALUE = "value"
 
 
 def assign_encoding(
-    frame: StatisticsFrame, query: StatisticsQuery
+    frame: StatisticsFrame, query: StatisticsQuery, *, facet: str | None = None
 ) -> tuple[pd.DataFrame, Encoding, list[str]]:
     """The frame to draw, its encoding and a `<column>: <value>` note per dropped
     column.
 
     Single-valued categorical and structural columns are dropped, then x is the
-    time column or the first candidate and the series the next.
+    time column or the first candidate and the series the next. A `facet`
+    column is set aside first, so the rule applies per panel.
     """
     data = frame.frame
     if data.empty:
@@ -41,6 +42,18 @@ def assign_encoding(
     data = _collapse_component(data, query)
 
     columns = [c for c in data.columns if c != VALUE]
+    if facet is not None and facet not in columns:
+        hint = (
+            f"select more {facet}s to facet by it"
+            if facet in _STRUCTURAL
+            else f"add {facet} to groupby to facet by it"
+        )
+        msg = (
+            f"facet {facet!r} is not a dimension of this statistic, its "
+            f"dimensions: {', '.join(columns)}; {hint}"
+        )
+        raise ChartRenderError(msg)
+    columns = [c for c in columns if c != facet]
     time = [c for c in columns if c in TIME_COLUMNS]
     structural = [c for c in columns if c in _STRUCTURAL]
     categorical = [c for c in columns if c not in TIME_COLUMNS and c not in _STRUCTURAL]
@@ -63,6 +76,7 @@ def assign_encoding(
             f"the statistic has dimensions {', '.join(candidates)} beyond the two "
             "a chart draws; drop them from groupby or filter each down to one value "
             "(a dimension left with one value no longer counts)"
+            + ("" if facet else "; or facet by one of them")
         )
         raise ChartRenderError(msg)
     if series is not None:
@@ -73,7 +87,8 @@ def assign_encoding(
                 f"draws; filter {series} to fewer values"
             )
             raise ChartRenderError(msg)
-    return data, Encoding(x=x, series=series, time=x in TIME_COLUMNS), notes
+    enc = Encoding(x=x, series=series, time=x in TIME_COLUMNS, facet=facet)
+    return data, enc, notes
 
 
 def _collapse_component(data: pd.DataFrame, query: StatisticsQuery) -> pd.DataFrame:

@@ -574,46 +574,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/charts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Agent Create Chart
-         * @description Store a chart on the turn's project; 404 for a network outside it.
-         */
-        post: operations["agent_create_chart_api_v1_agent_charts_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/charts/recipes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Agent Chart Recipes
-         * @description Every registered recipe with its params schema.
-         */
-        get: operations["agent_chart_recipes_api_v1_agent_charts_recipes_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/figures": {
         parameters: {
             query?: never;
@@ -1453,7 +1413,7 @@ export interface paths {
          * Agent Statistics
          * @description The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.
          *
-         *     `query.networks` are record paths in the session's project, whose id the
+         *     `body.networks` are record paths in the session's project, whose id the
          *     credential already carries. 404, same message either way, when one is no
          *     network record there, as in `query_agent_network`.
          */
@@ -1672,27 +1632,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/charts/recipes": {
+    "/api/v1/charts/render": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get Chart Recipes
-         * @description Every registered recipe with its params schema.
-         */
-        get: operations["get_chart_recipes_api_v1_charts_recipes_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /**
+         * Render Chart Route
+         * @description Draw a chart definition fresh from the networks' current records.
+         *
+         *     404 for an unknown project, one the caller may not view, or a network path
+         *     that is no record in it (naming the path); 422 for an unknown source or
+         *     form, an invalid query or too many networks.
+         */
+        post: operations["render_chart_route_api_v1_charts_render_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/charts/{chart_id}": {
+    "/api/v1/charts/sources": {
         parameters: {
             query?: never;
             header?: never;
@@ -1700,13 +1664,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Chart Route
-         * @description A chart with its spec, rendered from the networks' current records.
-         *
-         *     404 for an unknown chart, one whose project the caller holds no role on, or
-         *     one of whose networks is gone.
+         * Get Chart Sources
+         * @description Every chart source with its forms and query schema.
          */
-        get: operations["get_chart_route_api_v1_charts__chart_id__get"];
+        get: operations["get_chart_sources_api_v1_charts_sources_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1915,30 +1876,6 @@ export interface paths {
          * @description Update project properties. Owner (or admin) only.
          */
         patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/charts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Project Charts
-         * @description The project's charts, newest first.
-         */
-        get: operations["list_project_charts_api_v1_projects__project_id__charts_get"];
-        put?: never;
-        /**
-         * Create Project Chart
-         * @description Store a recipe call over the project's networks (editor).
-         */
-        post: operations["create_project_chart_api_v1_projects__project_id__charts_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/projects/{project_id}/close-study": {
@@ -3362,22 +3299,6 @@ export interface components {
             targets: string[];
         };
         /**
-         * AgentChartResponse
-         * @description What the agent's chart tool gets back: the directive to paste, never the spec.
-         */
-        AgentChartResponse: {
-            /**
-             * Chart Id
-             * Format: uuid
-             */
-            chart_id: string;
-            /** Directive */
-            directive: string;
-            lint: components["schemas"]["ChartLint"] | null;
-            /** Title */
-            title: string;
-        };
-        /**
          * AgentComparedNetwork
          * @description One network of a comparison, with the label its bars carry.
          */
@@ -4337,6 +4258,15 @@ export interface components {
             statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
         };
         /**
+         * AgentStatisticsRequest
+         * @description The agent's statistics body: the turn's project is the credential's.
+         */
+        AgentStatisticsRequest: {
+            /** Networks */
+            networks: string[];
+            query: components["schemas"]["StatisticsParams"];
+        };
+        /**
          * AgentStatisticsResponse
          * @description The statistics response for the agent: the first rows and the full count.
          */
@@ -4579,24 +4509,64 @@ export interface components {
             /** Status */
             status: string;
         };
-        /** ChartCreate */
-        ChartCreate: {
+        /**
+         * ChartData
+         * @description The tidy frame a source drew: column names and row-major cells.
+         */
+        ChartData: {
+            /** Columns */
+            columns: string[];
+            /** Rows */
+            rows: (string | number | null)[][];
+        };
+        /**
+         * ChartDefinition
+         * @description A chart as data: the source, its form, the source's query and the networks.
+         */
+        ChartDefinition: {
+            /** Facet */
+            facet?: string | null;
+            /** Form */
+            form: string;
             /** Networks */
             networks: string[];
-            /** Params */
-            params?: {
+            /** Query */
+            query: {
                 [key: string]: unknown;
             };
-            /** Recipe */
-            recipe: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "statistics" | "attribute" | "sankey" | "cost_treemap" | "capacity_map" | "conversion_graph";
+        };
+        /**
+         * ChartFormInfo
+         * @description One form of a source, as the listing endpoint describes it.
+         */
+        ChartFormInfo: {
+            /** Description */
+            description: string;
+            /** Facets */
+            facets: boolean;
+            /** Max Networks */
+            max_networks: number;
+            /** Name */
+            name: string;
+            /** Needs Time */
+            needs_time: boolean;
         };
         /**
          * ChartLint
          * @description What a generic chart would draw, so the agent can check before citing it.
          */
         ChartLint: {
+            /** Facet */
+            facet: string | null;
             /** Notes */
             notes: string[];
+            /** Panels */
+            panels: number;
             /** Points */
             points: number;
             /** Series */
@@ -4607,36 +4577,6 @@ export interface components {
             unit: string | null;
             /** X */
             x: string | null;
-        };
-        /** ChartListItem */
-        ChartListItem: {
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Meta */
-            meta: {
-                [key: string]: unknown;
-            };
-            /** Network Ids */
-            network_ids: string[];
-            /** Params */
-            params: {
-                [key: string]: unknown;
-            };
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /** Recipe */
-            recipe: string;
         };
         /**
          * ChartNetwork
@@ -4650,11 +4590,10 @@ export interface components {
         };
         /**
          * ChartPart
-         * @description A stored chart a turn created, drawn live from its recipe in chat.
+         * @description A chart a turn created: its definition, drawn live in chat.
          */
         ChartPart: {
-            /** Chart Id */
-            chart_id: string;
+            definition: components["schemas"]["ChartDefinition"];
             /** Directive */
             directive: string;
             /**
@@ -4670,33 +4609,61 @@ export interface components {
              */
             type: "chart";
         };
-        /** ChartResponse */
-        ChartResponse: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Meta */
-            meta: {
-                [key: string]: unknown;
-            };
-            /** Network Ids */
-            network_ids: string[];
+        /**
+         * ChartRenderRequest
+         * @description A chart to draw: `{source, form, query, networks, facet}` plus the project.
+         *
+         *     `form` and `query` are validated by the service, which knows the source.
+         */
+        ChartRenderRequest: {
+            /** Facet */
+            facet?: string | null;
+            /** Form */
+            form?: string | null;
             /** Networks */
-            networks: components["schemas"]["ChartNetwork"][];
-            /** Params */
-            params: {
-                [key: string]: unknown;
-            };
+            networks: string[];
             /**
              * Project Id
              * Format: uuid
              */
             project_id: string;
-            /** Recipe */
-            recipe: string;
+            /** Query */
+            query?: {
+                [key: string]: unknown;
+            };
+            /** Source */
+            source: string;
+        };
+        /**
+         * ChartRenderResponse
+         * @description A rendered chart: the canonical definition, its spec and the directive.
+         */
+        ChartRenderResponse: {
+            definition: components["schemas"]["ChartDefinition"];
+            /** Directive */
+            directive: string;
+            lint: components["schemas"]["ChartLint"];
+            /** Networks */
+            networks: components["schemas"]["ChartNetwork"][];
             spec: components["schemas"]["ChartSpec"];
+            /** Title */
+            title: string;
+        };
+        /**
+         * ChartSourceInfo
+         * @description A source with its forms and its query's JSON schema.
+         */
+        ChartSourceInfo: {
+            /** Description */
+            description: string;
+            /** Forms */
+            forms: components["schemas"]["ChartFormInfo"][];
+            /** Name */
+            name: string;
+            /** Query Schema */
+            query_schema: {
+                [key: string]: unknown;
+            };
         };
         /**
          * ChartSpec
@@ -4708,7 +4675,10 @@ export interface components {
             carriers?: {
                 [key: string]: components["schemas"]["CarrierStyle"];
             };
+            data?: components["schemas"]["ChartData"] | null;
             encoding?: components["schemas"]["Encoding"] | null;
+            /** Form */
+            form: string;
             /**
              * Height
              * @default 360
@@ -4724,8 +4694,8 @@ export interface components {
             option: {
                 [key: string]: unknown;
             };
-            /** Recipe */
-            recipe: string;
+            /** Source */
+            source: string;
             /** Unit */
             unit?: string | null;
         };
@@ -6077,22 +6047,6 @@ export interface components {
              */
             tags: ("not_factual" | "ignored_instructions" | "wrong_data" | "too_long" | "other")[];
         };
-        /**
-         * RecipeInfo
-         * @description A recipe as the listing endpoint and the model's tool describe it.
-         */
-        RecipeInfo: {
-            /** Description */
-            description: string;
-            /** Max Networks */
-            max_networks: number;
-            /** Name */
-            name: string;
-            /** Params Schema */
-            params_schema: {
-                [key: string]: unknown;
-            };
-        };
         /** RedisStatsResponse */
         RedisStatsResponse: {
             /** Available */
@@ -6804,10 +6758,10 @@ export interface components {
             components?: string[] | null;
         };
         /**
-         * StatisticsQuery
-         * @description One statistics request: a metric over one or several networks.
+         * StatisticsParams
+         * @description A metric and its options, over whichever networks the caller names.
          */
-        StatisticsQuery: {
+        StatisticsParams: {
             /**
              * Cost Types
              * @description opex and system_cost only: cost types to count.
@@ -6842,8 +6796,6 @@ export interface components {
              * @enum {string}
              */
             metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
-            /** Networks */
-            networks: string[];
             /**
              * Step
              * @description Time resolution of the result.
@@ -6867,44 +6819,10 @@ export interface components {
         };
         /**
          * StatisticsRequest
-         * @description `StatisticsQuery` as the HTTP surfaces take it: `networks` are record
-         *     paths inside the workdir of `project_id`.
+         * @description What the public route takes: the agent's body plus the `project_id` whose
+         *     workdir holds the `networks` record paths.
          */
         StatisticsRequest: {
-            /**
-             * Cost Types
-             * @description opex and system_cost only: cost types to count.
-             */
-            cost_types?: ("marginal_cost" | "marginal_cost_quadratic" | "marginal_cost_storage" | "spill_cost" | "start_up_cost" | "shut_down_cost" | "stand_by_cost")[] | null;
-            /**
-             * Direction
-             * @description energy_balance: supply, withdrawal or both; revenue: input, output or both.
-             */
-            direction?: ("supply" | "withdrawal" | "both" | "input" | "output") | null;
-            /**
-             * Drop Zero
-             * @description Drop all-zero rows.
-             * @default true
-             */
-            drop_zero: boolean;
-            /** @description Which assets to count: carrier, bus_carrier, at_port, components. */
-            filters?: components["schemas"]["StatisticsFilters"];
-            /**
-             * Groupby
-             * @description Grouping columns from bus, bus_carrier, carrier, country, location, name, unit. Omit for the metric's default (usually carrier); false keeps every asset.
-             */
-            groupby?: string[] | false | null;
-            /**
-             * Groupby Time
-             * @description Time aggregation; "none" keeps one row per snapshot.
-             */
-            groupby_time?: ("sum" | "mean" | "none") | null;
-            /**
-             * Metric
-             * @description The statistic to compute.
-             * @enum {string}
-             */
-            metric: "system_cost" | "capex" | "installed_capex" | "expanded_capex" | "overnight_cost" | "fom" | "optimal_capacity" | "installed_capacity" | "expanded_capacity" | "opex" | "supply" | "withdrawal" | "transmission" | "energy_balance" | "curtailment" | "capacity_factor" | "revenue" | "market_value" | "prices";
             /** Networks */
             networks: string[];
             /**
@@ -6912,26 +6830,7 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            /**
-             * Step
-             * @description Time resolution of the result.
-             */
-            step?: ("M" | "W" | "D" | "snapshot") | null;
-            /**
-             * Storage
-             * @description Capacity metrics only: count storage units.
-             * @default false
-             */
-            storage: boolean;
-            /**
-             * Weighting
-             * @description prices only: weight by load or by time. Leave unset unless metric is "prices"; any other metric refuses an explicit value.
-             * @default load
-             * @enum {string}
-             */
-            weighting: "load" | "time";
-            /** @description Restrict a time metric to a snapshot range. */
-            window?: components["schemas"]["SnapshotWindow"] | null;
+            query: components["schemas"]["StatisticsParams"];
         };
         /**
          * StatisticsResponse
@@ -8297,59 +8196,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    agent_create_chart_api_v1_agent_charts_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChartCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentChartResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    agent_chart_recipes_api_v1_agent_charts_recipes_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecipeInfo"][];
                 };
             };
         };
@@ -9775,7 +9621,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StatisticsQuery"];
+                "application/json": components["schemas"]["AgentStatisticsRequest"];
             };
         };
         responses: {
@@ -10075,7 +9921,40 @@ export interface operations {
             };
         };
     };
-    get_chart_recipes_api_v1_charts_recipes_get: {
+    render_chart_route_api_v1_charts_render_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChartRenderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartRenderResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chart_sources_api_v1_charts_sources_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -10090,39 +9969,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RecipeInfo"][];
-                };
-            };
-        };
-    };
-    get_chart_route_api_v1_charts__chart_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Chart UUID */
-                chart_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChartResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ChartSourceInfo"][];
                 };
             };
         };
@@ -10500,74 +10347,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_project_charts_api_v1_projects__project_id__charts_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChartListItem"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_project_chart_api_v1_projects__project_id__charts_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChartCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChartListItem"];
                 };
             };
             /** @description Validation Error */

@@ -12,6 +12,7 @@ from pypsa_app.backend.schemas.statistics import StatisticsResponse
 from pypsa_app.backend.services.networks.store import require_network
 from pypsa_app.backend.services.statistics.service import (
     StatisticsRequest,
+    statistics_query,
     statistics_table,
 )
 
@@ -20,7 +21,7 @@ router = APIRouter()
 
 @router.post("", dependencies=[Depends(rate_limit_expensive)])
 def post_statistics(
-    query: StatisticsRequest,
+    body: StatisticsRequest,
     request: Request,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
@@ -31,8 +32,9 @@ def post_statistics(
     that is no record in it.
     """
     project = resolve_body_project(
-        db, user, query.project_id, ProjectRole.VIEWER, request=request
+        db, user, body.project_id, ProjectRole.VIEWER, request=request
     )
+    query = statistics_query(body.networks, body.query)
     records = [require_network(project, path) for path in query.networks]
     table = statistics_table(query, records)
     return StatisticsResponse.model_validate(table, from_attributes=True)

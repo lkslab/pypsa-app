@@ -110,6 +110,29 @@ export const SLASH_ITEMS: SlashItem[] = [
     label: "Chart",
     icon: BarChart3,
     run: (editor) => {
+      const projectId = useTabStore.getState().activeProjectId
+      if (!projectId) return
+
+      showDialog({
+        kind: "insertChart",
+        projectId,
+        insert: (directive) => {
+          // Re-resolved at apply time, not captured in `run`: the dialog awaits a fetch and a
+          // pick, and the doc can change under it (`use-report-doc.ts`'s save-conflict path calls `setContent` on this same live editor).
+          if (editor.isDestroyed) return
+          const node = editor.markdown?.parse(directive)?.content?.[0]
+          if (!node) return
+          const { $from } = editor.state.selection
+          editor.chain().focus().insertContentAt({ from: $from.before(), to: $from.after() }, node).run()
+        },
+      })
+    },
+  },
+  {
+    id: "plot",
+    label: "Plot",
+    icon: BarChart3,
+    run: (editor) => {
       const kindsData = queryClient.getQueryData<PlotKindsResponse>(keys.plotKinds())
       const kind = kindsData?.kinds[0]?.name ?? "installed_capacity"
 

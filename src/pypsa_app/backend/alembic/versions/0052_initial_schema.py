@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0051
+Revision ID: 0052
 Revises:
-Create Date: 2026-10-15 04:14:53.992991
+Create Date: 2026-10-17 04:23:51.099502
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0051"
+revision: str = "0052"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -153,28 +153,6 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("user_id", "backend_id"),
-    )
-    op.create_table(
-        "charts",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("project_id", sa.Uuid(), nullable=False),
-        sa.Column("recipe", sa.String(length=64), nullable=False),
-        sa.Column("params", sa.JSON(), nullable=False),
-        sa.Column("network_ids", sa.JSON(), nullable=False),
-        sa.Column("meta", sa.JSON(), nullable=False),
-        sa.Column("created_by", sa.Uuid(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        op.f("ix_charts_project_id"), "charts", ["project_id"], unique=False
     )
     op.create_table(
         "federated_identities",

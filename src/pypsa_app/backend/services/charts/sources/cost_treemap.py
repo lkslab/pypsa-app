@@ -1,4 +1,4 @@
-"""The `cost_treemap` recipe: system cost by bus carrier, then carrier.
+"""The `cost_treemap` source: system cost by bus carrier, then carrier.
 
 `system_cost` grouped by `[bus_carrier, carrier]`, exactly as the engine
 reports it: bus carriers outside, carriers inside. An empty or missing name is
@@ -8,43 +8,44 @@ their own, and a note carries the net total.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel, ConfigDict
 
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.treemap import treemap
-from pypsa_app.backend.services.charts.spec import ChartSpec
+from pypsa_app.backend.services.charts.spec import ChartData, ChartSpec
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
 
-class CostTreemapParams(BaseModel):
-    """The treemap takes no parameters."""
+class CostTreemapQuery(BaseModel):
+    """The treemap takes no query fields."""
 
     model_config = ConfigDict(extra="forbid")
 
 
-class CostTreemapRecipe:
+class CostTreemapSource:
     """System cost of one network as a treemap."""
 
-    name = "cost_treemap"
+    name: Final = "cost_treemap"
     description = (
         "System cost of one network as a treemap: bus carriers outside, "
         "carriers inside, sized by cost. Revenues get a panel of their own."
     )
-    params_model = CostTreemapParams
-    max_networks = 1
-    lint = False
+    query_model = CostTreemapQuery
 
     def render(
         self,
-        params: BaseModel,  # noqa: ARG002
+        form: str,
+        query: BaseModel,  # noqa: ARG002
         records: Sequence[Path],
         network_ids: Sequence[str],
+        *,
+        facet: str | None = None,  # noqa: ARG002
     ) -> ChartSpec:
         """Compute the cost by (bus_carrier, carrier) and compile it."""
         frame, unit = pair_frame(
@@ -59,13 +60,15 @@ class CostTreemapRecipe:
             )
         names = {str(v) for col in ("bus_carrier", "carrier") for v in frame[col]}
         return ChartSpec(
-            recipe=self.name,
+            source=self.name,
+            form=form,
             option=drawn.option,
             height=drawn.height,
             unit=unit,
             notes=notes,
             carriers=carrier_styles(records, names),
+            data=ChartData.from_frame(frame[["bus_carrier", "carrier", "value"]]),
         )
 
 
-RECIPE = CostTreemapRecipe()
+SOURCE = CostTreemapSource()

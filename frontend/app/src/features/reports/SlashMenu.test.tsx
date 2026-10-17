@@ -51,6 +51,7 @@ function Harness() {
 
 const setup = () => render(<Harness />)
 
+const DIRECTIVE = `::chart{source="statistics" networks='["a.record"]'}`
 const PROJECT_ID = "p1"
 
 const PLOT_KINDS: PlotKindsResponse = {
@@ -142,12 +143,12 @@ afterEach(() => {
 })
 
 describe("SlashMenu", () => {
-  it("shows the ten items for a bare /", async () => {
+  it("shows the eleven items for a bare /", async () => {
     setup()
     await openMenu()
 
     const options = screen.getAllByRole("option")
-    expect(options).toHaveLength(10)
+    expect(options).toHaveLength(11)
     for (const label of [
       "Heading",
       "Subheading",
@@ -156,6 +157,7 @@ describe("SlashMenu", () => {
       "Divider",
       "Row",
       "Chart",
+      "Plot",
       "Code cell",
       "Figure",
       "Ask the assistant",
@@ -211,12 +213,12 @@ describe("SlashMenu", () => {
     expect(row?.content?.every((child) => child.type === "paragraph")).toBe(true)
   })
 
-  it("picking Chart inserts a plot node with the first cached kind and network, selected", async () => {
+  it("picking Plot inserts a plot node with the first cached kind and network, selected", async () => {
     seedCaches({ reports: [], runs: [], sessions: [] }, [networkEntry("net-1"), networkEntry("net-2")])
     routeNetwork(http, "net-1")
     setup()
     await openMenu()
-    await userEvent.click(screen.getByRole("option", { name: "Chart" }))
+    await userEvent.click(screen.getByRole("option", { name: "Plot" }))
 
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
     expect(editor.getJSON().content?.[0]).toMatchObject({
@@ -236,22 +238,22 @@ describe("SlashMenu", () => {
     })
   })
 
-  it("picking Chart with no promoted networks carries only kind", async () => {
+  it("picking Plot with no promoted networks carries only kind", async () => {
     seedCaches({ reports: [], runs: [], sessions: [] })
     setup()
     await openMenu()
-    await userEvent.click(screen.getByRole("option", { name: "Chart" }))
+    await userEvent.click(screen.getByRole("option", { name: "Plot" }))
 
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
     expect(editorMarkdown(editor)).toBe('::plot{kind="installed_capacity"}')
   })
 
-  it("picking Chart with a cold plot-kinds cache falls back to installed_capacity", async () => {
+  it("picking Plot with a cold plot-kinds cache falls back to installed_capacity", async () => {
     // No seedCaches call: both caches stay cold, the way a session that hasn't opened the
     // params popover yet would find them.
     setup()
     await openMenu()
-    await userEvent.click(screen.getByRole("option", { name: "Chart" }))
+    await userEvent.click(screen.getByRole("option", { name: "Plot" }))
 
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
     expect(editorMarkdown(editor)).toBe('::plot{kind="installed_capacity"}')
@@ -286,6 +288,23 @@ describe("SlashMenu", () => {
 
     expect(() => request.insert("fig-1")).not.toThrow()
     expect(editorMarkdown(editor)).toContain('::figure{id="fig-1"}')
+  })
+
+  it("picking Chart opens the insertChart dialog, whose insert re-resolves the block fresh, surviving a doc replace while the dialog was open", async () => {
+    useTabStore.setState({ activeProjectId: PROJECT_ID })
+    setup()
+    await openMenu()
+    await userEvent.click(screen.getByRole("option", { name: "Chart" }))
+
+    await waitFor(() => expect(useDialogStore.getState().open?.kind).toBe("insertChart"))
+    const request = useDialogStore.getState().open
+    if (request?.kind !== "insertChart") throw new Error("expected an insertChart request")
+    expect(request.projectId).toBe(PROJECT_ID)
+
+    // Re-resolved at apply time, so a doc replace while the dialog was open is survived.
+    editor.commands.setContent("Some other paragraph", { contentType: "markdown", emitUpdate: false })
+    expect(() => request.insert(DIRECTIVE)).not.toThrow()
+    expect(editorMarkdown(editor)).toContain(DIRECTIVE)
   })
 
   it("picking Ask the assistant requests a new chat for the active project, with no prefill", async () => {

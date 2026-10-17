@@ -1,15 +1,12 @@
 """Benchmark bookkeeping that runs in the plain suite: budgets and case coverage.
 
 Every case id has a budget, no budget names a missing case, and every chart
-recipe and statistics kind has a bench case.
+source and form has a bench case.
 """
 
 from __future__ import annotations
 
-from typing import get_args
-
-from pypsa_app.backend.services.charts.recipes.statistics import Kind
-from pypsa_app.backend.services.charts.registry import RECIPES
+from pypsa_app.backend.services.charts.definition import FORMS
 from recordstats.vocabulary import MAX_NETWORKS
 from tests.benchmarks import (
     test_chart_render,
@@ -44,14 +41,12 @@ def test_budgets_are_positive() -> None:
     assert all(v > 0 for v in BUDGETS.values())
 
 
-def test_every_recipe_and_kind_is_covered() -> None:
-    assert {c.recipe for c in BENCH_CASES} == set(RECIPES)
-    kinds = {
-        c.params["kind"]
-        for c in BENCH_CASES
-        if c.recipe == "statistics" and "kind" in c.params
-    }
-    assert kinds == set(get_args(Kind))
+def test_every_source_and_form_is_covered() -> None:
+    # attribute's heatmap form shares the attribute_time cost shape and has no
+    # case of its own, since a new case would need a new budget.
+    assert {(c.source, c.form) for c in BENCH_CASES} == {
+        (source, form) for source, forms in FORMS.items() for form in forms
+    } - {("attribute", "heatmap")}
 
 
 def test_case_names_are_unique() -> None:

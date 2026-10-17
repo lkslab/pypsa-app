@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import math
+import numbers
 from typing import Any
 
+import pandas as pd
 from pydantic import BaseModel, Field
 
 from pypsa_app.backend.errors import DomainError
 
-# The render cache key carries this. Bump it whenever any compiler or recipe
+# The render cache key carries this. Bump it whenever any compiler or source
 # changes its output, so cached renders from the old engine are never served.
-ENGINE_SALT = "2"
+ENGINE_SALT = "4"
 
 # A chart is drawn between these heights, in pixels.
 MIN_HEIGHT = 240
@@ -44,6 +47,31 @@ class Encoding(BaseModel):
     x: str | None = None
     series: str | None = None
     time: bool = False
+    # Server-side only, excluded so the public encoding and schema are unchanged.
+    facet: str | None = Field(default=None, exclude=True)
+
+
+class ChartData(BaseModel):
+    """The tidy frame a source drew: column names and row-major cells."""
+
+    columns: list[str]
+    rows: list[list[str | float | None]]
+
+    @classmethod
+    def from_frame(cls, frame: pd.DataFrame) -> ChartData:
+        """`frame` as strings, floats and nulls, so it serialises as JSON."""
+        rows = [
+            [_cell(v) for v in raw] for raw in frame.itertuples(index=False, name=None)
+        ]
+        return cls(columns=[str(c) for c in frame.columns], rows=rows)
+
+
+def _cell(value: object) -> str | float | None:
+    if pd.isna(value):
+        return None
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
+        return float(value) if math.isfinite(value) else None
+    return str(value)
 
 
 class ChartSpec(BaseModel):
@@ -51,7 +79,8 @@ class ChartSpec(BaseModel):
     carry `colorKey` and a raw `name` for the client to resolve.
     """
 
-    recipe: str
+    source: str
+    form: str
     option: dict[str, Any]
     height: int = DEFAULT_HEIGHT
     maps: dict[str, Any] = Field(default_factory=dict)
@@ -59,3 +88,4 @@ class ChartSpec(BaseModel):
     notes: list[str] = Field(default_factory=list)
     carriers: dict[str, CarrierStyle] = Field(default_factory=dict)
     encoding: Encoding | None = None
+    data: ChartData | None = None
