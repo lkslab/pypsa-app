@@ -287,7 +287,7 @@ def test_warm_start_makes_no_validating_call(env: Env) -> None:
 def test_barrier_retries_until_the_env_is_usable(env: Env) -> None:
     env.place_pixi(ready_after=2)
     env.write_lock()
-    result = env.run(ready_timeout=3, ready_interval=0)
+    result = env.run(ready_timeout=3, ready_interval=1)
     assert result.returncode == 0
     assert len(env.validating_calls) == 3
     assert (env.mirror / ".pypsa-app" / "env-lock.sha256").exists()
@@ -302,7 +302,7 @@ def test_exhausted_barrier_fails_with_reason_and_no_marker(env: Env) -> None:
     assert not (env.mirror / ".pypsa-app" / "env-lock.sha256").exists()
 
 
-def test_wrapper_probe_after_the_barrier_skips_install(env: Env) -> None:
+def test_wrapper_probe_runs_after_the_barrier(env: Env) -> None:
     env.place_pixi()
     env.write_lock()
     env.run()

@@ -133,8 +133,9 @@ launches Snakemake, makes the environment ready first:
    next run reinstalls instead of warm-starting into a broken environment.
 
 The install is a job because a warm `pixi install` spawns enough threads to hit the login
-node's per-user task cap (`TasksMax=500` on zecm) and crash. The only `pixi install` the
-wrapper ever runs is inside `srun`.
+node's per-user task cap (`TasksMax=500` on zecm) and crash. The install itself only runs
+inside `srun`; the barrier's validating `pixi run` (no `--no-install`) is the one call allowed
+to revalidate the env from the login node.
 
 Warm-start runs skip revalidation: every later `pixi run` in the wrapper passes
 `--no-install`, and the barrier never runs when the marker matches. A remote environment

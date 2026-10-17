@@ -171,7 +171,7 @@ def build_env_setup(  # noqa: PLR0913
         f'printf \'%s\\n\' "$(printf {reason_format} "$INSTALL_EXIT")"'
         f' > "$CTL/{REASON_FILE}"; return 1'
     )
-    attempts = max(1, math.ceil(ready_timeout / max(ready_interval, 1)))
+    attempts = math.ceil(ready_timeout / ready_interval)
     not_ready = _fail(REASON_ENV_NOT_READY.format(seconds=ready_timeout))
     srun = " ".join(shlex.quote(a) for a in srun_args)
     if pixi_cache_dir is None:
@@ -241,7 +241,7 @@ for ATTEMPT in $(seq 1 {attempts}); do
         break
     fi
     if [ "$ATTEMPT" -lt {attempts} ]; then
-        sleep {int(ready_interval)}
+        sleep {ready_interval}
     fi
 done
 if [ "$ENV_USABLE" -ne 1 ]; then
