@@ -9,7 +9,6 @@ of re-assembling an approximation of it.
 import asyncio
 import contextlib
 import logging
-import secrets
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
@@ -171,8 +170,6 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
 async def _start_agent_endpoint(app: FastAPI, settings: Settings) -> None:
     """Spawn the local agent (local mode) or point at the agent service."""
     if settings.is_local:
-        # The backend signs credentials, so it mints the secret for its own child.
-        settings.agent_service_secret = secrets.token_urlsafe(32)
         await start_local_agent(app)
         logger.info("Local agent subprocess started")
     elif settings.agent_service_url:

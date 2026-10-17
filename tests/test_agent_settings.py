@@ -109,3 +109,34 @@ def test_knowledge_dir_is_not_a_server_only_setting(tmp_path: Path) -> None:
 def test_knowledge_dir_without_topics_refuses_to_boot(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"KNOWLEDGE_DIR.*topics"):
         Settings(knowledge_dir=str(tmp_path))
+
+
+# --- local agent secret minted at construction ------------------------------
+
+
+def test_local_mode_mints_a_secret_that_is_not_explicit() -> None:
+    s = Settings(mode="local")
+    assert isinstance(s.agent_service_secret, str)
+    assert s.agent_service_secret
+    assert "agent_service_secret" not in s.model_fields_set
+
+
+def test_two_local_instances_mint_different_secrets() -> None:
+    assert (
+        Settings(mode="local").agent_service_secret
+        != Settings(mode="local").agent_service_secret
+    )
+
+
+def test_server_mode_without_a_secret_keeps_none() -> None:
+    assert server().agent_service_secret is None
+
+
+def test_create_app_and_settings_agree_on_the_secret() -> None:
+    from pypsa_app.backend.main import create_app
+    from pypsa_app.backend.settings import current
+
+    instance = Settings(mode="local")
+    create_app(instance)
+    assert current() is instance
+    assert instance.agent_service_secret

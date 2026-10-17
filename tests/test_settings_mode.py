@@ -271,3 +271,55 @@ def test_agent_exec_runtime_is_server_only() -> None:
     assert "agent_exec_runtime" in SERVER_ONLY_FIELDS
     with pytest.raises(ValueError, match=r"AGENT_EXEC_RUNTIME.*MODE=local"):
         Settings(agent_exec_runtime="unsafe-process")
+
+
+# --- construction once: vm, runs_enabled ----------------------------------
+
+
+def _server(**overrides: object) -> Settings:
+    return Settings(
+        mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL, **overrides
+    )
+
+
+def test_vm_is_built_once_per_instance() -> None:
+    from runner.settings import VmSettings
+
+    a, b = Settings(), Settings()
+    assert isinstance(a.vm, VmSettings)
+    assert a.vm is a.vm
+    assert a.vm is not b.vm
+
+
+def test_relative_vm_cache_dir_still_fails_server_construction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VM_CACHE_DIR", "relative/dir")
+    with pytest.raises(ValidationError):
+        _server()
+
+
+def test_runs_enabled_local_is_true() -> None:
+    assert Settings(mode="local").runs_enabled is True
+
+
+def test_runs_enabled_server_without_file_or_runtime_is_false(tmp_path: Path) -> None:
+    s = _server(data_dir=str(tmp_path), run_runtime="disabled")
+    assert s.runs_enabled is False
+
+
+def test_runs_enabled_server_with_runtime_is_true(tmp_path: Path) -> None:
+    s = _server(data_dir=str(tmp_path), run_runtime="unsafe-process")
+    assert s.runs_enabled is True
+
+
+def test_runs_enabled_server_with_backends_file_is_true(tmp_path: Path) -> None:
+    (tmp_path / "backends.yaml").write_text("backends: []\n")
+    assert _server(data_dir=str(tmp_path)).runs_enabled is True
+
+
+def test_runs_enabled_is_fixed_at_construction(tmp_path: Path) -> None:
+    s = _server(data_dir=str(tmp_path))
+    assert s.runs_enabled is False
+    (tmp_path / "backends.yaml").write_text("backends: []\n")
+    assert s.runs_enabled is False

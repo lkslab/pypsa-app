@@ -1,12 +1,13 @@
 """Application configuration using environment variables"""
 
 import logging
+import secrets
 import urllib.parse
 from pathlib import Path
 from typing import Any, Literal, Self, cast
 
 from platformdirs import user_data_dir
-from pydantic import Field, model_validator
+from pydantic import Field, PrivateAttr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from pypsa_app.backend.workflows.profile import get_profile
@@ -33,6 +34,17 @@ DB_POOL_RECYCLE = 3600
 
 
 class Settings(BaseSettings):
+    """Process configuration.
+
+    Constructed once per process and nothing writes to it afterwards. Mode
+    becomes policy only here: `vm`, `runs_enabled` and the local-mode agent
+    secret are derived at construction, and every other mode decision is a
+    property on this class.
+    """
+
+    _vm: VmSettings = PrivateAttr()
+    _runs_enabled: bool = PrivateAttr()
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -289,20 +301,14 @@ class Settings(BaseSettings):
         )
 
     @property
-    def runs_enabled(self) -> bool:
-        """Local mode always runs on the vendored deps, server needs a backend.
+    def vm(self) -> VmSettings:
+        """The `VM_*` settings, read from the environment once at construction."""
+        return self._vm
 
-        Server mode counts either a configured `run_runtime` (the worker
-        executes runs directly on its own host, no backends file needed) or
-        a backends file's mere existence, not a full parse, so `Settings`
-        stays free of the `services` layer (`load_backends_file` lives there
-        and does the real parse and validation). This only gates router
-        mounting and the boot-time checks below it, both of which tolerate a
-        backends file that declares zero live backends.
-        """
-        if self.is_local:
-            return True
-        return self.run_runtime != "disabled" or self.backends_file_path.exists()
+    @property
+    def runs_enabled(self) -> bool:
+        """Whether runs are on, decided once at construction (`decide_runs_enabled`)."""
+        return self._runs_enabled
 
     @property
     def ratelimit_active(self) -> bool:
@@ -753,6 +759,13 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
+    def build_vm(self) -> Self:
+        # Runs first so a malformed VM_* config fails construction in every
+        # mode and later validators read self.vm instead of constructing.
+        self._vm = VmSettings()
+        return self
+
+    @model_validator(mode="after")
     def validate_knowledge_dir(self) -> Self:
         if self.knowledge_dir and not (self.knowledge_path / "topics").is_dir():
             msg = (
@@ -774,19 +787,16 @@ class Settings(BaseSettings):
             # VM_* lives on its own settings class (runner.settings.VmSettings),
             # not a Settings field, so the server-only matrix above can't see
             # it; reject any explicitly-set VM_* the same way.
-            vm = VmSettings()
-            for name in vm.model_fields_set:
+            for name in self.vm.model_fields_set:
                 msg = f"VM_{name.upper()} is a server-mode setting and MODE=local"
                 raise ValueError(msg)
             return self
 
         # Server mode requires the full stack. Auth is always on and the first-run
         # setup page provisions the initial admin, so no auth method is set in env.
-        # Construct once here so a malformed VM_* config (e.g. a relative
-        # VM_CACHE_DIR) fails at boot for every server-mode config, not just
-        # RUN_RUNTIME=microvm (validate_microvm_run_runtime below adds the
-        # microvm-only requirements: VM_IMAGE and VM_PIXI_CACHE_DIR must be set).
-        VmSettings()
+        # build_vm already failed a malformed VM_* config (e.g. a relative
+        # VM_CACHE_DIR); validate_microvm_run_runtime below adds the
+        # microvm-only requirements: VM_IMAGE and VM_PIXI_CACHE_DIR must be set.
         if not self.database_url.startswith("postgresql"):
             msg = "DATABASE_URL must be a postgresql URL for MODE=server"
             raise ValueError(msg)
@@ -828,7 +838,7 @@ class Settings(BaseSettings):
         # flow run. VmSettings' own absolute-path validator already covers a
         # relative VM_PIXI_CACHE_DIR/VM_DOWNLOAD_CACHE_DIR.
         if self.run_runtime == "microvm":
-            vm = VmSettings()
+            vm = self.vm
             if vm.image is None:
                 msg = "VM_IMAGE is required when RUN_RUNTIME is 'microvm'"
                 raise ValueError(msg)
@@ -846,6 +856,23 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def decide_runs_enabled(self) -> Self:
+        """Local mode always runs on the vendored deps, server needs a backend.
+
+        Server mode counts either a configured `run_runtime` (the worker
+        executes runs directly on its own host, no backends file needed) or
+        a backends file's mere existence, not a full parse, so `Settings`
+        stays free of the `services` layer (`load_backends_file` lives there
+        and does the real parse and validation). This only gates router
+        mounting and the boot-time checks below it, both of which tolerate a
+        backends file that declares zero live backends.
+        """
+        self._runs_enabled = self.is_local or (
+            self.run_runtime != "disabled" or self.backends_file_path.exists()
+        )
+        return self
+
+    @model_validator(mode="after")
     def validate_default_workflow(self) -> Self:
         # is_http_git_url (utils.validation) imports settings at module scope,
         # so calling it here would circular-import during construction.
@@ -860,6 +887,15 @@ class Settings(BaseSettings):
             "catalog model id nor an http(s) git URL"
         )
         raise ValueError(msg)
+
+    @model_validator(mode="after")
+    def mint_local_agent_secret(self) -> Self:
+        # The backend signs credentials, so it mints the secret for its own
+        # child. Server-only, so an override copy must not carry it.
+        if self.is_local and not self.agent_service_secret:
+            self.agent_service_secret = secrets.token_urlsafe(32)
+            self.__pydantic_fields_set__.discard("agent_service_secret")
+        return self
 
 
 # Field names that only make sense in server mode, collected from each field's
