@@ -8,7 +8,10 @@ pypsa_app.manage ...``) without booting the app.
 
 import click
 
-from pypsa_app.backend import runtime_settings
+from pypsa_app.backend.auth.password_login import (
+    password_login_enabled,
+    set_password_login_override,
+)
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations, verify_schema
 
@@ -26,7 +29,7 @@ def _prepare_db() -> None:
 
 def _echo_state() -> None:
     with new_session() as db:
-        enabled = runtime_settings.password_login_enabled(db)
+        enabled = password_login_enabled(db)
     click.echo(f"password_login_enabled: {enabled}")
 
 
@@ -44,9 +47,7 @@ def enable_password_login() -> None:
     """
     _prepare_db()
     with new_session() as db:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, "true"
-        )
+        set_password_login_override(db, enabled=True)
     _echo_state()
 
 
@@ -55,9 +56,7 @@ def disable_password_login() -> None:
     """Delete the runtime override, returning to `OIDC_ONLY`'s configured behavior."""
     _prepare_db()
     with new_session() as db:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE, None
-        )
+        set_password_login_override(db, enabled=False)
     _echo_state()
 
 

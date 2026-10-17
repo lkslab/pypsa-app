@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.runtime_settings import password_login_enabled
+from pypsa_app.backend.auth.password_login import password_login_enabled
 from pypsa_app.backend.schemas.version import (
     AuthCapabilities,
     SharingCapabilities,

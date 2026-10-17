@@ -16,8 +16,17 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 ### lower-layers-never-see-fastapi
 
 - Type: `forbidden`
-- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`, `pypsa_app.backend.runtime_settings`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`
 - Forbidden: `fastapi`, `pypsa_app.backend.api`
+
+### settings-is-a-leaf
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
+- Forbidden: `pypsa_app.backend.*`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.kernel`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Ignored imports:
+  - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
 ### record-doors
 
@@ -118,7 +127,6 @@ PyPSA App
 - `permissions.py`: The instance-admin capability table.
 - `policy.py`: Project-membership policy, who can do what on a project and why.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
-- `runtime_settings.py`: Generic global key-value settings store.
 - `settings.py`: Application configuration using environment variables
 - `spa.py`: Serving the built frontend: the app shell, its assets and the SPA fallback.
 
@@ -191,6 +199,7 @@ Authentication module
 - `federation.py`: JIT provisioning of a local user from a validated OIDC identity.
 - `oidc.py`: OIDC client adapter for discovery, PKCE code flow, and ID-token validation.
 - `password.py`: Argon2id password hashing for internal accounts.
+- `password_login.py`: Whether password login is offered, an auth decision over the runtime store.
 - `session.py`: Redis-based session management
 
 ### src/pypsa_app/backend/filters
@@ -259,6 +268,7 @@ Pydantic schemas for API request/response models.
 Backend services: the root holds only `execution.py`, the rest live in packages.
 
 - `execution.py`: The backend's client of runner's per-call execution shape.
+- `runtime_settings.py`: Generic global key-value settings store.
 
 ### src/pypsa_app/backend/services/accounts
 

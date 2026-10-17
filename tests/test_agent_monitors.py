@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.liveness import as_instance, current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -42,6 +41,7 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module

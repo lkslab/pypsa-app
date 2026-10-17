@@ -14,7 +14,6 @@ from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 from agent_contract.schemas import TurnRequest, role_config
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import project_dir
@@ -31,6 +30,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm, turn_open
 from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.turn_open import open_spec
