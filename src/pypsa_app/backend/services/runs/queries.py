@@ -11,6 +11,8 @@ if TYPE_CHECKING:
     from sqlalchemy import ColumnElement, Select
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.schemas.common import FilteredListParams
+
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
@@ -30,11 +32,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
-from pypsa_app.backend.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
-)
+from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.run import (

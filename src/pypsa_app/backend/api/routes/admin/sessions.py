@@ -22,9 +22,9 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
-from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import effective_role, satisfies
 from pypsa_app.backend.schemas.agent import AgentSessionListResponse
+from pypsa_app.backend.schemas.common import FilteredListParams
 from pypsa_app.backend.services.agent.session import (
     delete_agent_session,
     get_session_for_admin,

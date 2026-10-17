@@ -30,14 +30,10 @@ from pypsa_app.backend.models import (
     Run,
     User,
 )
-from pypsa_app.backend.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
-)
+from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.auth import UserPublicResponse
-from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.common import FilteredListParams, ListMeta
 from pypsa_app.backend.schemas.project import (
     AdminProjectListResponse,
     AdminProjectResponse,

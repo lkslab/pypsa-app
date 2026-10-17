@@ -20,7 +20,7 @@ from pypsa_app.backend.services.charts.spec import DEFAULT_HEIGHT, ChartRenderEr
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.services.charts.spec import Encoding
+    from pypsa_app.backend.schemas.charts import Encoding
 
 MAX_POINTS = 500
 _MIN_GRID = 2

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.charts.spec import CarrierStyle
+from pypsa_app.backend.schemas.charts import CarrierStyle
 from recordstats.errors import ComponentNotFoundError
 from recordstats.views import record_sql
 

@@ -17,9 +17,8 @@ from pypsa_app.backend.api.deps import Authorized, get_db, require_project
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
 from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.models import Project, ProjectRole
-from pypsa_app.backend.pagination import PaginationParams
 from pypsa_app.backend.ratelimit import rate_limit_expensive
-from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.common import MessageResponse, PaginationParams
 from pypsa_app.backend.schemas.network import (
     ComponentDataResponse,
     MapFramesResponse,

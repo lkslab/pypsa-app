@@ -16,11 +16,13 @@ from pydantic import (
 from agent_contract.skills import SKILL_NAMES, SkillName
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunStatus
 from pypsa_app.backend.referee.verdict import Stage, Verdict
+from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
-from pypsa_app.backend.services.charts.definition import ChartDefinition
-from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
 from pypsa_app.backend.utils.refs import report_ref, run_ref
+
+# The longest SQL an agent query may carry, so the schema and the sql guard agree.
+QUERY_SQL_MAX_CHARS = 4000
 
 
 class TextPart(BaseModel):

@@ -9,34 +9,26 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict
 
+from pypsa_app.backend.schemas.charts import ChartData, ChartSpec, ConversionGraphQuery
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.graph import (
     Link,
     Topology,
     conversion_graph,
 )
-from pypsa_app.backend.services.charts.spec import (
-    ChartData,
-    ChartRenderError,
-    ChartSpec,
-)
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.views import record_sql
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from pydantic import BaseModel
+
 _EFFICIENCIES = ("efficiency", "efficiency2", "efficiency3", "efficiency4")
 _MIN_BUS_CARRIERS = 2
 _ATTACHED = ("Generator", "Store", "StorageUnit")
-
-
-class ConversionGraphQuery(BaseModel):
-    """The graph takes no query fields."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 def _is_name(value: object) -> bool:

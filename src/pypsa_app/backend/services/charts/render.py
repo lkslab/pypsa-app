@@ -20,8 +20,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pypsa_app.backend.models import Project
-    from pypsa_app.backend.services.charts.definition import ChartDefinition
-    from pypsa_app.backend.services.charts.spec import ChartSpec
+    from pypsa_app.backend.schemas.charts import ChartDefinition, ChartSpec
 
 __all__ = [
     "RenderedChart",

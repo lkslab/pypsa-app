@@ -17,10 +17,11 @@ from pypsa_app.backend.schemas.charts import (
     ChartNetwork,
     ChartRenderRequest,
     ChartRenderResponse,
+    ChartSourceInfo,
 )
 from pypsa_app.backend.services.charts.definition import parse_definition
 from pypsa_app.backend.services.charts.directive import chart_directive
-from pypsa_app.backend.services.charts.registry import ChartSourceInfo, source_infos
+from pypsa_app.backend.services.charts.registry import source_infos
 from pypsa_app.backend.services.charts.render import chart_lint, render_chart
 from pypsa_app.backend.services.charts.titles import default_title
 

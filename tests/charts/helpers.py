@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from pypsa_app.backend.services.charts.spec import ChartSpec
+    from pypsa_app.backend.schemas.charts import ChartSpec
 
 
 def render_spec(

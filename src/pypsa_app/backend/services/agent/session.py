@@ -41,8 +41,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import User
-    from pypsa_app.backend.pagination import FilteredListParams
     from pypsa_app.backend.schemas.agent import AgentSessionCreate, AgentSessionUpdate
+    from pypsa_app.backend.schemas.common import FilteredListParams
 
 logger = logging.getLogger(__name__)
 

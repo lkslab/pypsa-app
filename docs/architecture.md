@@ -243,7 +243,7 @@ Pydantic schemas for API request/response models.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
-- `charts.py`: Chart schemas: the render request and its response.
+- `charts.py`: Chart schemas: the render request and response, and the chart wire types.
 - `common.py`: Common response schemas shared across routes
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `network.py`: Network response schemas
@@ -316,7 +316,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache.
 - `source.py`: The protocol every chart source satisfies.
-- `spec.py`: The rendered chart: a theme-neutral option plus what styles it.
+- `spec.py`: The rendered chart's engine constants, error and frame conversion.
 - `titles.py`: A chart's default title, derived from its definition.
 
 ### src/pypsa_app/backend/services/charts/compilers

@@ -43,8 +43,8 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.process.command import GitError
+from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.charts.definition import ChartDefinition
 from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import project as project_service

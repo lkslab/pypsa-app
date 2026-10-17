@@ -15,7 +15,6 @@ from pypsa_app.backend.models import (
     Permission,
     User,
 )
-from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.auth import (
     PasswordResetRequest,
     UserCreate,
@@ -23,7 +22,7 @@ from pypsa_app.backend.schemas.auth import (
     UserResponse,
     UserRoleUpdate,
 )
-from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.services.accounts import users as users_service
 from pypsa_app.backend.services.accounts.email import send_account_approved_email
 

@@ -10,25 +10,19 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Final, cast
 
-from pydantic import BaseModel, ConfigDict, Field
-
+from pypsa_app.backend.schemas.charts import ChartData, ChartSpec, SankeyQuery
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
-from pypsa_app.backend.services.charts.spec import (
-    ChartData,
-    ChartRenderError,
-    ChartSpec,
-)
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.query import COMPONENTS
 from recordstats.views import record_sql
-from recordstats.vocabulary import (
-    SnapshotWindow,  # noqa: TC001 pydantic resolves the annotation
-)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from pydantic import BaseModel
 
 # A bus unit in tonnes (`t`, `t_co2`, `Mt`): mass, not energy.
 _TONNE_UNIT = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
@@ -41,26 +35,6 @@ _REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK, *_PASSIVE})
 _NOISE = 1e-9
 
 Row = tuple[str, str, float]
-
-
-class SankeyQuery(BaseModel):
-    """Which part of the balance to draw."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    bus_carrier: str | None = Field(
-        default=None,
-        description="Focus: keep only the flows into or out of this bus carrier.",
-    )
-    threshold: float = Field(
-        default=0.01,
-        ge=0,
-        lt=1,
-        description="Flows under this share of the total flow are left out.",
-    )
-    window: SnapshotWindow | None = Field(
-        default=None, description="Restrict the balance to a snapshot range."
-    )
 
 
 def _mass_bus_carriers(record: Path) -> dict[str, str]:

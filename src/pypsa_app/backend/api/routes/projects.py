@@ -36,9 +36,8 @@ from pypsa_app.backend.kernel.workdir import (
     write_workdir_file,
 )
 from pypsa_app.backend.models import Project, ProjectRole, User
-from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import Access
-from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.project import (
     CloseStudyRequest,
     DirectoryListingResponse,

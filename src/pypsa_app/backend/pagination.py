@@ -1,15 +1,14 @@
 """Shared pagination and sorting utilities for list endpoints.
 
 Below the API layer: services import this directly, and the API layer binds
-`PaginationParams`/`FilteredListParams` as a query-parameter group through
-`fastapi.Query()`, so this module itself carries no FastAPI import.
+`PaginationParams`/`FilteredListParams` (in `schemas.common`) as a query-parameter
+group through `fastapi.Query()`, so this module itself carries no FastAPI import.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field
 from sqlalchemy import Select, func, select
 
 from pypsa_app.backend.errors import DomainError
@@ -17,32 +16,13 @@ from pypsa_app.backend.errors import DomainError
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.schemas.common import PaginationParams
+
 
 class PaginationError(DomainError):
     """A pagination request named a `sort_by` outside the allowed set."""
 
     status_code = 422
-
-
-class PaginationParams(BaseModel):
-    # Bounded here rather than left to the database: SQLite clamps a negative
-    # offset and postgres raises, so the same request 200s or 500s depending on
-    # the deployment. An unbounded limit is a way to ask for the whole table.
-    offset: int = Field(0, ge=0)
-    limit: int = Field(100, ge=1, le=500)
-    sort_by: str | None = None
-    # None means "not asked for", so the endpoint's own default direction can
-    # apply. Defaulting to "asc" here made an explicit sort_dir indistinguishable
-    # from an absent one, and the absent case won.
-    sort_dir: Literal["asc", "desc"] | None = None
-
-
-class FilteredListParams(PaginationParams):
-    """Pagination + an optional FilterAst payload used by list endpoints."""
-
-    filter_q: str | None = Field(
-        None, description="JSON-encoded FilterAst (see backend.filters)."
-    )
 
 
 def list_meta(total: int, params: PaginationParams, count: int) -> dict[str, int]:

@@ -28,7 +28,7 @@ from pypsa_app.backend.services.charts.spec import DEFAULT_HEIGHT
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.services.charts.spec import Encoding
+    from pypsa_app.backend.schemas.charts import Encoding
 
 
 def bar_layout(frame: pd.DataFrame, enc: Encoding) -> tuple[list[str], bool]:

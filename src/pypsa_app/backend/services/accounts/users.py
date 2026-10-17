@@ -25,17 +25,13 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
-)
+from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.auth import (
     UserCreate,
     UserListResponse,
     UserResponse,
 )
-from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.common import FilteredListParams, ListMeta
 
 logger = logging.getLogger(__name__)
 

@@ -29,9 +29,8 @@ from pypsa_app.backend.models import (
     Run,
     User,
 )
-from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
-from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.run import (
     ConfigDeviationsResponse,
     RunCreate,

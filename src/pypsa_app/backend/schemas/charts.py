@@ -1,19 +1,193 @@
-"""Chart schemas: the render request and its response."""
+"""Chart schemas: the render request and response, and the chart wire types."""
 
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.services.charts.definition import ChartDefinition
-from pypsa_app.backend.services.charts.spec import ChartSpec
+from recordstats.vocabulary import SnapshotWindow
 
 __all__ = [
+    "AttributeQuery",
+    "CapacityMapQuery",
+    "CarrierStyle",
+    "ChartData",
+    "ChartDefinition",
+    "ChartFormInfo",
     "ChartLint",
     "ChartNetwork",
     "ChartRenderRequest",
     "ChartRenderResponse",
+    "ChartSourceInfo",
+    "ChartSpec",
+    "ColorKey",
+    "ConversionGraphQuery",
+    "CostTreemapQuery",
+    "Encoding",
+    "SankeyQuery",
+    "Source",
 ]
+
+Source = Literal[
+    "statistics",
+    "attribute",
+    "sankey",
+    "cost_treemap",
+    "capacity_map",
+    "conversion_graph",
+]
+
+
+class ChartDefinition(BaseModel):
+    """A chart as data: the source, its form, the source's query and the networks."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source: Source
+    form: str
+    query: dict[str, Any]
+    networks: list[str]
+    facet: str | None = None
+
+
+class AttributeQuery(BaseModel):
+    """A component attribute: the form picks members (bar) or time (line, heatmap).
+
+    `component` and `attribute` carry no default, so a missing or blank name
+    fails validation instead of reaching `resolve_source`.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    component: str = Field(
+        min_length=1, description="Component type, e.g. Generator, Link, Bus."
+    )
+    attribute: str = Field(
+        min_length=1,
+        description="A numeric attribute of the component: static, input or output.",
+    )
+    step: Literal["M", "W", "D", "snapshot"] | None = Field(
+        default=None,
+        description="Time bucket for the line and heatmap forms; omitted picks one "
+        "from the horizon.",
+    )
+    limit: int = Field(
+        default=30, ge=1, le=200, description="Top members kept, by absolute value."
+    )
+
+
+class CapacityMapQuery(BaseModel):
+    """Which capacity to draw, and for which carriers."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    metric: Literal["optimal_capacity", "installed_capacity"] = Field(
+        default="optimal_capacity",
+        description="optimal_capacity needs a solved network.",
+    )
+    carrier: list[str] | None = Field(
+        default=None, description="Keep only these carriers; unset keeps all."
+    )
+
+
+class ConversionGraphQuery(BaseModel):
+    """The graph takes no query fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class CostTreemapQuery(BaseModel):
+    """The treemap takes no query fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class SankeyQuery(BaseModel):
+    """Which part of the balance to draw."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bus_carrier: str | None = Field(
+        default=None,
+        description="Focus: keep only the flows into or out of this bus carrier.",
+    )
+    threshold: float = Field(
+        default=0.01,
+        ge=0,
+        lt=1,
+        description="Flows under this share of the total flow are left out.",
+    )
+    window: SnapshotWindow | None = Field(
+        default=None, description="Restrict the balance to a snapshot range."
+    )
+
+
+class ColorKey(BaseModel):
+    """A dimension and a raw id: what the client resolves colour and name from."""
+
+    dimension: str
+    value: str
+
+
+class CarrierStyle(BaseModel):
+    """A record carrier's own `color` and `nice_name`, theme-free."""
+
+    color: str | None = None
+    nice_name: str | None = None
+
+
+class Encoding(BaseModel):
+    """Which frame column sits on x, which splits series, and whether x is time."""
+
+    x: str | None = None
+    series: str | None = None
+    time: bool = False
+    # Server-side only, excluded so the public encoding and schema are unchanged.
+    facet: str | None = Field(default=None, exclude=True)
+
+
+class ChartData(BaseModel):
+    """The tidy frame a source drew: column names and row-major cells."""
+
+    columns: list[str]
+    rows: list[list[str | float | None]]
+
+
+class ChartSpec(BaseModel):
+    """One rendered chart whose `option` is theme-neutral: series and data items
+    carry `colorKey` and a raw `name` for the client to resolve.
+    """
+
+    source: str
+    form: str
+    option: dict[str, Any]
+    # Pixels; matches `DEFAULT_HEIGHT` in services/charts/spec.py.
+    height: int = 360
+    maps: dict[str, Any] = Field(default_factory=dict)
+    unit: str | None = None
+    notes: list[str] = Field(default_factory=list)
+    carriers: dict[str, CarrierStyle] = Field(default_factory=dict)
+    encoding: Encoding | None = None
+    data: ChartData | None = None
+
+
+class ChartFormInfo(BaseModel):
+    """One form of a source, as the listing endpoint describes it."""
+
+    name: str
+    description: str
+    max_networks: int
+    needs_time: bool
+    facets: bool
+
+
+class ChartSourceInfo(BaseModel):
+    """A source with its forms and its query's JSON schema."""
+
+    name: str
+    description: str
+    forms: list[ChartFormInfo]
+    query_schema: dict[str, Any]
 
 
 class ChartRenderRequest(BaseModel):

@@ -6,10 +6,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
-from pypsa_app.backend.auth.password import MIN_PASSWORD_LENGTH
 from pypsa_app.backend.models import UserRole
 from pypsa_app.backend.permissions import permission_names_for_role
 from pypsa_app.backend.schemas.common import ListMeta
+
+# Server-side floor, enforced by schema validation. There are no complexity rules.
+MIN_PASSWORD_LENGTH: int = 8
 
 # A new or replacement password. The server floor is the only rule, with no
 # complexity checks. Below the floor is a 422 from schema validation.
