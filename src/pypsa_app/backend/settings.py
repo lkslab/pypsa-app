@@ -125,6 +125,13 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"category": "Application"},
     )
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://localhost:5174",
+        description=(
+            "Comma-separated list of allowed CORS origins for the separate frontend"
+        ),
+        json_schema_extra={"server_only": True, "category": "Application"},
+    )
 
     @property
     def data_dir_path(self) -> Path:
@@ -656,7 +663,7 @@ class Settings(BaseSettings):
         """Whether the assistant's tool-call exec is available at all."""
         return self.resolved_agent_exec_runtime != "disabled"
 
-    # Caching
+    # Redis
     redis_url: str | None = Field(
         default=None,
         description="Redis connection URL for caching (optional)",
@@ -707,7 +714,7 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )
 
-    # SMTP
+    # Email
     smtp_host: str | None = Field(
         default=None,
         description="SMTP server hostname (enables email notifications when set)",
@@ -763,14 +770,6 @@ class Settings(BaseSettings):
     def smtp_enabled(self) -> bool:
         """Whether SMTP email notifications are configured."""
         return self.smtp_host is not None
-
-    cors_origins: str = Field(
-        default="http://localhost:5173,http://localhost:5174",
-        description=(
-            "Comma-separated list of allowed CORS origins for the separate frontend"
-        ),
-        json_schema_extra={"server_only": True, "category": "Application"},
-    )
 
     # Sharing
     sharing_instance_visible_enabled: bool = Field(
