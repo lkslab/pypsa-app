@@ -21,9 +21,8 @@ def server(**overrides: object) -> Settings:
     )
 
 
-def test_agent_disabled_by_default() -> None:
-    s = Settings()
-    assert s.agent_enabled is False
+def test_agent_enabled_by_default_in_local_mode() -> None:
+    assert Settings().agent_enabled is True
 
 
 def test_agent_enabled_requires_url_and_secret() -> None:
@@ -140,3 +139,17 @@ def test_create_app_and_settings_agree_on_the_secret() -> None:
     create_app(instance)
     assert current() is instance
     assert instance.agent_service_secret
+
+
+def test_resolve_app_url_503s_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pypsa_app.backend.services.agent.errors import AgentServiceError
+    from pypsa_app.backend.services.agent.turn_spec import resolve_app_url
+    from pypsa_app.backend.settings import LOCAL_APP_URL_ENV
+    from tests.helpers.settings import settings_override
+
+    monkeypatch.delenv(LOCAL_APP_URL_ENV, raising=False)
+    settings_override(mode="local")
+    with pytest.raises(AgentServiceError) as exc:
+        resolve_app_url()
+    assert exc.value.status_code == 503
+    assert "AGENT_APP_URL" in str(exc.value)

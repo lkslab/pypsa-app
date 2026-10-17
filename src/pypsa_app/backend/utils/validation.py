@@ -47,7 +47,7 @@ def validate_path(
     registered them from.
     """
     path = Path(file_path).resolve()
-    if base_dir is None and settings.is_local:
+    if base_dir is None and not settings.data_dir_confined:
         if must_exist:
             _check_exists(path)
         return path

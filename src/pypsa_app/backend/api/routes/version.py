@@ -52,7 +52,7 @@ def _auth_capabilities(db: Session) -> AuthCapabilities:
 def _sharing_capabilities() -> SharingCapabilities:
     """Local mode reports both false, a single-user instance has no one to
     share with; server mode mirrors the two settings."""
-    if settings.is_local:
+    if not settings.auth_enabled:
         return SharingCapabilities(instance_visible=False, member_lookup=False)
     return SharingCapabilities(
         instance_visible=settings.sharing_instance_visible_enabled,

@@ -1,6 +1,7 @@
 """Application configuration using environment variables"""
 
 import logging
+import os
 import secrets
 import urllib.parse
 from pathlib import Path
@@ -18,6 +19,11 @@ logger = logging.getLogger(__name__)
 # The assistant's knowledge base, the zygon-knowledge submodule shipped as
 # package data. Tests point at a fixture tree by monkeypatching this constant.
 KNOWLEDGE_ROOT = Path(__file__).resolve().parents[1] / "knowledge"
+
+# Set by the CLI (`cli.py`) before `uvicorn.run`, never through Settings. It
+# names the address uvicorn actually bound to, resolved once at boot rather
+# than per request.
+LOCAL_APP_URL_ENV = "PYPSA_APP_LOCAL_APP_URL"
 
 API_V1_PREFIX = "/api/v1"
 SESSION_COOKIE_NAME = "pypsa_session"
@@ -287,6 +293,33 @@ class Settings(BaseSettings):
     @property
     def is_local(self) -> bool:
         return self.mode == "local"
+
+    @property
+    def redis_enabled(self) -> bool:
+        """Redis backs the cache, sessions and the turn log when a URL is set."""
+        return self.redis_url is not None
+
+    @property
+    def prefect_embedded(self) -> bool:
+        """Prefect and the flows run inside this process, not in a server and worker."""
+        return self.mode == "local"
+
+    @property
+    def backends_editable(self) -> bool:
+        """The app may edit its own backends file (server mode: operator-owned)."""
+        return self.mode == "local"
+
+    @property
+    def data_dir_confined(self) -> bool:
+        """File paths must stay under `data_dir`; local mode's user may register any."""
+        return self.mode == "server"
+
+    @property
+    def resolved_agent_app_url(self) -> str | None:
+        """The URL the agent reaches this app on: the CLI-pinned one locally."""
+        if self.is_local:
+            return os.environ.get(LOCAL_APP_URL_ENV)
+        return self.agent_app_url
 
     @property
     def auth_enabled(self) -> bool:
@@ -604,8 +637,10 @@ class Settings(BaseSettings):
 
     @property
     def agent_enabled(self) -> bool:
-        """The assistant needs both a service to call and a secret to sign with."""
-        return bool(self.agent_service_url and self.agent_service_secret)
+        """Local always spawns an agent; server needs a service URL and a secret."""
+        return self.is_local or bool(
+            self.agent_service_url and self.agent_service_secret
+        )
 
     @property
     def resolved_agent_exec_runtime(

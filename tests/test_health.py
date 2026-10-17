@@ -498,3 +498,19 @@ async def test_check_health_runs_prefect_worker_agent_concurrently(
         "agent",
         "runs",
     ]
+
+
+def test_check_runs_unconfined_only_for_server_unsafe_process() -> None:
+    server = settings_module.Settings(
+        mode="server",
+        database_url="postgresql://x/y",
+        redis_url="redis://localhost:6379/0",
+        run_runtime="unsafe-process",
+    )
+    local = settings_module.Settings(mode="local")
+
+    assert health_module._check_runs(server)["status"] == "unconfined"
+    assert health_module._check_runs(local) == {
+        "status": "healthy",
+        "detail": "unsafe-process",
+    }

@@ -12,7 +12,6 @@ contract defines. This module is a leaf. It must not import ``monitors``,
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -34,7 +33,7 @@ from pypsa_app.backend.services.networks.store import (
 )
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.settings import LOCAL_APP_URL_ENV, settings
 from pypsa_app.backend.workflows.profile import resolve_workflow
 
 if TYPE_CHECKING:
@@ -43,36 +42,23 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-# Set by the CLI (`cli.py`) before `uvicorn.run`, never through Settings. It
-# names the address uvicorn actually bound to, resolved once at boot rather
-# than per request.
-LOCAL_APP_URL_ENV = "PYPSA_APP_LOCAL_APP_URL"
-
 
 def resolve_app_url() -> str:
     """The URL the agent service uses to reach this app's API, fixed at boot.
 
-    Server mode returns ``settings.agent_app_url``, which boot validation
-    guarantees is set whenever ``agent_service_url`` is (`validate_mode_matrix`).
-    Local mode reads the env var the CLI pins before serving. A process
-    started some other way (bypassing the CLI) has none, so a turn refuses
-    instead of guessing at the frontend's dev-server port.
+    Server mode uses ``agent_app_url``, which boot validation guarantees is set
+    whenever ``agent_service_url`` is. Local mode uses the env var the CLI pins
+    before serving. A process started some other way has none, so a turn
+    refuses instead of guessing at the frontend's dev-server port.
     """
-    if settings.is_local:
-        app_url = os.environ.get(LOCAL_APP_URL_ENV)
-        if not app_url:
-            msg = (
-                f"{LOCAL_APP_URL_ENV} is not set. Start the app through the "
-                "pypsa-app CLI so it can pin its own URL."
-            )
-            raise AgentServiceError(503, msg)
-        return app_url
-    if settings.agent_app_url is None:
-        # Unreachable in a boot-validated server. validate_mode_matrix refuses
-        # to construct Settings with the assistant enabled and no app URL.
-        msg = "AGENT_APP_URL is not configured"
+    app_url = settings.resolved_agent_app_url
+    if not app_url:
+        msg = (
+            "No URL for the agent to reach this app on: start through the "
+            "pypsa-app CLI (local mode) or set AGENT_APP_URL (server mode)"
+        )
         raise AgentServiceError(503, msg)
-    return settings.agent_app_url
+    return app_url
 
 
 @dataclass(frozen=True)
@@ -234,7 +220,7 @@ def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
         },
         knowledge={"root": str(settings.knowledge_path), "model": knowledge_model},
         backends=backends_payload(db, spec.user_id),
-        local_mode=settings.is_local,
+        local_mode=settings.backends_editable,
         timeout=float(settings.agent_turn_timeout),
         title=title_plan(db, session),
     )
