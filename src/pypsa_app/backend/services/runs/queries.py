@@ -83,6 +83,7 @@ def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
         "jobs_finished": run.jobs_finished,
         "exit_code": run.exit_code,
         "status_reason": run.status_reason,
+        "telemetry_missing": run.telemetry_missing,
         "has_config_snapshot": run.has_config_snapshot,
     }
 

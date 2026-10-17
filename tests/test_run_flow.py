@@ -190,6 +190,7 @@ def test_walks_queued_running_completed_with_console_and_job_rows(
     assert row.exit_code == 0
     assert row.git_sha == "abc123"
     assert row.git_dirty is False
+    assert row.telemetry_missing is False
 
     log_text = storage.read_console_tail(run.id, 1 << 20)
     assert log_text == "line one\nline two\n"
@@ -210,6 +211,27 @@ def test_walks_queued_running_completed_with_console_and_job_rows(
 
 
 # --- terminal outcomes --------------------------------------------------------
+
+
+def test_exit_zero_with_no_events_is_completed_but_flagged_telemetry_missing(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        events=[],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _execute(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.telemetry_missing is True
 
 
 def test_launch_keeps_heartbeating_while_create_runs(
@@ -275,6 +297,7 @@ def test_exited_nonzero_fails_the_row_and_the_flow_run(
     assert row.status is RunStatus.FAILED
     assert row.exit_code == 1
     assert row.status_reason == REASON_NONZERO_EXIT.format(code=1)
+    assert row.telemetry_missing is True
 
 
 def test_failed_job_row_carries_the_rule_log_tail_after_the_flow(
@@ -418,6 +441,7 @@ def test_job_not_found_mid_monitor_marks_row_crashed(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CRASHED
     assert row.status_reason == REASON_JOB_UNKNOWN
+    assert row.telemetry_missing is None
 
 
 def test_transient_errors_under_threshold_keep_polling_and_bump_heartbeat(
@@ -649,6 +673,7 @@ def test_row_cancelled_by_route_mid_monitor_does_not_double_fire(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
     assert row.status_reason == "cancelled by route"
+    assert row.telemetry_missing is None
     assert "tail-after-cancel\n" in storage.read_console_tail(run.id, 1 << 20)
 
 
@@ -1682,6 +1707,7 @@ def test_adoption_replaying_already_applied_events_leaves_no_duplicate_job_rows(
     assert len(jobs) == 1
     assert jobs[0].status is RunJobStatus.COMPLETED
     assert db.get(Run, run.id).status is RunStatus.COMPLETED
+    assert db.get(Run, run.id).telemetry_missing is False
 
 
 def test_adoption_of_already_exited_job_finalizes_normally(

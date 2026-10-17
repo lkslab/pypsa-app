@@ -133,16 +133,22 @@ def _backend(
 
 
 def _shim_pixi(workdir: Path, body: str) -> Path:
-    """Write a fake `pixi` at `<workdir>/pixi`: its `python` branch exits 1,
-    its `snakemake --unlock` branch exits 0, `body` then runs as the rest of
-    the `snakemake` branch, and the script exits 0 after it (any other
-    command exits 1).
+    """Write a fake `pixi` at `<workdir>/pixi`: `install` and the `python`
+    plugin probe exit 0, its `snakemake --unlock` branch exits 0, `body` then
+    runs as the rest of the `snakemake` branch, and the script exits 0 after
+    it (any other command exits 1). `run --no-install` is treated as `run`.
     """
     script = f"""\
 #!/bin/bash
+if [ "$1" = "install" ]; then
+    exit 0
+fi
+if [ "$1" = "run" ] && [ "$2" = "--no-install" ]; then
+    set -- run "${{@:3}}"
+fi
 cmd="$2"
 if [ "$cmd" = "python" ]; then
-    exit 1
+    exit 0
 fi
 if [ "$cmd" = "snakemake" ]; then
     shift 2

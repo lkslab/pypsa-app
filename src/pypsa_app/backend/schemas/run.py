@@ -102,6 +102,8 @@ class RunSummary(BaseModel):
     # Set only when a forced terminal fires, null for a run that ended
     # through its own natural report.
     status_reason: str | None = None
+    # True when a job-reported terminal run emitted no events, null until decided.
+    telemetry_missing: bool | None = None
     # Whether a config snapshot was captured. The content is served separately.
     has_config_snapshot: bool = False
     # Whether the requesting user has an ARMED monitor on this run, stamped
