@@ -92,18 +92,26 @@ MANIFEST_NAME = "manifest.json"
 BundleVerdict = Literal["pass", "fail", "infra-error", "transient"]
 
 
-def _failed_run_verdict(run: Run) -> tuple[BundleVerdict, str | None]:
-    """Verdict of a run settling without post-run checks, plus a deciding cause text."""
+def _failed_run_verdict(
+    run: Run,
+) -> tuple[BundleVerdict, str | None, str | None]:
+    """Verdict of a run settling without post-run checks, plus the deciding
+    job's cause class value and cause text (always set together)."""
     if run.status == RunStatus.CRASHED:
-        return "infra-error", None
+        return "infra-error", None, None
     job = failed_job_of(run)
-    if job is None:
-        return "fail", None
-    if job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT:
-        return "transient", job.cause
-    if job.cause_class == RunJobCauseClass.SCHEDULER_INFRA:
-        return "infra-error", job.cause
-    return "fail", None
+    if job is None or job.cause_class not in (
+        RunJobCauseClass.EXTERNAL_TRANSIENT,
+        RunJobCauseClass.SCHEDULER_INFRA,
+    ):
+        return "fail", None, None
+    verdict: BundleVerdict = (
+        "transient"
+        if job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+        else "infra-error"
+    )
+    cause = job.cause or f"{job.rule} failed: {job.cause_class.value}"
+    return verdict, job.cause_class.value, cause
 
 
 _NO_CHECKS_STATUSES = frozenset({RunStatus.FAILED, RunStatus.CRASHED})
@@ -523,14 +531,9 @@ def _settle_resolved(
     cause: str | None = None
     try:
         if run.status in _NO_CHECKS_STATUSES:
-            verdict, cause = _failed_run_verdict(run)
+            verdict, code, cause = _failed_run_verdict(run)
             checks = Verdict(checker="bundle-settlement")
-            if cause is not None:
-                code = (
-                    "external-transient"
-                    if verdict == "transient"
-                    else "scheduler-infra"
-                )
+            if code is not None and cause is not None:
                 checks.warn(code, cause)
         else:
             verdict, checks = _settle_completed(project, session, index, manifest)

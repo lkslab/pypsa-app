@@ -1,7 +1,8 @@
 """Enrich failed job rows with the tail of the logs their rule wrote.
 
-Reads the tails through the compute backend, stores them in `RunJob.traceback`
-and prefixes the cause line onto `error_message`.
+Reads the tails through the compute backend, stores them in `RunJob.traceback`,
+prefixes the cause line onto `error_message`, and sets `cause` and `cause_class`
+from the evidence.
 """
 
 from __future__ import annotations

@@ -1367,6 +1367,56 @@ def test_run_outcome_text_includes_networks_bundle_and_log_tail(
     assert "boom: it failed" in text
 
 
+@pytest.mark.parametrize(
+    ("verdict", "pointer"),
+    [
+        ("transient", "absent"),
+        ("infra-error", "absent"),
+        ("fail", "present"),
+        ("pass", "present"),
+    ],
+)
+def test_run_outcome_text_points_at_the_diagnostician_by_bundle_verdict(
+    app: FastAPI,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    verdict: str,
+    pointer: str,
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(
+        db,
+        project=project,
+        status=RunStatus.FAILED,
+        exit_code=1,
+        kind="bundle",
+        configfile="bundle.yaml",
+    )
+    monkeypatch.setattr(
+        monitors_module,
+        "settle_bundle_run",
+        lambda _db, _run: f"Bundle verdict: {verdict}\nManifest: m",
+    )
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="bundle.yaml",
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.outcome = {"status": "FAILED", "exit_code": 1, "status_reason": None}
+    db.commit()
+
+    text = monitors_module.outcome_text(db, monitor)
+
+    assert ('delegate(agent="diagnostician"' in text) == (pointer == "present")
+    assert f"get_run_status({run.id})" in text
+
+
 def test_run_outcome_text_log_tail_degrades_without_a_log_file(
     app: FastAPI, db: Session
 ) -> None:

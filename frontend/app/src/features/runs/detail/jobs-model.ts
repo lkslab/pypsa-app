@@ -229,7 +229,10 @@ export function axisTicks(domain: TimeDomain): { percent: number; label: string 
   return ticks
 }
 
-const CAUSE_BADGES: Record<string, { label: string; variant: BadgeVariant }> = {
+const CAUSE_BADGES: Record<
+  Exclude<NonNullable<RunJob["cause_class"]>, "unknown">,
+  { label: string; variant: BadgeVariant }
+> = {
   config: { label: "config", variant: "warning" },
   "input-data": { label: "input data", variant: "warning" },
   solver: { label: "solver", variant: "destructive" },
@@ -242,5 +245,5 @@ const CAUSE_BADGES: Record<string, { label: string; variant: BadgeVariant }> = {
 export function causeClassBadge(
   cls: RunJob["cause_class"],
 ): { label: string; variant: BadgeVariant } | null {
-  return (cls && CAUSE_BADGES[cls]) || null
+  return (cls && cls !== "unknown" && CAUSE_BADGES[cls]) || null
 }

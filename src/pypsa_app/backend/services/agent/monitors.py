@@ -735,8 +735,14 @@ def _run_fired_text(db: Session, run: Run) -> str:
     if run.exit_code is not None:
         status_line += f" (exit code {run.exit_code})"
     lines = [f"{status_line}.", f"Networks from this run: {listed}"]
+    diagnose = True
     if run.kind == "bundle":
-        lines += ["", settle_bundle_run(db, run)]
+        bundle_text = settle_bundle_run(db, run)
+        lines += ["", bundle_text]
+        # Transient and infra-error verdicts are not the diagnostician's job.
+        diagnose = not bundle_text.startswith(
+            ("Bundle verdict: transient", "Bundle verdict: infra-error")
+        )
     if run.status in _FAILURE_STATUSES:
         failed = failed_jobs_of(run)
         block = failed_jobs_block(run.project, failed)
@@ -744,13 +750,14 @@ def _run_fired_text(db: Session, run: Run) -> str:
             lines += ["", block]
         if not any(failure_line(job) for job in failed):
             lines += ["", "Recent logs:", _log_tail(run)]
-        lines += [
-            "",
-            (
+        lines.append("")
+        if diagnose:
+            lines.append(
                 'Call delegate(agent="diagnostician", '
                 f'brief="Diagnose failed run {run.id}.") '
                 "to find the cause and prepare a fix."
-            ),
+            )
+        lines += [
             f"Call get_run_status({run.id}) for each failed job's details.",
         ]
     return "\n".join(lines)

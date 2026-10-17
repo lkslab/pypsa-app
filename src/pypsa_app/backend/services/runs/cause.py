@@ -51,7 +51,6 @@ _TRANSIENT_STATUS = re.compile(
     r"\b5\d\d\b|Server Error|Bad Gateway|Gateway Time-?out|Service Unavailable"
     r"|Max retries exceeded|Connection reset by peer|Read timed out"
     r"|Temporary failure in name resolution",
-    re.IGNORECASE,
 )
 _SOLVER = re.compile(
     r"Optimization failed|termination condition|infeasible|unbounded|GurobiError"
@@ -135,12 +134,14 @@ def _external_transient(texts: Sequence[str]) -> bool:
     )
 
 
-def _cause_class(texts: Sequence[str], state: str) -> RunJobCauseClass:
+def _cause_class(
+    texts: Sequence[str], state: str, cause: str | None
+) -> RunJobCauseClass:
     if state in _KILL_STATES or any(_SLURM_KILL.search(t) for t in texts):
         return RunJobCauseClass.RESOURCE_KILL
     if state in _INFRA_STATES:
         return RunJobCauseClass.SCHEDULER_INFRA
-    if _external_transient(texts):
+    if _external_transient([cause] if cause else texts):
         return RunJobCauseClass.EXTERNAL_TRANSIENT
     if any(_SOLVER.search(t) for t in texts):
         return RunJobCauseClass.SOLVER
@@ -165,4 +166,4 @@ def classify(
         if verdict.exit_code:
             cause += f" (exit code {verdict.exit_code})"
     texts = [traceback or "", *tails]
-    return Classification(cause or None, _cause_class(texts, _state(verdict)))
+    return Classification(cause or None, _cause_class(texts, _state(verdict), cause))

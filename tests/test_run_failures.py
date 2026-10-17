@@ -204,13 +204,19 @@ class TestStatusFailedJobs:
         assert failures[1].log_path == "logs/late.log"
 
     def test_caps_count_and_traceback_size(self) -> None:
-        huge = "x" * 20_000 + "\nValueError: end"
+        huge = "x" * 30_000 + "\nValueError: end"
         run = Run(jobs=[_job(n, traceback=huge) for n in range(30)])
         failures = status_failed_jobs(run)
         assert len(failures) == 20
-        assert all(len(f.traceback or "") == 16000 for f in failures)
+        assert all(len(f.traceback or "") == 24000 for f in failures)
         assert failures[0].traceback is not None
         assert failures[0].traceback.endswith("ValueError: end")
+
+    def test_keeps_a_full_evidence_traceback_leading_python_traceback(self) -> None:
+        evidence_text = "Traceback (most recent call last):\n" + "t" * 17_500
+        run = Run(jobs=[_job(1, traceback=evidence_text)])
+        (failure,) = status_failed_jobs(run)
+        assert failure.traceback == evidence_text
 
     def test_keeps_a_12_kib_enriched_traceback_intact(self) -> None:
         text = "".join(

@@ -1120,3 +1120,16 @@ class TestEvidence:
         line = _emit_job_error(tmp_path, _job_error_with([str(link / "logs/a.log")]))
         (section,) = line["evidence"]["sections"]
         assert section["path"] == "logs/a.log"
+
+
+def test_relative_keeps_the_declared_name_through_a_symlinked_logs_dir(tmp_path):
+    real = tmp_path / "work"
+    scratch = tmp_path / "scratch"
+    real.mkdir()
+    scratch.mkdir()
+    (scratch / "a.log").write_text("x")
+    (real / "logs").symlink_to(scratch)
+    cwd = tmp_path / "link"
+    cwd.symlink_to(real)
+
+    assert plugin._relative(str(real / "logs/a.log"), cwd) == "logs/a.log"

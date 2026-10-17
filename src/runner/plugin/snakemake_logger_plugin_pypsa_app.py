@@ -142,7 +142,12 @@ def _tail(path: Path) -> tuple[int, str] | None:
 
 
 def _relative(raw: str, cwd: Path) -> str | None:
-    """`raw` as a cwd-relative path, None when outside the cwd (symlinks resolved)."""
+    """`raw` as a cwd-relative path, None when outside the cwd.
+
+    The path keeps the name the rule declared: it is stripped of `cwd`, then of
+    the real cwd, lexically. Only an absolute path reaching the cwd another way
+    falls back to resolving symlinks.
+    """
     absolute = Path(os.path.normpath(cwd / raw))
     try:
         return absolute.relative_to(cwd).as_posix()
@@ -150,10 +155,13 @@ def _relative(raw: str, cwd: Path) -> str | None:
         pass
     if not Path(raw).is_absolute():
         return None
+    real_cwd = Path(os.path.realpath(cwd))
     try:
-        real_cwd = Path(os.path.realpath(cwd))
-        real = Path(os.path.realpath(raw))
-        return real.relative_to(real_cwd).as_posix()
+        return absolute.relative_to(real_cwd).as_posix()
+    except ValueError:
+        pass
+    try:
+        return Path(os.path.realpath(raw)).relative_to(real_cwd).as_posix()
     except (ValueError, OSError):
         return None
 

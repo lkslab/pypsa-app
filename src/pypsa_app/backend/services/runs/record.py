@@ -51,6 +51,9 @@ TAIL_HEADER = "== tail of "
 TAIL_BYTES = 4096
 
 # Kept in step with the logger plugin's copy, which cannot import this module.
+# Mirrors the plugin's external job id validation; fits `scheduler_job_id`.
+_EXTERNAL_JOBID = re.compile(r"[0-9]+(_[0-9]+)?")
+_EXTERNAL_JOBID_MAX = 64
 _FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
 _ERROR_HEADER = re.compile(r'(\w+)(?: in rule \S+)?(?: in file "[^"]*", line \d+)?[:.]')
 
@@ -80,6 +83,10 @@ def _opt_str(value: object) -> str | None:
     return None if value is None else str(value)
 
 
+def _opt_text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
 def _first_log_path(value: object) -> str | None:
     if isinstance(value, list) and value:
         first = value[0]
@@ -96,7 +103,8 @@ def _log_paths(value: object) -> list[str]:
 
 @dataclass(frozen=True)
 class FailedJobLogs:
-    """A failed job with no traceback and the log paths its event named."""
+    """A failed job with no traceback or plugin evidence and the log paths its
+    event named."""
 
     job: RunJob
     log_paths: list[str]
@@ -242,10 +250,17 @@ class _EventProjector:
         The job never enters `self._failed`: the plugin already read the logs.
         """
         external = event.get("external_jobid")
-        row.scheduler_job_id = external if isinstance(external, str) else None
+        row.scheduler_job_id = (
+            external
+            if isinstance(external, str)
+            and len(external) <= _EXTERNAL_JOBID_MAX
+            and _EXTERNAL_JOBID.fullmatch(external)
+            else None
+        )
+        raw_sections = evidence.get("sections")
         sections = [
             section
-            for section in evidence.get("sections") or []
+            for section in (raw_sections if isinstance(raw_sections, list) else [])
             if isinstance(section, dict) and isinstance(section.get("tail"), str)
         ]
         signals = evidence.get("signals")
@@ -260,9 +275,11 @@ class _EventProjector:
             if isinstance(sacct, dict)
             else None
         )
+        traceback = _opt_text(event.get("traceback"))
+        exception = _opt_text(event.get("exception"))
         parts: list[str] = []
-        if event.get("traceback"):
-            parts.append(event["traceback"])
+        if traceback:
+            parts.append(traceback)
         for section in sections:
             label = (
                 f"scheduler job {row.scheduler_job_id}, "
@@ -280,10 +297,9 @@ class _EventProjector:
                 f"ExitCode: {verdict.exit_code}\n"
                 f"Reason: {verdict.reason}"
             )
-        exception = event.get("exception")
         result = classify(
             exception=exception,
-            traceback=event.get("traceback"),
+            traceback=traceback,
             tails=[section["tail"] for section in sections],
             verdict=verdict,
         )
@@ -327,8 +343,9 @@ def apply_events(
     for it arrives), so `job_started` racing ahead of `job_info` never loses
     events.
 
-    Returns the jobs that failed without a traceback, with the log paths their
-    last `job_error` named (the row's `log_path` when none), for enrichment.
+    Returns the jobs that failed without a traceback or plugin evidence, with
+    the log paths their last `job_error` named (the row's `log_path` when
+    none), for enrichment.
     """
     return _EventProjector(db, run).apply(events)
 

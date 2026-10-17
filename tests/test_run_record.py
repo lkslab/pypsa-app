@@ -7,6 +7,8 @@ seam the spec calls out: no Prefect, no backend, no plugin involved.
 
 from __future__ import annotations
 
+import logging
+import os
 import uuid
 from typing import TYPE_CHECKING
 
@@ -22,6 +24,9 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
 )
+from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.runs.cause import VERDICT_HEADER
+from pypsa_app.backend.services.runs.failures import failed_jobs_block
 from pypsa_app.backend.services.runs.record import (
     TAIL_HEADER,
     FailedJobLogs,
@@ -32,9 +37,17 @@ from pypsa_app.backend.services.runs.record import (
     job_rows,
     rule_aggregates,
 )
+from runner.events import parse_events
+from runner.plugin.snakemake_logger_plugin_pypsa_app import (
+    LogHandler,
+    LogHandlerSettings,
+)
 from tests.helpers import evidence
+from tests.test_agent_bundle import _failed_run_with_job
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
@@ -754,8 +767,12 @@ class TestApplyEventsEvidence:
         job, _, _ = _evidence_job(db, event)
 
         assert job.cause_class == RunJobCauseClass.RESOURCE_KILL
-        assert job.traceback.startswith("== scheduler verdict (sacct job 5346061) ==")
-        assert "State: OUT_OF_MEMORY" in job.traceback
+        assert job.traceback == (
+            "== scheduler verdict (sacct job 5346061) ==\n"
+            "State: OUT_OF_MEMORY\n"
+            "ExitCode: 0:125\n"
+            "Reason: None"
+        )
         assert job.cause == "Slurm job 5346061 ended OUT_OF_MEMORY (exit code 0:125)"
 
     def test_solver_log(self, db: Session) -> None:
@@ -810,6 +827,31 @@ class TestApplyEventsEvidence:
         assert job.traceback.startswith("Traceback (most recent call last):")
         assert job.traceback.index("Traceback") < job.traceback.index(TAIL_HEADER)
 
+    @pytest.mark.parametrize(
+        "patch",
+        [
+            {"evidence": {"sections": 5, "signals": {}}},
+            {"traceback": ["not", "a", "string"]},
+            {"traceback": {"a": 1}},
+            {"exception": ["ValueError"]},
+            {"external_jobid": "9" * 80},
+            {"external_jobid": "12; rm -rf"},
+        ],
+    )
+    def test_malformed_evidence_does_not_crash(self, db: Session, patch: dict) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid="5346061",
+            sections=[("rule-log", "logs/solve.log", evidence.RULE_LOG_NOISE)],
+            sacct=None,
+        )
+        event.update(patch)
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause is None or isinstance(job.cause, str)
+        assert job.traceback is None or isinstance(job.traceback, str)
+        assert job.scheduler_job_id in (None, "5346061")
+
     def test_replay_is_idempotent(self, db: Session) -> None:
         event = evidence.job_error_event(
             7,
@@ -850,6 +892,58 @@ class TestApplyEventsEvidence:
         )
         assert len(failures) == 1
         assert failures[0].job.cause_class is None
+
+
+def test_plugin_to_bundle_verdict_chain(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plugin `job_error` line -> `parse_events` -> `apply_events` ->
+    `failed_jobs_block` and bundle settlement, on the Zenodo-504 failure."""
+    work = tmp_path / "work"
+    (work / "logs/slurm").mkdir(parents=True)
+    (work / "logs/solve.log").write_text("")
+    (work / "logs/slurm/smk-build_gas_input_locations-5346061.out").write_text(
+        evidence.SCHEDULER_LOG_ZENODO_504
+    )
+    monkeypatch.chdir(work)
+    bin_dir = tmp_path / "bin"
+    evidence.write_sacct_stub(bin_dir, "FAILED|1:0|None")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    events_path = tmp_path / "events.jsonl"
+    handler = LogHandler(
+        common_settings=object(),  # type: ignore[arg-type]
+        settings=LogHandlerSettings(events=str(events_path)),
+    )
+    log_record = logging.LogRecord("snakemake", logging.ERROR, "", 0, "", (), None)
+    log_record.event = "job_error"  # type: ignore[attr-defined]
+    log_record.msg = "Error in rule build_gas_input_locations:"
+    log_record.jobid = 3  # type: ignore[attr-defined]
+    log_record.rule_name = "build_gas_input_locations"  # type: ignore[attr-defined]
+    log_record.log = ["logs/solve.log"]  # type: ignore[attr-defined]
+    log_record.shellcmd = None  # type: ignore[attr-defined]
+    log_record.aux = {"external_jobid": 5346061}  # type: ignore[attr-defined]
+    log_record.thread = 1
+    handler.emit(log_record)
+    handler.close()
+
+    run, project, _session = _failed_run_with_job(db, tmp_path, None)
+    assert apply_events(db, run, parse_events(events_path.read_text())) == []
+    db.commit()
+    db.refresh(run)
+
+    (job,) = run.jobs
+    assert job.scheduler_job_id == "5346061"
+    assert job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+    assert job.cause == evidence.ZENODO_CAUSE
+    rule_log = job.traceback.index(TAIL_HEADER + "logs/solve.log")
+    scheduler_log = job.traceback.index("scheduler job 5346061, ")
+    verdict = job.traceback.index(VERDICT_HEADER)
+    assert rule_log < scheduler_log < verdict
+    assert "State: FAILED" in job.traceback[verdict:]
+
+    assert "[external-transient]" in failed_jobs_block(project, [job])
+    assert settle_bundle_run(db, run).startswith("Bundle verdict: transient")
 
 
 def test_cause_class_enum_matches_contract() -> None:

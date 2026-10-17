@@ -37,7 +37,9 @@ LOG_TAIL_MAX_CHARS = 1500
 # Read at most this much from the end of a job log, enough for the tail.
 _LOG_READ_WINDOW = LOG_TAIL_MAX_CHARS * 8
 STATUS_MAX_JOBS = 20
-STATUS_TRACEBACK_MAX_CHARS = 16000
+# Above the largest evidence traceback: python traceback, 4 tails of 4096 bytes
+# with headers, and the scheduler verdict.
+STATUS_TRACEBACK_MAX_CHARS = 24000
 
 # Matches traceback frames and `format_error`'s ` in file "F", line N` header,
 # so a Snakefile error without frames still points at its line.

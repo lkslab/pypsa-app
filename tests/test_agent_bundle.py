@@ -1571,6 +1571,23 @@ def test_settle_bundle_run_failed_job_cause_sets_verdict_and_cause_line(
     assert "HTTP 503 from the data server" in finding["msg"]
 
 
+def test_settle_bundle_run_transient_without_a_cause_text_still_names_one(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    run, project, session = _failed_run_with_job(
+        db, tmp_path, RunJobCauseClass.EXTERNAL_TRANSIENT, None
+    )
+
+    text = settle_bundle_run(db, run)
+
+    assert text == (
+        "Bundle verdict: transient\nCause: solve failed: external-transient\n"
+        "Manifest: runs/1/manifest.json (session artifact)"
+    )
+    (finding,) = read_manifest(project, session.id, 1)["findings"]
+    assert finding["code"] == "external-transient"
+
+
 @pytest.mark.parametrize("cause_class", [RunJobCauseClass.RESOURCE_KILL, None])
 def test_settle_bundle_run_other_failed_job_causes_settle_fail(
     app: FastAPI,
