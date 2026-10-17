@@ -92,7 +92,9 @@ app-side log (`services/runs/storage.py`) and projecting events onto `run_jobs` 
 (`services/runs/record.py`). The flow computes its ending once, and `finalize` pulls the results
 back under a heartbeat inside the held lease, then writes the flow's one terminal status and fires
 the callback. A terminal row therefore means the hub workdir holds the outputs, and a failed pull
-settles FAILED.
+settles FAILED. The logger plugin attaches failure evidence and the scheduler job id to `job_error`,
+and the hub classifies it into the cause taxonomy and stores the class on the job row. A `job_error`
+without evidence falls back to hub-side tail scraping.
 
 The reconciler and the cancel service are the only other terminal writers. The tick loop
 (`run_sync_interval`) is the crash net; it also enforces `RUN_MAX_QUEUE_AGE` and

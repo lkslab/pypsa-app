@@ -6007,9 +6007,44 @@
     "title": "RunJobCache",
     "type": "string"
    },
+   "RunJobCauseClass": {
+    "description": "Why a job failed, as filed by the hub's rules or the diagnostician.",
+    "enum": [
+     "config",
+     "input-data",
+     "solver",
+     "resource-kill",
+     "external-transient",
+     "scheduler-infra",
+     "unknown"
+    ],
+    "title": "RunJobCauseClass",
+    "type": "string"
+   },
    "RunJobFailure": {
     "description": "Summary of a run's earliest failed job, surfaced on ``RunResponse``.\n\n``from_attributes`` so it validates straight off a ``RunJob`` ORM row\n(``record.failed_job_of``'s return type), field-for-field the same names as\n``RunJobResponse``.",
     "properties": {
+     "cause": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cause"
+     },
+     "cause_class": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobCauseClass"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "error_message": {
       "anyOf": [
        {
@@ -6035,6 +6070,17 @@
      "rule": {
       "title": "Rule",
       "type": "string"
+     },
+     "scheduler_job_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scheduler Job Id"
      },
      "snakemake_job_id": {
       "title": "Snakemake Job Id",
@@ -6089,6 +6135,27 @@
       "anyOf": [
        {
         "$ref": "#/components/schemas/RunJobCache"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cause": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cause"
+     },
+     "cause_class": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobCauseClass"
        },
        {
         "type": "null"
@@ -6199,6 +6266,17 @@
      "rule": {
       "title": "Rule",
       "type": "string"
+     },
+     "scheduler_job_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scheduler Job Id"
      },
      "shellcmd": {
       "anyOf": [

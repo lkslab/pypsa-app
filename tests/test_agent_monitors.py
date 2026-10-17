@@ -38,6 +38,7 @@ from pypsa_app.backend.models import (
     Project,
     Run,
     RunJob,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
 )
@@ -1949,3 +1950,38 @@ async def test_delivery_whose_claim_was_reset_opens_no_turn(
     db.refresh(monitor)
     assert monitor.claimed_by_instance_id == other
     assert monitor.delivered_message_id is None
+
+
+async def test_early_wake_text_carries_the_stored_cause_class(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    _arm_run(db, session, run)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=2,
+            rule="write_output",
+            status=RunJobStatus.FAILED,
+            traceback="== tail of logs/a.log (last 4096 bytes) ==\nsome output\n",
+            cause="WorkflowError: HTTP 504",
+            cause_class=RunJobCauseClass.EXTERNAL_TRANSIENT,
+        )
+    )
+    db.commit()
+
+    await monitors_module.evaluate_monitors()
+    (delivery,) = monitors_module.claim_deliveries()
+    await resume_module.start_resume_turn(delivery, app.state.turn_log)
+
+    db.expire_all()
+    event_msg = db.get(AgentSession, session.id).messages[0]
+    text = next(p["text"] for p in event_msg.parts["parts"] if p["type"] == "text")
+    assert (
+        "- write_output (jobid 2) [external-transient]: WorkflowError: HTTP 504" in text
+    )
+    assert len(calls) == 1

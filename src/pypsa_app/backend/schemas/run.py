@@ -7,7 +7,13 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
-from pypsa_app.backend.models import ProjectRole, RunJobCache, RunJobStatus, RunStatus
+from pypsa_app.backend.models import (
+    ProjectRole,
+    RunJobCache,
+    RunJobCauseClass,
+    RunJobStatus,
+    RunStatus,
+)
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.settings import settings
@@ -125,6 +131,9 @@ class RunJobFailure(BaseModel):
     error_message: str | None = None
     traceback: str | None = None
     log_path: str | None = None
+    scheduler_job_id: str | None = None
+    cause_class: RunJobCauseClass | None = None
+    cause: str | None = None
 
 
 class RunJobResponse(BaseModel):
@@ -152,6 +161,9 @@ class RunJobResponse(BaseModel):
     io_out_mb: float | None = None
     cache: RunJobCache | None = None
     reason: str | None = None
+    scheduler_job_id: str | None = None
+    cause_class: RunJobCauseClass | None = None
+    cause: str | None = None
 
 
 class RuleAggregate(BaseModel):

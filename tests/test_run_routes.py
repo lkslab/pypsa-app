@@ -34,6 +34,7 @@ from pypsa_app.backend.models import (
     Run,
     RunJob,
     RunJobCache,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
     User,
@@ -1659,3 +1660,29 @@ def test_registered_project_with_a_vanished_directory_is_409(
 
     assert res.status_code == 409
     assert "unavailable" in res.json()["detail"]
+
+
+def test_run_and_jobs_bodies_carry_the_cause_fields(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule="solve_network",
+            status=RunJobStatus.FAILED,
+            scheduler_job_id="5346061",
+            cause_class=RunJobCauseClass.RESOURCE_KILL,
+            cause="slurmstepd: oom_kill",
+        )
+    )
+    db.commit()
+    client = TestClient(app)
+
+    failed = client.get(f"/runs/{run.id}").json()["failed_job"]
+    (job,) = client.get(f"/runs/{run.id}/jobs").json()["jobs"]
+
+    for body in (failed, job):
+        assert body["scheduler_job_id"] == "5346061"
+        assert body["cause_class"] == "resource-kill"
+        assert body["cause"] == "slurmstepd: oom_kill"
