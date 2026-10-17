@@ -13,22 +13,19 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-# A Snakemake per-job DAG-build failure: the log ends in a frameless
-# `WorkflowError:` block with the message on the next line and no traceback.
+# A Snakemake DAG-build failure: the log ends in a frameless `WorkflowError:`
+# block with the message on the next line and no traceback. It is the last
+# error head in the log.
 SCHEDULER_LOG_ZENODO_504 = """\
 Building DAG of jobs...
-Using shell: /usr/bin/bash
-Provided cores: 4
-Rules claiming more threads will be scaled down.
-Select jobs to execute...
+WorkflowError while get'ing https://zenodo.org/api/records/4767098
 WorkflowError:
-Failed to open source file https://zenodo.org/records/10115127/files/natura.tiff
-HTTPError: 504 Server Error: Gateway Time-out for url: https://zenodo.org/records/10115127/files/natura.tiff
+Failed to fetch Zenodo record metadata: HTTP 504 (https://zenodo.org/api/records/4767098)
 """
 
 ZENODO_CAUSE = (
-    "WorkflowError: Failed to open source file "
-    "https://zenodo.org/records/10115127/files/natura.tiff"
+    "WorkflowError: Failed to fetch Zenodo record metadata: "
+    "HTTP 504 (https://zenodo.org/api/records/4767098)"
 )
 
 RULE_LOG_SOLVER_INFEASIBLE = """\

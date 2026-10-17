@@ -1020,8 +1020,7 @@ class TestEvidence:
         self, workdir, tmp_path, monkeypatch
     ):
         bin_dir = tmp_path / "bin"
-        marker = tmp_path / "called"
-        evidence.write_sacct_stub(bin_dir, f"X|0:0|None; touch {marker}")
+        evidence.write_sacct_stub(bin_dir, "X|0:0|None")
         monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
         _write(workdir / "r.log", "rule")
         _write(workdir / "logs/slurm/x-5346061.out", "not searched")
@@ -1029,7 +1028,6 @@ class TestEvidence:
         assert line["external_jobid"] is None
         assert [s["kind"] for s in line["evidence"]["sections"]] == ["rule-log"]
         assert line["evidence"]["signals"] == {}
-        assert not marker.exists()
 
     def test_malformed_id_is_null_and_searches_nothing(
         self, workdir, tmp_path, monkeypatch
@@ -1056,24 +1054,69 @@ class TestEvidence:
         assert job_error["traceback"] == _CACHE_TRACEBACK
         assert job_error["exception"].startswith("FileExistsError")
 
-    def test_gathering_failure_still_writes_the_event(
+    def test_unparseable_sacct_output_still_writes_the_event(
         self, workdir, tmp_path, monkeypatch
     ):
-        def boom(*_args, **_kwargs):
-            raise RuntimeError
-
-        monkeypatch.setattr(plugin, "_gather", boom)
-        line = _emit_job_error(tmp_path, _job_error_with(["x.log"]))
+        bin_dir = tmp_path / "bin"
+        evidence.write_sacct_stub(bin_dir, "garbage")
+        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+        _write(workdir / "x.log", "rule")
+        line = _emit_job_error(
+            tmp_path, _job_error_with(["x.log"], {"external_jobid": 5346061})
+        )
         assert line["event"] == "job_error"
-        assert line["evidence"] == {"sections": [], "signals": {}}
+        assert [s["path"] for s in line["evidence"]["sections"]] == ["x.log"]
+        assert line["evidence"]["signals"] == {}
+
+    def test_failing_directory_scan_keeps_rule_logs_and_sacct(
+        self, workdir, tmp_path, monkeypatch
+    ):
+        bin_dir = tmp_path / "bin"
+        evidence.write_sacct_stub(bin_dir, "OUT_OF_MEMORY|0:125|None")
+        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+        _write(workdir / "x.log", "rule")
+        _write(workdir / "logs/slurm/a-5346061.out", "sched")
+
+        def boom(*_args, **_kwargs):
+            raise OSError
+
+        monkeypatch.setattr(os, "walk", boom)
+        line = _emit_job_error(
+            tmp_path, _job_error_with(["x.log"], {"external_jobid": 5346061})
+        )
+        assert [s["path"] for s in line["evidence"]["sections"]] == ["x.log"]
+        assert line["evidence"]["signals"]["sacct"]["state"] == "OUT_OF_MEMORY"
 
     def test_hung_gathering_does_not_stall_emit(self, workdir, tmp_path, monkeypatch):
-        def hang(*_args, **_kwargs):
-            time.sleep(5)
-
-        monkeypatch.setattr(plugin, "_gather", hang)
+        bin_dir = tmp_path / "bin"
+        evidence.write_sacct_stub(bin_dir, "OUT_OF_MEMORY|0:125|None", sleep=3)
+        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setattr(plugin, "EVIDENCE_TIMEOUT_SECONDS", 0.2)
         started = time.monotonic()
-        line = _emit_job_error(tmp_path, _job_error_with(["x.log"]))
+        line = _emit_job_error(
+            tmp_path, _job_error_with([], {"external_jobid": 5346061})
+        )
         assert time.monotonic() - started < 2
         assert line["evidence"] == {"sections": [], "signals": {}}
+
+    def test_extra_rule_log_does_not_suppress_its_scheduler_log(
+        self, workdir, tmp_path
+    ):
+        logs = [f"r{i}.log" for i in range(3)] + ["logs/slurm/x-5346061.out"]
+        for log in logs:
+            _write(workdir / log, "t")
+        line = _emit_job_error(
+            tmp_path, _job_error_with(logs, {"external_jobid": 5346061})
+        )
+        kinds = [(s["kind"], s["path"]) for s in line["evidence"]["sections"]]
+        assert kinds[-1] == ("scheduler-log", "logs/slurm/x-5346061.out")
+
+    def test_absolute_path_through_a_symlinked_cwd_is_stored_relative(
+        self, workdir, tmp_path, monkeypatch
+    ):
+        _write(workdir / "logs/a.log", "inside")
+        link = tmp_path / "link"
+        link.symlink_to(workdir)
+        line = _emit_job_error(tmp_path, _job_error_with([str(link / "logs/a.log")]))
+        (section,) = line["evidence"]["sections"]
+        assert section["path"] == "logs/a.log"

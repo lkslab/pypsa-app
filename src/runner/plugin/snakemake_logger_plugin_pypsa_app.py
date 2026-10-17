@@ -142,11 +142,23 @@ def _tail(path: Path) -> tuple[int, str] | None:
 
 
 def _relative(raw: str, cwd: Path) -> str | None:
-    """`raw` as a cwd-relative path, None when it lies outside the cwd."""
+    """`raw` as a cwd-relative path, None when it lies outside the cwd.
+
+    An absolute path may reach the cwd through a symlink (`/home` ->
+    `/gpfs/home`), so a failed lexical check retries on the real paths.
+    """
     absolute = Path(os.path.normpath(cwd / raw))
     try:
         return absolute.relative_to(cwd).as_posix()
     except ValueError:
+        pass
+    if not Path(raw).is_absolute():
+        return None
+    try:
+        real_cwd = Path(os.path.realpath(cwd))
+        real = Path(os.path.realpath(raw))
+        return real.relative_to(real_cwd).as_posix()
+    except (ValueError, OSError):
         return None
 
 
@@ -214,22 +226,41 @@ def _gather(
         _add_section(sections, "rule-log", relative, cwd)
     if external_jobid is None:
         return
-    number = re.compile(rf"(?<![0-9]){re.escape(external_jobid)}(?![0-9])")
-    for directory in SCHEDULER_LOG_DIRS:
-        root = cwd / directory
-        if not root.is_dir():
-            continue
-        for path in sorted(root.rglob("*")):
-            if len(sections) >= MAX_EVIDENCE_FILES:
-                break
-            relative = path.relative_to(cwd).as_posix()
-            if relative in listed or not number.search(path.name):
-                continue
-            listed.append(relative)
-            _add_section(sections, "scheduler-log", relative, cwd)
     verdict = _sacct(external_jobid)
     if verdict is not None:
         signals["sacct"] = verdict
+    emitted = {section["path"] for section in sections}
+    number = re.compile(rf"(?<![0-9]){re.escape(external_jobid)}(?![0-9])")
+    for directory in SCHEDULER_LOG_DIRS:
+        if len(sections) >= MAX_EVIDENCE_FILES:
+            return
+        try:
+            _scan_scheduler_logs(cwd, directory, number, emitted, sections)
+        except OSError:
+            continue
+
+
+def _scan_scheduler_logs(
+    cwd: Path,
+    directory: str,
+    number: re.Pattern[str],
+    emitted: set[str],
+    sections: list[dict[str, Any]],
+) -> None:
+    """Add sections for files under `directory` whose name carries the id,
+    in sorted order, stopping at `MAX_EVIDENCE_FILES`."""
+    for base, dirs, files in os.walk(cwd / directory):
+        dirs.sort()
+        for name in sorted(files):
+            if len(sections) >= MAX_EVIDENCE_FILES:
+                return
+            if not number.search(name):
+                continue
+            relative = (Path(base) / name).relative_to(cwd).as_posix()
+            if relative in emitted:
+                continue
+            emitted.add(relative)
+            _add_section(sections, "scheduler-log", relative, cwd)
 
 
 def _gather_evidence(payload: dict[str, Any]) -> dict[str, Any]:
