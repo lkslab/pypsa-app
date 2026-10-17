@@ -26,6 +26,7 @@ from runner.percall.executor import (
     VmBusyError,
     WriteRefusedError,
 )
+from runner.percall.policy import MountPolicy
 from tests.helpers.agent import run_context, tool_names
 from tests.helpers.back_channel import refusal
 
@@ -438,10 +439,8 @@ class RecordingExecutor:
         output_cap,
         *,
         job="tool",
-        readonly_paths=(),
         stage=None,
-        workdir_readonly=False,
-        writable_paths=(),
+        policy=MountPolicy(),
     ):
         self.calls.append(
             {
@@ -451,7 +450,7 @@ class RecordingExecutor:
                 "output_cap": output_cap,
                 "job": job,
                 "stage": dict(stage or {}),
-                "workdir_readonly": workdir_readonly,
+                "workdir_readonly": policy.workdir_readonly,
             }
         )
         return ExecResult(
@@ -470,10 +469,8 @@ class BusyExecutor:
         output_cap,
         *,
         job="tool",
-        readonly_paths=(),
         stage=None,
-        workdir_readonly=False,
-        writable_paths=(),
+        policy=None,
     ):
         raise VmBusyError("no VM slot available, try again shortly")
 
@@ -497,6 +494,16 @@ async def test_run_shell_while_live_passes_a_read_only_workdir(
     await tools.run_shell_impl(deps, "ls")
 
     assert recorder.calls[0]["workdir_readonly"] is True
+
+
+async def test_run_shell_under_local_executor_while_live_reports_the_refusal(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+
+    result = await tools.run_shell_impl(deps, "ls")
+
+    assert "A run is live on this project" in result["error"]
 
 
 async def test_dry_run_while_live_passes_a_read_only_workdir(

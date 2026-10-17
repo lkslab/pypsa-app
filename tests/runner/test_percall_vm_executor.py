@@ -31,6 +31,7 @@ from runner.percall.executor import (
     WriteRefusedError,
     stage_path,
 )
+from runner.percall.policy import MountPolicy
 from tests.helpers.vm_env import NO_NESTED_EGRESS
 from tests.helpers.waiting import async_wait_for
 
@@ -658,7 +659,7 @@ async def test_readonly_record_path_is_mounted_and_readable_but_not_writable(
         workdir,
         timeout=10,
         output_cap=1024,
-        readonly_paths=[record_dir],
+        policy=MountPolicy(readonly_paths=[str(record_dir)]),
     )
     assert read.exit_code == 0
     assert read.stdout.strip() == "3"
@@ -668,7 +669,7 @@ async def test_readonly_record_path_is_mounted_and_readable_but_not_writable(
         workdir,
         timeout=10,
         output_cap=1024,
-        readonly_paths=[record_dir],
+        policy=MountPolicy(readonly_paths=[str(record_dir)]),
     )
     assert write.exit_code != 0
     assert not (record_dir / "write-attempt.txt").exists()
@@ -701,7 +702,7 @@ async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
         workdir,
         timeout=10,
         output_cap=1024,
-        readonly_paths=[net_dir],
+        policy=MountPolicy(readonly_paths=[str(net_dir)]),
     )
     assert read.exit_code == 0
     assert read.stdout.strip() == "1"
@@ -711,7 +712,7 @@ async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
         workdir,
         timeout=10,
         output_cap=1024,
-        readonly_paths=[net_dir],
+        policy=MountPolicy(readonly_paths=[str(net_dir)]),
     )
     assert listing.stdout.strip() == "networks"
 
@@ -890,14 +891,14 @@ async def test_workdir_readonly_refuses_workdir_writes_but_not_snakemake_dir(
         tmp_path,
         timeout=10,
         output_cap=1024,
-        workdir_readonly=True,
+        policy=MountPolicy(workdir_readonly=True),
     )
     allowed = await executor.run(
         ["/bin/sh", "-c", "echo x > .snakemake/lock"],
         tmp_path,
         timeout=10,
         output_cap=1024,
-        workdir_readonly=True,
+        policy=MountPolicy(workdir_readonly=True),
     )
 
     assert refused.exit_code != 0

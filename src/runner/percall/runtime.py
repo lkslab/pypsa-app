@@ -8,7 +8,7 @@ runtime also needs `VmSettings` (`runner.settings`), the VM host image/sizing
 settings shared with the run transport, and a `VmAdmission` capping its VMs.
 """
 
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -21,6 +21,7 @@ from runner.percall.executor import (
     JobClass,
     LocalExecutor,
 )
+from runner.percall.policy import MountPolicy
 
 if TYPE_CHECKING:
     from runner.percall.admission import VmAdmission
@@ -52,7 +53,7 @@ class ExecRuntime(Protocol):
 class DisabledExecutor:
     """The `disabled` runtime's executor: every call reports exec is off."""
 
-    async def run(  # noqa: PLR0913 Executor protocol surface
+    async def run(
         self,
         argv: list[str],  # noqa: ARG002 Executor protocol, unused when disabled
         cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
@@ -60,10 +61,8 @@ class DisabledExecutor:
         output_cap: int,  # noqa: ARG002 Executor protocol, unused when disabled
         *,
         job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
-        readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
         stage: Mapping[str, str] | None = None,  # noqa: ARG002 Executor protocol, unused
-        workdir_readonly: bool = False,  # noqa: ARG002 Executor protocol, unused
-        writable_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
+        policy: MountPolicy = MountPolicy(),  # noqa: ARG002 Executor protocol, unused
     ) -> ExecResult:
         return ExecResult(
             stdout="",
@@ -73,7 +72,7 @@ class DisabledExecutor:
             timed_out=False,
         )
 
-    async def stream(  # noqa: PLR0913 Executor protocol surface
+    async def stream(
         self,
         argv: list[str],  # noqa: ARG002 Executor protocol, unused when disabled
         cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
@@ -81,10 +80,8 @@ class DisabledExecutor:
         output_cap: int,  # noqa: ARG002 Executor protocol, unused when disabled
         *,
         job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
-        readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
         stage: Mapping[str, str] | None = None,  # noqa: ARG002 Executor protocol, unused
-        workdir_readonly: bool = False,  # noqa: ARG002 Executor protocol, unused
-        writable_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
+        policy: MountPolicy = MountPolicy(),  # noqa: ARG002 Executor protocol, unused
     ) -> AsyncGenerator[str | ExecResult]:
         yield ExecResult(
             stdout="",
@@ -100,7 +97,7 @@ class DisabledExecutor:
         content: str,  # noqa: ARG002 Executor protocol, unused when disabled
         cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
         *,
-        workdir_readonly: bool = False,  # noqa: ARG002 Executor protocol, unused
+        policy: MountPolicy = MountPolicy(),  # noqa: ARG002 Executor protocol, unused
     ) -> None:
         msg = "Code execution is disabled on this instance."
         raise ExecutorError(msg)

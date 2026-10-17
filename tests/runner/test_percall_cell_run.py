@@ -14,6 +14,7 @@ import pytest
 from runner.percall.cell_run import _TRUNCATED_DETAIL, CellSpec, run_cells
 from runner.percall.executor import ExecResult, LocalExecutor
 from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
+from runner.percall.policy import MountPolicy
 from tests.helpers.waiting import wait_for
 
 PRINT_CODE = "print('hi')"
@@ -67,6 +68,7 @@ async def _collect(
             cells=cells,
             exec_config=_exec_config(**overrides),
             project=project,
+            policy=MountPolicy(),
         )
     ]
 
@@ -273,6 +275,7 @@ async def test_bare_int_line_is_skipped_not_a_crash(tmp_path: Path) -> None:
             cells=cells,
             exec_config=_exec_config(),
             project=_project(tmp_path),
+            policy=MountPolicy(),
         )
     ]
 
@@ -433,6 +436,7 @@ async def test_line_truncated_with_missing_cell_reports_cap_detail(
             cells=cells,
             exec_config=_exec_config(),
             project=_project(tmp_path),
+            policy=MountPolicy(),
         )
     ]
 
@@ -454,6 +458,7 @@ async def test_mid_stream_cancel_kills_the_child_process(tmp_path: Path) -> None
         cells=cells,
         exec_config=_exec_config(report_run_timeout=60),
         project=_project(tmp_path),
+        policy=MountPolicy(),
     )
 
     # Cell 0 has fully run (and so already written the pid file) by the time

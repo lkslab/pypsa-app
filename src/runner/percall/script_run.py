@@ -15,6 +15,7 @@ from pathlib import Path
 
 from runner.percall.executor import ExecResult, Executor, stage_path
 from runner.percall.models import ExecConfig, ExecProject
+from runner.percall.policy import MountPolicy
 
 
 async def stream_script(
@@ -25,7 +26,7 @@ async def stream_script(
     exec_config: ExecConfig,
     project: ExecProject,
     timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
-    workdir_readonly: bool = False,
+    policy: MountPolicy,
 ) -> AsyncIterator[str | ExecResult]:
     """Stream `script`'s stdout, handing it `input_text` to read from
     `sys.argv[1]`.
@@ -45,9 +46,8 @@ async def stream_script(
         workdir,
         timeout,
         exec_config.output_cap,
-        readonly_paths=project.record_paths(),
         stage={script_rel: script, input_rel: input_text},
-        workdir_readonly=workdir_readonly,
+        policy=policy,
     )
     async with contextlib.aclosing(stream):
         async for item in stream:

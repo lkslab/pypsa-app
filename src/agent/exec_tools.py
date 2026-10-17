@@ -20,6 +20,7 @@ from agent.project_dir import safe_write_path as _safe_write_path
 from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
 from runner.percall.files import open_verified as _open_verified
 from runner.percall.models import ExecConfig
+from runner.percall.policy import MountPolicy
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args, render
 
 
@@ -41,11 +42,16 @@ async def _run_exec(
 
     `timeout` defaults to the tool-call timeout.
     """
-    readonly_paths = deps.project.record_paths() if deps.project is not None else []
     # Mode is fixed at queue time, a run dispatched during the wait does not flip it.
     live = await live_run_or_error(deps)
     if isinstance(live, dict):
         return live
+    workdir_readonly = live is not None
+    policy = (
+        deps.project.policy(workdir_readonly=workdir_readonly)
+        if deps.project is not None
+        else MountPolicy(workdir_readonly=workdir_readonly)
+    )
     try:
         result = await deps.executor.run(
             argv,
@@ -53,9 +59,8 @@ async def _run_exec(
             timeout if timeout is not None else exec_config.timeout,
             exec_config.output_cap,
             job=job,
-            readonly_paths=readonly_paths,
             stage=stage,
-            workdir_readonly=live is not None,
+            policy=policy,
         )
     except ExecutorError as e:
         return {"error": e.detail}

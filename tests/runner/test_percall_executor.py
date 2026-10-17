@@ -17,10 +17,13 @@ from runner.percall.executor import (
     LocalExecutor,
     VmBusyError,
     VmStartError,
+    WorkdirReadonlyError,
+    WriteRefusedError,
     decode_capped,
     stage_path,
     workdir_lock,
 )
+from runner.percall.policy import MountPolicy
 from tests.helpers.waiting import async_wait_for, wait_for
 
 
@@ -616,7 +619,7 @@ async def test_stream_stderr_collects_into_terminal_result_capped(
 
 
 async def test_readonly_paths_are_accepted_and_ignored(tmp_path: Path) -> None:
-    """Host paths are readable as-is. LocalExecutor takes the kwarg only to
+    """Host paths are readable as-is. LocalExecutor takes the policy only to
     satisfy the Executor protocol it shares with MicroVMExecutor."""
     record_dir = tmp_path / "record"
     record_dir.mkdir()
@@ -628,7 +631,7 @@ async def test_readonly_paths_are_accepted_and_ignored(tmp_path: Path) -> None:
         tmp_path,
         timeout=5,
         output_cap=1024,
-        readonly_paths=[record_dir],
+        policy=MountPolicy(readonly_paths=[str(record_dir)]),
     )
 
     assert result.exit_code == 0
@@ -733,3 +736,70 @@ def test_stage_path_is_a_fresh_name_under_the_app_dir() -> None:
     assert first.startswith(".pypsa-app/")
     assert first.endswith(".py")
     assert first != second
+
+
+async def test_run_with_a_readonly_policy_raises_and_spawns_nothing(
+    tmp_path: Path,
+) -> None:
+    marker = tmp_path / "ran"
+
+    with pytest.raises(WorkdirReadonlyError, match="A run is live"):
+        await LocalExecutor().run(
+            [sys.executable, "-c", f"open({str(marker)!r}, 'w')"],
+            tmp_path,
+            timeout=5,
+            output_cap=1024,
+            policy=MountPolicy(workdir_readonly=True),
+        )
+
+    assert not marker.exists()
+
+
+async def test_stream_with_a_readonly_policy_raises_before_yielding(
+    tmp_path: Path,
+) -> None:
+    gen = LocalExecutor().stream(
+        [sys.executable, "-c", "print(1)"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        policy=MountPolicy(workdir_readonly=True),
+    )
+
+    with pytest.raises(WorkdirReadonlyError):
+        await anext(gen)
+
+
+async def test_run_refuses_a_stage_path_outside_the_app_dir(tmp_path: Path) -> None:
+    with pytest.raises(WriteRefusedError):
+        await LocalExecutor().run(
+            [sys.executable, "-c", "pass"],
+            tmp_path,
+            timeout=5,
+            output_cap=1024,
+            stage={"src/stage.py": "x"},
+        )
+
+    assert not (tmp_path / "src").exists()
+
+
+async def test_write_text_under_readonly_refuses_workdir_and_allows_live_dirs(
+    tmp_path: Path,
+) -> None:
+    executor = LocalExecutor()
+    policy = MountPolicy(workdir_readonly=True)
+
+    with pytest.raises(WriteRefusedError, match=r"notes\.md"):
+        await executor.write_text("notes.md", "x", tmp_path, policy=policy)
+    await executor.write_text(".snakemake/x", "ok", tmp_path, policy=policy)
+
+    assert not (tmp_path / "notes.md").exists()
+    assert (tmp_path / ".snakemake" / "x").read_text() == "ok"
+
+
+async def test_write_text_refuses_git_and_app_dir_always(tmp_path: Path) -> None:
+    executor = LocalExecutor()
+
+    for rel in (".git/hooks/pre-commit", ".pypsa-app/state"):
+        with pytest.raises(WriteRefusedError):
+            await executor.write_text(rel, "x", tmp_path)

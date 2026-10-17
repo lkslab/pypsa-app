@@ -27,6 +27,7 @@ from runner.caching import output_cache_path
 from runner.control import APP_DIR
 from runner.percall.admission import VmAdmission
 from runner.percall.executor import ExecutorError, WriteRefusedError
+from runner.percall.policy import MountPolicy
 from runner.percall.runtime import RuntimeUnavailableError
 from runner.percall.vm import MicroVMRuntime
 from runner.settings import VmSettings
@@ -389,7 +390,10 @@ def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
     record_b = tmp_path / "networks" / "b"
 
     volumes = vm_module.tool_volumes(
-        cwd, shadow_root, workdir_quota_mib=512, readonly_paths=[record_a, record_b]
+        cwd,
+        shadow_root,
+        workdir_quota_mib=512,
+        policy=MountPolicy(readonly_paths=[str(record_a), str(record_b)]),
     )
 
     # The three base entries (workdir, app dir shadow, .git) plus one per path.
@@ -411,7 +415,10 @@ def test_tool_volumes_workdir_readonly_keeps_pixi_and_snakemake_writable(
     shadow_root.mkdir()
 
     volumes = vm_module.tool_volumes(
-        cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+        cwd,
+        shadow_root,
+        workdir_quota_mib=512,
+        policy=MountPolicy(workdir_readonly=True),
     )
 
     assert volumes[str(cwd)].readonly is True
@@ -437,7 +444,10 @@ def test_tool_volumes_workdir_readonly_creates_the_shadowed_mountpoints(
     shadow_root.mkdir()
 
     volumes = vm_module.tool_volumes(
-        cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+        cwd,
+        shadow_root,
+        workdir_quota_mib=512,
+        policy=MountPolicy(workdir_readonly=True),
     )
 
     assert (cwd / APP_DIR).is_dir()
@@ -458,7 +468,10 @@ def test_tool_volumes_workdir_readonly_refuses_a_symlinked_sub_dir(
 
     with pytest.raises(ExecutorError, match=r"\.pixi.*plain directory"):
         vm_module.tool_volumes(
-            cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+            cwd,
+            shadow_root,
+            workdir_quota_mib=512,
+            policy=MountPolicy(workdir_readonly=True),
         )
 
 
@@ -473,7 +486,10 @@ def test_tool_volumes_workdir_readonly_refuses_a_dangling_symlink_sub_dir(
 
     with pytest.raises(ExecutorError, match="plain directory"):
         vm_module.tool_volumes(
-            cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+            cwd,
+            shadow_root,
+            workdir_quota_mib=512,
+            policy=MountPolicy(workdir_readonly=True),
         )
 
 
@@ -488,7 +504,10 @@ def test_tool_volumes_workdir_readonly_refuses_a_regular_file_sub_dir(
 
     with pytest.raises(ExecutorError, match=r"\.snakemake.*plain directory"):
         vm_module.tool_volumes(
-            cwd, shadow_root, workdir_quota_mib=512, workdir_readonly=True
+            cwd,
+            shadow_root,
+            workdir_quota_mib=512,
+            policy=MountPolicy(workdir_readonly=True),
         )
 
 
@@ -519,8 +538,7 @@ def test_tool_volumes_writable_paths_add_read_write_binds(tmp_path: Path) -> Non
         cwd,
         shadow_root,
         workdir_quota_mib=512,
-        workdir_readonly=True,
-        writable_paths=[scratch],
+        policy=MountPolicy(workdir_readonly=True, writable_paths=[str(scratch)]),
     )
 
     mount = volumes[str(scratch)]
@@ -538,7 +556,10 @@ def test_dryrun_volumes_carry_the_workdir_readonly_flags(tmp_path: Path) -> None
     vm = _vm(pixi_cache_dir=str(tmp_path / "pixi-cache"))
 
     volumes = vm_module.dryrun_volumes(
-        cwd, shadow_root, vm, workdir_readonly=True, writable_paths=[scratch]
+        cwd,
+        shadow_root,
+        vm,
+        policy=MountPolicy(workdir_readonly=True, writable_paths=[str(scratch)]),
     )
 
     assert volumes[str(cwd)].readonly is True
@@ -786,7 +807,7 @@ async def test_run_threads_readonly_paths_into_the_vm_volumes(
         tmp_path,
         timeout=5,
         output_cap=1024,
-        readonly_paths=[record_path],
+        policy=MountPolicy(readonly_paths=[str(record_path)]),
     )
 
     assert result.exit_code == 0
@@ -903,7 +924,11 @@ async def test_run_workdir_readonly_records_a_read_only_workdir_volume(
     executor = runtime.executor_for("user-1")
 
     await executor.run(
-        ["true"], tmp_path, timeout=5, output_cap=1024, workdir_readonly=True
+        ["true"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        policy=MountPolicy(workdir_readonly=True),
     )
     await executor.run(["true"], tmp_path, timeout=5, output_cap=1024)
 
@@ -919,7 +944,9 @@ async def test_write_text_threads_workdir_readonly_into_the_mount_table(
     exec_sdk = _patch_exec_sdk(monkeypatch)
     executor = runtime.executor_for("user-1")
 
-    await executor.write_text("a.txt", "x", tmp_path, workdir_readonly=True)
+    await executor.write_text(
+        "a.txt", "x", tmp_path, policy=MountPolicy(workdir_readonly=True)
+    )
 
     [call] = exec_sdk.create_calls
     assert call["volumes"][str(tmp_path)].readonly is True
