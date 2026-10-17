@@ -19,6 +19,7 @@ from pypsa_app.backend.filters import (
 )
 from pypsa_app.backend.models import (
     ComputeBackendRow,
+    Permission,
     ProjectMember,
     ProjectRole,
     User,
@@ -26,13 +27,23 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
-from pypsa_app.backend.permissions import permission_names_for_role
+from pypsa_app.backend.permissions import (
+    get_role_permissions,
+    permission_names_for_role,
+)
 from pypsa_app.backend.schemas.auth import (
+    PermissionsResponse,
     UserCreate,
     UserListResponse,
     UserResponse,
 )
-from pypsa_app.backend.schemas.common import FilteredListParams, ListMeta
+from pypsa_app.backend.schemas.backend import BackendResponse
+from pypsa_app.backend.schemas.common import (
+    FilteredListParams,
+    ListMeta,
+    MessageResponse,
+)
+from pypsa_app.backend.services.runs.access import backend_response
 
 logger = logging.getLogger(__name__)
 
@@ -250,8 +261,8 @@ def _sole_owned_project_count(db: Session, user: User) -> int:
     return len(sole_owned_ids)
 
 
-def delete_user(db: Session, user: User, *, actor: User) -> str:
-    """Delete a user and return the deleted username.
+def delete_user(db: Session, user: User, *, actor: User) -> MessageResponse:
+    """Delete a user and report it.
 
     Refuses while the user still owns a project outright, so nothing is left
     ownerless. Memberships and sessions in other projects follow FK cascades.
@@ -271,7 +282,7 @@ def delete_user(db: Session, user: User, *, actor: User) -> str:
 
     logger.info("User deleted: %s by %s", username, actor.username)
 
-    return username
+    return MessageResponse(message=f"User {username} deleted successfully")
 
 
 def get_user_or_raise(db: Session, user_id: UUID) -> User:
@@ -288,7 +299,7 @@ def set_backend_allowlist(
     *,
     user_ids: list[UUID],
     actor: User,
-) -> ComputeBackendRow:
+) -> BackendResponse:
     """Replace ``backend``'s whole allowlist atomically.
 
     An unknown id 404s before anything is written. An empty list clears the
@@ -316,4 +327,15 @@ def set_backend_allowlist(
             removed=",".join(str(user_id) for user_id in sorted(removed)),
         )
 
-    return backend
+    return backend_response(backend)
+
+
+def permissions_catalogue() -> PermissionsResponse:
+    """Every permission and what each role is granted."""
+    return PermissionsResponse(
+        permissions=[p.value for p in Permission],
+        role_permissions={
+            role.value: [p.value for p in perms]
+            for role, perms in get_role_permissions().items()
+        },
+    )

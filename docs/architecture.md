@@ -266,6 +266,9 @@ Pydantic schemas for API request/response models.
 Backend services: the root holds only `execution.py`, the rest live in packages.
 
 - `execution.py`: The backend's client of runner's per-call execution shape.
+- `redis_admin.py`: Redis cache inspection and clearing for the admin routes.
+- `settings.py`: The assistant connection and model catalogue settings, as the API reports them.
+- `version.py`: The bootstrap payload the frontend branches on.
 
 ### src/pypsa_app/backend/services/accounts
 

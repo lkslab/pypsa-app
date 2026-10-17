@@ -1,7 +1,6 @@
 """Workflow run routes."""
 
 import logging
-from collections.abc import Sequence
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
@@ -23,7 +22,6 @@ from pypsa_app.backend.kernel.workdir import (
     resolve_workdir_file,
 )
 from pypsa_app.backend.models import (
-    ComputeBackendRow,
     Project,
     ProjectRole,
     Run,
@@ -44,7 +42,7 @@ from pypsa_app.backend.services.projects.config_deviations import (
     run_config_snapshot,
 )
 from pypsa_app.backend.services.runs import control
-from pypsa_app.backend.services.runs.access import get_user_backends
+from pypsa_app.backend.services.runs.access import user_backends
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
@@ -59,13 +57,13 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.get("/backends", response_model=list[BackendPublicResponse])
+@router.get("/backends")
 def list_user_backends(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> Sequence[ComputeBackendRow]:
+) -> list[BackendPublicResponse]:
     """Return the backends available to the current user."""
-    return get_user_backends(user, db)
+    return user_backends(db, user)
 
 
 @router.post("/", status_code=201)

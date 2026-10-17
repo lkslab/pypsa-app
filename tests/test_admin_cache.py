@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-import pypsa_app.backend.api.routes.admin.cache as cache_routes
+import pypsa_app.backend.services.redis_admin as redis_admin
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.database import new_session
@@ -52,6 +52,26 @@ def anonymous(app: FastAPI) -> None:
     app.dependency_overrides[get_current_user_optional] = _none
 
 
+# --- GET /admin/cache/redis/stats ------------------------------------------
+
+
+def test_redis_stats_unavailable_when_ping_fails(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _DownCacheService:
+        def ping(self) -> bool:
+            return False
+
+    monkeypatch.setattr(redis_admin, "get_cache_service", lambda: _DownCacheService())
+    authenticate_as(app, add_user(db, UserRole.ADMIN))
+
+    res = TestClient(app).get("/admin/cache/redis/stats")
+
+    assert res.status_code == 200
+    assert res.json()["available"] is False
+    assert res.json()["total_keys"] == 0
+
+
 # --- DELETE /admin/cache/redis ---------------------------------------------
 
 
@@ -62,7 +82,7 @@ def test_admin_clears_redis_cache(
         def clear_all_cache(self) -> int:
             return 7
 
-    monkeypatch.setattr(cache_routes, "get_cache_service", lambda: _StubCacheService())
+    monkeypatch.setattr(redis_admin, "get_cache_service", lambda: _StubCacheService())
 
     res = TestClient(app).delete("/admin/cache/redis")
 

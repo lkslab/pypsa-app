@@ -355,14 +355,14 @@ def test_delete_user_self_raises_400(db: Session) -> None:
     assert exc_info.value.detail == "Cannot delete yourself"
 
 
-def test_delete_user_removes_row_and_returns_username(db: Session) -> None:
+def test_delete_user_removes_row_and_reports_it(db: Session) -> None:
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     user_id = user.id
 
-    username = users_service.delete_user(db, user, actor=admin)
+    result = users_service.delete_user(db, user, actor=admin)
 
-    assert username == "alice"
+    assert result.message == "User alice deleted successfully"
     assert db.get(User, user_id) is None
 
 
@@ -406,13 +406,13 @@ def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
 
     enable_sqlite_fk_cascades(db)
 
-    username = users_service.delete_user(
+    result = users_service.delete_user(
         db,
         db.get(User, user_id),
         actor=db.get(User, admin_id),
     )
 
-    assert username == "alice"
+    assert result.message == "User alice deleted successfully"
     assert db.get(Project, project_id) is not None
     assert (
         db.scalar(
@@ -435,9 +435,9 @@ def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
     project = add_project(db, admin, name="shared")
     add_member(db, project, user, ProjectRole.OWNER)
 
-    username = users_service.delete_user(db, user, actor=admin)
+    result = users_service.delete_user(db, user, actor=admin)
 
-    assert username == "alice"
+    assert result.message == "User alice deleted successfully"
     assert db.get(Project, project.id) is not None
 
 

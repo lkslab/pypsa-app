@@ -130,5 +130,4 @@ def delete_user(
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Delete a user."""
-    username = users_service.delete_user(db, user, actor=admin)
-    return MessageResponse(message=f"User {username} deleted successfully")
+    return users_service.delete_user(db, user, actor=admin)
