@@ -189,7 +189,7 @@ def get_session_artifact(
 async def post_message(
     body: AgentMessageCreate,
     db: Annotated[Session, Depends(get_db)],
-    session: Annotated[AgentSession, Depends(require_editable_session())],
+    session: Annotated[AgentSession, Depends(require_editable_session)],
     log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> TurnStartedResponse:
     """Async on purpose. start_turn needs the running event loop, and a sync
@@ -210,7 +210,7 @@ async def regenerate_message(
     session_id: uuid.UUID,  # noqa: ARG001 path param the session dependency resolves
     message_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
-    session: Annotated[AgentSession, Depends(require_editable_session())],
+    session: Annotated[AgentSession, Depends(require_editable_session)],
     log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> TurnStartedResponse:
     """Answer the session's last prompt again as a new version of its last
@@ -226,7 +226,7 @@ def put_active_version(
     message_id: uuid.UUID,
     body: ActiveVersionRequest,
     db: Annotated[Session, Depends(get_db)],
-    session: Annotated[AgentSession, Depends(require_editable_session())],
+    session: Annotated[AgentSession, Depends(require_editable_session)],
 ) -> Response:
     """Switch the last reply to its ``body.index``-th completed version."""
     set_active_version(db, session, message_id, body.index)

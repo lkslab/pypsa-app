@@ -1053,7 +1053,7 @@ def test_a_record_is_current_right_after_an_upload_publishes(env) -> None:
     assert [e.state for e in listed.entries] == ["ready"]
 
 
-def test_export_response_leaves_no_temp_file_when_the_build_fails(
+def test_export_response_leaves_no_temp_file_when_the_write_fails(
     env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _app, project, _root = env
@@ -1062,13 +1062,34 @@ def test_export_response_leaves_no_temp_file_when_the_build_fails(
     scratch.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(scratch))
 
-    def boom(_record_dir: Path) -> pypsa.Network:
-        msg = "unreadable"
+    def boom(self: pypsa.Network, *_args: object, **_kwargs: object) -> None:
+        msg = "disk full"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(export, "build_network", boom)
+    monkeypatch.setattr(pypsa.Network, "export_to_netcdf", boom)
 
-    with pytest.raises(RuntimeError, match="unreadable"):
+    with pytest.raises(RuntimeError, match="disk full"):
+        export.export_response(project, "results/grid.record")
+
+    assert not list(scratch.iterdir())
+
+
+def test_export_response_leaves_no_temp_file_when_the_response_fails(
+    env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _app, project, _root = env
+    add_record_network(project, "results/grid.record", sited_network())
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        msg = "no response"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(export, "FileResponse", boom)
+
+    with pytest.raises(RuntimeError, match="no response"):
         export.export_response(project, "results/grid.record")
 
     assert not list(scratch.iterdir())

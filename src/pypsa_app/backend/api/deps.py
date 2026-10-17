@@ -277,26 +277,22 @@ def require_project(
     return _dep
 
 
-def require_editable_session() -> Callable[..., AgentSession]:
+def require_editable_session(
+    request: Request,
+    session_id: UUID = Path(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_active_user),
+) -> AgentSession:
     """The caller's own session, with EDITOR on its project (403 if demoted)."""
-
-    def _dep(
-        request: Request,
-        session_id: UUID = Path(...),
-        db: Session = Depends(get_db),
-        user: User = Depends(get_active_user),
-    ) -> AgentSession:
-        session = get_own_session(db, user, session_id)
-        resolve_access(
-            user,
-            session.project,
-            ProjectRole.EDITOR,
-            not_found="Session not found",
-            request=request,
-        )
-        return session
-
-    return _dep
+    session = get_own_session(db, user, session_id)
+    resolve_access(
+        user,
+        session.project,
+        ProjectRole.EDITOR,
+        not_found="Session not found",
+        request=request,
+    )
+    return session
 
 
 def resolve_body_project(

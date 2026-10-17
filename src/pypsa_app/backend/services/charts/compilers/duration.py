@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from pypsa_app.backend.schemas.charts import DEFAULT_HEIGHT
 from pypsa_app.backend.services.charts.compilers.axes import (
     LINE_TOOLTIP,
     TOTAL,
@@ -15,7 +16,7 @@ from pypsa_app.backend.services.charts.compilers.axes import (
     value_axis,
 )
 from pypsa_app.backend.services.charts.compilers.frames import color_key, series_groups
-from pypsa_app.backend.services.charts.spec import DEFAULT_HEIGHT, ChartRenderError
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
     import pandas as pd

@@ -3376,7 +3376,8 @@ export interface components {
         };
         /**
          * ChartSpec
-         * @description One rendered chart with a theme-neutral `option`, colours left to the client.
+         * @description One rendered chart whose `option` is theme-neutral: series and data items
+         *     carry `colorKey` and a raw `name` for the client to resolve.
          */
         ChartSpec: {
             /** Carriers */
@@ -5157,7 +5158,8 @@ export interface components {
         };
         /**
          * StatisticsRequest
-         * @description The agent's body plus the `project_id` whose workdir holds the paths.
+         * @description What the public route takes: the agent's body plus the `project_id` whose
+         *     workdir holds the `networks` record paths.
          */
         StatisticsRequest: {
             /** Networks */

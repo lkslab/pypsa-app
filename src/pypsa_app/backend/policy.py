@@ -92,7 +92,7 @@ def effective_role(
 def resolved_role(access: Access) -> ProjectRole:
     """``access.role``, asserting it is set."""
     role = access.role
-    if role is None:  # pragma: no cover - defensive
+    if role is None:
         msg = "response built without a resolved role"
         raise AssertionError(msg)
     return role

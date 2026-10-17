@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import select, update
 from sqlalchemy.orm import joinedload
 
-from pypsa_app.backend.audit import admin_override
+from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.errors import DomainError, NotFoundError
 from pypsa_app.backend.filters import (
     FieldMap,
@@ -23,12 +23,10 @@ from pypsa_app.backend.models import (
     AgentSession,
     MessageStatus,
     Project,
-    ProjectRole,
     TitleSource,
     utcnow,
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
-from pypsa_app.backend.policy import effective_role, satisfies
 from pypsa_app.backend.schemas.agent import (
     AgentCancelResponse,
     AgentSessionAdminResponse,
@@ -36,7 +34,6 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.versions import active_messages
-from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
@@ -149,13 +146,7 @@ def delete_agent_session(session: AgentSession, db: Session) -> None:
 
 def admin_delete_session(db: Session, admin: User, session: AgentSession) -> None:
     """Delete any session on an admin's behalf, auditing an override."""
-    access = effective_role(
-        admin,
-        session.project,
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-    )
-    if access.via_admin or not satisfies(access, ProjectRole.EDITOR):
-        admin_override(admin, session.project, action="delete session")
+    audit_admin_delete(admin, session.project, "delete session")
     session_id = session.id
     delete_agent_session(session, db)
     logger.info("Session deleted by admin: %s by %s", session_id, admin.username)

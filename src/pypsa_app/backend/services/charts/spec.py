@@ -14,11 +14,6 @@ from pypsa_app.backend.schemas.charts import ChartData
 # changes its output, so cached renders from the old engine are never served.
 ENGINE_SALT = "4"
 
-# A chart is drawn between these heights, in pixels.
-MIN_HEIGHT = 240
-MAX_HEIGHT = 960
-DEFAULT_HEIGHT = 360
-
 
 class ChartRenderError(DomainError):
     """A chart cannot be drawn from what was asked for."""

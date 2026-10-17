@@ -69,8 +69,9 @@ legitimately lazy-import deep feature paths.
 
 **API types.** Regenerate after backend route or schema changes with the two commands in the
 README's Frontend section: `scripts/dump_openapi.py` merges server and local mode into repo-root
-`openapi.json` (auth, feedback, admin and OIDC mount when `auth_enabled`, `projects.local_router` when
-`is_local`, runs when `runs_enabled`, the agent when `is_local or agent_enabled`, settings always), then `openapi-typescript`
+`openapi.json` (auth, feedback and admin mount when `auth_enabled`, OIDC when `auth_enabled` and
+`oidc_enabled`, `projects.local_router` when `is_local`, runs when `runs_enabled`, the agent when
+`is_local or agent_enabled`, settings always), then `openapi-typescript`
 pinned to typescript 5.9.3, because the repo's typescript 7 native preview breaks a bare
 `npx openapi-typescript`.
 

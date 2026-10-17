@@ -4,9 +4,10 @@ Reports ``path:line: rule`` for ``sqlalchemy-import`` (anything but
 ``from sqlalchemy.orm import Session``) and ``session-call`` (an attribute call
 on a ``Session`` parameter, or any attribute access on one, which also catches
 bound methods like ``db.add`` and aliases like ``s = db``), ``schema-call``
-(a call to, or an attribute call on, a name imported from
-``pypsa_app.backend.schemas``) and ``response-model`` (a ``response_model``
-keyword on a decorator call). Scans ``api/routes`` by default. Stdlib only.
+(a call to, or an attribute call on, a name or module imported from
+``pypsa_app.backend.schemas``, however aliased) and ``response-model`` (a
+``response_model`` keyword on a decorator call). Scans ``api/routes`` by
+default. Stdlib only.
 """
 
 from __future__ import annotations
@@ -33,15 +34,38 @@ SCHEMA_RULE_DEBT = ("api/routes/agent/backchannel/",)
 SCHEMAS_MODULE = "pypsa_app.backend.schemas"
 
 
+def _in_schemas(module: str) -> bool:
+    return module == SCHEMAS_MODULE or module.startswith(SCHEMAS_MODULE + ".")
+
+
 def _schema_names(tree: ast.AST) -> frozenset[str]:
-    """Names bound by ``from pypsa_app.backend.schemas... import X``."""
+    """Names bound to the schemas package or anything in it by an import."""
     names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0:
             module = node.module or ""
-            if module == SCHEMAS_MODULE or module.startswith(SCHEMAS_MODULE + "."):
+            if _in_schemas(module):
                 names.update(a.asname or a.name for a in node.names)
+            elif module == SCHEMAS_MODULE.rpartition(".")[0]:
+                names.update(
+                    a.asname or a.name for a in node.names if a.name == "schemas"
+                )
+        elif isinstance(node, ast.Import):
+            names.update(
+                a.asname for a in node.names if a.asname and _in_schemas(a.name)
+            )
     return frozenset(names)
+
+
+def _dotted(node: ast.expr) -> str:
+    """``a.b.c`` for a chain of attributes ending in a name, else ``""``."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return ""
+    return ".".join([node.id, *reversed(parts)])
 
 
 def _schema_rules(tree: ast.AST) -> Iterator[tuple[int, str]]:
@@ -55,10 +79,8 @@ def _schema_rules(tree: ast.AST) -> Iterator[tuple[int, str]]:
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        callee = node.func
-        if isinstance(callee, ast.Attribute):
-            callee = callee.value
-        if isinstance(callee, ast.Name) and callee.id in schemas:
+        dotted = _dotted(node.func)
+        if dotted and (dotted.split(".")[0] in schemas or _in_schemas(dotted)):
             yield node.lineno, "schema-call"
         if id(node) in decorators and any(
             kw.arg == "response_model" for kw in node.keywords

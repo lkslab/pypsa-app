@@ -142,6 +142,12 @@ class Encoding(BaseModel):
     facet: str | None = Field(default=None, exclude=True)
 
 
+# A chart is drawn between these heights, in pixels.
+MIN_HEIGHT = 240
+MAX_HEIGHT = 960
+DEFAULT_HEIGHT = 360
+
+
 class ChartData(BaseModel):
     """The tidy frame a source drew: column names and row-major cells."""
 
@@ -150,13 +156,14 @@ class ChartData(BaseModel):
 
 
 class ChartSpec(BaseModel):
-    """One rendered chart with a theme-neutral `option`, colours left to the client."""
+    """One rendered chart whose `option` is theme-neutral: series and data items
+    carry `colorKey` and a raw `name` for the client to resolve.
+    """
 
     source: str
     form: str
     option: dict[str, Any]
-    # Pixels, matching `DEFAULT_HEIGHT` in services/charts/spec.py.
-    height: int = 360
+    height: int = DEFAULT_HEIGHT
     maps: dict[str, Any] = Field(default_factory=dict)
     unit: str | None = None
     notes: list[str] = Field(default_factory=list)

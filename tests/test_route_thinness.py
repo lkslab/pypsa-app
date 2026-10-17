@@ -122,6 +122,30 @@ def test_schema_model_validate_is_flagged(tmp_path: Path) -> None:
     assert f"{path}:3: schema-call" in result.stdout
 
 
+def test_schema_call_through_a_module_alias_is_flagged(tmp_path: Path) -> None:
+    path = _route(
+        tmp_path,
+        "import pypsa_app.backend.schemas.runs as s\n"
+        "def handler():\n"
+        "    return s.RunOut()\n",
+    )
+    result = _run(path)
+    assert result.returncode == 1
+    assert f"{path}:3: schema-call" in result.stdout
+
+
+def test_schema_call_through_the_schemas_package_is_flagged(tmp_path: Path) -> None:
+    path = _route(
+        tmp_path,
+        "from pypsa_app.backend import schemas\n"
+        "def handler():\n"
+        "    return schemas.runs.RunOut()\n",
+    )
+    result = _run(path)
+    assert result.returncode == 1
+    assert f"{path}:3: schema-call" in result.stdout
+
+
 def test_response_model_is_flagged(tmp_path: Path) -> None:
     path = _route(
         tmp_path,
