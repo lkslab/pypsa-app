@@ -36,7 +36,7 @@ imports, no DB access.
 
 **Exec composition evals.** `tests/evals/test_exec_prompts.py` measures whether the model answers data
 questions with an exec read. One mode: every tool is visible, the first data read must be `run_python` or
-`run_shell`, no retired tool name (`statistics`, `query_network`, `list_workflow_configs`) may be called, and
+`run_shell`, no retired tool may be called, and
 the graded `ANSWER:` line must match within three exec calls. Set `EVAL_REPEATS=n` to sample each case n
 times. Each case prints `[eval] exec <case id> r<i>: pass=<bool> exec_calls=<n> failed_exec=<n>
 tools=<ordered names>`. `tests/test_eval_exec_cases.py` runs each case's reference script against its truth
