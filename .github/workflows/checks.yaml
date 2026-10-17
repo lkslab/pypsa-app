@@ -517,8 +517,8 @@ jobs:
 
     # `make test-stack-up` probes /dev/kvm itself (now writable, courtesy of
     # the enable-kvm step above), builds the guest image tarball and
-    # stacks the microvm overlay, so this job needs no extra plumbing beyond
-    # what a KVM-capable dev host already gets.
+    # stacks the microvm overlay (KVM lives on the exec-host container only), so
+    # this job needs no extra plumbing beyond what a KVM-capable dev host gets.
     - name: Start the test stack
       run: make test-stack-up
 

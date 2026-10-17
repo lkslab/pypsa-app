@@ -1,0 +1,105 @@
+"""Assert the exec host is the only service with KVM, VM settings and the guest image.
+
+Reads `docker compose config --format json` output from a file argument or
+stdin. Prints one line per violation to stderr and exits 1; silent exit 0
+otherwise. Stdlib only, so it runs under `python -I`.
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+EXEC_HOST = "exec-host"
+EXEC_ONLY_ENV = re.compile(r"^(VM_|KVM_GID$|PIXI_CACHE_DIR$)")
+EXEC_HOST_FORBIDDEN_ENV = (
+    "DATABASE_URL",
+    "REDIS_URL",
+    "EXEC_HOST_URL",
+    "AGENT_LLM_API_KEY",
+    "AGENT_SERVICE_SECRET",
+    "BACKENDS_FILE",
+)
+FORBIDDEN_TARGET = "/etc/pypsa-app"
+MAX_ARGV = 2
+
+
+def _env_keys(service: dict[str, Any]) -> list[str]:
+    env = service.get("environment") or {}
+    if isinstance(env, dict):
+        return list(env)
+    return [str(item).split("=", 1)[0] for item in env]
+
+
+def _device_paths(service: dict[str, Any]) -> list[str]:
+    paths = []
+    for device in service.get("devices") or []:
+        if isinstance(device, dict):
+            paths.append(str(device.get("source", "")))
+        else:
+            paths.append(str(device).split(":", 1)[0])
+    return paths
+
+
+def _volumes(service: dict[str, Any]) -> list[tuple[str, str]]:
+    volumes = []
+    for volume in service.get("volumes") or []:
+        if isinstance(volume, dict):
+            volumes.append(
+                (str(volume.get("source", "")), str(volume.get("target", "")))
+            )
+        else:
+            parts = str(volume).split(":")
+            volumes.append((parts[0], parts[1] if len(parts) > 1 else ""))
+    return volumes
+
+
+def check(render: dict[str, Any]) -> list[str]:
+    """Return one line per isolation violation in a rendered compose model."""
+    violations = []
+    for name, service in render.get("services", {}).items():
+        if name != EXEC_HOST:
+            if "/dev/kvm" in _device_paths(service):
+                violations.append(f"{name}: /dev/kvm device outside {EXEC_HOST}")
+            violations.extend(
+                f"{name}: env {key} outside {EXEC_HOST}"
+                for key in _env_keys(service)
+                if EXEC_ONLY_ENV.match(key)
+            )
+            violations.extend(
+                f"{name}: guest-image volume {source} outside {EXEC_HOST}"
+                for source, _ in _volumes(service)
+                if source.rstrip("/").endswith("guest-image")
+            )
+            continue
+        violations.extend(
+            f"{name}: env {key} must not be set"
+            for key in _env_keys(service)
+            if key in EXEC_HOST_FORBIDDEN_ENV
+        )
+        violations.extend(
+            f"{name}: volume targeting {FORBIDDEN_TARGET} ({target})"
+            for _, target in _volumes(service)
+            if target == FORBIDDEN_TARGET or target.startswith(FORBIDDEN_TARGET + "/")
+        )
+    return violations
+
+
+def main(argv: list[str]) -> int:
+    """Check the render in `argv[1]` (or stdin); return the exit code."""
+    if len(argv) > MAX_ARGV:
+        sys.stderr.write("usage: check_exec_host_isolation.py [rendered.json]\n")
+        return 2
+    if len(argv) == MAX_ARGV:
+        render = json.loads(Path(argv[1]).read_text())
+    else:
+        render = json.load(sys.stdin)
+    violations = check(render)
+    for line in violations:
+        sys.stderr.write(line + "\n")
+    return 1 if violations else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
