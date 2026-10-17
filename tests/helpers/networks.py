@@ -27,6 +27,7 @@ from pypsa_app.backend.kernel.record import (
 )
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import Project, User
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_project
 from tests.helpers.waiting import wait_for
 
@@ -437,7 +438,8 @@ def upload(client: TestClient, path: Path, project_id: str) -> str:
 
 
 def await_task(client: TestClient, task_id: str) -> dict:
-    """Poll a queued task until it settles, and return its result envelope."""
+    """Run the queued tasks in-process, then return the task's result envelope."""
+    drain_jobs()
 
     def _check() -> dict | None:
         res = client.get(f"/tasks/status/{task_id}")

@@ -8,7 +8,6 @@ asserted through HTTP like the other resources. Anonymous gets 401, pending gets
 import asyncio
 import json
 import logging
-import threading
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -50,15 +49,13 @@ from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import project as project_service
 from pypsa_app.backend.services.projects.project import apply_generated_project_name
 from pypsa_app.backend.services.projects.workflow import (
-    WORKFLOW_CLONE_TAG,
     clone_workflow,
     default_workflow_url,
-    project_tag,
 )
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.workflows.profile import PROFILES
 from tests.helpers.git import git, mark_checkout
+from tests.helpers.jobs import drain_jobs, patch_run_slots
 from tests.helpers.networks import add_network
 from tests.helpers.users import (
     add_member,
@@ -70,7 +67,11 @@ from tests.helpers.users import (
     bearer_identity,
     credential_headers,
 )
-from tests.helpers.waiting import wait_for
+
+
+@pytest.fixture(autouse=True)
+def _no_run_slots(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_run_slots(monkeypatch)
 
 
 @pytest.fixture
@@ -935,8 +936,8 @@ def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
 
     calls: list[dict] = []
 
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
-        calls.append(kwargs)
+    async def fake_queue_task(db, *, kind, owner, project, **kwargs):
+        calls.append({"kind": kind, **kwargs})
         return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
 
     monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
@@ -946,15 +947,17 @@ def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
     assert res.status_code == 202, res.text
     assert calls == [
         {
+            "kind": "clone",
             "label": "Workflow clone",
-            "tags": [WORKFLOW_CLONE_TAG, project_tag(project.id)],
-            "project_id": str(project.id),
-            "url": default_workflow_url(),
-            "ref": PROFILES["pypsa-eur"].pinned_ref,
+            "payload": {
+                "project_id": str(project.id),
+                "url": default_workflow_url(),
+                "ref": PROFILES["pypsa-eur"].pinned_ref,
+            },
         }
     ]
     # Nothing lands on the row until an actual clone completes (the stub
-    # above never runs the flow), so the project stays unpinned meanwhile.
+    # above never queues a task), so the project stays unpinned meanwhile.
     db.refresh(project)
     assert project.workflow_url is None
 
@@ -969,8 +972,8 @@ def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
 
     calls: list[dict] = []
 
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
-        calls.append(kwargs)
+    async def fake_queue_task(db, *, kind, owner, project, **kwargs):
+        calls.append({"kind": kind, **kwargs})
         return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
 
     monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
@@ -983,11 +986,13 @@ def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
     assert res.status_code == 202, res.text
     assert calls == [
         {
+            "kind": "clone",
             "label": "Workflow clone",
-            "tags": [WORKFLOW_CLONE_TAG, project_tag(project.id)],
-            "project_id": str(project.id),
-            "url": "https://example.com/study.git",
-            "ref": None,
+            "payload": {
+                "project_id": str(project.id),
+                "url": "https://example.com/study.git",
+                "ref": None,
+            },
         }
     ]
 
@@ -1012,7 +1017,6 @@ def test_clone_workflow_on_a_registered_project_is_409(
     assert "own checkout" in res.json()["detail"]
 
 
-@pytest.mark.prefect
 def test_clone_workflow_second_post_once_ready_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1038,39 +1042,24 @@ def test_clone_workflow_second_post_once_ready_is_409(
     assert res.json()["code"] == ErrorCode.WORKFLOW_READY
 
 
-@pytest.mark.prefect
 def test_clone_workflow_post_while_cloning_is_a_conflict(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, db: Session
 ) -> None:
     owner = add_user(db)
     project = add_project(db, owner)
     authenticate_as(app, owner)
-
-    started = threading.Event()
-    release = threading.Event()
-
-    def slow_clone(**_kwargs: object) -> str:
-        started.set()
-        release.wait(timeout=10)
-        return "deadbeef"
-
-    monkeypatch.setattr(flows_module, "clone_workflow", slow_clone)
     client = TestClient(app)
 
-    try:
-        first = client.post(
-            f"/projects/{project.id}/workflow",
-            json={"workflow": "https://example.com/study.git"},
-        )
-        assert first.status_code == 202, first.text
-        assert started.wait(timeout=10)
+    first = client.post(
+        f"/projects/{project.id}/workflow",
+        json={"workflow": "https://example.com/study.git"},
+    )
+    assert first.status_code == 202, first.text
 
-        second = client.post(
-            f"/projects/{project.id}/workflow",
-            json={"workflow": "https://example.com/study.git"},
-        )
-    finally:
-        release.set()
+    second = client.post(
+        f"/projects/{project.id}/workflow",
+        json={"workflow": "https://example.com/study.git"},
+    )
 
     assert second.status_code == 409, second.text
     assert second.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
@@ -1084,7 +1073,6 @@ def _init_git_repo(dest: Path) -> None:
     (dest / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
 
 
-@pytest.mark.prefect
 def test_clone_workflow_failure_reports_failed_with_nothing_persisted(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1105,14 +1093,10 @@ def test_clone_workflow_failure_reports_failed_with_nothing_persisted(
     )
     assert res.status_code == 202, res.text
 
-    def _status() -> dict | None:
-        status = client.get(f"/projects/{project.id}/workflow")
-        body = status.json()
-        return body if body["status"] == "failed" else None
+    drain_jobs()
 
-    body = wait_for(
-        _status, timeout=20, interval=0.05, message="the failed clone never reported"
-    )
+    body = client.get(f"/projects/{project.id}/workflow").json()
+    assert body["status"] == "failed"
     assert body["error"] == "repository not found"
 
     # Nothing ever wrote to the row: clone_workflow raises before its own
@@ -1122,7 +1106,6 @@ def test_clone_workflow_failure_reports_failed_with_nothing_persisted(
     assert project.workflow_sha is None
 
 
-@pytest.mark.prefect
 def test_clone_workflow_retry_after_a_failure_lands_ready(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1147,26 +1130,16 @@ def test_clone_workflow_retry_after_a_failure_lands_ready(
         json={"workflow": "https://example.invalid/study.git"},
     )
     assert first.status_code == 202, first.text
-
-    def _failed() -> bool | None:
-        status = client.get(f"/projects/{project.id}/workflow")
-        return True if status.json()["status"] == "failed" else None
-
-    wait_for(_failed, timeout=20, interval=0.05, message="clone never reported failed")
+    drain_jobs()
+    failed = client.get(f"/projects/{project.id}/workflow")
+    assert failed.json()["status"] == "failed"
 
     retry = client.post(
         f"/projects/{project.id}/workflow",
         json={"workflow": "https://example.invalid/study.git"},
     )
     assert retry.status_code == 202, retry.text
-
-    def _ready() -> bool | None:
-        status = client.get(f"/projects/{project.id}/workflow")
-        return True if status.json()["status"] == "ready" else None
-
-    wait_for(
-        _ready, timeout=20, interval=0.05, message="the retried clone never landed"
-    )
+    drain_jobs()
 
     final = client.get(f"/projects/{project.id}/workflow")
     assert final.json()["status"] == "ready"
@@ -1180,7 +1153,7 @@ def test_clone_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
     project = add_project(db, owner)
     authenticate_as(app, owner)
 
-    async def boom_queue_task(flow, *, owner, db, **kwargs):
+    async def boom_queue_task(db, *, kind, owner, project, **kwargs):
         msg = "submission failed"
         raise RuntimeError(msg)
 

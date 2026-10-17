@@ -2201,7 +2201,7 @@ export interface paths {
         };
         /**
          * List Tasks
-         * @description List the caller's own background tasks with a live Prefect state.
+         * @description List the caller's own background tasks.
          *
          *     Inherently scoped to the caller, no separate access check needed.
          */
@@ -2225,7 +2225,7 @@ export interface paths {
          * Get Task Status
          * @description Get status of a background task the caller queued.
          *
-         *     Someone else's task, or one whose ownership record has expired, is a 404.
+         *     Someone else's task, or one past its retention, is a 404.
          *
          *     States:
          *     - PENDING: Task is waiting to be processed
@@ -2256,9 +2256,8 @@ export interface paths {
          * Cancel Task
          * @description Cancel a background task the caller queued.
          *
-         *     Best-effort and idempotent. A terminal or already-vanished task still
-         *     answers 200, its Prefect flow run is set Cancelling, and any monitor the
-         *     assistant armed on it is cleared so no resume turn fires for it.
+         *     Idempotent. A terminal or already-pruned task still answers 200, and any
+         *     monitor the assistant armed on it is cleared so no resume turn fires for it.
          */
         post: operations["cancel_task_api_v1_tasks__task_id__cancel_post"];
         delete?: never;
@@ -5082,7 +5081,7 @@ export interface components {
         };
         /**
          * TaskListItem
-         * @description One owned task row in the listing, with its live Prefect-mapped state.
+         * @description One owned task row in the listing, with its public state.
          */
         TaskListItem: {
             /**
@@ -5415,7 +5414,7 @@ export interface components {
         };
         /**
          * WorkflowStatusResponse
-         * @description A project's workflow clone status, derived from disk and Prefect.
+         * @description A project's workflow clone status, derived from disk and the latest clone task.
          *
          *     `failed` reports the last clone attempt's error text, a retry clears it
          *     back to `absent` until the clone lands. `branch` is null once the

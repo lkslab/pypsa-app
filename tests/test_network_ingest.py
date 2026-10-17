@@ -37,7 +37,7 @@ from pypsa_app.backend.kernel.workdir import (
     dir_holds_only_app_dir,
     list_staged_uploads,
     project_dir,
-    set_staged_upload_flow,
+    set_staged_upload_task,
     stage_upload,
 )
 from pypsa_app.backend.models import Project, ProjectRole, RunStatus
@@ -49,6 +49,7 @@ from pypsa_app.backend.tasks import conversions
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import git
+from tests.helpers.jobs import patch_run_slots
 from tests.helpers.networks import await_task, dtype_clash_network, upload
 from tests.helpers.users import (
     add_member,
@@ -66,9 +67,12 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
-pytestmark = pytest.mark.prefect
-
 FORMATS = [".nc", ".h5", ".xlsx"]
+
+
+@pytest.fixture(autouse=True)
+def _no_run_slots(monkeypatch: pytest.MonkeyPatch) -> None:
+    patch_run_slots(monkeypatch)
 
 
 @pytest.fixture
@@ -94,7 +98,7 @@ def sources(sample_network: pypsa.Network, tmp_path: Path) -> dict[str, Path]:
 
 @contextmanager
 def mocked_http() -> Iterator[respx.MockRouter]:
-    """respx, with the flow run's own calls to the Prefect API left alone."""
+    """respx, with calls to the local machine left alone."""
     with respx.mock as mock:
         mock.route(host__in=("127.0.0.1", "localhost")).pass_through()
         yield mock
@@ -175,7 +179,7 @@ def test_a_second_upload_of_the_same_name_lands_beside_the_first(
     )
 
 
-def test_a_staged_upload_lists_as_converting_until_its_flow_run_ends(
+def test_a_staged_upload_lists_as_converting_until_its_task_ends(
     app: FastAPI, sources: dict[str, Path], db: Session
 ) -> None:
     client = TestClient(app)
@@ -187,7 +191,7 @@ def test_a_staged_upload_lists_as_converting_until_its_flow_run_ends(
 
     assert listing(client, project.id)["networks/pending.nc"]["state"] == "converting"
 
-    set_staged_upload_flow(project, upload_id, finished)
+    set_staged_upload_task(project, upload_id, finished)
     assert "networks/pending.nc" not in listing(client, project.id)
     assert not list_staged_uploads(project)
 
@@ -636,32 +640,12 @@ def test_a_run_that_went_live_after_staging_fails_the_conversion(
     assert not list_staged_uploads(project)
 
 
-def test_a_prefect_outage_keeps_uploads_converting_instead_of_failing_the_listing(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_task_row_that_is_gone_is_collected(app: FastAPI, db: Session) -> None:
     client = TestClient(app)
     project = add_project(db, admin_user(db))
     upload_id, staged = stage_upload(project, "pending.nc")
     staged.write_bytes(b"x")
-    set_staged_upload_flow(project, upload_id, str(uuid.uuid4()))
-
-    async def down(_ids: object) -> dict:
-        raise ConnectionError
-
-    monkeypatch.setattr(conversions, "read_flow_runs_by_ids", down)
-
-    assert listing(client, project.id)["networks/pending.nc"]["state"] == "converting"
-    assert list_staged_uploads(project)
-
-
-def test_a_flow_run_prefect_does_not_know_is_collected(
-    app: FastAPI, db: Session
-) -> None:
-    client = TestClient(app)
-    project = add_project(db, admin_user(db))
-    upload_id, staged = stage_upload(project, "pending.nc")
-    staged.write_bytes(b"x")
-    set_staged_upload_flow(project, upload_id, str(uuid.uuid4()))
+    set_staged_upload_task(project, upload_id, str(uuid.uuid4()))
 
     assert "networks/pending.nc" not in listing(client, project.id)
     assert not list_staged_uploads(project)
@@ -698,7 +682,7 @@ def test_flagging_an_upload_whose_staging_is_gone_is_not_an_error(
 
     monkeypatch.setattr(workdir_mod, "_read_staged", read_then_vanish)
 
-    set_staged_upload_flow(project, upload_id, str(uuid.uuid4()))
+    set_staged_upload_task(project, upload_id, str(uuid.uuid4()))
 
 
 # --- workflow clone -------------------------------------------------------

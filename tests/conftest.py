@@ -532,7 +532,6 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     settings instead of leaking into the next.
     """
     from pypsa_app.backend.services.runs import dispatch as run_dispatch
-    from pypsa_app.backend.tasks import dispatch
     from pypsa_app.backend.tasks.serving import LocalPrefect
 
     if request.node.get_closest_marker("prefect_serve"):
@@ -549,10 +548,9 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     if not request.node.get_closest_marker("prefect"):
 
         async def _unmarked_submit(*_args, **_kwargs):
-            msg = "this test submits a Prefect flow - mark it with @pytest.mark.prefect"
+            msg = "this test submits a run flow - mark it with @pytest.mark.prefect"
             raise RuntimeError(msg)
 
-        monkeypatch.setattr(dispatch, "arun_deployment", _unmarked_submit)
         monkeypatch.setattr(run_dispatch, "arun_deployment", _unmarked_submit)
         yield
         return
@@ -567,8 +565,6 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     from pypsa_app.backend.tasks import serving
 
     flows_by_path = {
-        f"{fl.name}/{serving.DEPLOYMENT_NAME}": fl for fl in serving.SERVED_FLOWS
-    } | {
         f"{fl.name}/{serving.RUN_DEPLOYMENT_NAME}": fl
         for fl in serving.RUN_SERVED_FLOWS
     }
@@ -595,9 +591,8 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
         pool.submit(ctx.run, run_flow, flow, flow_run=flow_run, parameters=parameters)
         return flow_run
 
-    monkeypatch.setattr(dispatch, "arun_deployment", _submit_in_thread)
-    # run_dispatch.dispatch_run submits runs the same way, through its own
-    # module-level import of the same Prefect function.
+    # run_dispatch.dispatch_run submits runs through its own module-level
+    # import of the Prefect function.
     monkeypatch.setattr(run_dispatch, "arun_deployment", _submit_in_thread)
     yield
     pool.shutdown(wait=True)

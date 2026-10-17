@@ -73,7 +73,7 @@ def clear_subject_monitors(db: Session, subject_id: uuid.UUID) -> int:
 def json_safe(outcome: dict[str, Any]) -> dict[str, Any]:
     """Coerce ``outcome`` to plain JSON before it reaches the JSON column.
 
-    A task-kind outcome carries a flow's persisted ``TaskResult`` almost
+    A task-kind outcome carries a task's stored result envelope almost
     verbatim (``_decide_task_monitor``), so a value that slipped past that
     boundary as something other than plain JSON (a stray ``UUID``, say)
     would otherwise only surface as a crash at commit time here, taking the

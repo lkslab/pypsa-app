@@ -1,4 +1,4 @@
-"""Server-mode entrypoint that serves the background flows.
+"""Server-mode entrypoint that serves the run flows.
 
 Run as ``python -m pypsa_app.worker``. Unlike local mode there is no ephemeral
 API here. A Prefect server container owns the database, and this process waits
@@ -15,7 +15,7 @@ from prefect import aserve
 
 from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks.serving import all_deployments, run_deployments
+from pypsa_app.backend.tasks.serving import run_deployments
 
 logger = logging.getLogger(__name__)
 
@@ -62,26 +62,17 @@ def wait_for_api(timeout: float = HEALTH_TIMEOUT) -> None:
     raise RuntimeError(msg)
 
 
-async def _serve_all(limit: int, run_limit: int) -> None:
-    """Both serve loops side by side, each with its own concurrency budget."""
-    await asyncio.gather(
-        aserve(*all_deployments(), limit=limit, print_starting_message=False),
-        aserve(*run_deployments(), limit=run_limit, print_starting_message=False),
-    )
-
-
 def main() -> None:
-    """Wait for the Prefect API, then serve every background flow."""
+    """Wait for the Prefect API, then serve the run flows."""
     bootstrap(settings)
     wait_for_api()
-    limit = settings.worker_concurrency
     run_limit = settings.run_concurrency
-    logger.info(
-        "Serving background flows, concurrency %d (tasks) / %d (runs)",
-        limit,
-        run_limit,
-    )
-    asyncio.run(_serve_all(limit, run_limit))
+    logger.info("Serving run flows, concurrency %d", run_limit)
+    asyncio.run(_serve_runs(run_limit))
+
+
+async def _serve_runs(run_limit: int) -> None:
+    await aserve(*run_deployments(), limit=run_limit, print_starting_message=False)
 
 
 if __name__ == "__main__":

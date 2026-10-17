@@ -124,7 +124,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 PyPSA App
 
 - `cli.py`: Command-line interface for PyPSA App.
-- `worker.py`: Server-mode entrypoint that serves the background flows.
+- `worker.py`: Server-mode entrypoint that serves the run flows.
 
 ### src/pypsa_app/backend
 
@@ -205,7 +205,6 @@ Endpoints the agent service calls with a scoped credential.
 ### src/pypsa_app/backend/api/utils
 
 - `streaming.py`: Shared HTTP streaming helpers.
-- `task.py`: Task access control for the API layer.
 
 ### src/pypsa_app/backend/auth
 
@@ -436,7 +435,6 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
 - `status.py`: Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
-- `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
 
 ### src/pypsa_app/backend/services/runs/compute
 
@@ -456,17 +454,23 @@ Record-backed statistics shared by the chart sources and the map lens.
 - `support.py`: What the map and plots can show of a record, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.
 
+### src/pypsa_app/backend/services/tasks
+
+Short background tasks (clone, upload, convert) as `tasks` rows.
+
+- `queue.py`: Short tasks as rows: queueing, ownership, status mapping, listing, cancel.
+
 ### src/pypsa_app/backend/tasks
 
-Background flows, their serving layer, and dispatch helpers.
+Background work: the short task bodies, their job body and the run flows.
 
 - `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
-- `dispatch.py`: Submitting background flows and answering status polls.
-- `flows.py`: Prefect flows for long-running PyPSA operations
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating.
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
-- `scope.py`: The scope every flow entry point runs inside.
-- `serving.py`: Publishing the background flows to a Prefect serve loop.
+- `scope.py`: The scope every job entry point runs inside.
+- `serving.py`: Publishing the run flows to a Prefect serve loop.
+- `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.
+- `task_job.py`: The body of a claimed ``task`` job: run the task, write its outcome.
 - `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
 
 ### src/pypsa_app/backend/utils

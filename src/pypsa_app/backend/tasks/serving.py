@@ -1,13 +1,8 @@
-"""Publishing the background flows to a Prefect serve loop.
+"""Publishing the run flows to a Prefect serve loop.
 
-One deployment per flow, all sharing a single deployment name, so a caller can
-address any of them as ``{flow.name}/{DEPLOYMENT_NAME}``. Local mode serves them
-in-process against an ephemeral API. Server mode serves the same table from a
-separate worker process (see :mod:`pypsa_app.worker`).
-
-Runs get a serve loop of their own. A workflow run occupies its slot for hours,
-so it must not sit in the same concurrency budget as the short interactive
-tasks the UI waits on.
+Local mode serves them in-process against an ephemeral API. Server mode serves
+the same table from a separate worker process (see :mod:`pypsa_app.worker`). A
+workflow run occupies its slot for hours, so the serve loop carries runs only.
 """
 
 import logging
@@ -32,16 +27,11 @@ from pypsa_app.backend.observability.health import (
     unhealthy,
 )
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks.dispatch import DEPLOYMENT_NAME, RUN_DEPLOYMENT_NAME
-from pypsa_app.backend.tasks.flows import (
-    clone_workflow_flow,
-    convert_network_flow,
-    upload_network_flow,
-    upload_network_from_url_flow,
-)
 from pypsa_app.backend.tasks.run_flow import adopt_run_flow, run_workflow_flow
 
 logger = logging.getLogger(__name__)
+
+RUN_DEPLOYMENT_NAME = "pypsa-app-runs"
 
 WORKER_STALE_AFTER = timedelta(seconds=60)
 
@@ -49,13 +39,6 @@ WORKER_STALE_AFTER = timedelta(seconds=60)
 def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
-
-SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
-    clone_workflow_flow,
-    convert_network_flow,
-    upload_network_flow,
-    upload_network_from_url_flow,
-)
 
 RUN_SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (run_workflow_flow, adopt_run_flow)
 
@@ -68,11 +51,6 @@ def _deployments(
     # coroutine, which serve() cannot use. from_flow is what it delegates to
     # for a non-storage flow, and it is plainly synchronous in every context.
     return [RunnerDeployment.from_flow(flow=flow, name=name) for flow in flows]
-
-
-def all_deployments() -> list[RunnerDeployment]:
-    """Every background flow, deployed under the shared deployment name."""
-    return _deployments(SERVED_FLOWS, DEPLOYMENT_NAME)
 
 
 def run_deployments() -> list[RunnerDeployment]:
@@ -118,52 +96,36 @@ def _start_serve_thread(
 
 
 class LocalPrefect:
-    """The two local-mode serve loops, owned by one instance per process.
+    """The local-mode run serve loop, owned by one instance per process.
 
     Lives on ``app.state.local_prefect``, started once from the lifespan.
-    There is no graceful stop: the threads are daemons and die with the
+    There is no graceful stop: the thread is a daemon and dies with the
     process, which is what local mode wants from a desktop app being closed.
     """
 
     def __init__(self) -> None:
-        self._serve_thread: threading.Thread | None = None
         self._run_serve_thread: threading.Thread | None = None
 
     @property
     def is_serving(self) -> bool:
-        """Whether both local serve loops are up, the local-mode worker health check."""
-        return bool(
-            self._serve_thread
-            and self._serve_thread.is_alive()
-            and self._run_serve_thread
-            and self._run_serve_thread.is_alive()
-        )
+        """Whether the local run serve loop is up, the local worker health check."""
+        return bool(self._run_serve_thread and self._run_serve_thread.is_alive())
 
     def start(self) -> None:
-        """Serve the background flows in this process, on daemon threads.
+        """Serve the run flows in this process, on a daemon thread.
 
-        Two loops: one for the interactive tasks, one for workflow runs, so a
-        run holding its slot for hours never starves a plot request.
         Idempotent, a second call while already serving is a no-op.
         """
-        if self._serve_thread is not None:
+        if self._run_serve_thread is not None:
             return
 
         _configure_ephemeral_prefect()
-        limit = settings.worker_concurrency
         run_limit = settings.run_concurrency
 
-        self._serve_thread = _start_serve_thread(
-            all_deployments, limit, "prefect-serve"
-        )
         self._run_serve_thread = _start_serve_thread(
             run_deployments, run_limit, "prefect-serve-runs"
         )
-        logger.info(
-            "Local Prefect serve loops started, concurrency %d (tasks) / %d (runs)",
-            limit,
-            run_limit,
-        )
+        logger.info("Local Prefect serve loop started, concurrency %d", run_limit)
 
 
 class PrefectProbe:

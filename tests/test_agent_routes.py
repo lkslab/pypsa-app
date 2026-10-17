@@ -1,7 +1,6 @@
 """Agent route authorization and back-channel behavior."""
 
 import asyncio
-import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -48,7 +47,7 @@ from pypsa_app.backend.models import (
     RunJob,
     RunJobStatus,
     RunStatus,
-    TaskOwner,
+    Task,
     TitleSource,
     User,
     UserRole,
@@ -66,18 +65,13 @@ from pypsa_app.backend.services.agent.artifacts import (
 from pypsa_app.backend.services.agent.session_report import save_session_report
 from pypsa_app.backend.services.agent.session_view import session_responses
 from pypsa_app.backend.services.agent.turn_log import LogEntry
-from pypsa_app.backend.services.projects.workflow import (
-    WORKFLOW_CLONE_TAG,
-    default_workflow_url,
-    project_tag,
-)
+from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.reports.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import control, storage
 from pypsa_app.backend.services.runs.compute import CollectResult
 from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.workflows.profile import PROFILES
 from runner.models import JobStatusResponse, TailResponse
@@ -86,6 +80,7 @@ from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import mark_checkout
+from tests.helpers.jobs import drain_jobs, patch_run_slots
 from tests.helpers.users import add_member, authenticate_as
 
 pytestmark = pytest.mark.prefect
@@ -3126,7 +3121,7 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_specs(
 def local_agent_client(
     app_factory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> TestClient:
-    """A local-mode agent app so queue_task runs the clone eagerly in-process.
+    """A local-mode agent app whose queued clone tasks `drain_jobs` runs in-process.
 
     Patches ``workdir_git.clone_repo`` to materialize a real, throwaway git repo
     in place: a real network clone is out of scope here, and the ``workflow``
@@ -3136,6 +3131,8 @@ def local_agent_client(
     import subprocess
 
     from pypsa_app.backend.services.projects import workflow as workflow_module
+
+    patch_run_slots(monkeypatch)
 
     def _fake_clone(_url: str, dest: Path, _ref: str | None = None) -> None:
         dest.mkdir(parents=True, exist_ok=True)
@@ -3178,6 +3175,7 @@ def _wait_workflow_ready(
     agent_client: TestClient, token: str, project_id: uuid.UUID
 ) -> dict:
     for _ in range(100):
+        drain_jobs()
         r = agent_client.get(
             f"/projects/{project_id}/workflow",
             headers={"Authorization": f"Bearer {token}"},
@@ -3266,8 +3264,8 @@ def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
 
     calls: list[dict] = []
 
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
-        calls.append(kwargs)
+    async def fake_queue_task(db, *, kind, owner, project, **kwargs):
+        calls.append({"kind": kind, **kwargs})
         return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
     monkeypatch.setattr(agent_workflow_module, "queue_task", fake_queue_task)
@@ -3282,52 +3280,40 @@ def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
     assert r.json()["status"] == "pending"
     assert calls == [
         {
+            "kind": "clone",
             "label": "Workflow clone",
-            "tags": [WORKFLOW_CLONE_TAG, project_tag(project.id)],
-            "project_id": str(project.id),
-            "url": default_workflow_url(),
-            "ref": PROFILES["pypsa-eur"].pinned_ref,
+            "payload": {
+                "project_id": str(project.id),
+                "url": default_workflow_url(),
+                "ref": PROFILES["pypsa-eur"].pinned_ref,
+            },
         }
     ]
     # Nothing lands on the row until an actual clone completes (the stub
-    # above never runs the flow), so the project stays unpinned meanwhile.
+    # above never queues a task), so the project stays unpinned meanwhile.
     db.refresh(project)
     assert project.workflow_url is None
 
 
-@pytest.mark.prefect
 def test_agent_workflow_post_while_cloning_is_a_conflict(
-    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+    agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
+    headers = {"Authorization": f"Bearer {token}"}
 
-    started = threading.Event()
-    release = threading.Event()
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/workflow",
+        json={"workflow": "https://example.com/study.git"},
+        headers=headers,
+    )
+    assert first.status_code == 200, first.text
 
-    def slow_clone(**_kwargs: object) -> str:
-        started.set()
-        release.wait(timeout=10)
-        return "deadbeef"
-
-    monkeypatch.setattr(flows_module, "clone_workflow", slow_clone)
-
-    try:
-        first = agent_client.post(
-            f"{AGENT_PREFIX}/workflow",
-            json={"workflow": "https://example.com/study.git"},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        assert first.status_code == 200, first.text
-        assert started.wait(timeout=10)
-
-        second = agent_client.post(
-            f"{AGENT_PREFIX}/workflow",
-            json={"workflow": "https://example.com/study.git"},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-    finally:
-        release.set()
+    second = agent_client.post(
+        f"{AGENT_PREFIX}/workflow",
+        json={"workflow": "https://example.com/study.git"},
+        headers=headers,
+    )
 
     assert second.status_code == 409, second.text
     assert second.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
@@ -3339,7 +3325,7 @@ def test_agent_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
 
-    async def boom_queue_task(flow, *, owner, db, **kwargs):
+    async def boom_queue_task(db, *, kind, owner, project, **kwargs):
         msg = "submission failed"
         raise RuntimeError(msg)
 
@@ -3373,7 +3359,7 @@ def test_agent_workflow_response_carries_an_armed_task_monitor(
     token, session, _project = _mint_turn_with_project(db, user, workflow_url=None)
     fake_task_id = str(uuid.uuid4())
 
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
+    async def fake_queue_task(db, *, kind, owner, project, **kwargs):
         return TaskQueuedResponse(task_id=fake_task_id, status_url="/fake")
 
     monkeypatch.setattr(agent_workflow_module, "queue_task", fake_queue_task)
@@ -3395,6 +3381,32 @@ def test_agent_workflow_response_carries_an_armed_task_monitor(
         assert monitor.name == "workflow clone"
         assert monitor.state == MonitorState.ARMED
         assert monitor.deadline is not None
+
+
+def test_agent_workflow_arms_a_monitor_on_the_queued_clone_task(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user, workflow_url=None)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/workflow",
+        json={"workflow": "https://example.com/study.git"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    task = db.get(Task, uuid.UUID(r.json()["task_id"]))
+    assert task is not None
+    assert task.kind == "clone"
+    assert task.project_id == project.id
+    assert task.user_id == user.id
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, uuid.UUID(r.json()["monitor_id"]))
+        assert monitor is not None
+        assert monitor.subject_id == task.id
+        assert monitor.session_id == session.id
+        assert monitor.kind == MonitorKind.TASK
 
 
 # --- POST /agent/monitors --------------------------------------------------
@@ -3443,7 +3455,7 @@ def test_post_monitor_arms_the_callers_task_with_thirty_minute_deadline(
     user = add_user(db, UserRole.ADMIN)
     token, session, _project = _mint_turn_with_project(db, user)
     task_id = uuid.uuid4()
-    db.add(TaskOwner(task_id=str(task_id), user_id=user.id, label="a task"))
+    db.add(Task(id=task_id, kind="clone", user_id=user.id, label="a task"))
     db.commit()
 
     r = agent_client.post(
@@ -3520,7 +3532,7 @@ def test_post_monitor_task_owned_by_another_user_is_404(
     token, _session, _project = _mint_turn_with_project(db, user)
     other_user = add_user(db, UserRole.ADMIN)
     task_id = uuid.uuid4()
-    db.add(TaskOwner(task_id=str(task_id), user_id=other_user.id, label="a task"))
+    db.add(Task(id=task_id, kind="clone", user_id=other_user.id, label="a task"))
     db.commit()
 
     r = agent_client.post(

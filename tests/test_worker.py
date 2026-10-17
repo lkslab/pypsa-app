@@ -34,21 +34,15 @@ def test_wait_for_api_gives_up_when_the_client_keeps_failing(
         worker.wait_for_api(timeout=0)
 
 
-def test_main_serves_task_and_run_deployments_with_their_limits():
+def test_main_serves_the_run_deployments_with_their_limit():
     with (
         patch("pypsa_app.worker.wait_for_api"),
         patch("pypsa_app.worker.bootstrap"),
-        patch("pypsa_app.worker.all_deployments", return_value=["task-dep"]),
         patch("pypsa_app.worker.run_deployments", return_value=["run-dep"]),
         patch("pypsa_app.worker.aserve", new=AsyncMock()) as aserve,
     ):
         worker.main()
 
-    assert aserve.await_count == 2
-    by_deployments = {
-        call.args: call.kwargs["limit"] for call in aserve.await_args_list
-    }
-    assert by_deployments == {
-        ("task-dep",): settings.worker_concurrency,
-        ("run-dep",): settings.run_concurrency,
-    }
+    assert aserve.await_count == 1
+    assert aserve.await_args.args == ("run-dep",)
+    assert aserve.await_args.kwargs["limit"] == settings.run_concurrency

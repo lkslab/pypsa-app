@@ -82,7 +82,7 @@ from pypsa_app.backend.services.runs.status import (
     transition,
 )
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks.scope import flow_scope
+from pypsa_app.backend.tasks.scope import job_scope
 from runner.events import parse_events
 from runner.models import JobCreate
 
@@ -952,7 +952,7 @@ def run_workflow_flow() -> None:
     the row's status tell the same story.
     """
     run_id = _flow_run_id()
-    with flow_scope(run_id=run_id):
+    with job_scope(run_id=run_id):
         spec = _load_spec(run_id)
         logger.info(
             "Run flow started",
@@ -986,7 +986,7 @@ def adopt_run_flow(run_id: uuid.UUID) -> None:
     Raises when the run ends FAILED or CRASHED, so the flow run's state and
     the row's status tell the same story.
     """
-    with flow_scope(run_id=run_id):
+    with job_scope(run_id=run_id):
         spec = _load_spec(run_id)
         logger.info(
             "Run adoption flow started",

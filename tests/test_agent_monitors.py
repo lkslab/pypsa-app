@@ -15,10 +15,6 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from prefect import flow
-from prefect.client.orchestration import get_client
-from prefect.client.schemas.objects import StateType
-from prefect.states import State
 from sqlalchemy import select
 
 if TYPE_CHECKING:
@@ -40,6 +36,8 @@ from pypsa_app.backend.models import (
     RunJobCauseClass,
     RunJobStatus,
     RunStatus,
+    Task,
+    TaskStatus,
 )
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
@@ -59,7 +57,6 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
 from tests.helpers.agent import capture_turn_specs
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.agent_monitors import add_run, add_session
-from tests.helpers.flows import new_flow_run
 from tests.helpers.networks import add_network as _add_network
 from tests.helpers.users import add_project, add_user
 
@@ -306,69 +303,32 @@ async def test_evaluate_monitors_run_without_deadline_never_expires(
 # --- evaluate_monitors: task kind ---------------------------------------------
 
 
-@flow(name="test-monitor-task-success", persist_result=True)
-def _success_flow() -> dict:
-    return {
-        "status": "success",
-        "task_id": "x",
-        "generated_at": None,
-        "data": {"count": 3},
-        "request": None,
-        "error": None,
-    }
-
-
-@flow(name="test-monitor-task-success-uuid-request", persist_result=True)
-def _success_flow_with_uuid_request() -> dict:
-    """A flow result carrying a raw ``UUID``, the shape `_execute`'s
-    un-dumped ``model_dump()`` used to leak into a persisted `TaskResult`
-    before it always dumped with ``mode="json"``. Prefect's own result
-    serializer accepts it fine; the app's JSON outcome column does not."""
-    return {
-        "status": "success",
-        "task_id": "x",
-        "generated_at": None,
-        "data": None,
-        "request": {"project_id": uuid.uuid4()},
-        "error": None,
-    }
-
-
-@flow(name="test-monitor-task-error-result", persist_result=True)
-def _error_result_flow() -> dict:
-    return {
-        "status": "error",
-        "task_id": "x",
-        "generated_at": None,
-        "data": None,
-        "request": None,
-        "error": "internal task failure",
-    }
-
-
-@flow(name="test-monitor-task-raises", persist_result=True)
-def _raising_flow() -> None:
-    msg = "task blew up"
-    raise ValueError(msg)
-
-
-@flow(name="test-monitor-task-noop")
-def _noop_task_flow() -> None:
-    """Never actually run, only its flow-run id and forced state matter."""
-
-
-async def _set_state(flow_run_id: uuid.UUID, state_type: StateType) -> None:
-    async with get_client() as client:
-        await client.set_flow_run_state(flow_run_id, State(type=state_type), force=True)
-
-
-@pytest.mark.prefect
-async def test_evaluate_monitors_task_fires_success(app: FastAPI, db: Session) -> None:
+def _task_monitor(
+    db: Session,
+    status: TaskStatus | None,
+    *,
+    result: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> tuple[AgentMonitor, uuid.UUID]:
+    """A task monitor armed on a fresh task row of ``status``, or on no row at all."""
     user = add_user(db)
     project = add_project(db, user)
     session = add_session(db, user, project)
-    state = _success_flow(return_state=True)
-    subject_id = state.state_details.flow_run_id
+    subject_id = uuid.uuid4()
+    if status is not None:
+        db.add(
+            Task(
+                id=subject_id,
+                kind="clone",
+                status=status,
+                user_id=user.id,
+                project_id=project.id,
+                payload={},
+                result=result,
+                error=error,
+            )
+        )
+        db.commit()
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
@@ -377,6 +337,12 @@ async def test_evaluate_monitors_task_fires_success(app: FastAPI, db: Session) -
         name="workflow clone",
         message="watching",
     )
+    return monitor, subject_id
+
+
+async def test_evaluate_monitors_task_fires_success(app: FastAPI, db: Session) -> None:
+    envelope = {"status": "success", "data": {"count": 3}}
+    monitor, _ = _task_monitor(db, TaskStatus.SUCCEEDED, result=envelope)
 
     await monitors_module.evaluate_monitors()
 
@@ -386,108 +352,23 @@ async def test_evaluate_monitors_task_fires_success(app: FastAPI, db: Session) -
     assert monitor.outcome["result"]["data"] == {"count": 3}
 
 
-@pytest.mark.prefect
-async def test_evaluate_monitors_task_fires_with_uuid_in_result_survives(
-    app: FastAPI, db: Session
-) -> None:
-    """A raw ``UUID`` inside the flow result must not crash the whole
-    ``evaluate_monitors`` batch at commit time (the live bug this guards
-    against: one poisoned outcome failed the entire reconcile tick, forever,
-    once any task monitor's subject succeeded). The monitor still fires, its
-    outcome persists, and the id round-trips as a plain string."""
-    user = add_user(db)
-    project = add_project(db, user)
-    session = add_session(db, user, project)
-    state = _success_flow_with_uuid_request(return_state=True)
-    subject_id = state.state_details.flow_run_id
-    monitor = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.TASK,
-        subject_id=subject_id,
-        name="workflow clone",
-        message="watching",
-    )
-
-    await monitors_module.evaluate_monitors()
-
-    db.refresh(monitor)
-    assert monitor.state == MonitorState.FIRED
-    project_id = monitor.outcome["result"]["request"]["project_id"]
-    assert isinstance(project_id, str)
-    assert uuid.UUID(project_id) is not None
-
-
-@pytest.mark.prefect
-async def test_evaluate_monitors_task_fires_as_failure_on_error_result(
-    app: FastAPI, db: Session
-) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    session = add_session(db, user, project)
-    state = _error_result_flow(return_state=True)
-    subject_id = state.state_details.flow_run_id
-    monitor = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.TASK,
-        subject_id=subject_id,
-        name="workflow clone",
-        message="watching",
-    )
-
-    await monitors_module.evaluate_monitors()
-
-    db.refresh(monitor)
-    assert monitor.state == MonitorState.FIRED
-    assert monitor.outcome["state"] == "SUCCESS"
-    assert monitor.outcome["result"]["status"] == "error"
-    assert monitor.outcome["result"]["error"] == "internal task failure"
-
-
-@pytest.mark.prefect
 async def test_evaluate_monitors_task_fires_on_failure(
     app: FastAPI, db: Session
 ) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    session = add_session(db, user, project)
-    state = _raising_flow(return_state=True)
-    subject_id = state.state_details.flow_run_id
-    monitor = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.TASK,
-        subject_id=subject_id,
-        name="workflow clone",
-        message="watching",
-    )
+    monitor, _ = _task_monitor(db, TaskStatus.FAILED, error="task blew up")
 
     await monitors_module.evaluate_monitors()
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.FIRED
     assert monitor.outcome["state"] == "FAILURE"
-    assert "task blew up" in monitor.outcome["error"]
+    assert monitor.outcome["error"] == "task blew up"
 
 
-@pytest.mark.prefect
 async def test_evaluate_monitors_task_clears_on_cancelled(
     app: FastAPI, db: Session
 ) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    session = add_session(db, user, project)
-    subject_id = new_flow_run(_noop_task_flow).id
-    await _set_state(subject_id, StateType.CANCELLED)
-    monitor = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.TASK,
-        subject_id=subject_id,
-        name="workflow clone",
-        message="watching",
-    )
+    monitor, _ = _task_monitor(db, TaskStatus.CANCELLED)
 
     await monitors_module.evaluate_monitors()
 
@@ -496,23 +377,23 @@ async def test_evaluate_monitors_task_clears_on_cancelled(
     assert monitor.outcome == {"state": "REVOKED"}
 
 
-@pytest.mark.prefect
-async def test_evaluate_monitors_task_stays_armed_on_running(
+async def test_evaluate_monitors_task_clears_on_a_missing_row(
     app: FastAPI, db: Session
 ) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    session = add_session(db, user, project)
-    subject_id = new_flow_run(_noop_task_flow).id
-    await _set_state(subject_id, StateType.RUNNING)
-    monitor = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.TASK,
-        subject_id=subject_id,
-        name="workflow clone",
-        message="watching",
-    )
+    monitor, _ = _task_monitor(db, None)
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+    assert monitor.outcome == {"state": "missing"}
+
+
+@pytest.mark.parametrize("status", [TaskStatus.QUEUED, TaskStatus.RUNNING])
+async def test_evaluate_monitors_task_stays_armed_while_open(
+    app: FastAPI, db: Session, status: TaskStatus
+) -> None:
+    monitor, _ = _task_monitor(db, status)
 
     await monitors_module.evaluate_monitors()
 
@@ -520,22 +401,10 @@ async def test_evaluate_monitors_task_stays_armed_on_running(
     assert monitor.state == MonitorState.ARMED
 
 
-@pytest.mark.prefect
 async def test_evaluate_monitors_task_past_deadline_expires(
     app: FastAPI, db: Session
 ) -> None:
-    user = add_user(db)
-    project = add_project(db, user)
-    session = add_session(db, user, project)
-    subject_id = new_flow_run(_noop_task_flow).id
-    monitor = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.TASK,
-        subject_id=subject_id,
-        name="workflow clone",
-        message="watching",
-    )
+    monitor, _ = _task_monitor(db, TaskStatus.RUNNING)
     monitor.deadline = monitors_module.utcnow() - timedelta(seconds=1)
     db.commit()
 
@@ -544,8 +413,42 @@ async def test_evaluate_monitors_task_past_deadline_expires(
     db.refresh(monitor)
     assert monitor.state == MonitorState.EXPIRED
     assert monitor.outcome["expired"] is True
-    assert "state" in monitor.outcome
+    assert monitor.outcome["state"] == "PROGRESS"
     assert monitor.settled_at is not None
+
+
+def test_arm_by_subject_arms_a_task_of_the_turns_user_only(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    mine = Task(kind="clone", user_id=user.id, project_id=project.id, payload={})
+    theirs = Task(
+        kind="clone", user_id=add_user(db).id, project_id=project.id, payload={}
+    )
+    db.add_all([mine, theirs])
+    db.commit()
+
+    monitor = monitors_module.arm_by_subject(
+        db,
+        session=session,
+        user=user,
+        project=project,
+        subject_id=mine.id,
+        timeout=None,
+    )
+
+    assert monitor.kind == MonitorKind.TASK
+    with pytest.raises(monitors_module.MonitorSubjectNotFoundError):
+        monitors_module.arm_by_subject(
+            db,
+            session=session,
+            user=user,
+            project=project,
+            subject_id=theirs.id,
+            timeout=None,
+        )
 
 
 # --- active_monitors: pending (settled, undelivered) monitors ---------------

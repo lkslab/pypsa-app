@@ -1,9 +1,8 @@
 """Dispatching a new run onto the one run flow, local or HPC alike.
 
-Mirrors ``tasks/dispatch.py``'s ``queue_task``: submit, then insert a row keyed
-on the flow run's own id rather than waiting on it to report back. The flow
-loads its row itself (see ``tasks/run_flow.py``), so the API never races the
-flow for who creates the row first.
+Submit, then insert a row keyed on the flow run's own id rather than waiting
+on it to report back. The flow loads its row itself (see ``tasks/run_flow.py``),
+so the API never races the flow for who creates the row first.
 
 Every backend goes through the same deployment: the flow resolves its own
 ``ComputeBackend`` from the row (in-process for local, over ssh for ``slurm-ssh``)
@@ -37,8 +36,8 @@ from pypsa_app.backend.services.runs.access import (
 )
 from pypsa_app.backend.services.runs.callback import check_callback_domain
 from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
-from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
+from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 
 if TYPE_CHECKING:

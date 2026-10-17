@@ -1033,27 +1033,6 @@ class Task(Base):
     finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
-class TaskOwner(Base):
-    """Who queued a background task, so its result is only served back to them.
-
-    Prefect's flow-run record holds no app identity, so this is the only record
-    of it. Rows are pruned past the result TTL, after which the task_id is
-    meaningless.
-    """
-
-    __tablename__ = "task_owners"
-
-    task_id: Mapped[str] = mapped_column(String(155), primary_key=True)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-    )
-    label: Mapped[str] = mapped_column(String(255))
-    created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP, server_default=func.now(), nullable=False, index=True
-    )
-
-
 class RuntimeSetting(Base):
     """Generic key-value store for settings a local user edits from the UI.
 

@@ -7520,7 +7520,7 @@
     "type": "object"
    },
    "TaskListItem": {
-    "description": "One owned task row in the listing, with its live Prefect-mapped state.",
+    "description": "One owned task row in the listing, with its public state.",
     "properties": {
      "created_at": {
       "format": "date-time",
@@ -8286,7 +8286,7 @@
     "type": "object"
    },
    "WorkflowStatusResponse": {
-    "description": "A project's workflow clone status, derived from disk and Prefect.\n\n`failed` reports the last clone attempt's error text, a retry clears it\nback to `absent` until the clone lands. `branch` is null once the\ncheckout is detached, and always null before `ready`.",
+    "description": "A project's workflow clone status, derived from disk and the latest clone task.\n\n`failed` reports the last clone attempt's error text, a retry clears it\nback to `absent` until the clone lands. `branch` is null once the\ncheckout is detached, and always null before `ready`.",
     "properties": {
      "branch": {
       "anyOf": [
@@ -14841,7 +14841,7 @@
   },
   "/api/v1/tasks/": {
    "get": {
-    "description": "List the caller's own background tasks with a live Prefect state.\n\nInherently scoped to the caller, no separate access check needed.",
+    "description": "List the caller's own background tasks.\n\nInherently scoped to the caller, no separate access check needed.",
     "operationId": "list_tasks_api_v1_tasks__get",
     "responses": {
      "200": {
@@ -14863,7 +14863,7 @@
   },
   "/api/v1/tasks/status/{task_id}": {
    "get": {
-    "description": "Get status of a background task the caller queued.\n\nSomeone else's task, or one whose ownership record has expired, is a 404.\n\nStates:\n- PENDING: Task is waiting to be processed\n- PROGRESS: Task is running (includes progress metadata)\n- SUCCESS: Task completed successfully\n- FAILURE: Task failed with error\n- REVOKED: Task was cancelled",
+    "description": "Get status of a background task the caller queued.\n\nSomeone else's task, or one past its retention, is a 404.\n\nStates:\n- PENDING: Task is waiting to be processed\n- PROGRESS: Task is running (includes progress metadata)\n- SUCCESS: Task completed successfully\n- FAILURE: Task failed with error\n- REVOKED: Task was cancelled",
     "operationId": "get_task_status_api_v1_tasks_status__task_id__get",
     "parameters": [
      {
@@ -14907,7 +14907,7 @@
   },
   "/api/v1/tasks/{task_id}/cancel": {
    "post": {
-    "description": "Cancel a background task the caller queued.\n\nBest-effort and idempotent. A terminal or already-vanished task still\nanswers 200, its Prefect flow run is set Cancelling, and any monitor the\nassistant armed on it is cleared so no resume turn fires for it.",
+    "description": "Cancel a background task the caller queued.\n\nIdempotent. A terminal or already-pruned task still answers 200, and any\nmonitor the assistant armed on it is cleared so no resume turn fires for it.",
     "operationId": "cancel_task_api_v1_tasks__task_id__cancel_post",
     "parameters": [
      {

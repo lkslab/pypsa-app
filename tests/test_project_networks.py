@@ -10,8 +10,8 @@ import json
 import os
 import shutil
 import tempfile
+import uuid
 from pathlib import Path, PurePosixPath
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -37,11 +37,12 @@ from pypsa_app.backend.kernel.workdir import (
     scan_networks,
     set_source_verdict,
 )
-from pypsa_app.backend.models import ProjectRole, Run, RunStatus, User
+from pypsa_app.backend.models import ProjectRole, Run, RunStatus, TaskStatus, User
 from pypsa_app.backend.services.networks import export, store
 from pypsa_app.backend.services.projects.workdir import workdir_listing
-from pypsa_app.backend.tasks import conversions
+from pypsa_app.backend.tasks import conversions, short_tasks
 from tests.helpers.git import mark_checkout
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.networks import (
     add_record_network,
     clashing_network_file,
@@ -50,7 +51,7 @@ from tests.helpers.networks import (
     sited_network,
 )
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
-from tests.helpers.waiting import wait_for
+from tests.helpers.waiting import wait_for as _wait_for
 from tests.helpers.workdir import add_live_run
 
 if TYPE_CHECKING:
@@ -59,7 +60,15 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import Project
 
-pytestmark = pytest.mark.prefect
+
+def wait_for(check, **kwargs):
+    """``wait_for`` that runs the queued conversions before each check."""
+
+    def drained():
+        drain_jobs()
+        return check()
+
+    return _wait_for(drained, **kwargs)
 
 
 @pytest.fixture
@@ -168,13 +177,13 @@ def test_a_failed_conversion_is_not_retried_until_the_file_changes(
 ) -> None:
     app, project, root = env
     queued: list[str] = []
-    real = conversions.queue_flow
+    real = conversions.enqueue_task
 
-    async def spy(flow, **kwargs):
-        queued.append(kwargs["source_path"])
-        return await real(flow, **kwargs)
+    def spy(db, **kwargs):
+        queued.append(kwargs["payload"]["source_path"])
+        return real(db, **kwargs)
 
-    monkeypatch.setattr(conversions, "queue_flow", spy)
+    monkeypatch.setattr(conversions, "enqueue_task", spy)
     source = root / "bad.nc"
     write_nc(dtype_clash_network(), source)
     client = TestClient(app)
@@ -312,21 +321,20 @@ def test_a_conversion_that_dies_without_a_verdict_is_retried_then_fails(
     env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app, project, root = env
-    from pypsa_app.backend.tasks import flows
 
     def boom(*_args, **_kwargs) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(flows, "convert_project_source", boom)
+    monkeypatch.setattr(short_tasks, "convert_project_source", boom)
     monkeypatch.setattr(store, "CONVERSION_RETRY_DELAYS", (0.0, 0.0))
     keys: list[str] = []
-    real = conversions.queue_flow
+    real = conversions.enqueue_task
 
-    async def spy(flow, **kwargs):
+    def spy(db, **kwargs):
         keys.append(kwargs["idempotency_key"])
-        return await real(flow, **kwargs)
+        return real(db, **kwargs)
 
-    monkeypatch.setattr(conversions, "queue_flow", spy)
+    monkeypatch.setattr(conversions, "enqueue_task", spy)
     write_nc(tiny(), root / "study.nc")
     client = TestClient(app)
 
@@ -459,11 +467,11 @@ def test_the_queue_key_changes_per_attempt(
     source = store.scan_project_networks(project, live=False).to_queue[0]
     keys: list[str] = []
 
-    async def fake(_flow, **kwargs):
-        keys.append(kwargs["idempotency_key"])
-        return SimpleNamespace(state=None)
+    def fake(_project, _source, key):
+        keys.append(key)
+        return uuid.uuid4(), TaskStatus.QUEUED
 
-    monkeypatch.setattr(conversions, "queue_flow", fake)
+    monkeypatch.setattr(conversions, "_enqueue_convert", fake)
     asyncio.run(conversions._queue(project, [source]))
     set_source_verdict(
         project,

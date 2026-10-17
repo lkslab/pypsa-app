@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0053
+Revision ID: 0054
 Revises:
-Create Date: 2026-10-17 23:55:18.735917
+Create Date: 2026-10-18 00:08:00.200685
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0053"
+revision: str = "0054"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -262,26 +262,6 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_reports_project_id"), "reports", ["project_id"], unique=False
-    )
-    op.create_table(
-        "task_owners",
-        sa.Column("task_id", sa.String(length=155), nullable=False),
-        sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("label", sa.String(length=255), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("task_id"),
-    )
-    op.create_index(
-        op.f("ix_task_owners_created_at"), "task_owners", ["created_at"], unique=False
-    )
-    op.create_index(
-        op.f("ix_task_owners_user_id"), "task_owners", ["user_id"], unique=False
     )
     op.create_table(
         "tasks",
