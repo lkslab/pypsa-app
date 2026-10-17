@@ -1,8 +1,4 @@
-"""Redis cache inspection and clearing for the admin routes.
-
-Redis holds one namespace of cached plot renders, so clearing empties all of it
-rather than a scoped subset.
-"""
+"""Redis cache inspection and clearing for the admin routes."""
 
 import logging
 

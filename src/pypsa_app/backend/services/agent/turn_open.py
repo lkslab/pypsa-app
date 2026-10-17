@@ -321,12 +321,7 @@ async def start_interactive_turn(
     *,
     skill: SkillName | None,
 ) -> TurnStartedResponse:
-    """Post a chat message and start its turn.
-
-    ``open_interactive_turn`` resolves the assistant's capability, which may
-    fetch the provider's model list, so ``start_turn`` runs it in a worker
-    thread, off the event loop.
-    """
+    """Post a chat message and start its turn, off the event loop."""
     message_id = await start_turn(
         log, partial(open_interactive_turn, db, session, content, skill=skill)
     )

@@ -180,13 +180,7 @@ def remove_member(db: Session, project: Project, *, user_id: UUID, actor: User) 
 
 
 def lookup_users(db: Session, q: str) -> MemberLookupResponse:
-    """Active users a project owner can add, matched by username or email.
-
-    An exact case-insensitive match on either field always qualifies; with
-    ``settings.sharing_member_lookup_enabled`` and a query of at least two characters, a
-    case-insensitive substring match on either field also qualifies. Results
-    are capped at 10 and ordered by username either way.
-    """
+    """Active users an owner can add, matched by username or email, capped at 10."""
     q = q.strip()
     if not q:
         return MemberLookupResponse(data=[])

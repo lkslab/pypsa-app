@@ -54,7 +54,7 @@ def _models_response(view: llm.ModelsView) -> AgentModelsResponse:
 
 
 def llm_settings(db: Session) -> AgentLLMSettingsResponse:
-    """The resolved connection. Never carries the key, only whether one is set."""
+    """The resolved connection, carrying whether a key is set but never the key."""
     base_url, has_api_key, configured = llm.connection_settings(db)
     return AgentLLMSettingsResponse(
         base_url=base_url,

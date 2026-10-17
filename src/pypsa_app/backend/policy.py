@@ -90,11 +90,7 @@ def effective_role(
 
 
 def resolved_role(access: Access) -> ProjectRole:
-    """``access.role``, asserting it is set.
-
-    Callers building a response have already passed an access check, so a
-    ``None`` role here is a bug, not a refusal.
-    """
+    """``access.role``, asserting it is set."""
     role = access.role
     if role is None:  # pragma: no cover - defensive
         msg = "response built without a resolved role"

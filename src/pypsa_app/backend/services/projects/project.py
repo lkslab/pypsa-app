@@ -522,12 +522,7 @@ def apply_generated_project_name(
 
 
 def project_response(project: Project, access: Access) -> ProjectResponse:
-    """A project's response, stamped with the access it was resolved under.
-
-    Reports ``instance_visible=False`` while the setting is disabled, even
-    when the row itself still carries the flag from before it was turned off.
-    ``path_missing`` answers for the directory as it is now.
-    """
+    """A project's response, stamped with the access it was resolved under."""
     role = resolved_role(access)
     instance_visible_enabled = settings.sharing_instance_visible_enabled
     return ProjectResponse(

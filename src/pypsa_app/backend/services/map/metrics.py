@@ -1,16 +1,6 @@
 """The map lens' capacity metrics, per bus/carrier and per transmission branch.
 
-A thin adapter over the statistics engine (`compute_on_record`): every number
-is the engine's, the adapter only chooses the queries and shapes `MapMetricsResponse`.
-
-`X` is the resolved bus carrier, `T(X)` its transmission carriers (the own
-carrier of a branch with more than one port on an `X` bus, a type with no
-`carrier` attribute never contributing one). The bus table asks each metric
-with `bus_carrier=X` grouped by `(bus, carrier)`, drops `T(X)` and sums over
-component. The branch table asks the same metrics of the branch types at their
-first port, grouped by `(name, carrier)` and restricted to the transmission
-branches of `X`. A transmission branch whose port 0 is off `X` is dropped, as
-in pypsa. A multi-period or stochastic record is refused (`support`).
+A thin adapter over the statistics engine (`compute_on_record`).
 """
 
 from __future__ import annotations

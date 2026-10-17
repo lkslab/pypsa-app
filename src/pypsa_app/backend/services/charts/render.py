@@ -154,10 +154,7 @@ def render_chart(project: Project, definition: ChartDefinition) -> RenderedChart
 def render_chart_response(
     project: Project, body: ChartRenderRequest
 ) -> ChartRenderResponse:
-    """The chart `body` asks for over the project's networks, with its title and lint.
-
-    422 for an unknown source or form, an invalid query or too many networks.
-    """
+    """The chart `body` asks for over the project's networks, with title and lint."""
     definition = parse_definition(
         body.source, body.form, body.query, body.networks, body.facet
     )

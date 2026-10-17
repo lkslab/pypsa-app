@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from pypsa_app.backend.models import UserRole
 from pypsa_app.backend.schemas.common import ListMeta
 
-# Server-side floor, enforced by schema validation. There are no complexity rules.
+# Server-side floor, no complexity rules.
 MIN_PASSWORD_LENGTH: int = 8
 
 # A new or replacement password. The server floor is the only rule, with no
@@ -35,7 +35,7 @@ class UserResponse(UserPublicResponse):
     status: str
     created_at: datetime
     last_login: datetime | None = None
-    # Stamped by the service from the role, see ``user_response``.
+    # Stamped by the service from the role.
     permissions: list[str] = []
 
 

@@ -1,9 +1,4 @@
-"""Shared pagination and sorting utilities for list endpoints.
-
-Below the API layer: services import this directly, and the API layer binds
-`PaginationParams`/`FilteredListParams` (in `schemas.common`) as a query-parameter
-group through `fastapi.Query()`, so this module itself carries no FastAPI import.
-"""
+"""Pagination and sorting utilities for list endpoints, free of FastAPI imports."""
 
 from __future__ import annotations
 

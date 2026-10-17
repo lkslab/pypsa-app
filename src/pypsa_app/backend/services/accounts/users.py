@@ -262,12 +262,7 @@ def _sole_owned_project_count(db: Session, user: User) -> int:
 
 
 def delete_user(db: Session, user: User, *, actor: User) -> MessageResponse:
-    """Delete a user and report it.
-
-    Refuses while the user still owns a project outright, so nothing is left
-    ownerless. Memberships and sessions in other projects follow FK cascades.
-    Content the user created elsewhere stays, now unattributed.
-    """
+    """Delete a user, refusing while they still own a project outright."""
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")
 

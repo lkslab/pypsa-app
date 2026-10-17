@@ -48,23 +48,19 @@ def export_netcdf(record_dir: Path) -> Path:
 
 
 def export_response(project: Project, path: str) -> FileResponse:
-    """The record at `path` built fresh and returned as a netCDF download.
-
-    The temp file is unlinked once the response has streamed, or here when the
-    response cannot be built.
-    """
+    """The record at `path` built fresh and returned as a netCDF download."""
     tmp_path = export_netcdf(require_network(project, path))
     try:
         return FileResponse(
             tmp_path,
             media_type="application/x-netcdf",
             background=BackgroundTask(tmp_path.unlink, missing_ok=True),
-            # Not `filename=`, which emits `filename*=` for names with spaces.
+            # Not `filename=`, which mangles names with spaces.
             headers={
                 "Content-Disposition": f'attachment; filename="{export_filename(path)}"'
             },
         )
     except Exception:
-        # Once the BackgroundTask above is registered, it owns the cleanup.
+        # The BackgroundTask owns the cleanup once registered.
         tmp_path.unlink(missing_ok=True)
         raise

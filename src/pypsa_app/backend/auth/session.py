@@ -186,12 +186,7 @@ def request_session_id(request: Request) -> str | None:
 def attach_session_cookie[R: Response](
     response: R, user_id: UUID, *, base_url: str | None = None
 ) -> R:
-    """Set the session cookie on any Response (JSON or Redirect).
-
-    A session cookie with no Max-Age: the browser drops it when it closes, and
-    the Redis TTL (slid by touch) is the sole expiry authority. ``base_url``
-    defaults to the configured one.
-    """
+    """Set the session cookie, with no Max-Age so the Redis TTL is the sole expiry."""
     store = get_session_store()
     session_id = store.create_session(user_id)
     response.set_cookie(

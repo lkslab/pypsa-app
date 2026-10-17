@@ -124,11 +124,7 @@ def apply_generated_title(
 
 
 def request_cancel(db: Session, session: AgentSession) -> AgentCancelResponse:
-    """Flag ``session``'s streaming turn for cancellation, ``cancelled`` when one was.
-
-    The agent reads the flag off its next push ack and ends the turn, so any
-    api replica can cancel a turn another replica started.
-    """
+    """Flag ``session``'s streaming turn for cancellation."""
     result = db.execute(
         update(AgentMessage)
         .where(
@@ -152,11 +148,7 @@ def delete_agent_session(session: AgentSession, db: Session) -> None:
 
 
 def admin_delete_session(db: Session, admin: User, session: AgentSession) -> None:
-    """Delete any session on an admin's behalf, auditing an override.
-
-    Audited when the access came through the admin capability alone, or sits
-    below EDITOR. ``via_admin`` resolves to OWNER and would otherwise pass.
-    """
+    """Delete any session on an admin's behalf, auditing an override."""
     access = effective_role(
         admin,
         session.project,

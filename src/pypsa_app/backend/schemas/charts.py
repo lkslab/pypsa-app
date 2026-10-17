@@ -51,11 +51,7 @@ class ChartDefinition(BaseModel):
 
 
 class AttributeQuery(BaseModel):
-    """A component attribute: the form picks members (bar) or time (line, heatmap).
-
-    `component` and `attribute` carry no default, so a missing or blank name
-    fails validation instead of reaching `resolve_source`.
-    """
+    """A component attribute, over members (bar) or time (line, heatmap)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -142,7 +138,7 @@ class Encoding(BaseModel):
     x: str | None = None
     series: str | None = None
     time: bool = False
-    # Server-side only, excluded so the public encoding and schema are unchanged.
+    # Server-side only, excluded from the public encoding.
     facet: str | None = Field(default=None, exclude=True)
 
 
@@ -154,14 +150,12 @@ class ChartData(BaseModel):
 
 
 class ChartSpec(BaseModel):
-    """One rendered chart whose `option` is theme-neutral: series and data items
-    carry `colorKey` and a raw `name` for the client to resolve.
-    """
+    """One rendered chart with a theme-neutral `option`, colours left to the client."""
 
     source: str
     form: str
     option: dict[str, Any]
-    # Pixels; matches `DEFAULT_HEIGHT` in services/charts/spec.py.
+    # Pixels, matching `DEFAULT_HEIGHT` in services/charts/spec.py.
     height: int = 360
     maps: dict[str, Any] = Field(default_factory=dict)
     unit: str | None = None

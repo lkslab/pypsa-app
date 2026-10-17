@@ -130,7 +130,7 @@ PyPSA App
 - `main.py`: The ASGI application and everything that assembles it.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
 - `models.py`: SQLAlchemy database models
-- `pagination.py`: Shared pagination and sorting utilities for list endpoints.
+- `pagination.py`: Pagination and sorting utilities for list endpoints, free of FastAPI imports.
 - `permissions.py`: The instance-admin capability table.
 - `policy.py`: Project-membership policy, who can do what on a project and why.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.

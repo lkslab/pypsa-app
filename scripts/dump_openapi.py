@@ -1,15 +1,9 @@
 """Dump the FastAPI OpenAPI spec to the repo-root openapi.json.
 
-The frontend types are generated from the union of every router, but no single
-mode mounts them all. Auth, feedback, admin and (with an issuer, client id and
-secret) OIDC mount when `auth_enabled`; `projects.local_router` when `is_local`;
-runs when `runs_enabled`; the agent when `is_local or agent_enabled`; settings
-always. So the spec is built by merging a server-mode app with a local-mode one.
-No socket is bound and no external service is contacted, the apps
-are only imported and asked for their schema.
+No single mode mounts every router, so the spec merges a server app with a local one.
 
-Run after changing backend routes/schemas, then regenerate the frontend types
-from the FILE (not a live server), from frontend/app/:
+Run after changing backend routes or schemas, then regenerate the frontend types
+from the file, from frontend/app/, with
     npx --yes --package typescript@5.9.3 --package openapi-typescript@7.13.0
         openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
 """

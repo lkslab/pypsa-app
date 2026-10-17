@@ -36,7 +36,6 @@ class AgentStatisticsRequest(BaseModel):
 
 
 class StatisticsRequest(AgentStatisticsRequest):
-    """What the public route takes: the agent's body plus the `project_id` whose
-    workdir holds the `networks` record paths."""
+    """The agent's body plus the `project_id` whose workdir holds the paths."""
 
     project_id: UUID

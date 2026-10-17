@@ -21,7 +21,7 @@ from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.utils.refs import report_ref, run_ref
 
-# The longest SQL an agent query may carry, so the schema and the sql guard agree.
+# Keeps the schema and the sql guard in agreement.
 QUERY_SQL_MAX_CHARS = 4000
 
 

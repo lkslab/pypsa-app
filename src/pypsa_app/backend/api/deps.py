@@ -278,11 +278,7 @@ def require_project(
 
 
 def require_editable_session() -> Callable[..., AgentSession]:
-    """The caller's own session, with EDITOR on its project.
-
-    A caller demoted to viewer since creating the session still owns it but
-    gets 403, a caller who lost all access gets 404.
-    """
+    """The caller's own session, with EDITOR on its project (403 if demoted)."""
 
     def _dep(
         request: Request,

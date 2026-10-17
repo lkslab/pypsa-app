@@ -184,11 +184,7 @@ def schedule_cancel_followup(
 def cancel_and_follow_up(
     db: Session, run: Run, *, add_task: Callable[..., object]
 ) -> MessageResponse:
-    """Settle the run CANCELLED and queue the job stop and callback behind a won cancel.
-
-    ``add_task`` is a ``BackgroundTasks.add_task``. Nothing is queued when the
-    row was already terminal.
-    """
+    """Settle the run CANCELLED and queue the job stop and callback."""
     outcome = cancel_run(db, run)
     if outcome is not None:
         schedule_cancel_followup(add_task, run.id, outcome)
@@ -239,11 +235,7 @@ def delete_run(db: Session, run: Run, registry: BackendRegistry) -> MessageRespo
 def admin_delete_run(
     db: Session, admin: User, run: Run, registry: BackendRegistry
 ) -> MessageResponse:
-    """Delete any run on an admin's behalf, auditing an override.
-
-    Audited when the access came through the admin capability alone, or sits
-    below EDITOR. ``via_admin`` resolves to OWNER and would otherwise pass.
-    """
+    """Delete any run on an admin's behalf, auditing an override."""
     access = effective_role(
         admin,
         run.project,

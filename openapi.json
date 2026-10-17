@@ -2693,7 +2693,7 @@
     "type": "object"
    },
    "ChartSpec": {
-    "description": "One rendered chart whose `option` is theme-neutral: series and data items\ncarry `colorKey` and a raw `name` for the client to resolve.",
+    "description": "One rendered chart with a theme-neutral `option`, colours left to the client.",
     "properties": {
      "carriers": {
       "additionalProperties": {
@@ -7522,7 +7522,7 @@
    },
    "StatisticsRequest": {
     "additionalProperties": false,
-    "description": "What the public route takes: the agent's body plus the `project_id` whose\nworkdir holds the `networks` record paths.",
+    "description": "The agent's body plus the `project_id` whose workdir holds the paths.",
     "properties": {
      "networks": {
       "items": {

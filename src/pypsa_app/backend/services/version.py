@@ -32,8 +32,7 @@ def _auth_capabilities(db: Session) -> AuthCapabilities:
         enabled=True,
         registration_enabled=settings.auth_registration_enabled,
         registration_approval=settings.auth_registration_approval,
-        # An OIDC-only instance never bounces to /setup, but a used escape
-        # hatch (password login back on, zero password users) correctly does.
+        # An OIDC-only instance skips /setup, unless password login is on with no users.
         setup_required=pw_login_enabled and not login_capable_user_exists(db),
         password_login_enabled=pw_login_enabled,
         oidc_enabled=settings.oidc_enabled,
@@ -44,8 +43,7 @@ def _auth_capabilities(db: Session) -> AuthCapabilities:
 
 
 def _sharing_capabilities() -> SharingCapabilities:
-    """Local mode reports both false, a single-user instance has no one to
-    share with; server mode mirrors the two settings."""
+    """Both false in local mode, the two settings in server mode."""
     if settings.is_local:
         return SharingCapabilities(instance_visible=False, member_lookup=False)
     return SharingCapabilities(

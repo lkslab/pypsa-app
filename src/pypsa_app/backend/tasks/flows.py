@@ -29,13 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 class TaskResult(TypedDict):
-    """
-    TaskResultResponse after model_dump — the shape the flow persists and the
-    client polls back. Persisted results have to be plain JSON, so the boundary
-    is a dict; naming it keeps callers from having to read the flow body to
-    learn the keys.
-    A `status` of "error" means the task completed but the work inside failed.
-    """
+    """TaskResultResponse after model_dump, the plain-JSON shape the flow persists."""
 
     status: Literal["success", "error"]
     task_id: str

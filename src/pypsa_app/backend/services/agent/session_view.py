@@ -21,8 +21,7 @@ if TYPE_CHECKING:
 def session_responses(
     db: Session, sessions: Sequence[AgentSession]
 ) -> list[AgentSessionResponse]:
-    """Each session's full response, with its armed or pending monitors and its
-    live message if any, from one query each for the whole batch."""
+    """Each session's full response, batched with one query per relation."""
     session_ids = [s.id for s in sessions]
     monitors_by_session = active_monitors(db, session_ids)
     live_ids = live_message_ids(db, session_ids)
@@ -43,11 +42,7 @@ def session_response(db: Session, session: AgentSession) -> AgentSessionResponse
 def message_responses(
     db: Session, user: User, session: AgentSession
 ) -> list[AgentMessageResponse]:
-    """The session's messages, each carrying the caller's own rating if any.
-
-    In local mode ``ratings_for_session`` returns an empty dict (no
-    ``Feedback`` row can exist there), so no mode branch is needed.
-    """
+    """The session's messages, each carrying the caller's own rating if any."""
     ratings = ratings_for_session(db, user, session.id)
     versions = version_fields(session)
     responses = []

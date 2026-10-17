@@ -28,8 +28,7 @@ ROUTES_DIR = (
     / "routes"
 )
 
-# Paths exempt from the two schema rules only; the SQLAlchemy rules still apply.
-# The agent backchannel still builds schemas in its routes (#285).
+# Exempt from the schema rules only, the backchannel still builds schemas (#285).
 SCHEMA_RULE_DEBT = ("api/routes/agent/backchannel/",)
 SCHEMAS_MODULE = "pypsa_app.backend.schemas"
 
