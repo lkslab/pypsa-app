@@ -305,6 +305,15 @@ describe("useAgentTurn", () => {
       expect(fireTool("edit_file")).toEqual([keys.projectWorkdirRoot("p1")])
     })
 
+    it("invalidates the project's workdir and networks list for run_python and run_shell", () => {
+      expect(fireTool("run_python")).toEqual([keys.projectWorkdirRoot("p1"), keys.projectNetworks("p1")])
+      expect(fireTool("run_shell")).toEqual([keys.projectWorkdirRoot("p1"), keys.projectNetworks("p1")])
+    })
+
+    it("invalidates nothing for run_python without a project", () => {
+      expect(fireTool("run_python", { projectId: undefined })).toEqual([])
+    })
+
     it("invalidates the bound report, the reports list and the project's contents when save_report settles on a bound session", () => {
       expect(fireTool("save_report")).toEqual([keys.report("r1"), keys.reports(), keys.projectContents("p1")])
     })
