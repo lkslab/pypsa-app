@@ -82,7 +82,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent`, `agent_contract`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
-- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.snakemake_args`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlifecycle`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.exechost`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.settings`, `runner.snakemake_args`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlifecycle`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
   - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
@@ -543,6 +543,7 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, and where its release assets are downloaded from.
+- `protocols.py`: The job surface a compute backend drives, SDK-free.
 - `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
 - `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, refuse the denied flags everywhere and the app-owned reserved flags at the client boundary.
 - `transport.py`: The abstract execution boundary every runner command runs through.
@@ -551,6 +552,16 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
 - `vmlifecycle.py`: The one VM lifecycle module: the only module under `src/runner/` that calls `Sandbox.create`, and the home of the one `VmCap` that caps run and call VMs together.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
+
+### src/runner/exechost
+
+The exec-host process: runner's job and call surfaces served over HTTP.
+
+- `__main__.py`: `python -m runner.exechost`: serve the exec-host app with uvicorn.
+- `app.py`: The exec-host FastAPI app: `JobSurface` under `/jobs`, `ExecRuntime` under `/calls`.
+- `auth.py`: Bearer-secret auth for every exec-host route but `/health`.
+- `settings.py`: The exec host's own environment configuration.
+- `wire.py`: The exec host's wire models and its one exception-to-status table.
 
 ### src/runner/percall
 
