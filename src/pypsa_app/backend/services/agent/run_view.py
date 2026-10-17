@@ -63,6 +63,7 @@ def build_run_view(
     return AgentRunStatusResponse(
         run_id=run.id,
         status=run.status,
+        cancelling=run.cancelling,
         configfile=run.configfile,
         exit_code=run.exit_code,
         jobs_finished=run.jobs_finished,

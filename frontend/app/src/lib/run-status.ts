@@ -1,6 +1,5 @@
 import type { RunStatus } from "@/lib/api/client"
-
-const TERMINAL: ReadonlySet<RunStatus> = new Set(["COMPLETED", "FAILED", "CANCELLED", "CRASHED"])
+import { isTerminalRun } from "@/lib/api/queries"
 
 /**
  * One vocabulary for run state, shared by the badge, the compact dot and the
@@ -21,5 +20,5 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
  * has not settled the run yet. A terminal run never reads as cancelling.
  */
 export function runStatusLabel(status: RunStatus, cancelling?: boolean): string {
-  return cancelling && !TERMINAL.has(status) ? "Cancelling" : RUN_STATUS_LABEL[status]
+  return cancelling && !isTerminalRun(status) ? "Cancelling" : RUN_STATUS_LABEL[status]
 }

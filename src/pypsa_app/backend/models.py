@@ -946,11 +946,10 @@ class Run(Base):
     cancelling: Mapped[bool] = column_property(
         exists().where(
             Job.kind == "run",
-            Job.ref_id == id,
+            Job.ref_id == id,  # noqa: A003
             Job.done_at.is_(None),
             Job.cancel_requested.is_(true()),
         ),
-        deferred=False,
     )
 
     callback_url: Mapped[str | None] = mapped_column(String(512))

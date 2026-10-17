@@ -123,15 +123,24 @@ def cancel_agent_run(
     """Cancel a run this session dispatched.
 
     A run no worker holds is settled, its job stop and callback run after the
-    response. A held run only gets the cancel flag and still answers
-    ``cancelled: true``. A run already settled answers ``cancelled: false``. A run the user or another
-    session started is a 403, the same 404 scope as the status read.
+    response. A held run only gets the cancel flag and answers
+    ``cancelled: true, cancelling: true``. A run already settled answers
+    ``cancelled: false``. A run the user or another session started is a 403,
+    the same 404 scope as the status read.
     """
     run = get_project_run(db, context.project, run_id)
     outcome = control.cancel_session_run(db, run, context.turn.session.id)
     if outcome is not None:
         control.schedule_cancel_followup(background_tasks.add_task, run.id, outcome)
-        logger.info("Agent run cancelled", extra={"run_id": str(run.id)})
+        message = (
+            "Agent run cancelled"
+            if outcome.settled
+            else ("Agent run cancellation requested")
+        )
+        logger.info(message, extra={"run_id": str(run.id)})
     return AgentRunCancelResponse(
-        run_id=run.id, status=run.status, cancelled=outcome is not None
+        run_id=run.id,
+        status=run.status,
+        cancelled=outcome is not None,
+        cancelling=outcome is not None and not outcome.settled,
     )

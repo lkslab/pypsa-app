@@ -1113,6 +1113,10 @@
       "title": "Cancelled",
       "type": "boolean"
      },
+     "cancelling": {
+      "title": "Cancelling",
+      "type": "boolean"
+     },
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
@@ -1126,7 +1130,8 @@
     "required": [
      "run_id",
      "status",
-     "cancelled"
+     "cancelled",
+     "cancelling"
     ],
     "title": "AgentRunCancelResponse",
     "type": "object"
@@ -1296,6 +1301,10 @@
    },
    "AgentRunStatusResponse": {
     "properties": {
+     "cancelling": {
+      "title": "Cancelling",
+      "type": "boolean"
+     },
      "completed_at": {
       "anyOf": [
        {
@@ -1449,6 +1458,7 @@
     "required": [
      "run_id",
      "status",
+     "cancelling",
      "dispatched_by_session",
      "ref"
     ],
@@ -10102,7 +10112,7 @@
   },
   "/api/v1/agent/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a run this session dispatched.\n\nA run no worker holds is settled, its job stop and callback run after the\nresponse. A held run only gets the cancel flag and still answers\n``cancelled: true``. A run already settled answers ``cancelled: false``. A run the user or another\nsession started is a 403, the same 404 scope as the status read.",
+    "description": "Cancel a run this session dispatched.\n\nA run no worker holds is settled, its job stop and callback run after the\nresponse. A held run only gets the cancel flag and answers\n``cancelled: true, cancelling: true``. A run already settled answers\n``cancelled: false``. A run the user or another session started is a 403,\nthe same 404 scope as the status read.",
     "operationId": "cancel_agent_run_api_v1_agent_runs__run_id__cancel_post",
     "parameters": [
      {

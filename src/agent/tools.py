@@ -579,7 +579,9 @@ async def cancel_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
     """Cancel a run you started in this session by its id.
 
     Refused for a run the user or another session started. A run that already
-    finished answers `cancelled: false` with its status.
+    finished answers `cancelled: false` with its status. A run a worker holds
+    answers `cancelling: true` and settles CANCELLED within a monitor tick plus
+    the pull.
     """
     return await cancel_run_impl(ctx.deps, run_id)
 

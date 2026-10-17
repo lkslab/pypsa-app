@@ -660,9 +660,10 @@ export interface paths {
          * @description Cancel a run this session dispatched.
          *
          *     A run no worker holds is settled, its job stop and callback run after the
-         *     response. A held run only gets the cancel flag and still answers
-         *     ``cancelled: true``. A run already settled answers ``cancelled: false``. A run the user or another
-         *     session started is a 403, the same 404 scope as the status read.
+         *     response. A held run only gets the cancel flag and answers
+         *     ``cancelled: true, cancelling: true``. A run already settled answers
+         *     ``cancelled: false``. A run the user or another session started is a 403,
+         *     the same 404 scope as the status read.
          */
         post: operations["cancel_agent_run_api_v1_agent_runs__run_id__cancel_post"];
         delete?: never;
@@ -2702,6 +2703,8 @@ export interface components {
         AgentRunCancelResponse: {
             /** Cancelled */
             cancelled: boolean;
+            /** Cancelling */
+            cancelling: boolean;
             /**
              * Run Id
              * Format: uuid
@@ -2761,6 +2764,8 @@ export interface components {
         };
         /** AgentRunStatusResponse */
         AgentRunStatusResponse: {
+            /** Cancelling */
+            cancelling: boolean;
             /** Completed At */
             completed_at?: string | null;
             /** Configfile */

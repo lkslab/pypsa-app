@@ -369,6 +369,9 @@ class AgentRunCancelResponse(BaseModel):
     status: str
     # False when the run had already settled.
     cancelled: bool
+    # True when a worker holds the run: only the cancel flag is set and the run
+    # settles CANCELLED once the worker stops its child.
+    cancelling: bool
 
 
 class AgentRunJob(BaseModel):
@@ -385,6 +388,8 @@ class AgentRunJob(BaseModel):
 class AgentRunStatusResponse(BaseModel):
     run_id: UUID
     status: str
+    # A cancel is requested and the worker has not settled the run yet.
+    cancelling: bool
     # The config the run was dispatched with, so a caller can re-validate it.
     configfile: str | None = None
     exit_code: int | None = None

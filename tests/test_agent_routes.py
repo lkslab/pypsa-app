@@ -15,6 +15,7 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session, object_session
 
 from agent_contract.errors import ErrorCode
+from pypsa_app.backend import jobs
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -24,6 +25,7 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
+from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
@@ -2605,6 +2607,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
     assert r.json() == {
         "run_id": str(run.id),
         "status": "RUNNING",
+        "cancelling": False,
         "configfile": "config/a.yaml",
         "exit_code": None,
         "jobs_finished": 3,
@@ -3614,10 +3617,36 @@ def test_agent_run_cancel_settles_own_queued_run(
         "run_id": str(run.id),
         "status": "CANCELLED",
         "cancelled": True,
+        "cancelling": False,
     }
     db.refresh(run)
     assert run.status is RunStatus.CANCELLED
     assert stopped_runs == [run.id]
+
+
+def test_agent_run_cancel_of_a_held_run_reports_cancelling(
+    agent_client: TestClient, db: Session, stopped_runs: list[uuid.UUID]
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, session.id)
+    jobs.enqueue(db, "run", run.id, group_key=f"project:{project.id}")
+    db.commit()
+    assert claim_job(db, kinds=("run",), claimed_by=uuid.uuid4()) is not None
+    db.commit()
+
+    r = _cancel(agent_client, token, run)
+
+    assert r.status_code == 200
+    assert r.json() == {
+        "run_id": str(run.id),
+        "status": "RUNNING",
+        "cancelled": True,
+        "cancelling": True,
+    }
+    assert stopped_runs == []
+    view = _get_run(agent_client, token, run)
+    assert view.json()["cancelling"] is True
 
 
 def test_agent_run_cancel_refuses_a_ui_started_run(
@@ -3698,6 +3727,7 @@ def test_agent_run_cancel_of_a_terminal_run_is_a_no_op(
         "run_id": str(run.id),
         "status": "COMPLETED",
         "cancelled": False,
+        "cancelling": False,
     }
     assert stopped_runs == []
 
