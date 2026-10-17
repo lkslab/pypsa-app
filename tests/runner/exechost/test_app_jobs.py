@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from runner import control
 from runner.backend import RunnerBusyError
-from runner.transport import CommandResult
+from runner.transport import CommandResult, TransportError
 from tests.runner.exechost.helpers import WORKDIR, SpawningTransport, backend, client
 
 if TYPE_CHECKING:
@@ -101,4 +101,4 @@ def test_error_body_round_trips_through_exception_for() -> None:
     assert status == 502
     assert isinstance(rebuilt, VmStartError)
     assert rebuilt.detail == "boom"
-    assert type(exception_for(ErrorBody(error="Nope", detail="x"))) is RuntimeError
+    assert type(exception_for(ErrorBody(error="Nope", detail="x"))) is TransportError

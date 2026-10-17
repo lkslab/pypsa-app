@@ -22,6 +22,10 @@ from runner.transport import TransportError
 from runner.vmhost import VmHostError, VmImageError
 
 
+class PathOutsideRootError(ExecutorError):
+    """A caller-supplied path is relative or outside the projects root."""
+
+
 class CallRequest(BaseModel):
     argv: list[str]
     cwd: str
@@ -57,6 +61,7 @@ ERROR_STATUS: dict[type[Exception], int] = {
     VmHostError: 500,
     ValueError: 500,
     WriteRefusedError: 403,
+    PathOutsideRootError: 403,
     WorkdirReadonlyError: 403,
     ExecutorError: 400,
 }
@@ -82,6 +87,6 @@ def error_body(exc: Exception) -> tuple[int, ErrorBody] | None:
 
 
 def exception_for(body: ErrorBody) -> Exception:
-    """Rebuild the exception `body` names, `RuntimeError` if unknown."""
-    cls = _BY_NAME.get(body.error, RuntimeError)
+    """Rebuild the exception `body` names, `TransportError` if unknown."""
+    cls = _BY_NAME.get(body.error, TransportError)
     return cls(body.detail)

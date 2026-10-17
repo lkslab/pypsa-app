@@ -27,6 +27,7 @@ from runner.exechost.wire import (
     ERROR_STATUS,
     CallRequest,
     ErrorBody,
+    PathOutsideRootError,
     WriteTextRequest,
     error_body,
 )
@@ -41,6 +42,7 @@ logger = logging.getLogger(__name__)
 _DISCONNECT_POLL = 0.5
 # nginx's "client closed request"; nobody reads it, the client is gone.
 _CLIENT_CLOSED = 499
+_SERVER_ERROR = 500
 
 
 class ClientGoneError(Exception):
@@ -74,8 +76,11 @@ async def _until_disconnect[T](request: Request, awaitable: Awaitable[T]) -> T:
     finally:
         if not task.done():
             task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
+            await asyncio.wait({task})
+            if not task.cancelled() and (failure := task.exception()) is not None:
+                logger.warning(
+                    "cancelled call failed during teardown", exc_info=failure
+                )
 
 
 def _json(status: int, body: ErrorBody) -> JSONResponse:
@@ -86,6 +91,8 @@ async def _handle_runner_error(_request: Request, exc: Exception) -> JSONRespons
     mapped = error_body(exc)
     if mapped is None:  # pragma: no cover, handlers are registered per table entry
         raise exc
+    if mapped[0] >= _SERVER_ERROR:
+        logger.warning("exec-host request failed: %s", mapped[1].error, exc_info=exc)
     return _json(*mapped)
 
 
@@ -113,16 +120,48 @@ def _get_runtime(request: Request) -> ExecRuntime:
     return runtime
 
 
+def confine(raw: str, root: Path) -> Path:
+    """`raw` resolved, if it is absolute and inside `root`.
+
+    Raises:
+        PathOutsideRootError: `raw` is relative or resolves outside `root`.
+    """
+    path = Path(raw)
+    if not path.is_absolute() or not path.resolve().is_relative_to(root):
+        msg = "path must be absolute and inside the projects root"
+        raise PathOutsideRootError(msg)
+    return path.resolve()
+
+
+def _get_root(request: Request) -> Path:
+    root: Path = request.app.state.projects_root
+    return root
+
+
+RootDep = Annotated[Path, Depends(_get_root)]
+
+
+def _confined_workdir(root: RootDep, workdir: Annotated[str, Query()]) -> str:
+    return str(confine(workdir, root))
+
+
 ShellDep = Annotated[JobSurface, Depends(_get_shell)]
 RuntimeDep = Annotated[ExecRuntime, Depends(_get_runtime)]
-WorkdirQuery = Annotated[str, Query()]
+WorkdirQuery = Annotated[str, Depends(_confined_workdir)]
 
 
 def _job_routes(secured: APIRouter) -> None:
     @secured.put("/jobs/{job_id}", status_code=201)
     async def create_job(
-        job_id: str, spec: JobCreate, response: Response, backend: ShellDep
+        job_id: str,
+        spec: JobCreate,
+        response: Response,
+        backend: ShellDep,
+        root: RootDep,
     ) -> JobStatusResponse:
+        spec = spec.model_copy(
+            update={"workdir_path": str(confine(spec.workdir_path, root))}
+        )
         status, created = await backend.create(job_id, spec)
         response.status_code = 201 if created else 200
         return status
@@ -161,13 +200,14 @@ def _job_routes(secured: APIRouter) -> None:
 def _call_routes(secured: APIRouter) -> None:
     @secured.post("/calls/run")
     async def call_run(
-        body: CallRequest, request: Request, active: RuntimeDep
+        body: CallRequest, request: Request, active: RuntimeDep, root: RootDep
     ) -> ExecResult:
+        cwd = confine(body.cwd, root)
         return await _until_disconnect(
             request,
             active.executor().run(
                 body.argv,
-                Path(body.cwd),
+                cwd,
                 body.timeout,
                 body.output_cap,
                 job=body.job,
@@ -178,11 +218,12 @@ def _call_routes(secured: APIRouter) -> None:
 
     @secured.post("/calls/stream")
     async def call_stream(
-        body: CallRequest, request: Request, active: RuntimeDep
+        body: CallRequest, request: Request, active: RuntimeDep, root: RootDep
     ) -> StreamingResponse:
+        cwd = confine(body.cwd, root)
         items = active.executor().stream(
             body.argv,
-            Path(body.cwd),
+            cwd,
             body.timeout,
             body.output_cap,
             job=body.job,
@@ -213,23 +254,35 @@ def _call_routes(secured: APIRouter) -> None:
                         yield _ndjson({"line": item})
                         item = await anext(items)
                 except StopAsyncIteration:
-                    return
+                    yield _ndjson(
+                        {
+                            "error": ErrorBody(
+                                error="TransportError",
+                                detail="call stream ended without a result",
+                            ).model_dump()
+                        }
+                    )
                 except Exception as exc:
                     mapped = error_body(exc)
                     if mapped is None:
                         raise
+                    if mapped[0] >= _SERVER_ERROR:
+                        logger.warning(
+                            "call stream failed: %s", mapped[1].error, exc_info=exc
+                        )
                     yield _ndjson({"error": mapped[1].model_dump()})
 
         return StreamingResponse(body_lines(), media_type="application/x-ndjson")
 
     @secured.post("/calls/write-text", status_code=204)
     async def call_write_text(
-        body: WriteTextRequest, request: Request, active: RuntimeDep
+        body: WriteTextRequest, request: Request, active: RuntimeDep, root: RootDep
     ) -> Response:
+        cwd = confine(body.cwd, root)
         await _until_disconnect(
             request,
             active.executor().write_text(
-                body.path, body.content, Path(body.cwd), policy=body.policy
+                body.path, body.content, cwd, policy=body.policy
             ),
         )
         return Response(status_code=204)
@@ -251,6 +304,8 @@ def create_app(
     """Build the exec-host app. `shell` and `runtime` default to those built
     from `settings` in the lifespan."""
 
+    projects_root = Path(settings.projects_root).resolve()
+
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         active_shell, active_runtime = shell, runtime
@@ -260,6 +315,7 @@ def create_app(
             active_runtime = active_runtime or built_runtime
         app.state.shell = active_shell
         app.state.runtime = active_runtime
+        app.state.projects_root = projects_root
         await active_shell.start()
         try:
             await active_runtime.start()
@@ -269,8 +325,10 @@ def create_app(
         try:
             yield
         finally:
-            await active_runtime.stop()
-            await active_shell.stop()
+            try:
+                await active_runtime.stop()
+            finally:
+                await active_shell.stop()
 
     app = FastAPI(title="pypsa-app exec host", lifespan=lifespan)
     for cls in ERROR_STATUS:

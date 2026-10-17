@@ -45,9 +45,9 @@ class SpawningTransport(FakeTransport):
         self.alive_jobs.add(job_id)
 
 
-def settings() -> ExecHostSettings:
+def settings(projects_root: str = "/") -> ExecHostSettings:
     return ExecHostSettings(
-        secret=SECRET, projects_root="/work", EXEC_RUNTIME="unsafe-process"
+        secret=SECRET, projects_root=projects_root, EXEC_RUNTIME="unsafe-process"
     )
 
 
@@ -63,9 +63,12 @@ async def client(
     runtime: ExecRuntime | None = None,
     *,
     headers: dict[str, str] | None = None,
+    projects_root: str = "/",
 ) -> AsyncIterator[httpx.AsyncClient]:
     app = create_app(
-        settings(), shell=shell or backend(), runtime=runtime or ProcessRuntime()
+        settings(projects_root),
+        shell=shell or backend(),
+        runtime=runtime or ProcessRuntime(),
     )
     async with (
         app.router.lifespan_context(app),
