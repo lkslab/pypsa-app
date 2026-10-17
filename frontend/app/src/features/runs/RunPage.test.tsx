@@ -250,8 +250,8 @@ describe("RunPage", () => {
     expect(screen.getByText("no telemetry")).toBeInTheDocument()
   })
 
-  it("hides the no-telemetry badge when telemetry_missing is null or false", async () => {
-    setup({ runOverrides: { status: "COMPLETED", telemetry_missing: false } })
+  it.each([false, null])("hides the no-telemetry badge when telemetry_missing is %s", async (value) => {
+    setup({ runOverrides: { status: "COMPLETED", telemetry_missing: value } })
     await loaded()
     expect(screen.queryByText("no telemetry")).not.toBeInTheDocument()
   })

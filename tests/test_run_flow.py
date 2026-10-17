@@ -673,6 +673,7 @@ def test_row_cancelled_by_route_mid_monitor_does_not_double_fire(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.CANCELLED
     assert row.status_reason == "cancelled by route"
+    assert row.telemetry_missing is None
     assert "tail-after-cancel\n" in storage.read_console_tail(run.id, 1 << 20)
 
 

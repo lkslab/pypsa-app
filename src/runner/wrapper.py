@@ -130,7 +130,6 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         )
 
     setup_exit = '"$SETUP_EXIT"'
-    setup_block = ""
     if setup_script is not None:
         setup_block = (
             "pypsa_app_setup() {\n"
@@ -142,8 +141,7 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
             f"{fail_and_exit(setup_exit)}"
             "fi\n"
         )
-
-    if setup_script is None:
+    else:
         setup_block = (
             f'if ! {pixi} install >> "$CTL/{CONSOLE_LOG}" 2>&1; then\n'
             f"    printf '%s\\n' {shlex.quote(REASON_PIXI_INSTALL_FAILED)} "

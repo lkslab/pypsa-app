@@ -827,7 +827,10 @@ def finalize(
         )
         if skipped_paths is not None:
             run.skipped_paths = skipped_paths
-        if outcome.telemetry_missing is not None:
+        if (
+            outcome.telemetry_missing is not None
+            and run.status is not RunStatus.CANCELLED
+        ):
             run.telemetry_missing = outcome.telemetry_missing
         if outcome.pull_skipped:
             note = f"pull {REASON_PULL_SKIPPED}"

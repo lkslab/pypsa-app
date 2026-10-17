@@ -92,14 +92,15 @@ app-side log (`services/runs/storage.py`) and projecting events onto `run_jobs` 
 (`services/runs/record.py`). The flow computes its ending once, and `finalize` pulls the results
 back under a heartbeat inside the held lease, then writes the flow's one terminal status and fires
 the callback. A terminal row therefore means the hub workdir holds the outputs, and a failed pull
-settles FAILED. `finalize` stamps `telemetry_missing` on a job-reported terminal that produced no events, the app-side backstop for a stream the wrapper contract could not guard.
+settles FAILED. `finalize` stamps `telemetry_missing` on a job-reported terminal that produced no
+events, the app-side backstop for a stream the wrapper contract could not guard.
 
 The event stream is mandatory. The run wrapper probes that the Snakemake logger plugin loads in the
 workflow environment before snakemake starts, and a run whose environment cannot load it fails with
-that reason instead of running blind. Snakemake 9 is the floor. The local backends run `pixi install` once per run before the probe
-(a failure ends the run with that reason), slurm-ssh installs through its setup fragment, and
-every `pixi run` in the wrapper is `--no-install`, so nothing after the install step mutates the
-environment.
+that reason instead of running blind. Snakemake 9 is the floor. The local backends run
+`pixi install` once per run before the probe (an install failure ends the run with its own install
+reason), slurm-ssh installs through its setup fragment, and every `pixi run` in the wrapper is
+`--no-install`, so nothing after the install step mutates the environment.
 
 The reconciler and the cancel service are the only other terminal writers. The tick loop
 (`run_sync_interval`) is the crash net; it also enforces `RUN_MAX_QUEUE_AGE` and
