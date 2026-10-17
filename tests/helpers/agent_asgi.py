@@ -18,12 +18,12 @@ from fastapi import FastAPI
 
 from agent.main import create_app
 from pypsa_app.backend.services.agent import endpoint
-from runner.exechost.app import create_app as create_exec_host_app
-from runner.exechost.client import ExecHostClient, RemoteRuntime
+from runner.backend import ShellBackend
+from runner.config import RunnerConfig
+from runner.exechost.client import RemoteRuntime
 from runner.percall.runtime import ProcessRuntime
-from tests.runner.exechost.helpers import SECRET
-from tests.runner.exechost.helpers import backend as host_backend
-from tests.runner.exechost.helpers import settings as host_settings
+from runner.transports.process import ProcessTransport
+from tests.helpers.exec_host_asgi import exec_host_over_asgi, exec_host_settings
 
 
 class _Body(httpx.AsyncByteStream):
@@ -198,19 +198,20 @@ async def stop_asgi_agent(app: FastAPI) -> None:
         app.state.local_agent = None
 
 
+def _host_shell() -> ShellBackend:
+    return ShellBackend(
+        ProcessTransport(), RunnerConfig(local_runtime="unsafe-process")
+    )
+
+
 @asynccontextmanager
 async def exec_host_runtime(projects_root: Path) -> AsyncIterator[RemoteRuntime]:
     """A started `RemoteRuntime` over the exec-host app, served in-process with
     a `ProcessRuntime`, confined to `projects_root`."""
-    host = create_exec_host_app(
-        host_settings(projects_root), shell=host_backend(), runtime=ProcessRuntime()
-    )
-    async with host.router.lifespan_context(host):
-        runtime = RemoteRuntime(
-            ExecHostClient(
-                "http://exec-host", SECRET, transport=httpx.ASGITransport(app=host)
-            )
-        )
+    async with exec_host_over_asgi(
+        _host_shell(), ProcessRuntime(), exec_host_settings(projects_root)
+    ) as client:
+        runtime = RemoteRuntime(client)
         await runtime.start()
         try:
             yield runtime

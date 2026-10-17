@@ -11,14 +11,15 @@ from runner import control
 from runner.backend import ShellBackend
 from runner.config import RunnerConfig
 from runner.exechost.app import create_app
-from runner.exechost.settings import ExecHostSettings
 from runner.percall.runtime import ProcessRuntime
+from tests.helpers.exec_host_asgi import exec_host_settings
 from tests.runner.fakes import FakeTransport
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from pathlib import Path
 
+    from runner.exechost.settings import ExecHostSettings
     from runner.percall.runtime import ExecRuntime
     from runner.protocols import JobSurface
 
@@ -46,9 +47,7 @@ class SpawningTransport(FakeTransport):
 
 
 def settings(projects_root: Path) -> ExecHostSettings:
-    return ExecHostSettings(
-        secret=SECRET, projects_root=str(projects_root), EXEC_RUNTIME="unsafe-process"
-    )
+    return exec_host_settings(projects_root, secret=SECRET)
 
 
 def workdir(root: Path) -> str:
