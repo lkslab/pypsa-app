@@ -1,8 +1,9 @@
 """Command-line interface for PyPSA App.
 
-One command, `pypsa-app [TARGET]`. TARGET, if given, is registered as a
-project (a directory) or opened as a new project holding it (a network file)
-before the server starts.
+`pypsa-app [TARGET]` is shorthand for `pypsa-app serve [TARGET]`. TARGET, if
+given, is registered as a project (a directory) or opened as a new project
+holding it (a network file) before the server starts. `pypsa-app manage` holds
+operator maintenance commands that never serve.
 """
 
 import os
@@ -47,7 +48,29 @@ def _show_info(ctx: click.Context, _param: click.Parameter, value: bool) -> None
     ctx.exit()
 
 
-@click.command()
+class _DefaultGroup(click.Group):
+    """A group that runs `serve` unless the first argument names a command."""
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        help_flags = ctx.help_option_names
+        if args and args[0] in help_flags:
+            return super().parse_args(ctx, args)
+        if not args or args[0] not in self.commands:
+            args = ["serve", *args]
+        return super().parse_args(ctx, args)
+
+
+@click.group(
+    cls=_DefaultGroup,
+    help="Run the PyPSA app. With no command, `serve` runs: `pypsa-app [TARGET]`.",
+)
+def main() -> None:
+    pass
+
+
+@main.command(
+    epilog="Operator maintenance commands: pypsa-app manage --help",
+)
 @click.version_option(version=VERSION, prog_name="pypsa-app")
 @click.argument(
     "target",
@@ -79,7 +102,7 @@ def _show_info(ctx: click.Context, _param: click.Parameter, value: bool) -> None
     callback=_show_info,
     help="Show information about the installation and exit",
 )
-def main(
+def serve(
     target: Path | None,
     host: str | None,
     port: int,
@@ -197,6 +220,63 @@ def _register(target: Path) -> None:
                 click.echo(f"   Project: {project.name} ({target})")
         except (RegistrationError, InvalidPathError) as exc:
             raise click.ClickException(str(exc)) from exc
+
+
+@main.group()
+def manage() -> None:
+    """Operator commands for a pypsa-app server-mode deployment.
+
+    They open a session against `DATABASE_URL` and never serve, so they run
+    unattended, e.g. `docker compose exec api pypsa-app manage ...`.
+    """
+
+
+def _prepare_db() -> None:
+    """Upgrade to head and refuse to touch a schema this build does not describe.
+
+    Mirrors the app's own boot sequence (`backend.boot._prepare_database`), so
+    the command is safe to run standalone against an already-migrated database
+    and loud about one that has drifted.
+    """
+    from pypsa_app.backend.database import get_engine  # noqa: PLC0415
+    from pypsa_app.backend.migrations import (  # noqa: PLC0415
+        run_migrations,
+        verify_schema,
+    )
+
+    run_migrations()
+    verify_schema(get_engine())
+
+
+def _set_password_login_override(*, enabled: bool) -> None:
+    from pypsa_app.backend.auth.password_login import (  # noqa: PLC0415
+        password_login_enabled,
+        set_password_login_override,
+    )
+    from pypsa_app.backend.database import new_session  # noqa: PLC0415
+
+    _prepare_db()
+    with new_session() as db:
+        set_password_login_override(db, enabled=enabled)
+    with new_session() as db:
+        effective = password_login_enabled(db)
+    click.echo(f"password_login_enabled: {effective}")
+
+
+@manage.command("enable-password-login")
+def enable_password_login() -> None:
+    """Set the runtime override so password login works even under OIDC-only.
+
+    The dead-IdP recovery path, flips the override row back on regardless of
+    `OIDC_ONLY`.
+    """
+    _set_password_login_override(enabled=True)
+
+
+@manage.command("disable-password-login")
+def disable_password_login() -> None:
+    """Delete the runtime override, returning to `OIDC_ONLY`'s configured behavior."""
+    _set_password_login_override(enabled=False)
 
 
 if __name__ == "__main__":

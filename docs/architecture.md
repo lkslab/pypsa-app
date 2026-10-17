@@ -107,7 +107,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 PyPSA App
 
 - `cli.py`: Command-line interface for PyPSA App.
-- `manage.py`: Operator CLI for server-mode maintenance tasks.
 - `worker.py`: Server-mode entrypoint that serves the background flows.
 
 ### src/pypsa_app/backend
