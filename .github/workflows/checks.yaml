@@ -235,6 +235,9 @@ jobs:
 
   statistics-scale:
     name: Statistics scale
+    # main only: 16 vCPU / 64 GB for up to 270 min per PR is too much;
+    # the merged tree is what the scale suite guards.
+    if: github.event_name == 'push'
     runs-on: blacksmith-16vcpu-ubuntu-2404
     # Building the scale network for the export benchmark peaks at ~46 GB
     # (OOM-killed on the first build at 16 and 32 GB), so this job takes 64 GB.

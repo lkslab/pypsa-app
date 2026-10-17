@@ -27,7 +27,7 @@ benchmark'"`, so a plain `uv run pytest` skips those four. A command-line `-m` r
 | `kvm` | boots microVMs | `/dev/kvm` and a guest image |
 | `knowledge` | reads the real zygon-knowledge submodule | the submodule fetched |
 | `slurm` | needs the Slurm fixture container | a stack booted with `SLURM_STACK=1` |
-| `scale` | statistics over a full-year hourly record | run by the Statistics scale job; excluded by default |
+| `scale` | statistics over a full-year hourly record | run by the Statistics scale job on pushes to main; excluded by default |
 | `benchmark` | timed read-path cases with budgets | `make bench`, serial; excluded by default |
 
 The integration marker is carried by the directory: `tests/integration/conftest.py` auto-marks
