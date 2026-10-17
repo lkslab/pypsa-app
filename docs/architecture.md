@@ -94,6 +94,21 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `pypsa_app`
 - Forbidden: `agent`
 
+### worker-above-backend
+
+- Type: `forbidden`
+- Source: `pypsa_app.worker`
+- Forbidden: `fastapi`, `pypsa_app.backend.api`
+
+### backend-never-imports-worker
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend`
+- Forbidden: `pypsa_app.worker`
+- Open surface: `pypsa_app.backend`, `pypsa_app.cli`
+- Ignored imports:
+  - `pypsa_app.backend.boot -> pypsa_app.worker.loop`
+
 ### contract-standalone
 
 - Type: `forbidden`
@@ -134,7 +149,7 @@ PyPSA App
 - `claims.py`: Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
 - `database.py`: The engine and session factory, built on first use rather than on import.
 - `errors.py`: The one exception type every client-facing refusal is expressed through.
-- `jobs.py`: Job primitives: enqueue, lease renewal, release, completion, cancel and pruning.
+- `jobs.py`: Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
 - `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.
 - `main.py`: The ASGI application factory.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
@@ -422,7 +437,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `callback.py`: Notifying an external system that a run changed status.
 - `cause.py`: Cause extraction and classification for a failed job.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
-- `control.py`: Cancel and delete for a run: settle the row, then stop the job.
+- `control.py`: Cancel and delete for a run.
 - `dispatch.py`: Dispatching a new run: a QUEUED row and its job, local or HPC alike.
 - `exec_host.py`: Probe and boot-time verification of the exec host.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
@@ -484,6 +499,14 @@ Background work: the short task bodies and the job bodies of tasks and runs.
 Workflow profiles: per-model data (repo, pin, config layout, run templates).
 
 - `profile.py`: Workflow profiles: per-model data loaded from packaged YAML.
+
+### src/pypsa_app/worker
+
+The worker: claims jobs from the ``jobs`` table and runs each in a child process.
+
+- `__main__.py`: The server-mode worker service: ``python -m pypsa_app.worker``.
+- `child.py`: The per-job child process: ``python -m pypsa_app.worker.child <kind> <ref_id>``.
+- `loop.py`: The worker loop: claim jobs, run each in a child process, keep the leases alive.
 
 ## src/agent
 

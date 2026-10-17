@@ -124,10 +124,9 @@ class WorkerStopping(BaseException):
 
 
 class _StopGate:
-    """Whether a stop may raise now, and whether one arrived while it may not."""
+    """Whether a stop may raise now."""
 
     deferred = False
-    pending = False
 
 
 _gate = _StopGate()
@@ -137,11 +136,10 @@ _gate = _StopGate()
 def stop_deferred() -> Iterator[None]:
     """Hold off ``WorkerStopping`` across a write that must reach its callback.
 
-    A stop arriving inside is recorded on the gate and the body finishes; the
-    process then exits on its own.
+    A stop arriving inside is dropped and the body finishes; the process then
+    exits on its own.
     """
     _gate.deferred = True
-    _gate.pending = False
     try:
         yield
     finally:
@@ -151,13 +149,8 @@ def stop_deferred() -> Iterator[None]:
 def deliver_stop() -> None:
     """The child's SIGTERM handler body: raise ``WorkerStopping`` unless deferred."""
     if _gate.deferred:
-        _gate.pending = True
         return
     raise WorkerStopping
-
-
-def stop_arrived_while_deferred() -> bool:
-    return _gate.pending
 
 
 class PreparationError(RuntimeError):
@@ -824,6 +817,5 @@ __all__ = [
     "launch",
     "monitor",
     "prepare",
-    "stop_arrived_while_deferred",
     "stop_deferred",
 ]

@@ -1,4 +1,4 @@
-"""The per-job child process: ``python -m pypsa_app.worker.child <kind> <job_id>``.
+"""The per-job child process: ``python -m pypsa_app.worker.child <kind> <ref_id>``.
 
 Decides from the business row what the claimed job needs: a settled or missing
 row only closes the job, a row past its attempts cap is settled as given up, a
@@ -35,6 +35,7 @@ from pypsa_app.backend.tasks.run_job import (
     WorkflowFailedError,
     deliver_stop,
     execute_run,
+    stop_deferred,
 )
 from pypsa_app.backend.tasks.scope import job_scope
 from pypsa_app.backend.tasks.task_job import execute_task
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_USAGE = "usage: python -m pypsa_app.worker.child (run|task) <job_id>"
+_USAGE = "usage: python -m pypsa_app.worker.child (run|task) <ref_id>"
 
 
 def _on_sigterm(signum: int, frame: FrameType | None) -> None:
@@ -72,12 +73,15 @@ def _run_job(run_id: uuid.UUID) -> int:
     attempts = _attempts("run", run_id)
     if attempts > RUN_ATTEMPTS_CAP:
         logger.warning("Run gave up after %d attempts", attempts)
-        with new_session() as db:
-            won = transition(db, run_id, RunStatus.CRASHED, reason=REASON_WORKER_LOST)
-            jobs.mark_done(db, "run", run_id)
-            db.commit()
-            pending = won.callback if won else None
-        send_pending(pending)
+        with stop_deferred():
+            with new_session() as db:
+                won = transition(
+                    db, run_id, RunStatus.CRASHED, reason=REASON_WORKER_LOST
+                )
+                jobs.mark_done(db, "run", run_id)
+                db.commit()
+                pending = won.callback if won else None
+            send_pending(pending)
         return 0
     # A FAILED or CRASHED row is settled, which is this job's outcome.
     with contextlib.suppress(WorkflowFailedError):
@@ -104,7 +108,7 @@ def _task_job(task_id: uuid.UUID) -> int:
 
 
 def main(argv: Sequence[str]) -> int:
-    """Run the job named by ``argv`` (``run <job_id>`` or ``task <job_id>``)."""
+    """Run the job named by ``argv`` (``run <ref_id>`` or ``task <ref_id>``)."""
     try:
         kind, raw_id = argv
         ref_id = uuid.UUID(raw_id)
@@ -122,10 +126,15 @@ def main(argv: Sequence[str]) -> int:
         with job_scope(task_id=ref_id):
             return _task_job(ref_id)
     except WorkerStopping:
-        logger.info("Stopped by the worker, the job is left for adoption")
+        logger.info(
+            "Stopped by the worker, the job is left for adoption",
+            extra={"kind": kind, f"{kind}_id": str(ref_id)},
+        )
         return 1
     except Exception:
-        logger.exception("Job child failed", extra={"kind": kind})
+        logger.exception(
+            "Job child failed", extra={"kind": kind, f"{kind}_id": str(ref_id)}
+        )
         return 1
     finally:
         signal.signal(signal.SIGTERM, previous)

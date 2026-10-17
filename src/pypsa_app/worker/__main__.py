@@ -1,8 +1,8 @@
 """The server-mode worker service: ``python -m pypsa_app.worker``.
 
 Needs the database (``DATABASE_URL``) and nothing from the api. Registers as an
-instance serving its kinds, heartbeats on its own task, and runs the worker loop
-until SIGTERM or SIGINT asks it to stop.
+instance serving the kinds with a cap above 0, heartbeats on its own task, and
+runs the worker loop until SIGTERM or SIGINT asks it to stop.
 """
 
 import asyncio
@@ -27,12 +27,13 @@ async def serve() -> None:
     log = build_turn_log(settings)
     if settings.agent_service_url:
         endpoint.configure(settings.agent_service_url)
-    kinds = settings.worker_kind_set
+    caps = settings.worker_caps
+    kinds = frozenset(k for k in settings.worker_kind_set if caps.get(k, 0) > 0)
     liveness.register(sorted(kinds))
     heartbeat = asyncio.create_task(liveness.run_heartbeat_loop())
     worker = Worker(
         kinds=kinds,
-        caps=settings.worker_caps,
+        caps=caps,
         log=log,
         tick_interval=settings.run_sync_interval,
         reconcile=settings.runs_enabled,
@@ -43,7 +44,7 @@ async def serve() -> None:
     logger.info(
         "Worker serving %s, caps %s",
         ",".join(sorted(kinds)),
-        settings.worker_caps,
+        caps,
     )
     try:
         await worker.run()

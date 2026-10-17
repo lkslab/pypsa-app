@@ -239,22 +239,18 @@ def test_sigterm_inside_the_committed_region_finishes_the_callback(
 
     assert child.main(["run", str(run.id)]) == 0
 
-    assert run_job.stop_arrived_while_deferred()
     assert len(sent) == 1
     assert sent[0] is not None
     assert _settled(db, run).status is RunStatus.COMPLETED
 
 
-def test_stop_gate_raises_outside_and_records_inside() -> None:
+def test_stop_gate_raises_outside_and_is_deferred_inside() -> None:
     with pytest.raises(run_job.WorkerStopping):
         run_job.deliver_stop()
     with run_job.stop_deferred():
         run_job.deliver_stop()
-        assert run_job.stop_arrived_while_deferred()
     with pytest.raises(run_job.WorkerStopping):
         run_job.deliver_stop()
-    with run_job.stop_deferred():
-        assert not run_job.stop_arrived_while_deferred()
 
 
 def _task(db: Session, status: TaskStatus) -> Task:

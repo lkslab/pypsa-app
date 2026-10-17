@@ -1,14 +1,17 @@
 """The worker loop: claim jobs, run each in a child process, keep the leases alive.
 
-Each pass runs the tick when its interval elapsed, renews the held leases every
-``HEARTBEAT_INTERVAL``, reaps exited children and claims jobs while a kind has
-free capacity. Every database call runs in a worker thread on its own short
-session; a claim opens its session with no transaction begun.
+Each pass starts the tick as its own task when its interval elapsed and the
+previous tick finished, renews the held leases every ``HEARTBEAT_INTERVAL``,
+reaps exited children and claims jobs while a kind has free capacity. A slow
+tick never delays a renewal. Every database call runs in a worker thread on its
+own short session; a claim opens its session with no transaction begun.
 
 A renewal that returns None means the job is done (the child finalized and is
-sending its callback, so it is left to exit) or another instance re-claimed it
-after the lease expired (the child is terminated). A child that exits with its
+sending its callback, so it is left to exit), the lease lapsed while the row is
+still this instance's (the lease is re-acquired and the child kept), or another
+instance re-claimed it (the child is terminated). A child that exits with its
 job still open has its lease released, so the next claim re-runs or adopts it.
+A spawn that fails leaves the lease to expire, so the retry waits a lease.
 
 ``request_stop`` stops claiming and terminates every child, then releases every
 held lease at once, then waits for the children to exit. Releasing before the
@@ -70,7 +73,7 @@ Spawner = Callable[[Job], Awaitable[ChildProcess]]
 
 
 async def spawn_child(job: Job) -> ChildProcess:
-    """The default spawner: ``python -m pypsa_app.worker.child <kind> <job_id>``."""
+    """The default spawner: ``python -m pypsa_app.worker.child <kind> <ref_id>``."""
     return await spawn_service(
         [sys.executable, "-m", "pypsa_app.worker.child", job.kind, str(job.ref_id)],
         env={},
@@ -106,7 +109,7 @@ class Worker:
         spawner: Spawner | None = None,
         claim_interval: float = CLAIM_INTERVAL,
     ) -> None:
-        self._kinds = kinds
+        self._kinds = frozenset(k for k in kinds if caps.get(k, 0) > 0)
         self._caps = caps
         self._log = log
         self._tick_interval = tick_interval
@@ -116,6 +119,7 @@ class Worker:
         self._held: dict[uuid.UUID, _Held] = {}
         self._stopping = asyncio.Event()
         self._background: set[asyncio.Task[object]] = set()
+        self._tick_task: asyncio.Task[None] | None = None
         self.tick_health = TickHealth()
 
     @property
@@ -138,9 +142,11 @@ class Worker:
         try:
             while not self._stopping.is_set():
                 now = time.monotonic()
-                if now >= next_tick:
-                    await self._tick()
-                    next_tick = time.monotonic() + self._tick_interval
+                if now >= next_tick and (
+                    self._tick_task is None or self._tick_task.done()
+                ):
+                    self._tick_task = asyncio.create_task(self._tick())
+                    next_tick = now + self._tick_interval
                 if now >= next_heartbeat:
                     await self._renew_all()
                     next_heartbeat = time.monotonic() + HEARTBEAT_INTERVAL
@@ -155,6 +161,12 @@ class Worker:
             await self._shutdown()
 
     async def _tick(self) -> None:
+        try:
+            await self._tick_once()
+        except Exception:
+            logger.warning("Tick failed", exc_info=True)
+
+    async def _tick_once(self) -> None:
         def track(task: asyncio.Task[object]) -> None:
             self._background.add(task)
             task.add_done_callback(self._background.discard)
@@ -190,11 +202,10 @@ class Worker:
                 child = await self._spawner(job)
             except Exception:
                 logger.warning(
-                    "Spawning a job child failed, releasing the lease",
+                    "Spawning a job child failed, the lease is left to expire",
                     exc_info=True,
                     extra={"job_id": str(job.id), "kind": job.kind},
                 )
-                await asyncio.to_thread(self._release, [job.id])
                 return
             self._held[job.id] = _Held(
                 job_id=job.id,
@@ -217,6 +228,11 @@ class Worker:
             return jobs.renew(db, job_id, current_instance_id())
 
     @staticmethod
+    def _reclaim(job_id: uuid.UUID) -> bool:
+        with new_session() as db:
+            return jobs.reclaim(db, job_id, current_instance_id())
+
+    @staticmethod
     def _holds_open(held: _Held) -> bool:
         """Whether the job row is still open and ours."""
         with new_session() as db:
@@ -224,9 +240,11 @@ class Worker:
             return job is not None and job.claimed_by == current_instance_id()
 
     @staticmethod
-    def _is_done(held: _Held) -> bool:
+    def _owner(held: _Held) -> uuid.UUID | bool | None:
+        """The open row's claimer, or False when the job is done."""
         with new_session() as db:
-            return jobs.open_job(db, held.kind, held.ref_id) is None
+            job = jobs.open_job(db, held.kind, held.ref_id)
+            return False if job is None else job.claimed_by
 
     @staticmethod
     def _settle_cancelled(task_id: uuid.UUID) -> None:
@@ -260,9 +278,19 @@ class Worker:
                 )
 
     async def _on_renew_none(self, held: _Held) -> None:
-        """Done leaves the child to exit by itself, a lost claim terminates it."""
-        if await asyncio.to_thread(self._is_done, held):
-            held.leave_until = time.monotonic() + DONE_GRACE
+        """Done leaves the child to exit, a lapsed own lease is re-acquired."""
+        owner = await asyncio.to_thread(self._owner, held)
+        if owner is False:
+            if held.leave_until is None:
+                held.leave_until = time.monotonic() + DONE_GRACE
+            return
+        if owner == current_instance_id() and await asyncio.to_thread(
+            self._reclaim, held.job_id
+        ):
+            logger.warning(
+                "Lease had lapsed, re-acquired it",
+                extra={"job_id": str(held.job_id), "kind": held.kind},
+            )
             return
         logger.warning(
             "Lease lost, terminating the job child",
@@ -326,6 +354,7 @@ class Worker:
                 logger.warning(
                     "Releasing leases on stop failed, they expire on their own",
                     exc_info=True,
+                    extra={"job_ids": [str(i) for i in ids]},
                 )
         waiters = [item.waiter for item in held]
         if waiters:
@@ -337,5 +366,8 @@ class Worker:
                             item.child.kill()
                 await asyncio.wait(pending, timeout=KILL_AFTER)
         self._held.clear()
+        if self._tick_task is not None:
+            self._tick_task.cancel()
+            await asyncio.gather(self._tick_task, return_exceptions=True)
         if self._background:
             await asyncio.gather(*self._background, return_exceptions=True)

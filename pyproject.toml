@@ -390,6 +390,7 @@ source_modules = ["pypsa_app.backend"]
 forbidden_modules = ["pypsa_app.worker"]
 # The api lifespan hosts the worker loop in local mode.
 ignore_imports = ["pypsa_app.backend.boot -> pypsa_app.worker.loop"]
+# Alerting stays off until boot imports the worker loop; then drop this line.
 unmatched_ignore_imports_alerting = "none"
 
 [[tool.importlinter.contracts]]

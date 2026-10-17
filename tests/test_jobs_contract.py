@@ -117,6 +117,23 @@ def test_renew_returns_cancel_flag_and_none_when_lost(engine_db) -> None:
     assert jobs.renew(engine_db, job.id, OTHER) is None
 
 
+def test_reclaim_reacquires_a_lapsed_lease_only_for_its_holder(engine_db) -> None:
+    job = _enqueue(engine_db)
+    _claim(engine_db)
+    _expire(engine_db, job.id)
+    assert jobs.renew(engine_db, job.id, WORKER) is None
+    assert jobs.reclaim(engine_db, job.id, OTHER) is False
+    assert jobs.reclaim(engine_db, job.id, WORKER) is True
+    assert jobs.renew(engine_db, job.id, WORKER) is False
+    assert _claim(engine_db, OTHER) is None
+    _expire(engine_db, job.id)
+    assert _claim(engine_db, OTHER).id == job.id
+    assert jobs.reclaim(engine_db, job.id, WORKER) is False
+    jobs.mark_done(engine_db, "run", job.ref_id)
+    engine_db.commit()
+    assert jobs.reclaim(engine_db, job.id, OTHER) is False
+
+
 def test_request_cancel_reports_held_only_for_live_lease(engine_db) -> None:
     assert jobs.request_cancel(engine_db, "run", uuid.uuid4()) == (False, False)
     job = _enqueue(engine_db)

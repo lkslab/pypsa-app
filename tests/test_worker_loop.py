@@ -11,11 +11,13 @@ import asyncio
 import contextlib
 import itertools
 import sys
+import time
 import uuid
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.claims import db_now
@@ -205,6 +207,7 @@ async def test_a_kind_capped_at_zero_is_never_claimed(engine_db) -> None:
 
     assert [c.ref_id for c in spawner.children] == [run_ref]
     assert _job(task_ref, "task").claimed_by is None
+    assert worker.held == {"run": 0}
 
 
 async def test_a_child_exiting_with_its_job_open_releases_the_lease(
@@ -232,7 +235,7 @@ async def test_a_child_exiting_with_its_job_done_is_not_reclaimed(engine_db) -> 
         await _until(lambda: len(spawner.children) == 1, "claimed")
         _mark_done("run", ref)
         spawner.children[0].finish(0)
-        await _until(lambda: worker.held == {"run": 0, "task": 0}, "reaped")
+        await _until(lambda: worker.held == {"run": 0}, "reaped")
         await asyncio.sleep(INTERVAL * 6)
 
     assert len(spawner.children) == 1
@@ -256,6 +259,113 @@ async def test_a_lease_reclaimed_elsewhere_terminates_the_child(engine_db) -> No
 
     assert len(spawner.children) == 1
     assert _job(ref).claimed_by is not None
+
+
+def _expire_lease(job_id: uuid.UUID) -> None:
+    with new_session() as db:
+        db.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(lease_until=db_now(-timedelta(seconds=1)))
+        )
+        db.commit()
+
+
+async def test_a_lapsed_lease_still_ours_is_reacquired_and_the_child_kept(
+    engine_db,
+) -> None:
+    ref = _enqueue("run")
+    spawner = FakeSpawner()
+    worker = _worker(spawner, caps={"run": 1, "task": 0})
+    me = uuid.uuid4()
+
+    async with _running(worker, me):
+        await _until(lambda: len(spawner.children) == 1, "claimed")
+        child = spawner.children[0]
+        job_id = _job(ref).id
+        _expire_lease(job_id)
+        await _until(lambda: not _lease_expired(job_id), "the lease is re-acquired")
+        await asyncio.sleep(INTERVAL * 4)
+        assert not child.terminated
+        assert worker.held["run"] == 1
+
+    assert _job(ref).claimed_by == me
+
+
+async def test_a_lapsed_lease_with_a_done_job_leaves_the_child(engine_db) -> None:
+    ref = _enqueue("run")
+    spawner = FakeSpawner()
+    worker = _worker(spawner, caps={"run": 1, "task": 0})
+
+    async with _running(worker):
+        await _until(lambda: len(spawner.children) == 1, "claimed")
+        child = spawner.children[0]
+        _expire_lease(_job(ref).id)
+        _mark_done("run", ref)
+        await asyncio.sleep(INTERVAL * 8)
+        assert not child.terminated
+        assert worker.held["run"] == 1
+
+
+async def test_a_done_jobs_grace_is_not_pushed_back_by_later_renewals(
+    engine_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = _enqueue("run")
+    monkeypatch.setattr(loop, "DONE_GRACE", INTERVAL * 4)
+    spawner = FakeSpawner()
+    worker = _worker(spawner, caps={"run": 1, "task": 0})
+
+    async with _running(worker):
+        await _until(lambda: len(spawner.children) == 1, "claimed")
+        child = spawner.children[0]
+        _mark_done("run", ref)
+        await _until(lambda: child.terminated, "the grace fires")
+
+
+async def test_a_failed_spawn_leaves_the_lease_to_expire(engine_db) -> None:
+    ref = _enqueue("run")
+    attempts: list[int] = []
+
+    async def failing(job: Job) -> FakeChild:
+        attempts.append(job.attempts)
+        raise OSError("no fork")
+
+    worker = _worker(failing, caps={"run": 1, "task": 0})  # type: ignore[arg-type]
+    async with _running(worker):
+        await _until(lambda: attempts, "a spawn is attempted")
+        await asyncio.sleep(INTERVAL * 10)
+
+    assert attempts == [1]
+    assert not _lease_expired(_job(ref).id)
+
+
+async def test_a_slow_tick_does_not_delay_renewals(
+    engine_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _enqueue("run")
+    renewals: list[float] = []
+    real = jobs.renew
+
+    def spy(db, job_id, claimed_by, *args, **kwargs):
+        renewals.append(time.monotonic())
+        return real(db, job_id, claimed_by, *args, **kwargs)
+
+    monkeypatch.setattr(jobs, "renew", spy)
+    release = asyncio.Event()
+
+    async def blocked_tick(*args: object, **kwargs: object) -> None:
+        await release.wait()
+
+    monkeypatch.setattr(loop, "tick_once", blocked_tick)
+    spawner = FakeSpawner()
+    worker = _worker(spawner, caps={"run": 1, "task": 0}, tick_interval=INTERVAL)
+
+    async with _running(worker):
+        await _until(lambda: len(spawner.children) == 1, "claimed")
+        await _until(lambda: len(renewals) >= 4, "renewals keep coming")
+        release.set()
+    gaps = [b - a for a, b in itertools.pairwise(renewals)]
+    assert max(gaps) < INTERVAL * 6
 
 
 async def test_a_done_job_leaves_its_child_alone(engine_db) -> None:

@@ -1,4 +1,4 @@
-"""Job primitives: enqueue, lease renewal, release, completion, cancel and pruning.
+"""Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
 
 A job row is inserted in its business row's transaction and claimed through
 ``claims.claim_job``. Lease, heartbeat, cancel flag, attempts and done_at are
@@ -59,6 +59,23 @@ def renew(
     cancel = db.execute(stmt).scalar_one_or_none()
     db.commit()
     return None if cancel is None else bool(cancel)
+
+
+def reclaim(
+    db: Session, job_id: uuid.UUID, claimed_by: uuid.UUID, lease: timedelta = JOB_LEASE
+) -> bool:
+    """Re-acquire a lapsed lease ``claimed_by`` still holds, committed.
+
+    Fenced on ownership, so it fails once another instance claimed the row.
+    """
+    result = db.execute(
+        update(Job)
+        .where(Job.id == job_id, Job.claimed_by == claimed_by, Job.done_at.is_(None))
+        .values(lease_until=db_now(lease), heartbeat_at=db_now())
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+    return bool(result.rowcount)  # type: ignore[attr-defined]
 
 
 def release(db: Session, job_ids: Sequence[uuid.UUID], claimed_by: uuid.UUID) -> int:
