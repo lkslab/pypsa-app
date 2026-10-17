@@ -154,8 +154,10 @@ def test_a_bind_that_contains_exec_host_only_paths_is_a_violation(
     assert result.returncode == 1
     lines = result.stdout.splitlines() + result.stderr.splitlines()
     assert len(lines) == 2
-    assert any(l.startswith("api: volume /r/data contains") for l in lines)
-    assert any(l.startswith("prefect-worker: volume /r/data/runner") for l in lines)
+    assert any(line.startswith("api: volume /r/data contains") for line in lines)
+    assert any(
+        line.startswith("prefect-worker: volume /r/data/runner") for line in lines
+    )
 
 
 def test_sibling_binds_outside_the_exec_host_tree_pass(tmp_path: Path) -> None:
