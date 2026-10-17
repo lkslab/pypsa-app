@@ -18,6 +18,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
+import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -35,6 +38,16 @@ if TYPE_CHECKING:
 # `runner`, the env var name for the output-cache directory is spelled
 # out here too.
 OUTPUT_CACHE_ENV = "SNAKEMAKE_OUTPUT_CACHE"
+
+# Failure evidence caps, see `_gather_evidence`.
+TAIL_BYTES = 4096
+MAX_EVIDENCE_FILES = 4
+MAX_RULE_LOGS = 3
+SACCT_TIMEOUT_SECONDS = 5.0
+EVIDENCE_TIMEOUT_SECONDS = 15.0
+
+SCHEDULER_LOG_DIRS = ("logs/slurm", ".snakemake/slurm_logs")
+_JOB_ID = re.compile(r"[0-9]+(_[0-9]+)?")
 
 
 def _to_jsonsafe(value: object) -> object:
@@ -111,6 +124,141 @@ def _job_error(record: LogRecord) -> dict[str, Any]:
         "log": _attr(record, "log"),
         "shellcmd": _attr(record, "shellcmd"),
         "aux": _attr(record, "aux"),
+    }
+
+
+def _tail(path: Path) -> tuple[int, str] | None:
+    """`(size, last TAIL_BYTES bytes)` of a regular file, None when unreadable."""
+    try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            return None
+        with path.open("rb") as handle:
+            size = os.fstat(handle.fileno()).st_size
+            handle.seek(max(0, size - TAIL_BYTES))
+            data = handle.read(TAIL_BYTES)
+    except OSError:
+        return None
+    return size, data.decode("utf-8", errors="replace")
+
+
+def _relative(raw: str, cwd: Path) -> str | None:
+    """`raw` as a cwd-relative path, None when it lies outside the cwd."""
+    absolute = Path(os.path.normpath(cwd / raw))
+    try:
+        return absolute.relative_to(cwd).as_posix()
+    except ValueError:
+        return None
+
+
+def _add_section(
+    sections: list[dict[str, Any]], kind: str, relative: str, cwd: Path
+) -> None:
+    read = _tail(cwd / relative)
+    if read is not None:
+        size, tail = read
+        sections.append({"kind": kind, "path": relative, "size": size, "tail": tail})
+
+
+def _sacct(external_jobid: str) -> dict[str, str | None] | None:
+    try:
+        result = subprocess.run(  # noqa: S603
+            [  # noqa: S607 sacct comes from the cluster PATH
+                "sacct",
+                "-j",
+                external_jobid,
+                "-X",
+                "-n",
+                "-P",
+                "-o",
+                "State,ExitCode,Reason",
+            ],
+            timeout=SACCT_TIMEOUT_SECONDS,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        if not line.strip():
+            continue
+        parts = [part.strip() for part in line.split("|")]
+        if len(parts) < 3 or not parts[0]:  # noqa: PLR2004 State, ExitCode, Reason
+            return None
+        return {
+            "state": parts[0],
+            "exit_code": parts[1] or None,
+            "reason": parts[2] or None,
+        }
+    return None
+
+
+def _gather(
+    log: list[str],
+    external_jobid: str | None,
+    sections: list[dict[str, Any]],
+    signals: dict[str, Any],
+) -> None:
+    """Fill `sections` and `signals` in place, so a caller that stops
+    waiting still sees whatever finished."""
+    cwd = Path.cwd()
+    listed: list[str] = []
+    for raw in log:
+        relative = _relative(raw, cwd)
+        if relative is None or relative in listed:
+            continue
+        listed.append(relative)
+    for relative in listed[:MAX_RULE_LOGS]:
+        _add_section(sections, "rule-log", relative, cwd)
+    if external_jobid is None:
+        return
+    number = re.compile(rf"(?<![0-9]){re.escape(external_jobid)}(?![0-9])")
+    for directory in SCHEDULER_LOG_DIRS:
+        root = cwd / directory
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*")):
+            if len(sections) >= MAX_EVIDENCE_FILES:
+                break
+            relative = path.relative_to(cwd).as_posix()
+            if relative in listed or not number.search(path.name):
+                continue
+            listed.append(relative)
+            _add_section(sections, "scheduler-log", relative, cwd)
+    verdict = _sacct(external_jobid)
+    if verdict is not None:
+        signals["sacct"] = verdict
+
+
+def _gather_evidence(payload: dict[str, Any]) -> dict[str, Any]:
+    """The `external_jobid` and `evidence` keys a `job_error` gains.
+
+    Runs in a daemon thread joined for `EVIDENCE_TIMEOUT_SECONDS`, so a hung
+    filesystem or scheduler costs the evidence, never the run.
+    """
+    aux = payload.get("aux")
+    raw_id = aux.get("external_jobid") if isinstance(aux, dict) else None
+    external_jobid = str(raw_id) if raw_id is not None else None
+    if external_jobid is not None and not _JOB_ID.fullmatch(external_jobid):
+        external_jobid = None
+    log = [item for item in payload.get("log") or [] if isinstance(item, str)]
+    sections: list[dict[str, Any]] = []
+    signals: dict[str, Any] = {}
+
+    def work() -> None:
+        try:
+            _gather(log, external_jobid, sections, signals)
+        except Exception:  # noqa: BLE001 gathering is best-effort
+            return
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(EVIDENCE_TIMEOUT_SECONDS)
+    return {
+        "external_jobid": external_jobid,
+        "evidence": {"sections": list(sections), "signals": dict(signals)},
     }
 
 
@@ -336,6 +484,13 @@ class LogHandler(LogHandlerBase):
             )
         elif event_name == "job_error" and pending is not None:
             payload.update(_paired_exception(*pending))
+        if event_name == "job_error":
+            try:
+                payload.update(_gather_evidence(payload))
+            except Exception:  # noqa: BLE001 the event must still be written
+                payload.update(
+                    external_jobid=None, evidence={"sections": [], "signals": {}}
+                )
         if event_name == "job_finished":
             payload["cache"] = self._classify(payload.get("jobid"))
         self._write(record, event_name, payload)
