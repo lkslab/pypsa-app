@@ -835,9 +835,7 @@ class TestCancelDuringLaunch:
             assert await transport.terminate(JOB_ID, WORKDIR) is False
             return await real_names()
 
-        monkeypatch.setattr(
-            vmlifecycle, "live_vm_names", _names_with_concurrent_cancel
-        )
+        monkeypatch.setattr(vmlifecycle, "live_vm_names", _names_with_concurrent_cancel)
 
         with pytest.raises(RunnerBusyError):
             await transport.spawn_detached(

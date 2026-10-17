@@ -484,9 +484,7 @@ class MicroVMExecutor:
                 KIND_CALL, vm_name, wait=self._runtime.cap.busy_wait
             ),
         ):
-            await self._write_text_locked(
-                path, content, resolved_cwd, policy, vm_name
-            )
+            await self._write_text_locked(path, content, resolved_cwd, policy, vm_name)
 
     async def _write_text_locked(
         self, path: str, content: str, cwd: Path, policy: MountPolicy, vm_name: str
@@ -561,7 +559,7 @@ class MicroVMExecutor:
             env=tool_env(),
         )
 
-    async def _run_locked(
+    async def _run_locked(  # noqa: PLR0913, PLR0917 the call's args plus the name its slot reserved
         self,
         argv: list[str],
         cwd: Path,
@@ -703,7 +701,7 @@ class MicroVMExecutor:
                 async for item in gen:
                     yield item
 
-    async def _stream_locked(
+    async def _stream_locked(  # noqa: PLR0913, PLR0917 the call's args plus the name its slot reserved
         self,
         argv: list[str],
         cwd: Path,
