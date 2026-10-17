@@ -171,9 +171,8 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `AGENT_EXEC_RUNTIME` | Runtime tool calls execute under: microvm confines each call to a libkrun microVM, unsafe-process runs it unconfined on the host, disabled refuses every tool call. While a run is live on the project, microvm mounts the workdir read-only; unsafe-process refuses code execution outright and checks file-tool write paths itself. | `disabled` | agent |
-| `AGENT_VM_MAX_VMS` | Global cap on concurrently running tool-call VMs. | `4` | agent |
-| `AGENT_VM_MAX_VMS_PER_USER` | Per-user cap on concurrently running tool-call VMs. | `2` | agent |
-| `AGENT_VM_ADMISSION_WAIT` | Seconds a tool call waits for a free VM admission slot before failing. | `30.0` | agent |
+| `AGENT_EXEC_RUNTIME` | Local mode's in-process runtime for tool calls: unsafe-process runs them unconfined on the host, disabled refuses every one. Ignored when AGENT_EXEC_HOST_URL is set, since the exec host then runs the calls. | `disabled` | agent |
+| `AGENT_EXEC_HOST_URL` | Base URL of the exec host the agent runs tool calls on in server mode. Requires AGENT_EXEC_HOST_SECRET. | - | agent |
+| `AGENT_EXEC_HOST_SECRET` | Bearer secret for the exec host. Required with AGENT_EXEC_HOST_URL. | - | agent |
 | `AGENT_PARENT_PID` | Pid of the process that spawned the agent. Once set, the agent exits when its parent changes, so it never outlives the api. | - | agent |
 | `AGENT_DRAIN_GRACE` | Seconds a shutting-down agent waits for in-flight turns to finish before cancelling them, which must fit inside the container's stop grace period. | `25.0` | agent |

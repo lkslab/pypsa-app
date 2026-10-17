@@ -53,6 +53,7 @@ class LocalAgentProcess:
                 "--no-access-log",
             ],
             env={
+                # Local mode pins the in-process runtime; there is no exec host.
                 "AGENT_EXEC_RUNTIME": "unsafe-process",
                 "AGENT_PARENT_PID": str(os.getpid()),
                 # Inside _STOP_TIMEOUT, or the SIGKILL lands mid-drain. Mostly

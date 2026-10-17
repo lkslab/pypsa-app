@@ -107,6 +107,33 @@ async def test_start_cell_run_hands_the_job_to_the_agent_and_it_pushes(
     assert sink.final == "complete"
 
 
+async def test_cell_run_through_a_remote_runtime_runs_on_the_exec_host(
+    tmp_path: Path,
+) -> None:
+    from agent.main import create_app
+    from pypsa_app.backend.services.agent import endpoint
+    from tests.helpers.agent_asgi import StreamingASGITransport, exec_host_runtime
+    from tests.helpers.agent_push import FakeSink
+
+    sink = FakeSink()
+    project = tmp_path / "project"
+    project.mkdir()
+    async with exec_host_runtime(tmp_path) as runtime:
+        app = create_app(runtime=runtime, sink_factory=lambda url, token: sink)
+        async with app.router.lifespan_context(app):
+            endpoint.configure("http://agent", lambda: StreamingASGITransport(app))
+            try:
+                await start_cell_run(_cell_job(project, ["print(6 * 7)"]))
+                async with asyncio.timeout(30):
+                    while sink.final is None:  # noqa: ASYNC110 polling a fake sink
+                        await asyncio.sleep(0.01)
+            finally:
+                endpoint.reset()
+
+    assert sink.final == "complete"
+    assert "42" in str([e for b in sink.batches for e in b.events])
+
+
 @respx.mock
 async def test_start_cell_run_posts_the_job_and_accepts_202(tmp_path: Path) -> None:
     route = respx.post(f"{HOST}/cell-runs").mock(

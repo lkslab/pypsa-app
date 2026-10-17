@@ -1,8 +1,6 @@
 """AgentSettings: defaults and the exec-runtime literal.
 
-VM host knobs (image, sizing, caches) live on `runner.settings.VmSettings`,
-exercised in `tests/runner/test_settings.py`. microvm-requires-X checks live
-on `MicroVMRuntime.start()` (`tests/runner/test_percall_vm.py`).
+VM host knobs belong to the exec host (`tests/runner/test_settings.py`).
 """
 
 import pytest
@@ -21,22 +19,9 @@ def test_unknown_runtime_rejected() -> None:
         AgentSettings(exec_runtime="gvisor")
 
 
-def test_admission_trio_defaults() -> None:
-    settings = AgentSettings()
-    assert settings.vm_max_vms == 4
-    assert settings.vm_max_vms_per_user == 2
-    assert settings.vm_admission_wait == 30.0
-
-
-@pytest.mark.parametrize("field", ["vm_max_vms", "vm_max_vms_per_user"])
-def test_admission_caps_below_one_fail(field: str) -> None:
+def test_microvm_is_not_a_valid_runtime() -> None:
     with pytest.raises(ValidationError):
-        AgentSettings(**{field: 0})
-
-
-def test_admission_wait_below_zero_fails() -> None:
-    with pytest.raises(ValidationError):
-        AgentSettings(vm_admission_wait=-1)
+        AgentSettings(exec_runtime="microvm")
 
 
 def test_env_prefix_is_agent(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -2,18 +2,18 @@
 
 `/turns` is the assistant: it accepts a turn and runs it as a detached job that
 pushes its events to the api; `/cell-runs` does the same for a report's cells,
-running them through runner's per-call execution (`runner.percall`), since this
-container holds `/dev/kvm`.
+running them through the runtime's executor.
 
-The lifespan builds the `ExecRuntime` named by `AgentSettings.exec_runtime` and
-starts it; a `RuntimeUnavailableError` there propagates out of the lifespan,
-which is the boot refusal (the process exits non-zero instead of serving
-turns it cannot execute against a working runtime).
+The lifespan builds a `RemoteRuntime` over the exec host when
+`AgentSettings.exec_host_url` is set, else the in-process `ExecRuntime` named by
+`AgentSettings.exec_runtime` (local mode), and starts it; a
+`RuntimeUnavailableError` there propagates out of the lifespan, which is the
+boot refusal (the process exits non-zero instead of serving turns it cannot
+execute against a working runtime).
 """
 
 import asyncio
 import contextlib
-import importlib
 import logging
 import os
 import signal
@@ -29,8 +29,8 @@ from agent.jobs import Jobs, run_turn_job
 from agent.push import HttpPushSink, PushSink
 from agent.settings import AgentSettings
 from agent_contract.schemas import CellRunJob, TurnRequest
+from runner.exechost.client import ExecHostClient, RemoteRuntime
 from runner.percall.runtime import ExecRuntime, build_runtime
-from runner.settings import VmSettings
 
 logger = logging.getLogger(__name__)
 
@@ -94,14 +94,16 @@ def create_app(
         settings = AgentSettings()
         active = runtime
         if active is None:
-            cap = None
-            if settings.exec_runtime == "microvm":
-                # Lazy and by name: `runner.vmlifecycle` imports the optional
-                # microvm extra and is off-limits to the agent as a static
-                # import. Task 6 moves this path to the exec host.
-                vmlifecycle = importlib.import_module("runner.vmlifecycle")
-                cap = vmlifecycle.VmCap(settings.vm_max_vms, settings.vm_admission_wait)
-            active = build_runtime(settings.exec_runtime, VmSettings(), cap)
+            if settings.exec_host_url is not None:
+                assert settings.exec_host_secret is not None  # noqa: S101 validated
+                active = RemoteRuntime(
+                    ExecHostClient(
+                        settings.exec_host_url,
+                        settings.exec_host_secret.get_secret_value(),
+                    )
+                )
+            else:
+                active = build_runtime(settings.exec_runtime, None, None)
             await active.start()
         app.state.runtime = active
         watchdog = (

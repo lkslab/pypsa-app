@@ -1,6 +1,8 @@
 """The runtime seam: build_runtime, ProcessRuntime, DisabledRuntime, and the
 agent service's lifespan/health/turns wiring on top of it."""
 
+import asyncio
+import json
 import sys
 import time
 import types
@@ -8,13 +10,19 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+import respx
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 import agent.jobs as jobs_module
 import agent.main as agent_main
+from agent.settings import AgentSettings
 from agent.tools import agent as pydantic_agent
+from runner.exechost.client import RemoteRuntime
 from runner.percall.executor import ExecutorError, LocalExecutor
 from runner.percall.runtime import (
     DisabledExecutor,
@@ -25,6 +33,7 @@ from runner.percall.runtime import (
     build_runtime,
 )
 from runner.settings import VmSettings
+from tests.helpers.agent_asgi import exec_host_runtime
 from tests.helpers.agent_push import FakeSink
 
 # The failing-import tests never reach `VmCap` (it needs the microvm extra to
@@ -273,3 +282,101 @@ def test_lifespan_start_failure_fails_test_client_entry(
     )
     with pytest.raises(RuntimeUnavailableError), TestClient(agent_main.create_app()):
         pass
+
+
+def test_exec_host_url_builds_a_remote_runtime_reported_by_health(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_EXEC_HOST_URL", "http://exec-host:1")
+    monkeypatch.setenv("AGENT_EXEC_HOST_SECRET", "s" * 16)
+    with TestClient(agent_main.create_app()) as client:
+        runtime = client.app.state.runtime
+        body = client.get("/health").json()
+    assert isinstance(runtime, RemoteRuntime)
+    assert body["status"] == "ok"
+    assert body["runtime"] == "exec-host"
+
+
+def test_exec_host_url_without_secret_fails_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_EXEC_HOST_URL", "http://exec-host:1")
+    monkeypatch.delenv("AGENT_EXEC_HOST_SECRET", raising=False)
+    with pytest.raises(ValidationError, match="must be set together"):
+        AgentSettings()
+
+
+def test_exec_host_secret_without_url_fails_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("AGENT_EXEC_HOST_URL", raising=False)
+    monkeypatch.setenv("AGENT_EXEC_HOST_SECRET", "s" * 16)
+    with pytest.raises(ValidationError, match="must be set together"):
+        AgentSettings()
+
+
+def test_microvm_is_not_an_agent_exec_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "microvm")
+    with pytest.raises(ValidationError):
+        AgentSettings()
+
+
+async def test_a_turn_tool_call_reaches_the_exec_host_and_returns_its_stdout(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "project"
+    workdir.mkdir()
+    body = _turn_body()
+    body["project"]["workdir"] = str(workdir)
+    body["exec"]["python"] = sys.executable
+    sink = FakeSink()
+
+    async def stream_model(messages: list[Any], info: AgentInfo) -> Any:
+        if len(messages) == 1:
+            yield {
+                0: DeltaToolCall(
+                    name="run_shell",
+                    json_args=json.dumps({"command": "echo from-the-host"}),
+                )
+            }
+        else:
+            yield "done"
+
+    with respx.mock(assert_all_called=False) as router:
+        router.get("http://app/api/v1/agent/workdir/live-run").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "run_id": None,
+                    "status": None,
+                    "name": None,
+                    "cancellable": False,
+                },
+            )
+        )
+        async with exec_host_runtime(tmp_path) as runtime:
+            app = agent_main.create_app(
+                runtime=runtime, sink_factory=lambda url, token: sink
+            )
+            with pydantic_agent.override(
+                model=FunctionModel(stream_function=stream_model)
+            ):
+                async with (
+                    app.router.lifespan_context(app),
+                    httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=app), base_url="http://agent"
+                    ) as http,
+                ):
+                    response = await http.post("/turns", json=body)
+                    assert response.status_code == 202
+                    async with asyncio.timeout(20):
+                        while sink.final is None:  # noqa: ASYNC110 polling a fake sink
+                            await asyncio.sleep(0.01)
+
+    results = [
+        e.data for b in sink.batches for e in b.events if e.event == "tool-result"
+    ]
+    assert results
+    assert "from-the-host" in json.dumps(results)
