@@ -406,7 +406,7 @@ async def test_full_cap_raises_busy_across_different_workdirs(
         executor.run(["/bin/sh", "-c", "sleep 3"], cwd_a, timeout=10, output_cap=1024)
     )
     await async_wait_for(
-        lambda: microvm_runtime.cap._reserved == 1 or None,
+        lambda: len(microvm_runtime.cap._reserved_names) == 1 or None,
         timeout=10,
         interval=0.05,
         message="task_a never claimed the slot",
@@ -775,7 +775,7 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     )
     first = await anext(gen)
     assert first == "line1"
-    assert microvm_runtime.cap._reserved == 1
+    assert len(microvm_runtime.cap._reserved_names) == 1
 
     start = time.monotonic()
     await gen.aclose()
@@ -784,7 +784,7 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     # aclosing forces _stream_locked's own finally to run, which destroys the
     # VM and, via the `async with ... cap.slot(...)` it unwinds
     # through, releases the cap slot too.
-    assert microvm_runtime.cap._reserved == 0
+    assert not microvm_runtime.cap._reserved_names
 
 
 async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(

@@ -94,11 +94,10 @@ class _FakeImageHandle:
 def _no_live_vms(monkeypatch: pytest.MonkeyPatch) -> None:
     """The fake SDKs here have no `list_with`; the cap sees an empty host."""
 
-    async def _none(*, exclude: str | None = None) -> int:
-        del exclude
-        return 0
+    async def _none() -> set[str]:
+        return set()
 
-    monkeypatch.setattr(vmlifecycle, "count_live_vms", _none)
+    monkeypatch.setattr(vmlifecycle, "live_vm_names", _none)
 
 
 def _cap() -> VmCap:

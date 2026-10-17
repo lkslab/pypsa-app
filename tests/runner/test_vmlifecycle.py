@@ -460,7 +460,7 @@ def _live(name: str) -> _Handle:
     return _Handle(name, vmlifecycle.SandboxStatus.RUNNING)
 
 
-async def test_count_live_vms_counts_both_kinds_and_skips_dead_and_excluded(
+async def test_live_vm_names_covers_both_kinds_and_skips_dead(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stopped = _Handle("run-dead", vmlifecycle.SandboxStatus.STOPPED)
@@ -472,57 +472,84 @@ async def test_count_live_vms_counts_both_kinds_and_skips_dead_and_excluded(
     )
     monkeypatch.setattr(vmlifecycle, "Sandbox", sdk)
 
-    assert await vmlifecycle.count_live_vms() == 3
-    assert await vmlifecycle.count_live_vms(exclude="run-a") == 2
+    assert await vmlifecycle.live_vm_names() == {"run-a", "run-b", "call-a"}
 
 
-def _fake_live_count(monkeypatch: pytest.MonkeyPatch, live: list[int]) -> list[Any]:
-    """Make `count_live_vms` answer `live[0]`, recording each `exclude`."""
-    excludes: list[Any] = []
+def _fake_live(monkeypatch: pytest.MonkeyPatch, live: set[str]) -> None:
+    """Make `live_vm_names` answer the (mutable) `live` set."""
 
-    async def _count(*, exclude: str | None = None) -> int:
-        excludes.append(exclude)
-        return live[0]
+    async def _names() -> set[str]:
+        return set(live)
 
-    monkeypatch.setattr(vmlifecycle, "count_live_vms", _count)
-    return excludes
+    monkeypatch.setattr(vmlifecycle, "live_vm_names", _names)
 
 
 async def test_cap_admits_up_to_max_counting_in_flight_reservations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _fake_live_count(monkeypatch, [0])
+    _fake_live(monkeypatch, set())
     cap = vmlifecycle.VmCap(2, 0.0)
 
-    async with cap.slot("run", wait=0), cap.slot("call", wait=0):
+    async with cap.slot("run", "run-a", wait=0), cap.slot("call", "call-b", wait=0):
         with pytest.raises(VmBusyError):
-            async with cap.slot("call", wait=0):
+            async with cap.slot("call", "call-c", wait=0):
                 pytest.fail("a third slot was admitted past max_vms=2")
-    async with cap.slot("run", wait=0):
+    async with cap.slot("run", "run-d", wait=0):
         pass
 
 
-async def test_cap_counts_live_vms_against_max(
+async def test_cap_counts_other_live_vms_against_max(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _fake_live_count(monkeypatch, [1])
+    _fake_live(monkeypatch, {"run-other"})
     cap = vmlifecycle.VmCap(2, 0.0)
 
-    async with cap.slot("run", wait=0):
+    async with cap.slot("run", "run-a", wait=0):
         with pytest.raises(VmBusyError):
-            async with cap.slot("run", wait=0):
+            async with cap.slot("run", "run-b", wait=0):
                 pytest.fail("one live VM plus one reservation fills max_vms=2")
+
+
+async def test_holder_whose_vm_is_live_is_not_double_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live: set[str] = set()
+    _fake_live(monkeypatch, live)
+    cap = vmlifecycle.VmCap(3, 0.0)
+
+    async with (
+        cap.slot("call", "call-1", wait=0),
+        cap.slot("call", "call-2", wait=0),
+        cap.slot("call", "call-3", wait=0),
+    ):
+        live.update({"call-1", "call-2", "call-3"})
+        with pytest.raises(VmBusyError):
+            async with cap.slot("call", "call-4", wait=0):
+                pytest.fail("a fourth slot was admitted past max_vms=3")
+
+
+async def test_holders_with_live_vms_do_not_block_later_admission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live: set[str] = set()
+    _fake_live(monkeypatch, live)
+    cap = vmlifecycle.VmCap(2, 0.0)
+
+    async with cap.slot("call", "call-1", wait=0):
+        live.add("call-1")
+        async with cap.slot("call", "call-2", wait=0):
+            live.add("call-2")
 
 
 async def test_full_cap_with_zero_wait_raises_at_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _fake_live_count(monkeypatch, [1])
+    _fake_live(monkeypatch, {"run-other"})
     cap = vmlifecycle.VmCap(1, 30.0)
 
     start = time.monotonic()
     with pytest.raises(VmBusyError):
-        async with cap.slot("run", wait=0):
+        async with cap.slot("run", "run-a", wait=0):
             pytest.fail("admitted into a full cap")
     assert time.monotonic() - start < 1
 
@@ -530,16 +557,16 @@ async def test_full_cap_with_zero_wait_raises_at_once(
 async def test_slot_freed_during_wait_admits_the_waiter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    live = [1]
-    _fake_live_count(monkeypatch, live)
+    live = {"run-other"}
+    _fake_live(monkeypatch, live)
     cap = vmlifecycle.VmCap(1, 5.0)
 
     async def _free_later() -> None:
         await asyncio.sleep(0.2)
-        live[0] = 0
+        live.clear()
 
     freer = asyncio.create_task(_free_later())
-    async with cap.slot("call", wait=cap.busy_wait):
+    async with cap.slot("call", "call-a", wait=cap.busy_wait):
         pass
     await freer
 
@@ -547,26 +574,25 @@ async def test_slot_freed_during_wait_admits_the_waiter(
 async def test_slot_is_dropped_when_the_body_raises(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _fake_live_count(monkeypatch, [0])
+    _fake_live(monkeypatch, set())
     cap = vmlifecycle.VmCap(1, 0.0)
 
     async def _fail_inside_slot() -> None:
-        async with cap.slot("run", wait=0):
+        async with cap.slot("run", "run-a", wait=0):
             msg = "boom"
             raise RuntimeError(msg)
 
     with pytest.raises(RuntimeError, match="boom"):
         await _fail_inside_slot()
-    async with cap.slot("run", wait=0):
+    async with cap.slot("run", "run-b", wait=0):
         pass
 
 
-async def test_exclude_is_forwarded_to_the_live_count(
+async def test_relaunch_of_an_already_live_name_is_admitted_at_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    excludes = _fake_live_count(monkeypatch, [0])
+    _fake_live(monkeypatch, {"run-x"})
     cap = vmlifecycle.VmCap(1, 0.0)
 
-    async with cap.slot("run", wait=0, exclude="run-x"):
+    async with cap.slot("run", "run-x", wait=0):
         pass
-    assert excludes == ["run-x"]

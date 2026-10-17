@@ -6,10 +6,10 @@ VM host setting (image, sizing, caches) lives on `runner.settings.VmSettings`
 instead: `agent/main.py` builds both and hands them to `build_runtime`.
 """
 
+from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-from runner.percall.runtime import Runtime
 
 _CATEGORY = "Agent service"
 
@@ -22,7 +22,7 @@ class AgentSettings(BaseSettings):
         env_ignore_empty=True,
     )
 
-    exec_runtime: Runtime = Field(
+    exec_runtime: Literal["microvm", "disabled", "unsafe-process"] = Field(
         default="disabled",
         description=(
             "Runtime tool calls execute under: microvm confines each call to "

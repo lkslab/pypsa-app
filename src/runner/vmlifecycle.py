@@ -15,11 +15,7 @@ only the guest-environment vocabulary (env dicts, mount constructors,
 constants) both callers compose their own mount tables from.
 
 `VmCap` counts every live VM carrying the `LABEL_KIND` label (both kinds)
-plus its own in-flight reservations, so a run VM and a call VM compete for
-the same `max_vms` slots.
-
-`VmCap` counts every live VM carrying the `LABEL_KIND` label (both kinds)
-plus its own in-flight reservations, so a run VM and a call VM compete for
+plus the VM names its holders have reserved, so a run VM and a call VM compete for
 the same `max_vms` slots.
 
 `microsandbox` is imported eagerly here, as in `vmguest.py` and
@@ -141,68 +137,64 @@ async def create_vm(  # noqa: PLR0913 one call site fanning out every Sandbox.cr
     )
 
 
-async def count_live_vms(*, exclude: str | None = None) -> int:
-    """Live (`STARTING` or `RUNNING`) VMs of either kind, `exclude` (a VM
-    name) left out.
-
-    An idempotent relaunch of an already-live run VM passes its own name so
-    it does not count against the cap it is not taking a new slot from.
-    """
-    count = 0
+async def live_vm_names() -> set[str]:
+    """Names of the live (`STARTING` or `RUNNING`) VMs of either kind."""
+    names: set[str] = set()
     for kind in (KIND_RUN, KIND_CALL):
         cursor: str | None = None
         while True:
             page = await Sandbox.list_with(cursor=cursor, labels={LABEL_KIND: kind})
-            count += sum(
-                1
-                for h in page.sandboxes
-                if h.status in LIVE_STATUSES and h.name != exclude
-            )
+            names.update(h.name for h in page.sandboxes if h.status in LIVE_STATUSES)
             cursor = page.next_cursor
             if cursor is None:
                 break
-    return count
+    return names
 
 
 class VmCap:
     """The one in-process cap on run and call VMs together.
 
-    Admission counts the live labelled VMs (`count_live_vms`) plus this
-    cap's own in-flight reservations, so two concurrent callers cannot both
-    pass the check before either VM exists. It does not coordinate across
-    processes: one exec host owns one cap.
+    Reservations are keyed by the VM name the holder will create, so a
+    holder's own VM counts once whether or not it is live yet; an idempotent
+    relaunch of an already-live run VM is admitted at the cap for the same
+    reason. Admission counts the other live labelled VMs plus the other
+    reserved names, so two concurrent callers cannot both pass the check
+    before either VM exists. It does not coordinate across processes: one
+    exec host owns one cap.
     """
 
     def __init__(self, max_vms: int, busy_wait: float) -> None:
         self.max_vms = max_vms
         self.busy_wait = busy_wait
         self._lock = asyncio.Lock()
-        self._reserved = 0
+        self._reserved_names: set[str] = set()
 
     def slot(
         self,
         kind: str,  # noqa: ARG002 reserved for per-kind policy, the cap is shared today
+        name: str,
         *,
         wait: float,
-        exclude: str | None = None,
     ) -> AbstractAsyncContextManager[None]:
-        """A held VM slot of `kind`.
+        """A held VM slot for the VM `name` the holder creates (or already
+        created).
 
-        Under `max_vms` it reserves and yields. Otherwise it polls every
-        0.5 s until `wait` seconds have elapsed, then raises `VmBusyError`.
-        The reservation is dropped on exit, however the body ends.
+        Under `max_vms` it reserves `name` and yields. Otherwise it polls
+        every 0.5 s until `wait` seconds have elapsed, then raises
+        `VmBusyError`. The reservation is dropped on exit, however the body
+        ends.
         """
-        return self._slot(wait, exclude)
+        return self._slot(name, wait)
 
     @asynccontextmanager
-    async def _slot(self, wait: float, exclude: str | None) -> AsyncIterator[None]:
+    async def _slot(self, name: str, wait: float) -> AsyncIterator[None]:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wait
         while True:
             async with self._lock:
-                live = await count_live_vms(exclude=exclude)
-                if live + self._reserved < self.max_vms:
-                    self._reserved += 1
+                others = (await live_vm_names() | self._reserved_names) - {name}
+                if len(others) < self.max_vms:
+                    self._reserved_names.add(name)
                     break
             remaining = deadline - loop.time()
             if remaining <= 0:
@@ -211,7 +203,7 @@ class VmCap:
         try:
             yield
         finally:
-            self._reserved -= 1
+            self._reserved_names.discard(name)
 
 
 async def boot_probe(

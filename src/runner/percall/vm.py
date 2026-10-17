@@ -441,11 +441,14 @@ class MicroVMExecutor:
         policy: MountPolicy = MountPolicy(),
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
+        vm_name = f"{job}-{uuid4().hex[:12]}"
         # Workdir lock first: a call queued behind another on the same project
         # must not hold a VM slot while nothing of its own is running.
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.cap.slot(KIND_CALL, wait=self._runtime.cap.busy_wait),
+            self._runtime.cap.slot(
+                KIND_CALL, vm_name, wait=self._runtime.cap.busy_wait
+            ),
         ):
             return await self._run_locked(
                 argv,
@@ -455,6 +458,7 @@ class MicroVMExecutor:
                 job,
                 stage,
                 policy,
+                vm_name,
             )
 
     async def write_text(
@@ -473,18 +477,22 @@ class MicroVMExecutor:
         `.pypsa-app` is the throwaway shadow. No command runs.
         """
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
+        vm_name = f"write-{uuid4().hex[:12]}"
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.cap.slot(KIND_CALL, wait=self._runtime.cap.busy_wait),
+            self._runtime.cap.slot(
+                KIND_CALL, vm_name, wait=self._runtime.cap.busy_wait
+            ),
         ):
-            await self._write_text_locked(path, content, resolved_cwd, policy)
+            await self._write_text_locked(
+                path, content, resolved_cwd, policy, vm_name
+            )
 
     async def _write_text_locked(
-        self, path: str, content: str, cwd: Path, policy: MountPolicy
+        self, path: str, content: str, cwd: Path, policy: MountPolicy, vm_name: str
     ) -> None:
         runtime = self._runtime
         spec = self._vm_spec("tool")
-        vm_name = f"write-{uuid4().hex[:12]}"
         guest: Sandbox | None = None
         shadow_root: Path | None = None
         loop = asyncio.get_running_loop()
@@ -560,13 +568,13 @@ class MicroVMExecutor:
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         output_cap: int,
         job: JobClass,
-        stage: Mapping[str, str] | None = None,
-        policy: MountPolicy = MountPolicy(),
+        stage: Mapping[str, str] | None,
+        policy: MountPolicy,
+        vm_name: str,
     ) -> ExecResult:
         runtime = self._runtime
         vm = runtime.vm
         spec = self._vm_spec(job)
-        vm_name = f"{job}-{uuid4().hex[:12]}"
         guest: Sandbox | None = None
         handle: ExecHandle | None = None
         shadow_root: Path | None = None
@@ -669,11 +677,14 @@ class MicroVMExecutor:
         policy: MountPolicy = MountPolicy(),
     ) -> AsyncGenerator[str | ExecResult]:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
+        vm_name = f"{job}-{uuid4().hex[:12]}"
         # Workdir lock first: a call queued behind another on the same project
         # must not hold a VM slot while nothing of its own is running.
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.cap.slot(KIND_CALL, wait=self._runtime.cap.busy_wait),
+            self._runtime.cap.slot(
+                KIND_CALL, vm_name, wait=self._runtime.cap.busy_wait
+            ),
         ):
             gen = self._stream_locked(
                 argv,
@@ -683,6 +694,7 @@ class MicroVMExecutor:
                 job,
                 stage,
                 policy,
+                vm_name,
             )
             # `async for` alone never closes an early-abandoned generator;
             # aclosing forces _stream_locked's own finally (guest.destroy)
@@ -698,13 +710,13 @@ class MicroVMExecutor:
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         output_cap: int,
         job: JobClass,
-        stage: Mapping[str, str] | None = None,
-        policy: MountPolicy = MountPolicy(),
+        stage: Mapping[str, str] | None,
+        policy: MountPolicy,
+        vm_name: str,
     ) -> AsyncGenerator[str | ExecResult]:
         runtime = self._runtime
         vm = runtime.vm
         spec = self._vm_spec(job)
-        vm_name = f"{job}-{uuid4().hex[:12]}"
         guest: Sandbox | None = None
         shadow_root: Path | None = None
         pump: asyncio.Task[None] | None = None

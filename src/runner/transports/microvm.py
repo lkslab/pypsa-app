@@ -383,7 +383,7 @@ class MicroVMTransport(ProcessTransport):
         """
         name = vm_name(job_id)
         try:
-            async with self._cap.slot(KIND_RUN, wait=0, exclude=name):
+            async with self._cap.slot(KIND_RUN, name, wait=0):
                 await self._spawn_in_slot(
                     script, job_id=job_id, workdir=workdir, max_duration=max_duration
                 )

@@ -189,7 +189,7 @@ class FakeSandboxSDK:
 
     `page_size`, when set, splits `list_with`'s matches across that many
     pages instead of always answering in one, so a test can drive a
-    paginating caller (`_sweep`, `count_live_vms`) past its first
+    paginating caller (`_sweep`, `live_vm_names`) past its first
     `Sandbox.list_with` call.
     """
 
@@ -829,14 +829,14 @@ class TestCancelDuringLaunch:
             status=SandboxStatus.RUNNING,
             labels={microvm.LABEL_KIND: "run"},
         )
-        real_count = vmlifecycle.count_live_vms
+        real_names = vmlifecycle.live_vm_names
 
-        async def _count_with_concurrent_cancel(*, exclude: str | None = None) -> int:
+        async def _names_with_concurrent_cancel() -> set[str]:
             assert await transport.terminate(JOB_ID, WORKDIR) is False
-            return await real_count(exclude=exclude)
+            return await real_names()
 
         monkeypatch.setattr(
-            vmlifecycle, "count_live_vms", _count_with_concurrent_cancel
+            vmlifecycle, "live_vm_names", _names_with_concurrent_cancel
         )
 
         with pytest.raises(RunnerBusyError):
@@ -1186,7 +1186,7 @@ class TestPagination:
         tmp_path: Path,
     ) -> None:
         """`max_vms=3` with three pre-existing live sandboxes, split one per
-        page. The cap only fires if `count_live_vms` totals every
+        page. The cap only fires if `live_vm_names` totals every
         page rather than stopping at the first.
         """
         del fake_image
