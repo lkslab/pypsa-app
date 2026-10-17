@@ -760,7 +760,6 @@ def _convert_outputs(spec: RunSpec) -> None:
         logger.warning(
             "Converting networks for run %s failed",
             spec.run_id,
-            extra={"run_id": str(spec.run_id)},
             exc_info=True,
         )
 
@@ -936,7 +935,6 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
             "run %s ending swallowed after settling",
             spec.run_id,
             exc_info=exc,
-            extra={"run_id": str(spec.run_id)},
         )
     if settled is RunStatus.COMPLETED and exc is None:
         logger.info(

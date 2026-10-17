@@ -44,17 +44,17 @@ def enrich_failed_jobs(
     """
     started = time.monotonic()
 
-    def over_budget(failure: FailedJobLogs, skipped: int) -> bool:
+    def over_budget(skipped: int) -> bool:
         if time.monotonic() - started <= ENRICH_BUDGET_SECONDS:
             return False
         logger.warning(
             "failed job log enrichment over budget; skipping the rest",
-            extra={"run_id": str(failure.job.run_id), "skipped": skipped},
+            extra={"skipped": skipped},
         )
         return True
 
     for position, failure in enumerate(failures):
-        if over_budget(failure, len(failures) - position):
+        if over_budget(len(failures) - position):
             return
         job = failure.job
         if job.traceback is not None or not failure.log_paths:
@@ -64,7 +64,7 @@ def enrich_failed_jobs(
         out_of_time = False
         try:
             for raw in _capped(failure.log_paths):
-                if over_budget(failure, len(failures) - position):
+                if over_budget(len(failures) - position):
                     out_of_time = True
                     break
                 path = backend.workdir_relative(workdir, raw)
@@ -80,7 +80,6 @@ def enrich_failed_jobs(
         except (ComputeError, OSError):
             logger.warning(
                 "reading failed job logs failed; skipping enrichment",
-                extra={"run_id": str(job.run_id)},
                 exc_info=True,
             )
             return

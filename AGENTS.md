@@ -124,7 +124,7 @@ Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/test
 - `except Exception` logs at WARNING+ with `exc_info=True` and the subject id, or records the
   failure in the result the caller reads. Every `# noqa: BLE001` carries a trailing reason.
 - Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`).
-- Log context goes through `extra={...}`; correlation ids come from contextvars, never by hand.
+- Request, run and task ids come from the `observability/correlation.py` contextvars and are never passed in `extra`; a log line names its subject via `extra` only when that subject is not the bound context.
 - `backend/policy.py` is the only place a project role is computed: 404 with no role, 403 when the
   role ranks too low ([docs/authorization.md](docs/authorization.md)).
 - mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/runner`.

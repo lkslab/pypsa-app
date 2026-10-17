@@ -71,7 +71,6 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
                 "%s failed",
                 name,
                 extra={
-                    "task_id": task_id,
                     "error": str(e),
                     "error_type": type(e).__name__,
                     **kwargs,
