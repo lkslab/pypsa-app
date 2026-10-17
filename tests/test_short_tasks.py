@@ -110,6 +110,20 @@ def test_an_os_error_is_sanitized_before_it_is_stored(
     assert _fresh(db, task).error == "A file system error occurred"
 
 
+def test_a_result_that_cannot_be_serialised_settles_failed(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(short_tasks, "clone_workflow", lambda *_a: object())
+    task = _queue_clone(db, "https://example.com/wf.git")
+
+    assert execute_task(task.id) is TaskStatus.FAILED
+
+    task = _fresh(db, task)
+    assert task.status is TaskStatus.FAILED
+    assert task.error
+    assert jobs.open_job(db, "task", task.id) is None
+
+
 def test_the_clone_body_hands_the_service_a_uuid(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

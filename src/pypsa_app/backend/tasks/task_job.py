@@ -76,6 +76,13 @@ def execute_task(task_id: uuid.UUID) -> TaskStatus:
         return status
     try:
         data = TASK_BODIES[work.kind](work.payload)
+        envelope = TaskResultResponse(
+            status="success",
+            task_id=str(task_id),
+            generated_at=utcnow().isoformat(),
+            data=data,
+            request=work.payload,
+        ).model_dump(mode="json")
     except Exception as exc:
         logger.exception(
             "Task %s failed",
@@ -88,11 +95,4 @@ def execute_task(task_id: uuid.UUID) -> TaskStatus:
             result=None,
             error=sanitize_task_error(exc),
         )
-    envelope = TaskResultResponse(
-        status="success",
-        task_id=str(task_id),
-        generated_at=utcnow().isoformat(),
-        data=data,
-        request=work.payload,
-    ).model_dump(mode="json")
     return _finish(task_id, TaskStatus.SUCCEEDED, result=envelope, error=None)
