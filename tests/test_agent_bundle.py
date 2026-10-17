@@ -370,7 +370,7 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
 def test_gate_bundle_missing_extraction_script_fails(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # exec_active is a property, so it can only be patched on the class.
+    # A property, so it is patched on the class.
     monkeypatch.setattr(
         settings_module.Settings, "exec_active", property(lambda _: True)
     )

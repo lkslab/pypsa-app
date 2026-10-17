@@ -99,8 +99,6 @@ class FakeComputeBackend:
         # Every (stream, offset) a tail call was made with, in order, so a
         # test can assert an offset actually carried forward across ticks.
         self.tail_calls: list[tuple[Stream, int]] = []
-        # How many times `health()` was called, so a test can prove the flow
-        # never probes the backend's runtime.
         self.health_calls = 0
         # Workdir-relative path -> file text, what `read_workdir_tail` serves.
         self.workdir_files: dict[str, str] = {}

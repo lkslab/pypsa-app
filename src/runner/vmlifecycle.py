@@ -1,26 +1,6 @@
-"""The one VM lifecycle module: the only module under `src/runner/` that calls
-`Sandbox.create`, and the home of the one `VmCap` that caps run and call VMs
-together.
+"""The VM lifecycle module, the only one under `src/runner/` calling `Sandbox.create`.
 
-Both the run transport (`runner.transports.microvm`) and the agent's tool/
-dry-run VMs (`runner.percall.vm`) go through `create_vm`, which bakes in
-the knobs every launch shares (`SecurityProfile.RESTRICTED`, the guest
-uid:gid mirroring the host process, a managed root disk, the pull policy the
-image resolved under). Each caller supplies only what actually varies:
-`VmSpec` (the image, its sizing, network and env) plus the per-call workdir,
-volumes and lifecycle flags. `boot_probe` lives here too rather than in
-`vmguest.py`, so both `Sandbox.create` calls (`create_vm`'s job-VM path and
-`boot_probe`'s own minimal probe) stay in this one module; `vmguest.py` keeps
-only the guest-environment vocabulary (env dicts, mount constructors,
-constants) both callers compose their own mount tables from.
-
-`VmCap` counts every live VM carrying the `LABEL_KIND` label (both kinds)
-plus the VM names its holders have reserved, so a run VM and a call VM compete for
-the same `max_vms` slots.
-
-`microsandbox` is imported eagerly here, as in `vmguest.py` and
-`transports/microvm.py`, since every importer of this module already depends
-on the `microvm` extra.
+`VmCap` counts live and reserved VMs of both kinds, so they share `max_vms` slots.
 """
 
 from __future__ import annotations
@@ -54,13 +34,10 @@ if TYPE_CHECKING:
 
     from microsandbox import MountConfig
 
-# The one tarball tag for the pixi guest, shared by the run transport's
-# `start()` and the agent's dry-run runner, so both reference the same tag
-# regardless of the tarball's own image name.
+# One tag for the pixi guest tarball, whatever its own image name.
 GUEST_LOADED_TAG = "pypsa-app-vm:loaded"
 
-# VM labels: what a VM is (`LABEL_KIND`, `run` or `call`), and for a run the
-# job and workdir it belongs to, read back by the transport's reattach sweep.
+# Read back by the transport's reattach sweep.
 LABEL_KIND = "pypsa-app.kind"
 LABEL_JOB = "pypsa-app.job"
 LABEL_WORKDIR = "pypsa-app.workdir"
@@ -74,17 +51,12 @@ _POLL_INTERVAL = 0.5
 
 
 class VmConfigError(RuntimeError):
-    """A VM launch's own configuration is incomplete. The message names the
-    missing setting; never a `microsandbox` SDK failure (that's
-    `MicrosandboxError`, left to propagate uncaught)."""
+    """A VM launch's own configuration is incomplete, never an SDK failure."""
 
 
 @dataclass(frozen=True)
 class VmSpec:
-    """The per-job-class shape of one `create_vm` call: the image to boot and
-    its sizing, network profile and guest environment. The knobs every
-    launch shares regardless of job class (security, user, root disk, pull
-    policy) are baked into `create_vm` itself, not carried here."""
+    """The per-job-class shape of one `create_vm` call."""
 
     image: PreparedImage
     cpus: int
@@ -106,17 +78,7 @@ async def create_vm(  # noqa: PLR0913 one call site fanning out every Sandbox.cr
     labels: dict[str, str] | None = None,
     idle_timeout: float | None = None,
 ) -> Sandbox:
-    """The `Sandbox.create` call every job VM (a run or the agent's tool/
-    dry-run VM) goes through; `boot_probe` below makes its own minimal probe
-    call directly.
-
-    Bakes in the knobs every launch shares: `SecurityProfile.RESTRICTED`, the
-    guest uid:gid mirroring the host process, a managed root disk sized from
-    `spec.rootfs_mib`, and the pull policy `spec.image` carries from its own
-    resolution (`vmimage.prepare_image`). `MicrosandboxError` propagates
-    uncaught; the agent's tool/dry-run VMs translate it to
-    `VmStartError`, the run transport to `LaunchError`.
-    """
+    """Create a job VM with the shared launch knobs, `MicrosandboxError` propagating."""
     return await Sandbox.create(
         name,
         image=Image.oci(spec.image.ref, root_disk=RootDisk.managed(spec.rootfs_mib)),
@@ -154,13 +116,7 @@ async def live_vm_names() -> set[str]:
 class VmCap:
     """The one in-process cap on run and call VMs together.
 
-    Reservations are keyed by the VM name the holder will create, so a
-    holder's own VM counts once whether or not it is live yet; an idempotent
-    relaunch of an already-live run VM is admitted at the cap for the same
-    reason. Admission counts the other live labelled VMs plus the other
-    reserved names, so two concurrent callers cannot both pass the check
-    before either VM exists. It does not coordinate across processes: one
-    exec host owns one cap.
+    Reservations are keyed by VM name so a live run VM relaunches at the cap.
     """
 
     def __init__(self, max_vms: int, busy_wait: float) -> None:
@@ -176,14 +132,7 @@ class VmCap:
         *,
         wait: float,
     ) -> AbstractAsyncContextManager[None]:
-        """A held VM slot for the VM `name` the holder creates (or already
-        created).
-
-        Under `max_vms` it reserves `name` and yields. Otherwise it polls
-        every 0.5 s until `wait` seconds have elapsed, then raises
-        `VmBusyError`. The reservation is dropped on exit, however the body
-        ends.
-        """
+        """Hold a slot for VM `name`, raising `VmBusyError` after `wait` seconds."""
         return self._slot(name, wait)
 
     @asynccontextmanager
@@ -209,15 +158,7 @@ class VmCap:
 async def boot_probe(
     image: PreparedImage, *, rootfs_mib: int, cpus: int = 1, memory_mib: int = 512
 ) -> PreparedImage:
-    """Boot `image` in an ephemeral, network-less VM and run a no-op,
-    proving the guest actually starts rather than just resolving.
-
-    Returns `image`, its `digest` filled in from `Image.get(image.ref)` when
-    `prepare_image` reported none (a registry ref not yet in the local store
-    when it ran, this probe's own pull, under the same pull policy, just put
-    it there). Any `MicrosandboxError` from create, exec or the digest lookup
-    becomes a `VmImageError` naming `image.ref`.
-    """
+    """Boot `image` in a throwaway VM, returning it with its digest."""
     probe_name = f"boot-probe-{uuid4().hex[:12]}"
     try:
         probe = await Sandbox.create(
@@ -250,9 +191,7 @@ async def prepare_guest(
     cpus: int = 1,
     memory_mib: int = 512,
 ) -> PreparedImage:
-    """Resolve `image_setting` and boot-probe it in one call: `prepare_image`
-    then `boot_probe`, the shape both the run transport's and the agent's
-    `start()` need."""
+    """Resolve `image_setting` and boot-probe it."""
     image = await prepare_image(image_setting, loaded_tag=loaded_tag)
     return await boot_probe(
         image, rootfs_mib=rootfs_mib, cpus=cpus, memory_mib=memory_mib
@@ -260,14 +199,7 @@ async def prepare_guest(
 
 
 def require_pixi_cache_dir(value: str | None) -> str:
-    """`value`, guaranteed set, raising `VmConfigError` otherwise.
-
-    The one pixi-cache-dir check shared by the run transport's and the
-    agent's dry-run env/mount building, both of which require a pixi cache
-    directory only for the `microvm` runtime. Each caller catches
-    `VmConfigError` and translates it to its own domain error, naming its own
-    setting.
-    """
+    """`value`, raising `VmConfigError` when unset."""
     if value is None:
         msg = "pixi_cache_dir is required for the microvm runtime"
         raise VmConfigError(msg)
@@ -275,14 +207,7 @@ def require_pixi_cache_dir(value: str | None) -> str:
 
 
 def make_app_dir_shadow(shadow_root: Path) -> Path:
-    """Create and return `<shadow_root>/app_dir`, the throwaway scratch every
-    caller's `app_dir_shadow_mount` binds over a workdir's `.pypsa-app`.
-
-    Idempotent (`parents=True, exist_ok=True`): a per-call `mkdtemp` (the
-    agent's tool/dry-run VMs) never collides, and a per-job fixed path
-    reused across a run's lifecycle (the run transport) just gets its
-    directory back. Which shape `shadow_root` itself is stays caller policy.
-    """
+    """Create and return `<shadow_root>/app_dir`, idempotently."""
     app_dir_shadow = shadow_root / "app_dir"
     app_dir_shadow.mkdir(parents=True, exist_ok=True)
     return app_dir_shadow

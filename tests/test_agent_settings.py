@@ -16,7 +16,6 @@ EXEC_HOST = {"exec_host_url": "http://exec-host:8000", "exec_host_secret": "s" *
 
 
 def server(**overrides: object) -> Settings:
-    # A configured agent service needs the exec host it runs tool calls on.
     exec_host = EXEC_HOST if "agent_service_url" in overrides else {}
     return Settings(
         mode="server",

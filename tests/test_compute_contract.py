@@ -138,14 +138,13 @@ def make_backend(
     teardowns: list[Callable[[], None]] = []
 
     def _http_backend(shell: ShellBackend, runtime: str) -> ComputeBackend:
-        """`LocalComputeBackend` over the exec-host app, served on its own loop."""
+        """`LocalComputeBackend` over the exec-host app."""
         host = exec_host_over_asgi(
             shell,
             ProcessRuntime(),
             exec_host_settings(tmp_path, runtime=runtime),  # type: ignore[arg-type]
         )
-        # The client must run on the backend's loop, so the app's lifespan is
-        # entered and left on that loop too; swap it in for the backend's own.
+        # The client must run on the backend's loop, so enter the lifespan there.
         loop = asyncio.new_event_loop()
         client = loop.run_until_complete(host.__aenter__())
         backend = LocalComputeBackend(client)
@@ -166,8 +165,7 @@ def make_backend(
             write_fake_pixi(pixi_dir, **pixi_kwargs)
             return _build_slurm_backend(tmp_path, monkeypatch)
         if kind == "microvm":
-            # The guest sees the workdir, not the host's tmp dirs, so the fake
-            # pixi lives inside it.
+            # The guest sees only the workdir, so the fake pixi lives inside it.
             pixi_dir = tmp_path / "workdir" / ".fake-bin"
             pixi_dir.mkdir(parents=True, exist_ok=True)
             pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)

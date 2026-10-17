@@ -92,7 +92,7 @@ class _FakeImageHandle:
 
 @pytest.fixture(autouse=True)
 def _no_live_vms(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The fake SDKs here have no `list_with`; the cap sees an empty host."""
+    """The fake SDKs have no `list_with`, so the cap sees an empty host."""
 
     async def _none() -> set[str]:
         return set()

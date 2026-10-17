@@ -11,9 +11,7 @@ preview_host=pr-0.dev.pypsa.org
 check() {  # check <label> <compose-args...>
   local label=$1
   shift
-  # Renders the merged model (never starts it) and holds it to the exec-host
-  # isolation rules: KVM, VM_* and the guest image on exec-host alone, and none
-  # of the app's secrets on it. `python -I`: stdlib only, no repo imports.
+  # `-I` keeps repo imports out, the checker is stdlib only.
   if docker compose "$@" config --format json \
       | python3 -I "$repo_root/scripts/check_exec_host_isolation.py"; then
     echo "OK: $label"

@@ -271,8 +271,7 @@ def test_local_health_agent_is_healthy_on_a_reachable_ok() -> None:
 
 @pytest.fixture
 def prefect_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Runs enabled by `EXEC_RUNTIME` turn the prefect and worker checks on;
-    these tests are about the exec host only."""
+    """Skip the prefect and worker checks that `EXEC_RUNTIME` turns on."""
 
     async def _skipped(*_args: object, **_kwargs: object) -> health_module.Check:
         return {"status": "skipped", "detail": ""}
@@ -282,9 +281,7 @@ def prefect_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _with_agent(**overrides: object) -> Any:
-    # No backends_file/prefect_api_url, so runs stay disabled, the
-    # prefect/worker checks are skipped, and this test only has the agent
-    # and exec-host probes to mock.
+    # Runs stay disabled, so only the agent and exec-host probes need mocking.
     return build_authenticated(
         agent_service_url=AGENT_URL,
         agent_service_secret="s",
@@ -344,9 +341,7 @@ def test_agent_unreachable_is_unhealthy_and_degrades_overall() -> None:
 
 
 def test_agent_unparseable_payload_is_unhealthy_with_a_distinct_detail() -> None:
-    """Reachable-but-garbled must read differently from plain unreachable: the
-    first names a config/wiring problem with the agent's response, the second
-    is a plain connectivity fact."""
+    """Reachable-but-garbled reads differently from unreachable."""
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(
             return_value=httpx.Response(200, json={"nonsense": True})
@@ -441,8 +436,7 @@ def test_exec_host_microvm_with_digest_is_healthy() -> None:
 
 @pytest.mark.usefixtures("prefect_skipped")
 def test_exec_host_microvm_without_digest_is_unhealthy() -> None:
-    """`verify_exec_host_runtime` refuses to boot on this at startup; the
-    ongoing `/health` check must not quietly accept it once running."""
+    """A microvm host reporting no image digest is unhealthy."""
     with respx.mock:
         respx.get(f"{EXEC_HOST_URL}/health").mock(
             return_value=_exec_host_health(runtime="microvm", image_digest=None)
@@ -522,8 +516,6 @@ async def test_check_health_runs_prefect_worker_agent_concurrently(
     monkeypatch.setattr(health_module, "_check_agent", _slow_check)
     monkeypatch.setattr(health_module, "_check_exec_host", _slow_check)
 
-    # local mode: `_check_cache` resolves synchronously with
-    # no I/O either way.
     settings = settings_module.Settings(mode="local")
 
     started = time.monotonic()

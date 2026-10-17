@@ -360,12 +360,7 @@ def stack_health(client: httpx.Client) -> dict[str, Any]:
 
 
 def is_sandboxed(health: dict[str, Any]) -> bool:
-    """Whether the exec host runs jobs and tool calls under microvm.
-
-    Mirrors the detail string `observability/health.py` builds: the
-    `exec_host` check's detail is `f"microvm {image_digest}"` under the microvm
-    runtime, read live from the exec host's own `/health`.
-    """
+    """Whether the exec host runs under microvm."""
     return bool(health["checks"]["exec_host"]["detail"].startswith("microvm "))
 
 

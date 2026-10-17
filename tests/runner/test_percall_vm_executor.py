@@ -37,10 +37,7 @@ from tests.helpers.waiting import async_wait_for
 
 pytestmark = [
     pytest.mark.kvm,
-    # Shares the session-scoped `microvm_runtime` fixture's event loop
-    # (`loop_scope="session"` on that fixture in conftest.py); otherwise
-    # pytest-asyncio's default function-scoped loop would tear down between
-    # tests while the fixture's VMs and cap are still live.
+    # Shares the session-scoped `microvm_runtime` fixture's loop, which must outlive each test.
     pytest.mark.asyncio(loop_scope="session"),
 ]
 
@@ -781,9 +778,7 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     await gen.aclose()
     elapsed = time.monotonic() - start
     assert elapsed < 15
-    # aclosing forces _stream_locked's own finally to run, which destroys the
-    # VM and, via the `async with ... cap.slot(...)` it unwinds
-    # through, releases the cap slot too.
+    # aclosing runs the stream's finally, which destroys the VM and releases the cap slot.
     assert not microvm_runtime.cap._reserved_names
 
 

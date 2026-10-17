@@ -341,11 +341,7 @@ class LocalExecutor:
         *,
         policy: MountPolicy = MountPolicy(),
     ) -> None:
-        """Write one workdir-relative file to disk, after the policy's path checks.
-
-        There is no mount table under this backing, so `check_write_path`
-        is what keeps `.git`, the app dir and a live run's workdir intact.
-        """
+        """Write one workdir-relative file to disk, after the policy's path checks."""
         check_write_path(policy, path)
         target = cwd / path
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -36,8 +36,7 @@ from runner.settings import VmSettings
 from tests.helpers.agent_asgi import exec_host_runtime
 from tests.helpers.agent_push import FakeSink
 
-# The failing-import tests never reach `VmCap` (it needs the microvm extra to
-# import); build_runtime only forwards it.
+# `VmCap` needs the microvm extra to import, and build_runtime only forwards it.
 _CAP: Any = object()
 
 
@@ -267,10 +266,10 @@ class _FailingRuntime:
     async def stop(self) -> None:
         return
 
-    def health(self) -> RuntimeHealth:  # pragma: no cover, never reached
+    def health(self) -> RuntimeHealth:  # pragma: no cover
         raise AssertionError
 
-    def executor(self):  # pragma: no cover, never reached
+    def executor(self):  # pragma: no cover
         raise AssertionError
 
 

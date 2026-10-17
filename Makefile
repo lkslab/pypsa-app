@@ -112,8 +112,7 @@ check-compose:
 
 # Builds the one microVM guest image and saves it as
 # data/guest-image/guest.tar (settings load it at boot, or point at a
-# registry reference instead). Every VM the exec-host boots (tool calls,
-# dry runs, workflow runs) shares it, and only that container mounts it. A prerequisite
+# registry reference instead). Every VM the exec-host boots shares it. A prerequisite
 # of dev/test-stack-up on a KVM host, so this needs the script's own
 # staleness check first. Without it, every invocation would rebuild and
 # re-export the multi-GB tarball even when it already reflects the current

@@ -83,8 +83,7 @@ def _config(**overrides: object) -> RunnerConfig:
 
 
 def _new_transport(config: RunnerConfig) -> microvm.MicroVMTransport:
-    """A transport over its own `VmCap` sized from `config.max_vms`, with no
-    admission wait (a run spawn answers busy at once)."""
+    """A transport over its own `VmCap` sized from `config.max_vms`, answering busy at once."""
     return microvm.MicroVMTransport(config, VmCap(config.max_vms, 0.0))
 
 
@@ -850,8 +849,7 @@ class TestCancelDuringLaunch:
         fake_image: FakeImage,
         tmp_path: Path,
     ) -> None:
-        """A call VM holds a slot of the same cap, so a run spawn answers
-        `RunnerBusyError` without ever reaching `Sandbox.create`."""
+        """A call VM holds a slot of the same cap, so a run spawn answers busy."""
         del fake_image
         fake_sandbox.handles["call-other"] = FakeSandboxHandle(
             fake_sandbox,

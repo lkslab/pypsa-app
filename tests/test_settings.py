@@ -75,7 +75,7 @@ EXEC_HOST = {"exec_host_url": "http://exec-host:8000", "exec_host_secret": "s" *
 def test_exec_runtime_defaults_to_disabled() -> None:
     s = Settings()
     assert s.exec_runtime == "disabled"
-    assert s.exec_active is True  # local mode pins unsafe-process
+    assert s.exec_active is True
 
 
 def test_exec_runtime_rejects_unknown_literal() -> None:

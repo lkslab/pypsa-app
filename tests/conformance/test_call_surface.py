@@ -1,16 +1,6 @@
 """One assertion set over runner's per-call `Executor` protocol, across the runtimes.
 
-The `executor` fixture parametrizes the same cases over `unsafe-process`
-(`ProcessRuntime().executor()` in-process), `http` (an `ExecHostClient` over
-the exec-host app over `ProcessRuntime`, on a streaming in-process ASGI
-transport) and `microvm` (the session `microvm_runtime`; runs in the KVM job).
-A case that passes on one runtime and not another is a gap in that runtime,
-not a test bug. Where the runtimes legitimately differ (a read-only workdir is
-refused by the process-backed ones and mounted read-only by the VM) the case
-says so.
-
-Every `cwd` is a subdirectory of `tmp_path`: the `http` host serves
-`tmp_path` as its projects root and refuses the root itself.
+Every `cwd` is below `tmp_path`, the `http` host refuses its projects root itself.
 """
 
 from __future__ import annotations
@@ -45,9 +35,8 @@ if TYPE_CHECKING:
 
     from runner.percall.executor import Executor
 
-# What a runtime that enforces `workdir_readonly` by refusing the call looks like.
+# Runtimes that enforce `workdir_readonly` by refusing the call.
 REFUSING = ("unsafe-process", "http")
-# Runtimes that can answer busy from a full `VmCap`.
 CAPPED = ("http", "microvm")
 
 KINDS = [
@@ -116,11 +105,7 @@ def workdir(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def microvm_executor(request: pytest.FixtureRequest) -> Executor | None:
-    """The session VM runtime's executor for the `microvm` kind, else None.
-
-    A sync fixture so the session fixture is resolved before the async
-    `executor` fixture runs its own loop.
-    """
+    """The session VM runtime's executor for the `microvm` kind, else None."""
     if request.node.callspec.params.get("kind") != "microvm":
         return None
     return request.getfixturevalue("microvm_runtime").executor()
@@ -181,7 +166,6 @@ async def test_timeout_kills_and_reports_timed_out(
     )
 
     assert result.timed_out
-    # A regression waiting out the child takes 300s, a kill ~1s.
     assert time.monotonic() - start < 30
 
 
@@ -222,8 +206,7 @@ async def test_stream_yields_lines_then_one_result(
 async def test_early_aclose_of_a_stream_ends_the_call(
     executor: Executor, workdir: Path
 ) -> None:
-    """Closing mid-stream stops the command: a following call on the same
-    project (which the host serializes per workdir) is not held up behind it."""
+    """Closing mid-stream stops the command, so the next call is not held up."""
     stream = executor.stream(
         ["/bin/sh", "-c", "echo first; sleep 60"], workdir, timeout=120, output_cap=1024
     )
@@ -278,8 +261,7 @@ async def test_readonly_policy_refuses_write_text_outside_live_writable_dirs(
 async def test_readonly_policy_on_run(
     kind: str, executor: Executor, workdir: Path
 ) -> None:
-    """The process-backed runtimes cannot confine a command, so they refuse it;
-    the VM mounts the workdir read-only and the command's write fails."""
+    """Process runtimes refuse the command, the VM mounts the workdir read-only."""
     policy = MountPolicy(workdir_readonly=True)
     argv = ["/bin/sh", "-c", "echo x > f"]
 
@@ -311,7 +293,7 @@ async def test_full_cap_answers_busy_within_busy_wait(
     other.mkdir()
     async with contextlib.AsyncExitStack() as stack:
         if kind == "http":
-            # `VmCap` lists live VMs through microsandbox; none exist here.
+
             async def _no_vms() -> set[str]:
                 return set()
 

@@ -838,10 +838,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def decide_runs_enabled(self) -> Self:
-        """Local mode always runs, server needs an exec runtime or a backends file.
-
-        Only existence is checked, so `Settings` stays free of the `services` layer.
-        """
+        """Local mode always runs, server needs an exec runtime or a backends file."""
         self._runs_enabled = self.is_local or (
             self.exec_runtime != "disabled" or self.backends_file_path.exists()
         )

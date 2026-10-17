@@ -1,8 +1,6 @@
 """The app and the agent service never import the microVM stack.
 
-Both are exec-host clients: only the exec-host process loads `microsandbox` and
-`runner.vmlifecycle`. A subprocess import keeps this honest at runtime, which
-import-linter alone cannot see through lazy imports.
+Only the exec-host process loads `microsandbox`, checked by subprocess for lazy imports.
 """
 
 import subprocess

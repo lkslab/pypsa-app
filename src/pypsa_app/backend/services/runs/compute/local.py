@@ -1,15 +1,6 @@
-"""`LocalComputeBackend`: `ComputeBackend` over runner's `JobSurface`.
+"""`ComputeBackend` over runner's `JobSurface`.
 
-The surface is an in-process `ShellBackend` in local mode (an unconfined
-process) and an `ExecHostClient` in server mode. Its methods are
-async, and the run flow is a synchronous Prefect flow polling in a loop, so
-this hides that async surface behind one private event loop rather than an
-`asyncio.run` per call, which would tear down and rebuild the loop (and,
-for a real transport, whatever it holds open) on every single method call.
-
-The only module under `pypsa_app` allowed to import runner's forbidden
-internals (the `runner-toolkit` import-linter contract lists them).
-Everywhere else reaches runner only through the `ComputeBackend` seam.
+The only module under `pypsa_app` allowed to import runner's forbidden internals.
 """
 
 from __future__ import annotations
@@ -67,17 +58,11 @@ logger = logging.getLogger(__name__)
 
 
 def runner_config_from_settings(settings: Settings) -> RunnerConfig:
-    """Build runner's own config for local mode, which only runs `unsafe-process`.
-
-    Pure and side-effect free: builds a plain pydantic model. `cache_dir` is
-    runner-wide, so every run, a registered directory's included, shares
-    the app-wide between-workflow cache.
-    """
+    """Build runner's own config for local mode, which only runs `unsafe-process`."""
     return RunnerConfig(
         local_runtime="unsafe-process",
         pixi_path=settings.pixi_path,
-        # Client args are appended after these, so an explicit --cores N from
-        # a client still wins.
+        # Client args come after these, so an explicit --cores wins.
         default_snakemake_args=DEFAULT_SNAKEMAKE_ARGS,
         cache_dir=str(snakemake_cache_dir()),
     )
@@ -132,16 +117,9 @@ def _map_errors() -> Iterator[None]:
 
 
 class LocalComputeBackend:
-    """`ComputeBackend` over a `JobSurface`.
+    """`ComputeBackend` over a `JobSurface`, driven on one private event loop.
 
-    Owns one private `asyncio` event loop for the lifetime of the instance,
-    running every surface coroutine on it with `run_until_complete`.
-    One instance is shared across every request in the API process (the
-    registry hands out the same object) and one instance is built fresh per
-    flow run in the worker process. `run_until_complete` raises if called
-    again while the loop is already running one call, so a `threading.Lock`
-    serializes every method onto the loop, one call at a time, rather than
-    letting two overlapping callers crash.
+    The lock serializes calls because `run_until_complete` raises when re-entered.
     """
 
     def __init__(self, shell: JobSurface) -> None:
@@ -152,11 +130,7 @@ class LocalComputeBackend:
 
     @classmethod
     def from_settings(cls) -> LocalComputeBackend:
-        """Build over the exec host when `EXEC_HOST_URL` is set, else in process.
-
-        In local mode no exec host runs and `build_backend` yields the
-        unconfined in-process `ShellBackend`.
-        """
+        """Build over the exec host when `EXEC_HOST_URL` is set, else in process."""
         if settings.exec_host_url:
             secret = settings.exec_host_secret
             if secret is None:

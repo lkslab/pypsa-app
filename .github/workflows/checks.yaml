@@ -328,8 +328,6 @@ jobs:
     # limitation we can't touch from the job (lkslab/pypsa-app#250). The
     # security assertions (private/link-local refused, tool job has no network)
     # still run fail-closed.
-    # `-m kvm` over the whole tree already picks up the microvm legs of
-    # tests/test_compute_contract.py and tests/conformance.
     - name: Run kvm-marked tests
       env:
         REQUIRE_KVM_TESTS: "1"
@@ -519,8 +517,8 @@ jobs:
 
     # `make test-stack-up` probes /dev/kvm itself (now writable, courtesy of
     # the enable-kvm step above), builds the guest image tarball and
-    # stacks the microvm overlay (KVM lives on the exec-host container only), so
-    # this job needs no extra plumbing beyond what a KVM-capable dev host gets.
+    # stacks the microvm overlay, so this job needs no extra plumbing beyond
+    # what a KVM-capable dev host already gets.
     - name: Start the test stack
       run: make test-stack-up
 

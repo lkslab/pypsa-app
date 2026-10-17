@@ -159,8 +159,7 @@ def test_from_settings_picks_the_client_when_the_exec_host_url_is_set(
 
 
 def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error() -> None:
-    """A full exec host answers 503 `RunnerBusyError`, which the client turns
-    back into the runner exception `_map_errors` already maps."""
+    """A full exec host answers 503 `RunnerBusyError`, giving `ComputeBusyError`."""
 
     def _busy(_request: httpx.Request) -> httpx.Response:
         body = ErrorBody(error="RunnerBusyError", detail="no free slot")
@@ -172,7 +171,7 @@ def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error() -> No
         transport=httpx.MockTransport(_busy),
     )
     backend = LocalComputeBackend(client)
-    backend._started = True  # skip the /health probe, the 503 is what matters
+    backend._started = True  # skip the /health probe
 
     with pytest.raises(ComputeBusyError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])

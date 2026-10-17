@@ -31,8 +31,6 @@ services:
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
       AGENT_SERVICE_URL: http://agent:8000
       AGENT_APP_URL: http://api:8000
-      # EXEC_RUNTIME and EXEC_HOST_SECRET arrive through env_file; the URL is
-      # container-perspective.
       EXEC_HOST_URL: http://exec-host:8000
       # Absolute in-container mount path, shared with the agent.
       PROJECTS_ROOT: /data/projects
@@ -100,8 +98,6 @@ services:
       # absent /data/backends.yaml default and every slurm-ssh run fails at flow
       # start.
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
-      # Runs execute on the exec host, reached over HTTP. EXEC_RUNTIME and
-      # EXEC_HOST_SECRET arrive through env_file.
       EXEC_HOST_URL: http://exec-host:8000
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
     # on src changes, matching the API's --reload.
@@ -119,10 +115,8 @@ services:
       prefect-server:
         condition: service_healthy
 
-  # The one process that executes workflow runs and tool calls: pixi in-process
-  # (unsafe-process) or in microVMs (compose.microvm.yaml). It holds no database,
-  # Redis, LLM key or backends file; the api, worker and agent reach it over HTTP
-  # with EXEC_HOST_SECRET. scripts/check_exec_host_isolation.py enforces the split.
+  # Executes workflow runs and tool calls. It holds no database, Redis, LLM key or
+  # backends file, which scripts/check_exec_host_isolation.py enforces.
   exec-host:
     build:
       context: ..
@@ -132,21 +126,17 @@ services:
         SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
     container_name: pypsa-app-exec-host
     restart: unless-stopped
-    # Room to drain in-flight calls before SIGKILL.
     stop_grace_period: 30s
     command: ["watchfiles", "--filter", "python", "python -m runner.exechost", "/app/src"]
     environment:
-      # Interpolated from the --env-file (no env_file here, so nothing else
-      # from .env.local leaks in).
+      # No env_file here, so nothing else from .env.local leaks in.
       EXEC_RUNTIME: ${EXEC_RUNTIME:-disabled}
       EXEC_HOST_SECRET: ${EXEC_HOST_SECRET}
       EXEC_HOST_PROJECTS_ROOT: /data/projects
-      # Puts pixi's package cache on the /data/runner bind mount instead of the
-      # container's writable layer, so a CI cache step can persist it.
+      # On the bind mount so a CI cache step can persist it.
       PIXI_CACHE_DIR: /data/runner/pixi-cache
     volumes:
     - ../src:/app/src
-    # The one project tree, shared with the api, worker and agent.
     - ../data/projects:/data/projects
     - ../data/runner:/data/runner
     healthcheck:
@@ -154,8 +144,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      # Bumped to 180s by compose.microvm.yaml: a microvm runtime loads the
-      # guest image tarball at boot.
+      # compose.microvm.yaml raises this, the guest image loads at boot.
       start_period: 30s
 
   postgres:
@@ -223,12 +212,8 @@ services:
       retries: 5
       start_period: 30s
 
-  # Assistant: serves /turns, /titles and /decisions. Its tool calls execute on the
-  # exec host (AGENT_EXEC_HOST_URL). Reached by the API through the service name
-  # (AGENT_SERVICE_URL above), with no published port, unauthenticated /turns has no
-  # business being reachable off-stack. Egress from this container deliberately reaches
-  # the app, the LLM provider API, and git hosting (github.com) for cloning workflow
-  # repos into agent workdirs.
+  # Assistant, with no published port because unauthenticated /turns must stay off-stack.
+  # Egress deliberately reaches the app, the LLM provider API and github.com for workflow clones.
   agent:
     build:
       context: ..

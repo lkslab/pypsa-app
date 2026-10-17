@@ -1,7 +1,6 @@
 """HTTP client for the exec host, implementing `JobSurface` and `Executor`.
 
-`RemoteRuntime` wraps it as an `ExecRuntime` so the agent runs tool calls on
-the exec host the same way it would run them in process.
+`RemoteRuntime` wraps it as an `ExecRuntime`.
 """
 
 import json
@@ -42,7 +41,7 @@ def _error_for(response: httpx.Response) -> Exception:
 
 
 class ExecHostClient:
-    """Talks to `exec-host`; every failure surfaces as a runner exception."""
+    """Talks to `exec-host`, surfacing every failure as a runner exception."""
 
     def __init__(
         self,
@@ -234,7 +233,6 @@ class RemoteRuntime:
         try:
             await self._client.start()
         except TransportError:
-            # The agent can boot before the exec host does.
             logger.warning("exec host not reachable yet", exc_info=True)
 
     async def stop(self) -> None:

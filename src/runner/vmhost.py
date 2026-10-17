@@ -23,8 +23,7 @@ class VmHostError(RuntimeError):
 
 
 class VmImageError(RuntimeError):
-    """The configured guest image could not be resolved or booted. The
-    message names the setting and the SDK failure."""
+    """The configured guest image could not be resolved or booted."""
 
 
 def kvm_available(device: Path = Path("/dev/kvm")) -> bool:

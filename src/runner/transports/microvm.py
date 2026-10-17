@@ -375,12 +375,7 @@ class MicroVMTransport(ProcessTransport):
         workdir: str,
         max_duration: float | None = None,
     ) -> None:
-        """Boot the run's VM and daemonise its wrapper.
-
-        One `VmCap` slot is held from the cap check through `vm.detach()`,
-        so a concurrent spawn or call VM cannot take the slot between the
-        check and this VM existing. A full cap is `RunnerBusyError`.
-        """
+        """Boot the run's VM and daemonise its wrapper, `RunnerBusyError` at the cap."""
         name = vm_name(job_id)
         try:
             async with self._cap.slot(KIND_RUN, name, wait=0):
@@ -388,8 +383,7 @@ class MicroVMTransport(ProcessTransport):
                     script, job_id=job_id, workdir=workdir, max_duration=max_duration
                 )
         except VmBusyError as e:
-            # This attempt never reaches the post-create tombstone check in
-            # `_spawn_in_slot`, the one place that would otherwise consume it.
+            # No post-create tombstone check runs, so consume it here.
             self._cancelled_during_launch.discard(job_id)
             raise RunnerBusyError from e
 
@@ -404,9 +398,7 @@ class MicroVMTransport(ProcessTransport):
         image = self._started_image()
         name = vm_name(job_id)
 
-        # Clear any stale tombstone from an earlier attempt for this same
-        # job id, so a fresh spawn is not immediately self-destructed by
-        # a cancel that landed (and was handled) during a previous try.
+        # A stale tombstone from an earlier attempt would self-destruct this spawn.
         self._cancelled_during_launch.discard(job_id)
 
         shadow_root = _shadow_root(job_id)
@@ -424,8 +416,7 @@ class MicroVMTransport(ProcessTransport):
             if vm is None:
                 return
         except MicrosandboxError as e:
-            # This attempt never reaches the post-create tombstone check
-            # below, the one place that would otherwise consume it.
+            # No post-create tombstone check runs, so consume it here.
             self._cancelled_during_launch.discard(job_id)
             logger.warning(
                 "run VM failed to start",
@@ -436,10 +427,7 @@ class MicroVMTransport(ProcessTransport):
             raise LaunchError(msg) from e
 
         if job_id in self._cancelled_during_launch:
-            # `terminate` found no VM yet while this one was still
-            # booting and recorded the tombstone instead. The cancel
-            # still wins, tear down the VM this call just created
-            # before anything (the wrapper launch below) starts using it.
+            # `terminate` ran mid-boot and left a tombstone, so the cancel wins.
             self._cancelled_during_launch.discard(job_id)
             try:
                 await vm.destroy(force=True, timeout=STOP_TIMEOUT)

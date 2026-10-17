@@ -1,10 +1,6 @@
 """Probe and boot-time verification of the exec host.
 
-`probe_exec_host` never raises, mirroring `ComputeBackend.health()` itself: an
-unreachable or unparsable exec host is a value, not an exception.
-`verify_exec_host_runtime` is the one function here that can raise, and only
-for a real mismatch between `EXEC_RUNTIME` and what the exec host reports. An
-exec host that simply isn't reachable yet only warns.
+`verify_exec_host_runtime` raises on a runtime mismatch, never on an unreachable host.
 """
 
 import asyncio
@@ -28,7 +24,7 @@ __all__ = [
 
 
 class ExecHostProbe(NamedTuple):
-    """The outcome of probing the exec host: never raises, always tells a story."""
+    """The outcome of probing the exec host."""
 
     reachable: bool
     health: HealthResponse | None
@@ -58,22 +54,14 @@ async def probe_exec_host(
     except (ValidationError, ValueError) as exc:
         return ExecHostProbe(reachable=True, health=None, error=str(exc))
     except Exception as exc:
-        # The client raises runner's own `TransportError` (a module this layer
-        # may not import) when the host is down, or a mapped runner error for
-        # a non-2xx answer; neither is a usable health report.
+        # The client raises runner errors this layer may not import.
         logger.debug("Exec host health probe failed", exc_info=True)
         return ExecHostProbe(reachable=False, health=None, error=str(exc))
     return ExecHostProbe(reachable=True, health=health, error="")
 
 
 async def verify_exec_host_runtime(settings: Settings) -> None:
-    """Refuse to boot when `EXEC_RUNTIME` disagrees with what the exec host reports.
-
-    Local mode runs in process and a server without runs or the assistant has
-    no exec host to ask, so both are no-ops. Unreachable only warns: a host
-    that hasn't started yet is a deployment fact this process cannot
-    diagnose, not a misconfiguration.
-    """
+    """Refuse to boot when `EXEC_RUNTIME` disagrees with what the exec host reports."""
     if not settings.exec_host_url or not (
         settings.exec_active or settings.agent_enabled
     ):

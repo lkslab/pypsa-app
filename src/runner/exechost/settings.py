@@ -1,7 +1,6 @@
 """The exec host's own environment configuration.
 
-`EXEC_HOST_`-prefixed apart from `runtime`, which is the one `EXEC_RUNTIME`
-setting the api shares. Every VM host knob lives on `runner.settings.VmSettings`.
+`EXEC_HOST_`-prefixed apart from `runtime`, which is `EXEC_RUNTIME`.
 """
 
 from pathlib import PurePosixPath
@@ -89,7 +88,7 @@ class ExecHostSettings(BaseSettings):
         return value
 
     def runner_config(self, vm: VmSettings) -> RunnerConfig:
-        """The `RunnerConfig` for this host; `vm` is only used under `microvm`."""
+        """The `RunnerConfig` for this host."""
         return RunnerConfig(
             local_runtime=self.runtime,
             default_snakemake_args=list(DEFAULT_SNAKEMAKE_ARGS),

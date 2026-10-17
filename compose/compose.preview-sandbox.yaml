@@ -1,10 +1,8 @@
 # KVM overlay for an image-run preview stack (dev.pypsa.org). The preview
 # counterpart of compose.microvm.yaml: tool calls, report cells and workflow
-# runs all run in microVMs on the exec-host, the only service with KVM. Stacked
-# after compose.preview.yaml so its runtimes win. The one guest image is pulled
-# from ghcr at the app's own commit instead of built, and every cache lives in
-# the shared preview_data volume. The reconciler supplies KVM_GID and SANDBOX_TAG
-# (the short sha of the checkout, CI's `type=sha` tag).
+# runs all run in microVMs on the exec-host. Stacked after compose.preview.yaml so its
+# runtimes win. The guest image is pulled from ghcr at the app's own commit, and the
+# reconciler supplies KVM_GID and SANDBOX_TAG (CI's `type=sha` tag).
 
 name: pypsa-app
 

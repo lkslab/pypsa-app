@@ -77,11 +77,7 @@ class ComputeError(DomainError):
 
 
 class ComputeBusyError(ComputeError):
-    """The exec host has no free slot right now; a poll will be admitted.
-
-    Always 503. Only this signals "busy": other 503s (host down, bad secret,
-    broken image, ssh failure) are not something polling fixes.
-    """
+    """The exec host has no free slot. No other 503 means busy."""
 
     def __init__(self, detail: str) -> None:
         super().__init__(503, detail)

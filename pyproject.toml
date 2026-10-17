@@ -365,10 +365,8 @@ forbidden_modules = [
     "runner.exechost.settings",
     "runner.exechost.__main__",
 ]
-# Direct imports only: the public exec-host client and the percall runtimes
-# reach these modules themselves. Everything else in runner is public by
-# default; only the local ComputeBackend adapter may reach the execution
-# internals.
+# Direct imports only, the public exec-host client reaches these through the percall runtimes.
+# Only the local ComputeBackend adapter may import them.
 allow_indirect_imports = true
 ignore_imports = [
     "pypsa_app.backend.services.runs.compute.local -> runner.backend",

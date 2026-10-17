@@ -156,7 +156,6 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
             await _start_agent_endpoint(app)
             await _sync_backend_registry(app)
 
-            # Refuse to boot when the exec host reports another runtime than configured.
             await verify_exec_host_runtime(settings)
 
             # Assistant monitors settle through this loop, so it runs without runs too.

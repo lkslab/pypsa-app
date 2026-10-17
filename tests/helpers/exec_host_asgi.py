@@ -47,11 +47,7 @@ async def exec_host_over_asgi(
     *,
     transport: Callable[[FastAPI], httpx.AsyncBaseTransport] | None = None,
 ) -> AsyncIterator[ExecHostClient]:
-    """A started client over the app, whose lifespan is entered for the block.
-
-    `transport` builds the wire from the app, for a test that needs streamed
-    bodies and client disconnects (stock `ASGITransport` buffers).
-    """
+    """A started client over the app on a streaming wire."""
     app = create_app(settings, shell=shell, runtime=runtime)
     async with app.router.lifespan_context(app):
         client = ExecHostClient(

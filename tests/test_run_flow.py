@@ -2379,10 +2379,7 @@ def test_adoption_with_an_expired_lease_falls_back_and_logs(
 def test_flow_wires_ensure_run_limits_and_held_slots(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`_supervise` wires a fresh run to the real `limits` seam through
-    `_held_slots`: `ensure_run_limits_sync` upserts this run's project limit
-    only, and `_held_slots` is entered exactly once for this run's own
-    project, not in adoption mode. The backend's `health()` is never probed."""
+    """A fresh run upserts only its project limit and enters `_held_slots` once."""
     ensure_calls: list[uuid.UUID] = []
     real_ensure = run_flow.ensure_run_limits_sync
 
@@ -2447,7 +2444,6 @@ def test_launch_polls_through_busy_503s_then_launches_bumping_the_heartbeat(
     _execute(run)
 
     assert len(fake.created) == 3
-    # One bump at flow start, plus one per busy answer.
     assert bump_calls.count(run.id) >= 3
     db.expire_all()
     assert db.get(Run, run.id).status is RunStatus.COMPLETED
@@ -2475,7 +2471,6 @@ def test_launch_busy_poll_aborts_when_the_row_settles(
 
     _execute(run)
 
-    # One attempt, then the settled row ends the poll instead of a retry.
     assert len(fake.created) == 1
     db.expire_all()
     assert db.get(Run, run.id).status is RunStatus.CANCELLED
@@ -2485,7 +2480,7 @@ def test_launch_busy_poll_aborts_when_the_row_settles(
 def test_launch_does_not_poll_on_a_plain_transient_error(
     db: Session, monkeypatch: pytest.MonkeyPatch, status_code: int
 ) -> None:
-    """Only `ComputeBusyError` polls; any other 502/503/504 takes the task retry."""
+    """Only `ComputeBusyError` polls, any other 502/503/504 takes the task retry."""
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)

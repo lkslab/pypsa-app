@@ -619,8 +619,7 @@ async def test_stream_stderr_collects_into_terminal_result_capped(
 
 
 async def test_readonly_paths_are_accepted_and_ignored(tmp_path: Path) -> None:
-    """Host paths are readable as-is. LocalExecutor takes the policy only to
-    satisfy the Executor protocol it shares with MicroVMExecutor."""
+    """Host paths are readable as-is, the policy being accepted only for the shared protocol."""
     record_dir = tmp_path / "record"
     record_dir.mkdir()
     (record_dir / "data.txt").write_text("hi")

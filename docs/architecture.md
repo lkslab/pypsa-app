@@ -441,7 +441,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 `ComputeBackend`: the seam between run orchestration and where a job runs.
 
-- `local.py`: `LocalComputeBackend`: `ComputeBackend` over runner's `JobSurface`.
+- `local.py`: `ComputeBackend` over runner's `JobSurface`.
 - `slurm_env.py`: The `slurm-ssh` backend's environment setup: pixi bootstrap and a Slurm install job.
 - `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
@@ -550,15 +550,15 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the per-call runtime (`runner.percall.vm`).
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
 - `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
-- `vmlifecycle.py`: The one VM lifecycle module: the only module under `src/runner/` that calls `Sandbox.create`, and the home of the one `VmCap` that caps run and call VMs together.
+- `vmlifecycle.py`: The VM lifecycle module, the only one under `src/runner/` calling `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
 ### src/runner/exechost
 
-The exec-host process: runner's job and call surfaces served over HTTP.
+The exec-host process, serving runner's job and call surfaces over HTTP.
 
-- `__main__.py`: `python -m runner.exechost`: serve the exec-host app with uvicorn.
-- `app.py`: The exec-host FastAPI app: `JobSurface` under `/jobs`, `ExecRuntime` under `/calls`.
+- `__main__.py`: Serve the exec-host app with uvicorn.
+- `app.py`: The exec-host FastAPI app, `JobSurface` on `/jobs` and `ExecRuntime` on `/calls`.
 - `auth.py`: Bearer-secret auth for every exec-host route but `/health`.
 - `client.py`: HTTP client for the exec host, implementing `JobSurface` and `Executor`.
 - `settings.py`: The exec host's own environment configuration.
@@ -573,7 +573,7 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 - `executor.py`: Command execution seam for per-call execution.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.
 - `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
-- `policy.py`: The mount policy of one per-call request, and the path checks that enforce it where no mount table exists.
+- `policy.py`: The mount policy of a per-call request and the path checks enforcing it.
 - `runtime.py`: The tool-call execution runtime seam.
 - `script_run.py`: The generic script-running seam: `stream_script` streams one script's stdout line by line, handing it `input_text` as `sys.argv[1]` to read - the shape the IPython cell driver needs. The runner never inspects the script's content, so the same seam works for any model-authored script.
 - `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.

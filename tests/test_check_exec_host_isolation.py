@@ -10,7 +10,7 @@ SCRIPT = Path(__file__).parent.parent / "scripts" / "check_exec_host_isolation.p
 
 
 def _compliant() -> dict[str, Any]:
-    """Render of compose.yaml + compose.microvm.yaml, reduced to the checked keys."""
+    """A compliant render reduced to the checked keys."""
     return {
         "services": {
             "exec-host": {

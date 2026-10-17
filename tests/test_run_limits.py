@@ -83,11 +83,9 @@ async def test_ensure_run_limits_creates_only_the_project_limit_and_is_idempoten
     project_limit = await _read_limit(project_run_limit(project_id))
     assert project_limit.limit == 1
     assert project_limit.active is True
-    # No host-wide VM limit exists any more, the exec host caps VMs itself.
     with pytest.raises(ObjectNotFound):
         await _read_limit("run-vm-slots")
 
-    # Calling again is a no-op, not a second limit.
     await ensure_run_limits(project_id)
     assert (await _read_limit(project_run_limit(project_id))).limit == 1
 

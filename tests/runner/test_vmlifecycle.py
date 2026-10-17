@@ -1,12 +1,6 @@
-"""Unit tests for `runner.vmlifecycle`: `boot_probe`, `create_vm`'s baked-in
-knobs, `require_pixi_cache_dir` and `make_app_dir_shadow`, the microsandbox
-SDK monkeypatched.
+"""Unit tests for `runner.vmlifecycle` with the microsandbox SDK monkeypatched.
 
-`vmlifecycle.py` imports `microsandbox` at module level (like `vmguest.py` and
-`transports/microvm.py`), so these tests patch the names bound inside
-`runner.vmlifecycle` directly (`Sandbox`, `Image`), not the `microsandbox`
-package itself. Still gated on `pytest.importorskip("microsandbox")` since it
-exercises real SDK types (`MicrosandboxError`, `PullPolicy`, `SecurityProfile`).
+They patch the names bound inside `runner.vmlifecycle`, not the `microsandbox` package.
 """
 
 from __future__ import annotations
@@ -181,8 +175,7 @@ async def test_boot_probe_maps_microsandbox_error_on_create_to_vm_image_error(
 async def test_prepare_guest_resolves_then_boot_probes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`prepare_guest` is `prepare_image` + `boot_probe` in one call, the
-    shape both `start()` paths need."""
+    """`prepare_guest` is `prepare_image` then `boot_probe`."""
     fake_sandbox = _FakeSandboxSDK()
     fake_image = _FakeImage(digest="sha256:afterload")
     monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
@@ -338,7 +331,6 @@ async def test_create_vm_image_built_with_a_managed_root_disk_sized_from_spec(
     )
 
     [call] = fake_sandbox.create_calls
-    # RootDisk.managed(16384) round-tripped through the fake `Image.oci`.
     assert "16384" in call["image"]
 
 
@@ -441,8 +433,7 @@ class _Page:
 
 
 class _ListSdk:
-    """`Sandbox.list_with` over a fixed `{kind: [handles]}` table, one page
-    per handle so pagination is exercised."""
+    """`Sandbox.list_with` over a fixed table, one page per handle."""
 
     def __init__(self, by_kind: dict[str, list[_Handle]]) -> None:
         self.by_kind = by_kind

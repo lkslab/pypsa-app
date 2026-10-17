@@ -1,8 +1,6 @@
 """Assert the exec host is the only service with KVM, VM settings and the guest image.
 
-Reads `docker compose config --format json` output from a file argument or
-stdin. Prints one line per violation to stderr and exits 1; silent exit 0
-otherwise. Stdlib only, so it runs under `python -I`.
+Stdlib only, so it runs under `python -I`.
 """
 
 import json
@@ -87,7 +85,7 @@ def check(render: dict[str, Any]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    """Check the render in `argv[1]` (or stdin); return the exit code."""
+    """Check the render in `argv[1]` (or stdin) and return the exit code."""
     if len(argv) > MAX_ARGV:
         sys.stderr.write("usage: check_exec_host_isolation.py [rendered.json]\n")
         return 2

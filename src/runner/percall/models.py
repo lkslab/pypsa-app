@@ -39,8 +39,7 @@ class ExecProject(BaseModel):
     live_run_id: str | None = None
 
     def policy(self, *, workdir_readonly: bool) -> MountPolicy:
-        """The mount policy for a call on this project: the network records
-        read-only, the workdir read-only while a run is live."""
+        """The mount policy for a call on this project."""
         return MountPolicy(
             readonly_paths=[n.record_path for n in self.networks],
             workdir_readonly=workdir_readonly,

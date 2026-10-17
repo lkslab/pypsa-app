@@ -1,4 +1,4 @@
-"""`ExecHostSettings`: required fields and the derived `RunnerConfig`."""
+"""`ExecHostSettings` required fields and the derived `RunnerConfig`."""
 
 from __future__ import annotations
 

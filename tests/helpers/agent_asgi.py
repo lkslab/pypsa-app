@@ -206,8 +206,7 @@ def _host_shell() -> ShellBackend:
 
 @asynccontextmanager
 async def exec_host_runtime(projects_root: Path) -> AsyncIterator[RemoteRuntime]:
-    """A started `RemoteRuntime` over the exec-host app, served in-process with
-    a `ProcessRuntime`, confined to `projects_root`."""
+    """A started `RemoteRuntime` over an in-process exec-host app on `projects_root`."""
     async with exec_host_over_asgi(
         _host_shell(), ProcessRuntime(), exec_host_settings(projects_root)
     ) as client:

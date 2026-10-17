@@ -1567,9 +1567,7 @@ async def test_reconcile_stop_failure_for_one_id_does_not_drop_the_others(
 def test_lifespan_refuses_to_boot_on_an_exec_host_mismatch(
     app_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`verify_exec_host_runtime` raising during the lifespan (right after the
-    backend-registry sync) must stop the app from ever serving, the same
-    `RuntimeError` idiom the rate-limit storage check already uses."""
+    """`verify_exec_host_runtime` raising in the lifespan stops the app serving."""
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
     async def _raise(_settings: object) -> None:
@@ -1702,10 +1700,7 @@ def test_lifespan_server_boot_with_exec_runtime_registers_the_local_sentinel(
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
 ) -> None:
-    """A configured EXEC_RUNTIME (not a backends file) is enough to register
-    the `local` sentinel in server mode too, mirroring local mode: the
-    worker executes those runs directly on its own host, no separate
-    run container needed."""
+    """A configured EXEC_RUNTIME alone registers the `local` sentinel in server mode."""
     app_factory(
         mode="server",
         redis_url="redis://localhost:6379/0",
@@ -1741,8 +1736,7 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_exec_runtime_d
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
 ) -> None:
-    """Turning EXEC_RUNTIME off retires the sentinel row through the same
-    absent-name deactivation a removed backends-file entry gets."""
+    """Turning EXEC_RUNTIME off retires the sentinel row."""
     app_factory(
         mode="server",
         redis_url="redis://localhost:6379/0",

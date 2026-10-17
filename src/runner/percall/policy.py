@@ -1,11 +1,4 @@
-"""The mount policy of one per-call request, and the path checks that
-enforce it where no mount table exists.
-
-`MountPolicy` travels with every `Executor` call. The microVM executor
-turns it into binds; `LocalExecutor` (`unsafe-process`) has no mount table,
-so it enforces the same policy by refusing calls and checking write paths
-with `check_write_path` and `check_stage`.
-"""
+"""The mount policy of a per-call request and the path checks enforcing it."""
 
 from collections.abc import Mapping
 from pathlib import PurePosixPath
@@ -16,8 +9,7 @@ from runner.control import APP_DIR
 
 GIT_DIR = ".git"
 
-# Sub-dirs of a read-only workdir that stay writable: pixi's env and
-# Snakemake's lock/metadata.
+# Pixi's env and Snakemake's lock/metadata.
 LIVE_WRITABLE_DIRS: tuple[str, ...] = (".pixi", ".snakemake")
 
 
@@ -38,12 +30,9 @@ class MountPolicy(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    # Absolute host paths, bound read-only.
     readonly_paths: list[str] = []
-    # Absolute host paths, bound read-write.
     writable_paths: list[str] = []
-    # A run is live on the project: the workdir is read-only apart from
-    # `LIVE_WRITABLE_DIRS`.
+    # A run is live, so the workdir is read-only apart from `LIVE_WRITABLE_DIRS`.
     workdir_readonly: bool = False
 
     @field_validator("readonly_paths", "writable_paths")
@@ -53,7 +42,7 @@ class MountPolicy(BaseModel):
 
 
 def _refuse(detail: str) -> None:
-    # Imported here: executor.py imports this module for the default policy.
+    # Deferred, executor.py imports this module.
     from runner.percall.executor import WriteRefusedError  # noqa: PLC0415
 
     raise WriteRefusedError(detail)
@@ -68,11 +57,7 @@ def _check_relative(rel: str, what: str) -> tuple[str, ...]:
 
 
 def check_write_path(policy: MountPolicy, rel: str) -> None:
-    """Refuse a workdir-relative write the policy forbids.
-
-    `.git` and the app dir are never writable. Under `workdir_readonly`
-    only `LIVE_WRITABLE_DIRS` are.
-    """
+    """Refuse a workdir-relative write the policy forbids."""
     parts = _check_relative(rel, "The write to")
     first = parts[0] if parts else ""
     if first in {GIT_DIR, APP_DIR}:

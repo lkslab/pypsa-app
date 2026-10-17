@@ -1,10 +1,4 @@
-"""`services.runs.exec_host`: the exec-host probe and the boot-time check that
-its reported runtime matches `EXEC_RUNTIME`.
-
-`probe_exec_host` never raises, mirroring `ComputeBackend.health()` itself.
-`verify_exec_host_runtime` is the one function that can, and only for a real
-mismatch, never for an exec host that simply isn't reachable yet.
-"""
+"""The `services.runs.exec_host` probe and the boot-time runtime check."""
 
 import httpx
 import pytest
@@ -85,7 +79,7 @@ async def test_probe_unparseable_payload_reports_no_health() -> None:
 
 
 async def test_probe_non_json_body_reports_no_health() -> None:
-    """A 200 with a non-JSON body must still come back as a value."""
+    """A 200 with a non-JSON body reports no health."""
     with respx.mock:
         respx.get(f"{EXEC_HOST_URL}/health").mock(
             return_value=httpx.Response(200, text="not json at all")
@@ -112,7 +106,7 @@ async def test_verify_noop_without_an_exec_host() -> None:
 
 
 async def test_verify_noop_when_runs_and_assistant_are_off() -> None:
-    """The health check skips here, so the boot guard must not probe either."""
+    """The health check skips here, so the boot guard does not probe."""
     settings = _server_settings(exec_runtime="disabled")
     assert not settings.exec_active
     assert not settings.agent_enabled

@@ -95,12 +95,7 @@ def agent_service_fields() -> list[tuple[str, FieldInfo]]:
 
 
 def exec_host_fields() -> list[tuple[str, FieldInfo]]:
-    """ExecHostSettings fields as (env name, field), EXEC_HOST_-prefixed.
-
-    `runtime` is `EXEC_RUNTIME`. Names the app's `Settings` already renders
-    (it shares `EXEC_RUNTIME` and `EXEC_HOST_SECRET` with the exec host) are
-    left out, so each variable appears once.
-    """
+    """ExecHostSettings fields as (env name, field), minus `Settings` ones."""
     fields = []
     for name, field in ExecHostSettings.model_fields.items():
         env_name = "EXEC_RUNTIME" if name == "runtime" else f"EXEC_HOST_{name.upper()}"

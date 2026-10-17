@@ -1,4 +1,4 @@
-"""Bearer auth: every route but `/health` demands the secret."""
+"""Every route but `/health` demands the bearer secret."""
 
 from __future__ import annotations
 

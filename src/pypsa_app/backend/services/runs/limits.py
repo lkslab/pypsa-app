@@ -163,20 +163,9 @@ def _still_locked(exc: ConcurrencySlotAcquisitionError) -> bool:
 def acquire_run_slots(
     project_id: uuid.UUID, *, on_wait: Callable[[], None]
 ) -> uuid.UUID:
-    """Block until the project lock is held.
+    """Block until the project lock is held, calling `on_wait` on each retry.
 
-    Each attempt is a single non-blocking request (`max_retries=0`, no
-    `timeout_seconds`) rather than Prefect's own
-    blocking retry: a per-attempt `timeout_seconds` wraps Prefect's *whole*
-    retry loop in a cancellation scope, and that scope can fire after the
-    server has already granted the lease but before the response reaches
-    this call, so nobody ever learns its id and it sits held for
-    `LEASE_SECONDS` on nothing. A 423 (still full) response never grants a
-    lease, so there is nothing to leak; `on_wait` is the caller's own
-    liveness signal (e.g. a QUEUED heartbeat), fired on every retry. A
-    missing limit under `strict` propagates as
-    `ConcurrencySlotAcquisitionError` rather than retrying, since no amount
-    of waiting fixes that.
+    Never pass `timeout_seconds`, it can cancel after a lease was granted and leak it.
     """
     names = [project_run_limit(project_id)]
     while True:

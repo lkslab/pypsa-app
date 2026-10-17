@@ -460,8 +460,7 @@ class ShellBackend:
 
 
 def build_backend(config: RunnerConfig, cap: VmCap | None = None) -> ShellBackend:
-    """Build the `ShellBackend` for `config.local_runtime`. `cap` is only
-    used by the `microvm` runtime, which refuses to build without one."""
+    """Build the `ShellBackend` for `config.local_runtime`, `microvm` needing `cap`."""
     transport: Transport
     if config.local_runtime == "microvm":
         try:

@@ -36,8 +36,7 @@ services:
       dex:
         condition: service_healthy
 
-  # Run, tool-call and dry-run VMs sized for a 4 vCPU / 16 GiB hosted runner,
-  # at most four at once. Inert under unsafe-process.
+  # VMs sized for a 4 vCPU / 16 GiB hosted runner. Inert under unsafe-process.
   exec-host:
     environment:
       VM_RUN_CPUS: "1"

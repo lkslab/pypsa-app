@@ -1,11 +1,6 @@
-"""The exec-host FastAPI app: `JobSurface` under `/jobs`, `ExecRuntime` under `/calls`.
+"""The exec-host FastAPI app, `JobSurface` on `/jobs` and `ExecRuntime` on `/calls`.
 
-The lifespan starts the shell then the runtime; a `VmHostError`,
-`VmImageError` or `RuntimeUnavailableError` there propagates, which is the
-boot refusal (the process exits non-zero rather than serving calls it cannot
-run). Every runner exception maps through `wire.ERROR_STATUS` to an
-`ErrorBody`. A call whose client disconnects is cancelled, so the executor's
-`finally` tears its VM down.
+Lifespan startup errors must propagate, that is the boot refusal.
 """
 
 import asyncio
@@ -41,7 +36,6 @@ from runner.transport import TransportError
 logger = logging.getLogger(__name__)
 
 _DISCONNECT_POLL = 0.5
-# nginx's "client closed request"; nobody reads it, the client is gone.
 _CLIENT_CLOSED = 499
 _SERVER_ERROR = 500
 
@@ -55,7 +49,7 @@ def build_surfaces(settings: ExecHostSettings) -> tuple[JobSurface, ExecRuntime]
     vm = VmSettings()
     cap = None
     if settings.runtime == "microvm":
-        # Lazy: `runner.vmlifecycle` imports the optional microvm extra.
+        # Lazy, `runner.vmlifecycle` imports the optional microvm extra.
         from runner.vmlifecycle import VmCap  # noqa: PLC0415
 
         cap = VmCap(settings.max_vms, settings.busy_wait)
@@ -64,8 +58,7 @@ def build_surfaces(settings: ExecHostSettings) -> tuple[JobSurface, ExecRuntime]
 
 
 async def _until_disconnect[T](request: Request, awaitable: Awaitable[T]) -> T:
-    """Await `awaitable`, cancelling it and raising `ClientGoneError` if the
-    client disconnects first."""
+    """Await `awaitable`, raising `ClientGoneError` and cancelling it on disconnect."""
     task = asyncio.ensure_future(awaitable)
     try:
         while True:
@@ -90,7 +83,7 @@ def _json(status: int, body: ErrorBody) -> JSONResponse:
 
 async def _handle_runner_error(_request: Request, exc: Exception) -> JSONResponse:
     mapped = error_body(exc)
-    if mapped is None:  # pragma: no cover, handlers are registered per table entry
+    if mapped is None:  # pragma: no cover
         raise exc
     if mapped[0] >= _SERVER_ERROR:
         logger.warning("exec-host request failed: %s", mapped[1].error, exc_info=exc)
@@ -122,22 +115,14 @@ def _get_runtime(request: Request) -> ExecRuntime:
 
 
 def confine(raw: str, root: Path) -> Path:
-    """`raw` resolved, if it is absolute and strictly inside `root`.
-
-    The root itself is refused: a call's `cwd` is mounted as its workdir, so
-    the root would expose every project.
-
-    Raises:
-        PathOutsideRootError: `raw` is relative, malformed, or resolves to
-            `root` or outside it.
-    """
+    """`raw` resolved, if absolute and strictly inside `root`."""
     msg = "path must be absolute and inside the projects root"
     path = Path(raw)
     if not path.is_absolute():
         raise PathOutsideRootError(msg)
     try:
         resolved = path.resolve()
-    except ValueError:  # embedded NUL byte
+    except ValueError:
         raise PathOutsideRootError(msg) from None
     if resolved == root or not resolved.is_relative_to(root):
         raise PathOutsideRootError(msg)
@@ -245,9 +230,7 @@ def _call_routes(secured: APIRouter) -> None:
         async def first() -> str | ExecResult:
             return await anext(items)
 
-        # Pull the first item here so a failure to start (a busy cap, a VM
-        # that will not boot) still maps to its status rather than a
-        # truncated 200 stream.
+        # Pulled first so a start failure maps to its status, not a truncated 200.
         try:
             head = await _until_disconnect(request, first())
         except StopAsyncIteration:
@@ -315,8 +298,7 @@ def create_app(
     shell: JobSurface | None = None,
     runtime: ExecRuntime | None = None,
 ) -> FastAPI:
-    """Build the exec-host app. `shell` and `runtime` default to those built
-    from `settings` in the lifespan."""
+    """Build the exec-host app, `shell` and `runtime` defaulting to built ones."""
 
     projects_root = Path(settings.projects_root).resolve()
 

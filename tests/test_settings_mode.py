@@ -247,8 +247,7 @@ EXEC_HOST = {"exec_host_url": "http://exec-host:8000", "exec_host_secret": "s" *
 
 
 def test_exec_runtime_resolves_per_mode_and_explicit_wins() -> None:
-    """exec_runtime is server-only, so explicit overrides only apply
-    in server mode; local mode always resolves to unsafe-process."""
+    """Explicit `exec_runtime` applies in server mode only."""
     assert Settings().exec_active is True
     assert Settings().resolved_exec_runtime == "unsafe-process"
     assert Settings(**server_kwargs()).exec_active is False

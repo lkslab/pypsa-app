@@ -1,7 +1,6 @@
 """The job surface a compute backend drives, SDK-free.
 
-`ShellBackend` implements it in process and the exec-host client implements
-it over HTTP, so a caller holds one of them without knowing which.
+Implemented by `ShellBackend` in process and the exec-host client over HTTP.
 """
 
 from typing import Protocol

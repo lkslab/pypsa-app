@@ -321,7 +321,6 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     return status
 
 
-# Seconds `launch` sleeps between `create` attempts while the exec host is busy.
 BUSY_POLL_SECONDS = 10.0
 
 # Seconds between heartbeat bumps while `create` or the pull runs, well inside

@@ -27,10 +27,7 @@ from pypsa_app.backend.tasks.serving import LocalPrefect
 
 logger = logging.getLogger(__name__)
 
-# "unconfined" is informational, not a failure: `unsafe-process` is a
-# deliberate, honestly-reported deployment choice (see `exec_runtime`'s
-# own description), so it never degrades the aggregate `status` the way
-# `unhealthy` does.
+# "unconfined" never degrades the aggregate status, unlike "unhealthy".
 CheckStatus = Literal["healthy", "unhealthy", "skipped", "unconfined"]
 
 WORKER_STALE_AFTER = timedelta(seconds=60)
@@ -145,9 +142,7 @@ async def _check_worker(
 
 
 async def _check_agent(settings: Settings) -> Check:
-    """The assistant service: skipped on a server without it configured,
-    healthy once `/health` answers `{"status": "ok"}`. Its runtime is the exec
-    host's business, checked by `_check_exec_host`."""
+    """The assistant service, healthy once its `/health` reports ok."""
     if not settings.agent_enabled:
         return _SKIPPED
 
@@ -181,18 +176,11 @@ def _exec_runtime_check(runtime: str, image_digest: str | None) -> Check:
 async def _check_exec_host(settings: Settings) -> Check:
     """The exec host that runs jobs and tool calls.
 
-    Skipped on a server with runs and the assistant both off. Local mode runs
-    in process, so it reports `unsafe-process` without a probe. Otherwise the
-    host is probed: `unhealthy` when unreachable or when its runtime disagrees
-    with `EXEC_RUNTIME`, `unconfined` (informational, an honestly reported
-    unsafe runtime) for `unsafe-process`, healthy with the image digest for
-    `microvm`. `detail` of a microvm report starts with
-    `microvm `, the integration suite's own signal for the confined shape.
+    A healthy microvm `detail` must start with `microvm `, which tests read.
     """
     if not (settings.exec_active or settings.agent_enabled):
         return _SKIPPED
     if not settings.exec_host_url:
-        # Local mode: no exec host process, jobs run in this one, unconfined.
         return _healthy("unsafe-process")
 
     probe = await probe_exec_host(settings)

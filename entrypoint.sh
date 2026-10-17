@@ -16,7 +16,7 @@ for entry in /data/*; do
 done
 
 # On a KVM host (compose/compose.microvm.yaml sets KVM_GID from the host's
-# /dev/kvm group, on the exec-host container only), let appuser open the device without running as root:
+# /dev/kvm group), let appuser open the device without running as root:
 # join it to a group sharing the host's gid instead of adding capabilities.
 if [ -n "${KVM_GID:-}" ] && [ -e /dev/kvm ]; then
   if [ "$KVM_GID" = "0" ]; then

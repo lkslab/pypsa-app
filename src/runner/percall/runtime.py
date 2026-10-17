@@ -148,8 +148,7 @@ class DisabledRuntime:
 def build_runtime(
     name: Runtime, vm: "VmSettings | None", cap: "VmCap | None"
 ) -> ExecRuntime:
-    """Build the `ExecRuntime` called `name`. `vm` and `cap` are only used
-    by the `microvm` runtime, which refuses to build without them."""
+    """Build the `ExecRuntime` called `name`, `microvm` needing `vm` and `cap`."""
     if name == "unsafe-process":
         return ProcessRuntime()
     if name == "disabled":

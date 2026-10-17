@@ -1,4 +1,4 @@
-"""`python -m runner.exechost`: serve the exec-host app with uvicorn."""
+"""Serve the exec-host app with uvicorn."""
 
 import uvicorn
 

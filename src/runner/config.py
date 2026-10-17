@@ -20,8 +20,6 @@ from runner.settings import (
     VmSettings,  # noqa: TC001 pydantic resolves this annotation at runtime
 )
 
-# Snakemake refuses to run without a core count, and --keep-going lets
-# independent branches finish when one job fails.
 DEFAULT_SNAKEMAKE_ARGS: list[str] = ["--cores", "all", "--keep-going"]
 
 
