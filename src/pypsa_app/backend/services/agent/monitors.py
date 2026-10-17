@@ -54,7 +54,10 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.schemas.agent import MonitorResponse
-from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.agent.bundle import (
+    bundle_verdict,
+    settle_bundle_run,
+)
 from pypsa_app.backend.services.agent.monitor_subjects import clear_monitor, json_safe
 from pypsa_app.backend.services.networks.store import run_networks
 from pypsa_app.backend.services.runs import storage
@@ -740,9 +743,7 @@ def _run_fired_text(db: Session, run: Run) -> str:
         bundle_text = settle_bundle_run(db, run)
         lines += ["", bundle_text]
         # Transient and infra-error verdicts are not the diagnostician's job.
-        diagnose = not bundle_text.startswith(
-            ("Bundle verdict: transient", "Bundle verdict: infra-error")
-        )
+        diagnose = bundle_verdict(bundle_text) not in ("transient", "infra-error")
     if run.status in _FAILURE_STATUSES:
         failed = failed_jobs_of(run)
         block = failed_jobs_block(run.project, failed)

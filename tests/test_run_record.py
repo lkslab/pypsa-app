@@ -43,7 +43,7 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandlerSettings,
 )
 from tests.helpers import evidence
-from tests.test_agent_bundle import _failed_run_with_job
+from tests.helpers.bundle import failed_run_with_job
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -760,6 +760,41 @@ class TestApplyEventsEvidence:
         )
         assert job.error_message.startswith(f"{evidence.ZENODO_CAUSE}\n")
 
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            (
+                "HTTPError: 504 Server Error: Gateway Time-out for url: "
+                "https://zenodo.org/api/records/4767098\n"
+            ),
+            (
+                "Traceback (most recent call last):\n"
+                '  File "scripts/retrieve.py", line 9, in <module>\n'
+                "requests.exceptions.HTTPError: 504 Server Error: Gateway Time-out "
+                "for url: https://zenodo.org/api/records/4767098\n"
+            ),
+        ],
+        ids=["frameless", "traceback"],
+    )
+    def test_wrapper_exception_keeps_transient_class_from_rule_log_tail(
+        self, db: Session, tail: str
+    ) -> None:
+        wrapper = (
+            "CalledProcessError: Command 'python scripts/retrieve.py' "
+            "returned non-zero exit status 1."
+        )
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[("rule-log", "logs/retrieve.log", tail)],
+            sacct=None,
+        )
+        event["exception"] = wrapper
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause == wrapper
+        assert job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+
     def test_sacct_oom_without_sections(self, db: Session) -> None:
         event = evidence.job_error_event(
             7, external_jobid="5346061", sections=[], sacct=evidence.SACCT_OOM
@@ -927,7 +962,7 @@ def test_plugin_to_bundle_verdict_chain(
     handler.emit(log_record)
     handler.close()
 
-    run, project, _session = _failed_run_with_job(db, tmp_path, None)
+    run, project, _session = failed_run_with_job(db, tmp_path, None)
     assert apply_events(db, run, parse_events(events_path.read_text())) == []
     db.commit()
     db.refresh(run)

@@ -135,13 +135,13 @@ def _external_transient(texts: Sequence[str]) -> bool:
 
 
 def _cause_class(
-    texts: Sequence[str], state: str, cause: str | None
+    texts: Sequence[str], state: str, cause_lines: Sequence[str]
 ) -> RunJobCauseClass:
     if state in _KILL_STATES or any(_SLURM_KILL.search(t) for t in texts):
         return RunJobCauseClass.RESOURCE_KILL
     if state in _INFRA_STATES:
         return RunJobCauseClass.SCHEDULER_INFRA
-    if _external_transient([cause] if cause else texts):
+    if _external_transient(cause_lines or texts):
         return RunJobCauseClass.EXTERNAL_TRANSIENT
     if any(_SOLVER.search(t) for t in texts):
         return RunJobCauseClass.SOLVER
@@ -166,4 +166,12 @@ def classify(
         if verdict.exit_code:
             cause += f" (exit code {verdict.exit_code})"
     texts = [traceback or "", *tails]
-    return Classification(cause or None, _cause_class(texts, _state(verdict), cause))
+    # A wrapper exception hides the real error in a rule-log tail, so rule 4
+    # looks at every cause line, never retry warnings.
+    sacct = f"Slurm job {verdict.job_id} ended {verdict.state}" if verdict else None
+    cause_lines = [
+        line for line in (exception, *(cause_line(t) for t in tails), sacct) if line
+    ]
+    return Classification(
+        cause or None, _cause_class(texts, _state(verdict), cause_lines)
+    )

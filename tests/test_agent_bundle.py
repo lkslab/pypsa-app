@@ -8,10 +8,8 @@ completes.
 """
 
 import asyncio
-import json
 import os
 import shutil
-import subprocess
 import uuid
 from pathlib import Path
 
@@ -42,12 +40,8 @@ from pypsa_app.backend.models import (
     MonitorKind,
     MonitorState,
     Project,
-    ProjectMember,
-    ProjectRole,
     Run,
-    RunJob,
     RunJobCauseClass,
-    RunJobStatus,
     RunStatus,
     User,
     UserRole,
@@ -58,19 +52,28 @@ from pypsa_app.backend.services.agent.bundle import (
     BundleError,
     build_run_spec,
     bundle_run_index_from_configfile,
+    bundle_verdict,
     gate_bundle,
     read_manifest,
     settle_bundle_run,
     submit_bundle,
+    verdict_block,
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from tests.helpers.agent import capture_turn_specs
+from tests.helpers.bundle import (
+    MODEL,
+    bundle_run,
+    failed_run_with_job,
+    local_git_repo,
+    registered_project,
+    write_manifest,
+)
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
-MODEL = "pypsa-eur"
 # What the pypsa-eur profile renders to for the fixture workdir's config.
 COMPOSED_TARGET = "resources/test/networks/composed_2050.nc"
 RENDERED_TARGET = "results/test/networks/solved_2050.nc"
@@ -187,40 +190,6 @@ def _write_passing_session(
 # --- workdir fixtures ---------------------------------------------------------
 
 
-def _local_git_repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    for args in (
-        ["git", "init", "-b", "main"],
-        ["git", "config", "user.email", "t@example.invalid"],
-        ["git", "config", "user.name", "t"],
-    ):
-        subprocess.run(args, cwd=repo, check=True, capture_output=True)
-    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    (repo / "config").mkdir()
-    (repo / "config" / "config.default.yaml").write_text(
-        yaml.safe_dump(
-            {
-                "run": {"name": "test"},
-                "planning_horizons": [2050],
-                "scenario": {"opts": [""], "clusters": [5]},
-                "solving": {"solver": {"name": "gurobi", "options": "gurobi"}},
-                "renewable": {"onwind": {"capacity_per_sqkm": 3.0}},
-            }
-        )
-    )
-    (repo / "scripts").mkdir()
-    (repo / "scripts" / "build_renewable_profiles.py").write_text(
-        "cap = cfg['renewable']['onwind']['capacity_per_sqkm']\n"
-        "solver = cfg['solving']['solver']['name']\n"
-    )
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(
-        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
-    )
-    return repo
-
-
 _PIXI_SHIM = """#!/bin/bash
 if [ "$2" = "python" ]; then
   exit 0
@@ -278,19 +247,7 @@ def _add_backend(
     return backend
 
 
-EUR_URL = "https://github.com/lkslab/pypsa-eur"
 FIXTURE_URL = "http://gitserver/workflow.git"
-
-
-def _registered_project(
-    db: Session, user: User, repo: Path, workflow_url: str = EUR_URL
-) -> Project:
-    project = Project(name="p", path=str(repo), workflow_url=workflow_url)
-    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
-    db.add(project)
-    db.commit()
-    db.refresh(project)
-    return project
 
 
 def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
@@ -308,8 +265,8 @@ def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSes
 
 def test_gate_bundle_passes(app: FastAPI, db: Session, tmp_path: Path) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -325,8 +282,8 @@ def test_gate_bundle_passes_for_a_session_with_no_report(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -344,8 +301,8 @@ def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
     from pypsa_app.backend.services.agent.artifacts import ArtifactError
 
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -360,8 +317,8 @@ def test_gate_bundle_code_change_fails_kind_not_executable(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -389,9 +346,9 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
+    repo = local_git_repo(tmp_path)
     (repo / "extract.py").write_text("import argparse\n")
-    project = _registered_project(db, user, repo)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -416,8 +373,8 @@ def test_gate_bundle_missing_extraction_script_fails(
     # mark it in __pydantic_fields_set__ and leak into later tests.
     monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -439,8 +396,8 @@ def test_gate_bundle_failing_specs_gate_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -472,8 +429,8 @@ def test_gate_bundle_refuses_a_specs_citation_of_an_unsettled_key(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -487,8 +444,8 @@ def test_gate_bundle_accepts_a_specs_citation_of_a_settled_key(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -508,8 +465,8 @@ def test_build_run_spec_folds_config_over_the_profile_and_renders_targets(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -529,8 +486,8 @@ def test_build_run_spec_config_change_wins_over_the_base_solver(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -569,8 +526,8 @@ def _unprofiled_session(
     db: Session, tmp_path: Path, *, invocation: dict | None = None
 ) -> tuple[Project, AgentSession]:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo, workflow_url=FIXTURE_URL)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo, workflow_url=FIXTURE_URL)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -617,8 +574,8 @@ def test_gate_bundle_model_differing_from_the_workflow_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo, workflow_url=FIXTURE_URL)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo, workflow_url=FIXTURE_URL)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -637,10 +594,10 @@ def test_gate_bundle_model_differing_from_the_workflow_fails(
 def test_gate_bundle_extraction_with_no_verify_network_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    repo = _local_git_repo(tmp_path)
+    repo = local_git_repo(tmp_path)
     (repo / "extract.py").write_text("import argparse\n")
     user = db.scalar(select(User).where(User.username == "system"))
-    project = _registered_project(db, user, repo, workflow_url=FIXTURE_URL)
+    project = registered_project(db, user, repo, workflow_url=FIXTURE_URL)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -663,8 +620,8 @@ def test_gate_bundle_network_asserts_with_no_verify_network_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -684,8 +641,8 @@ def test_gate_bundle_collected_only_verify_network_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -719,15 +676,15 @@ def test_settle_bundle_run_unprofiled_run_passes_with_no_network_declared(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo, workflow_url=FIXTURE_URL)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo, workflow_url=FIXTURE_URL)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
     sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_unprofiled_bundle_text())
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
-    _write_manifest(project, session.id, 1, run, verify=[])
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(project, session.id, 1, run, verify=[])
 
     text = settle_bundle_run(db, run)
 
@@ -745,8 +702,8 @@ def test_build_run_spec_renders_invocation_extra_targets(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -767,8 +724,8 @@ async def test_submit_bundle_dispatches_a_run(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -808,8 +765,8 @@ async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     (repo / "pypsa-app.yaml").write_text("pull: [logs/**]\nkeep: [/resources/]\n")
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
@@ -833,8 +790,8 @@ async def test_submit_bundle_without_a_layout_file_pulls_everything(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -854,8 +811,8 @@ async def test_submit_bundle_on_hpc_backend_raises(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -872,8 +829,8 @@ def test_route_submits_and_returns_manifest_path(
     client: TestClient, db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
@@ -907,8 +864,8 @@ def test_route_no_bundle_yet_is_422(
     client: TestClient, db: Session, tmp_path: Path
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session)
@@ -927,8 +884,8 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
     client: TestClient, db: Session, tmp_path: Path
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
@@ -950,8 +907,8 @@ def test_route_beside_a_cluster_lands_on_local(
 ) -> None:
     """An empty body with the local sentinel beside a cluster picks local."""
     user = add_user(db, UserRole.ADMIN)
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
@@ -972,8 +929,8 @@ def test_route_naming_a_cluster_is_the_local_only_refusal(
     client: TestClient, db: Session, tmp_path: Path
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
@@ -1011,53 +968,6 @@ with (outdir / "result.csv").open("w", newline="") as fh:
 """
 
 
-def _bundle_run(
-    db: Session,
-    *,
-    user: User,
-    project: Project | None,
-    session_id: uuid.UUID,
-    index: int = 1,
-    status: RunStatus = RunStatus.COMPLETED,
-) -> Run:
-    run = Run(
-        id=uuid.uuid4(),
-        project_id=project.id if project is not None else None,
-        agent_session_id=session_id,
-        workflow="dummy",
-        configfile=f"{bundle_run_reldir(session_id, index)}/config.yaml",
-        kind="bundle",
-        status=status,
-    )
-    db.add(run)
-    db.commit()
-    db.refresh(run)
-    return run
-
-
-def _write_manifest(
-    project: Project,
-    session_id: uuid.UUID,
-    index: int,
-    run: Run,
-    *,
-    verify: list[dict],
-) -> None:
-    manifest = {
-        "version": 1,
-        "run_id": str(run.id),
-        "index": index,
-        "model": MODEL,
-        "bundle_sha256": "test",
-        "configfile": run.configfile,
-        "targets": [],
-        "verify": verify,
-        "created": "2026-01-01T00:00:00+00:00",
-    }
-    path = bundle_run_dir(project, session_id, index) / "manifest.json"
-    path.write_text(json.dumps(manifest))
-
-
 def _place_network(project: Project, relpath: str, *, convert: bool = True) -> None:
     """Copy the fixture network into the workdir and, unless `convert` is off,
     convert it to the current record the referee reads."""
@@ -1083,16 +993,16 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     # Verifying at the prepared stage gives a clean pass, since the solved
     # stage for this variant also carries a failing and a raising assert.
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
     sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/prepared.nc")
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
-    _write_manifest(
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(
         project,
         session.id,
         1,
@@ -1138,16 +1048,16 @@ def test_settle_bundle_run_failing_assert_settles_fail(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
     sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/solved.nc")
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
-    _write_manifest(
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(
         project,
         session.id,
         1,
@@ -1171,16 +1081,16 @@ def test_settle_bundle_run_missing_solved_falls_back_to_prepared(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
     sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/prepared.nc")
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
-    _write_manifest(
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(
         project,
         session.id,
         1,
@@ -1209,16 +1119,16 @@ def test_settle_bundle_run_unconverted_network_fails_network_missing(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
     sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/prepared.nc", convert=False)
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
-    _write_manifest(
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(
         project,
         session.id,
         1,
@@ -1241,8 +1151,8 @@ def test_settle_bundle_run_stale_record_fails_network_missing(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -1252,8 +1162,8 @@ def test_settle_bundle_run_stale_record_fails_network_missing(
     source = project_dir(project) / "results/networks/prepared.nc"
     stat = source.stat()
     os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
-    _write_manifest(
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(
         project,
         session.id,
         1,
@@ -1272,15 +1182,15 @@ def test_settle_bundle_run_no_network_at_all_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
     sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
-    _write_manifest(
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(
         project,
         session.id,
         1,
@@ -1302,15 +1212,15 @@ def test_settle_bundle_run_failed_status_settles_fail_and_writes_manifest(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    run = _bundle_run(
+    run = bundle_run(
         db, user=user, project=project, session_id=session.id, status=RunStatus.FAILED
     )
-    _write_manifest(project, session.id, 1, run, verify=[])
+    write_manifest(project, session.id, 1, run, verify=[])
 
     text = settle_bundle_run(db, run)
 
@@ -1327,15 +1237,15 @@ def test_settle_bundle_run_crashed_status_settles_infra_error_and_writes_manifes
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    run = _bundle_run(
+    run = bundle_run(
         db, user=user, project=project, session_id=session.id, status=RunStatus.CRASHED
     )
-    _write_manifest(project, session.id, 1, run, verify=[])
+    write_manifest(project, session.id, 1, run, verify=[])
 
     text = settle_bundle_run(db, run)
 
@@ -1353,12 +1263,12 @@ def test_settle_bundle_run_missing_manifest_settles_infra_error(
 ) -> None:
     """No manifest.json was ever written for this index, so read_manifest raises."""
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
 
     text = settle_bundle_run(db, run)
 
@@ -1373,12 +1283,12 @@ def test_settle_bundle_run_corrupt_manifest_settles_infra_error(
     """Invalid bytes on disk raise UnicodeDecodeError or JSONDecodeError, which
     settlement must catch and return instead of raising."""
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
     bundle_run_dir(project, session.id, 1).joinpath("manifest.json").write_bytes(
         b"\xff\xfe not valid json or utf-8"
     )
@@ -1417,8 +1327,8 @@ def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
-    project = _registered_project(db, user, repo)
+    repo = local_git_repo(tmp_path)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -1427,8 +1337,8 @@ def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
     collected = project_dir(project) / "results" / "summary.csv"
     collected.parent.mkdir(parents=True, exist_ok=True)
     collected.write_text("carrier,capacity\n")
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
-    _write_manifest(
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(
         project,
         session.id,
         1,
@@ -1449,9 +1359,9 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
 ) -> None:
     monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
     user = db.scalar(select(User).where(User.username == "system"))
-    repo = _local_git_repo(tmp_path)
+    repo = local_git_repo(tmp_path)
     (repo / "extract.py").write_text(EXTRACTION_PASS_SCRIPT)
-    project = _registered_project(db, user, repo)
+    project = registered_project(db, user, repo)
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
@@ -1467,8 +1377,8 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
     ]
     (sdir / "bundle.yaml").write_text(_bundle_text(extraction=extraction))
     _place_network(project, "results/networks/prepared.nc")
-    run = _bundle_run(db, user=user, project=project, session_id=session.id)
-    _write_manifest(
+    run = bundle_run(db, user=user, project=project, session_id=session.id)
+    write_manifest(
         project,
         session.id,
         1,
@@ -1491,6 +1401,18 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
 _SESSION_ID = "4c19e684-951b-46d0-8832-9393ce8ccf59"
 
 
+@pytest.mark.parametrize("verdict", ["pass", "fail", "infra-error", "transient"])
+def test_bundle_verdict_round_trips_the_verdict_block(verdict: str) -> None:
+    text = verdict_block(verdict, None, "runs/1/manifest.json", cause="boom")
+
+    assert bundle_verdict(text) == verdict
+
+
+@pytest.mark.parametrize("text", ["", "Run finished", "Bundle verdict: bogus\nx"])
+def test_bundle_verdict_is_none_for_foreign_text(text: str) -> None:
+    assert bundle_verdict(text) is None
+
+
 @pytest.mark.parametrize(
     ("configfile", "expected"),
     [
@@ -1508,37 +1430,6 @@ def test_bundle_run_index_from_configfile(
     assert bundle_run_index_from_configfile(configfile) == expected
 
 
-def _failed_run_with_job(
-    db: Session,
-    tmp_path: Path,
-    cause_class: RunJobCauseClass | None,
-    cause: str | None = None,
-) -> tuple[Run, Project, AgentSession]:
-    user = db.scalar(select(User).where(User.username == "system"))
-    project = _registered_project(db, user, _local_git_repo(tmp_path))
-    session = AgentSession(user_id=user.id, project_id=project.id)
-    db.add(session)
-    db.commit()
-    run = _bundle_run(
-        db, user=user, project=project, session_id=session.id, status=RunStatus.FAILED
-    )
-    if cause_class is not None:
-        db.add(
-            RunJob(
-                run_id=run.id,
-                snakemake_job_id=1,
-                rule="solve",
-                status=RunJobStatus.FAILED,
-                cause_class=cause_class,
-                cause=cause,
-            )
-        )
-        db.commit()
-        db.refresh(run)
-    _write_manifest(project, session.id, 1, run, verify=[])
-    return run, project, session
-
-
 @pytest.mark.parametrize(
     ("cause_class", "verdict"),
     [
@@ -1553,7 +1444,7 @@ def test_settle_bundle_run_failed_job_cause_sets_verdict_and_cause_line(
     cause_class: RunJobCauseClass,
     verdict: str,
 ) -> None:
-    run, project, session = _failed_run_with_job(
+    run, project, session = failed_run_with_job(
         db, tmp_path, cause_class, "HTTP 503 from the data server"
     )
 
@@ -1574,7 +1465,7 @@ def test_settle_bundle_run_failed_job_cause_sets_verdict_and_cause_line(
 def test_settle_bundle_run_transient_without_a_cause_text_still_names_one(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    run, project, session = _failed_run_with_job(
+    run, project, session = failed_run_with_job(
         db, tmp_path, RunJobCauseClass.EXTERNAL_TRANSIENT, None
     )
 
@@ -1595,7 +1486,7 @@ def test_settle_bundle_run_other_failed_job_causes_settle_fail(
     tmp_path: Path,
     cause_class: RunJobCauseClass | None,
 ) -> None:
-    run, project, session = _failed_run_with_job(db, tmp_path, cause_class, "oom")
+    run, project, session = failed_run_with_job(db, tmp_path, cause_class, "oom")
 
     text = settle_bundle_run(db, run)
 

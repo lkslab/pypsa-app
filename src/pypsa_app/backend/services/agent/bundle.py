@@ -18,7 +18,7 @@ import re
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 import yaml
 
@@ -358,13 +358,25 @@ def _one_fail(code: str, msg: str) -> Verdict:
     return verdict
 
 
-def _verdict_block(
+_VERDICT_PREFIX = "Bundle verdict: "
+
+
+def bundle_verdict(text: str) -> BundleVerdict | None:
+    """The verdict named by the header line of a `verdict_block`, else None."""
+    first = text.split("\n", 1)[0]
+    value = first.removeprefix(_VERDICT_PREFIX)
+    if value != first and value in get_args(BundleVerdict):
+        return cast("BundleVerdict", value)
+    return None
+
+
+def verdict_block(
     verdict: BundleVerdict,
     checks: Verdict | None,
     manifest_relpath: str | None,
     cause: str | None = None,
 ) -> str:
-    lines = [f"Bundle verdict: {verdict}"]
+    lines = [f"{_VERDICT_PREFIX}{verdict}"]
     if cause:
         lines.append(f"Cause: {cause}")
     elif verdict != "pass" and checks is not None and checks.findings:
@@ -552,7 +564,7 @@ def _settle_resolved(
     except Exception:  # the verdict still reaches the chat
         logger.warning("Manifest rewrite failed for run %s", run.id, exc_info=True)
 
-    return _verdict_block(verdict, checks, _manifest_relpath(index), cause)
+    return verdict_block(verdict, checks, _manifest_relpath(index), cause)
 
 
 def settle_bundle_run(db: Session, run: Run) -> str:
@@ -567,7 +579,7 @@ def settle_bundle_run(db: Session, run: Run) -> str:
     manifest_relpath = _manifest_relpath(index) if index is not None else None
     try:
         if index is None:
-            return _verdict_block(
+            return verdict_block(
                 "infra-error",
                 _one_fail(
                     "bundle-run-unlinked", "run's configfile is not a bundle run"
@@ -577,13 +589,13 @@ def settle_bundle_run(db: Session, run: Run) -> str:
 
         resolved = _resolve_manifest(db, run, index)
         if isinstance(resolved, Verdict):
-            return _verdict_block("infra-error", resolved, manifest_relpath)
+            return verdict_block("infra-error", resolved, manifest_relpath)
         project, session, manifest = resolved
 
         return _settle_resolved(run, project, session, index, manifest)
     except Exception:  # the whole settlement body is guarded
         logger.warning("Bundle settlement crashed for run %s", run.id, exc_info=True)
-        return _verdict_block(
+        return verdict_block(
             "infra-error",
             _one_fail(
                 "settlement-error", "internal error while settling the bundle run"
@@ -599,8 +611,10 @@ __all__ = [
     "BundleVerdict",
     "build_run_spec",
     "bundle_run_index_from_configfile",
+    "bundle_verdict",
     "gate_bundle",
     "read_manifest",
     "settle_bundle_run",
     "submit_bundle",
+    "verdict_block",
 ]

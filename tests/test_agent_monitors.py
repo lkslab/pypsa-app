@@ -46,6 +46,7 @@ from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent import session as session_module
+from pypsa_app.backend.services.agent.bundle import verdict_block
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_open import open_interactive_turn
 from pypsa_app.backend.services.runs import storage
@@ -1397,7 +1398,7 @@ def test_run_outcome_text_points_at_the_diagnostician_by_bundle_verdict(
     monkeypatch.setattr(
         monitors_module,
         "settle_bundle_run",
-        lambda _db, _run: f"Bundle verdict: {verdict}\nManifest: m",
+        lambda _db, _run: verdict_block(verdict, None, "runs/1/manifest.json"),
     )
     monitor = monitors_module.arm_monitor(
         db,
