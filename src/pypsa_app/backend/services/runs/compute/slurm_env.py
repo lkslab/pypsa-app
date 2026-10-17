@@ -151,9 +151,8 @@ def build_env_setup(  # noqa: PLR0913
     Each failure writes its reason to `$CTL/reason` and `return`s non-zero,
     never `exit`. `pixi_cache_dir` moves the install job's package cache off
     node-local `/tmp` onto a shared path the cluster's filesystem can lock.
-    After a fresh install the fragment retries `pixi run python -c pass` on the
-    login node every `ready_interval` seconds for up to `ready_timeout`, so a
-    shared filesystem has propagated the environment before the marker is written.
+    After a fresh install it retries `pixi run python -c pass` on the login node
+    every `ready_interval` seconds for up to `ready_timeout` before writing the marker.
     """
     pixi = shlex.quote(pixi_path)
     version = shlex.quote(pixi_version)

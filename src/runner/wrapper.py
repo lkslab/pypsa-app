@@ -3,14 +3,10 @@
 `build_wrapper_script` is the single place the snakemake command line is
 assembled. It captures the run's pid and exit code into the control
 directory, then probes for the logger plugin (installed alongside the wrapper
-under `<control_dir>/plugin`) as a hard gate: the event stream is mandatory,
-so an environment that cannot load the plugin (Snakemake 9 is the floor)
-fails the run before snakemake starts, with `REASON_LOGGER_UNAVAILABLE` in
-the reason file and the probe's output in the console log. Every `pixi run`
-here is `--no-install`, so no call mutates the environment the install step
-validated. Without a `setup_script` (the local backends) that step is a
-default `pixi install` run once before the probe, failing the run with
-`REASON_PIXI_INSTALL_FAILED`; a `setup_script` (slurm-ssh) owns the install.
+under `<control_dir>/plugin`) as a hard gate, failing the run with
+`REASON_LOGGER_UNAVAILABLE` before snakemake starts. Every `pixi run` here is
+`--no-install`. Without a `setup_script` (the local backends) a default
+`pixi install` runs before the probe, failing with `REASON_PIXI_INSTALL_FAILED`.
 `--rerun-incomplete` is always appended after the caller's own
 `snakemake_args`, runner-owned the same way `--cache` is, so a cancelled run's
 `.snakemake/incomplete` markers never block the next one. With `cache_dir`
@@ -108,13 +104,8 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     the wrapper still stops the heartbeat and writes the exit-code file. It
     must never call `exit`, which would skip both. Without a `setup_script`
     a default `pixi install` (not `--locked`, so a moved lock re-syncs) runs
-    in the same position; on failure it writes `REASON_PIXI_INSTALL_FAILED`
-    and exits 1 like the probe. With one, no default install is rendered.
-
-    The plugin probe runs after the setup/install block and before the cache setup,
-    the unlock and the main call. When it fails the wrapper writes
-    `REASON_LOGGER_UNAVAILABLE` to `$CTL/reason`, stops the heartbeat, writes
-    exit code 1 and exits, so a run never starts without its event stream.
+    in its place. The plugin probe follows, and a failed install or probe writes
+    its reason file and exits 1.
     """
     pixi = shlex.quote(pixi_path)
     ctl = shlex.quote(control_dir)
