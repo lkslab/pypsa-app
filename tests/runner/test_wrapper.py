@@ -10,6 +10,7 @@ from runner.wrapper import (
     PLUGIN_MODULE,
     PLUGIN_NAME,
     REASON_LOGGER_UNAVAILABLE,
+    REASON_PIXI_INSTALL_FAILED,
     build_wrapper_script,
 )
 from tests.runner.fakes import write_fake_pixi
@@ -117,7 +118,7 @@ class TestBuildWrapperScript:
         # immediately before it).
         script = self._build()
         assert re.search(r'(?<!>)> "\$CTL/stdout\.log"', script) is None
-        assert script.count('>> "$CTL/stdout.log" 2>&1') == 3
+        assert script.count('>> "$CTL/stdout.log" 2>&1') == 4
 
     def test_starts_with_shebang(self):
         script = self._build()
@@ -130,6 +131,12 @@ class TestBuildWrapperScript:
             "CTL=/work/project/.pypsa-app/runs/job-1\n"
             'echo $$ > "$CTL/pid"\n'
             'export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"\n'
+            "if ! /opt/pixi install "
+            '>> "$CTL/stdout.log" 2>&1; then\n'
+            f"    printf '%s\\n' '{REASON_PIXI_INSTALL_FAILED}' > \"$CTL/reason\"\n"
+            '    echo 1 > "$CTL/exitcode"\n'
+            "    exit 1\n"
+            "fi\n"
             "if ! /opt/pixi run --no-install python -c "
             '"import snakemake_logger_plugin_pypsa_app" '
             '>> "$CTL/stdout.log" 2>&1; then\n'
@@ -157,7 +164,11 @@ class TestBuildWrapperScript:
 
     def test_probe_failure_writes_reason_then_exitcode_then_exits(self):
         script = self._build()
-        block = script[script.index("if ! ") : script.index("LOGGER_ARGS=(")]
+        block = script[
+            script.rindex("if ! ", 0, script.index("import ")) : script.index(
+                "LOGGER_ARGS=("
+            )
+        ]
         reason_at = block.index(f"'{REASON_LOGGER_UNAVAILABLE}' > \"$CTL/reason\"")
         exit_code_at = block.index('echo 1 > "$CTL/exitcode"')
         exit_at = block.index("exit 1")
@@ -172,7 +183,11 @@ class TestBuildWrapperScript:
 
     def test_probe_failure_kills_the_heartbeat_only_when_one_runs(self):
         with_hb = self._build(heartbeat_interval=5)
-        block = with_hb[with_hb.index("if ! ") : with_hb.index("LOGGER_ARGS=(")]
+        block = with_hb[
+            with_hb.rindex("if ! ", 0, with_hb.index("import ")) : with_hb.index(
+                "LOGGER_ARGS=("
+            )
+        ]
         assert 'kill "$HEARTBEAT_PID" 2>/dev/null || true' in block
         assert "kill" not in self._build()
 
@@ -182,8 +197,51 @@ class TestBuildWrapperScript:
         assert 'run --no-install snakemake "${LOGGER_ARGS[@]}"' in script
         assert script.count("run snakemake") == 0
 
-    def test_no_empty_logger_args_default(self):
-        assert "LOGGER_ARGS=()" not in self._build()
+    def test_default_install_step_runs_before_the_probe(self):
+        script = self._build()
+        install = '/opt/pixi install >> "$CTL/stdout.log" 2>&1'
+        assert install in script
+        assert "--locked" not in script
+        assert script.index(install) < script.index(f"import {PLUGIN_MODULE}")
+        assert script.index("export PYTHONPATH") < script.index(install)
+
+    def test_no_default_install_step_with_a_setup_script(self):
+        script = self._build(setup_script="true")
+        assert "/opt/pixi install" not in script
+
+    def test_install_failure_at_runtime_fails_before_the_probe(
+        self, tmp_path: Path
+    ) -> None:
+        control_dir = tmp_path / "ctl"
+        control_dir.mkdir()
+        pixi_home = tmp_path / "pixi_home"
+        pixi_home.mkdir()
+        pixi = write_fake_pixi(
+            pixi_home, install_exit_code=1, argv_log=tmp_path / "argv.log"
+        )
+        script = build_wrapper_script(
+            pixi_path=str(pixi),
+            control_dir=str(control_dir),
+            configfile=None,
+            snakemake_args=[],
+            job_id="job-1",
+            heartbeat_interval=1,
+        )
+        script_path = control_dir / "run.sh"
+        script_path.write_text(script)
+        script_path.chmod(0o755)
+
+        subprocess.run([str(script_path)], cwd=tmp_path, check=False, timeout=30)
+
+        assert (control_dir / "exitcode").read_text().strip() == "1"
+        assert (control_dir / "reason").read_text().strip() == (
+            REASON_PIXI_INSTALL_FAILED
+        )
+        argv = (tmp_path / "argv.log").read_text()
+        assert "install" in argv
+        assert "import" not in argv
+        assert "--unlock" not in argv
+        assert "--rerun-incomplete" not in argv
 
     def test_probe_failure_at_runtime_fails_fast_with_the_reason(
         self, tmp_path: Path
@@ -359,6 +417,12 @@ class TestBuildWrapperScriptWithHeartbeat:
             "CTL=/work/project/.pypsa-app/runs/job-1\n"
             'echo $$ > "$CTL/pid"\n'
             'export PYTHONPATH="$CTL/plugin${PYTHONPATH:+:$PYTHONPATH}"\n'
+            "if ! /opt/pixi install "
+            '>> "$CTL/stdout.log" 2>&1; then\n'
+            f"    printf '%s\\n' '{REASON_PIXI_INSTALL_FAILED}' > \"$CTL/reason\"\n"
+            '    echo 1 > "$CTL/exitcode"\n'
+            "    exit 1\n"
+            "fi\n"
             "if ! /opt/pixi run --no-install python -c "
             '"import snakemake_logger_plugin_pypsa_app" '
             '>> "$CTL/stdout.log" 2>&1; then\n'

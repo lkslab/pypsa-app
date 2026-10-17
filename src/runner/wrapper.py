@@ -8,10 +8,13 @@ so an environment that cannot load the plugin (Snakemake 9 is the floor)
 fails the run before snakemake starts, with `REASON_LOGGER_UNAVAILABLE` in
 the reason file and the probe's output in the console log. Every `pixi run`
 here is `--no-install`, so no call mutates the environment the install step
-validated. `--rerun-incomplete` is always
-appended after the caller's own `snakemake_args`, runner-owned the same way
-`--cache` is, so a cancelled run's `.snakemake/incomplete` markers never
-block the next one. With `cache_dir` set, the run gets its own
+validated. Without a `setup_script` (the local backends) that step is a
+default `pixi install` run once before the probe, failing the run with
+`REASON_PIXI_INSTALL_FAILED`; a `setup_script` (slurm-ssh) owns the install.
+`--rerun-incomplete` is always appended after the caller's own
+`snakemake_args`, runner-owned the same way `--cache` is, so a cancelled run's
+`.snakemake/incomplete` markers never block the next one. With `cache_dir`
+set, the run gets its own
 `--local-storage-prefix` subdirectory (keyed by `job_id`) that the script
 removes once snakemake exits, its exit code saved to a variable first so a
 later `rm` can never overwrite it, and before the exit-code file is written
@@ -59,6 +62,10 @@ REASON_LOGGER_UNAVAILABLE = (
     "environment; Snakemake 9 or newer is required (see the run log)"
 )
 
+REASON_PIXI_INSTALL_FAILED = (
+    "pixi install failed for the workflow environment (see the run log)"
+)
+
 
 def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     *,
@@ -99,9 +106,12 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     workdir before any `pixi` invocation, output going to the console log. On
     failure it writes its reason to `$CTL/reason` and `return`s non-zero, so
     the wrapper still stops the heartbeat and writes the exit-code file. It
-    must never call `exit`, which would skip both.
+    must never call `exit`, which would skip both. Without a `setup_script`
+    a default `pixi install` (not `--locked`, so a moved lock re-syncs) runs
+    in the same position; on failure it writes `REASON_PIXI_INSTALL_FAILED`
+    and exits 1 like the probe. With one, no default install is rendered.
 
-    The plugin probe runs after the setup block and before the cache setup,
+    The plugin probe runs after the setup/install block and before the cache setup,
     the unlock and the main call. When it fails the wrapper writes
     `REASON_LOGGER_UNAVAILABLE` to `$CTL/reason`, stops the heartbeat, writes
     exit code 1 and exits, so a run never starts without its event stream.
@@ -139,6 +149,15 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
             "SETUP_EXIT=$?\n"
             'if [ "$SETUP_EXIT" -ne 0 ]; then\n'
             f"{fail_and_exit(setup_exit)}"
+            "fi\n"
+        )
+
+    if setup_script is None:
+        setup_block = (
+            f'if ! {pixi} install >> "$CTL/{CONSOLE_LOG}" 2>&1; then\n'
+            f"    printf '%s\\n' {shlex.quote(REASON_PIXI_INSTALL_FAILED)} "
+            f'> "$CTL/{REASON_FILE}"\n'
+            f"{fail_and_exit('1')}"
             "fi\n"
         )
 

@@ -96,8 +96,10 @@ settles FAILED.
 
 The event stream is mandatory. The run wrapper probes that the Snakemake logger plugin loads in the
 workflow environment before snakemake starts, and a run whose environment cannot load it fails with
-that reason instead of running blind. Snakemake 9 is the floor, and every `pixi run` in the wrapper
-is `--no-install`, so nothing after the install step mutates the environment.
+that reason instead of running blind. Snakemake 9 is the floor. The local backends run `pixi install` once per run before the probe
+(a failure ends the run with that reason), slurm-ssh installs through its setup fragment, and
+every `pixi run` in the wrapper is `--no-install`, so nothing after the install step mutates the
+environment.
 
 The reconciler and the cancel service are the only other terminal writers. The tick loop
 (`run_sync_interval`) is the crash net; it also enforces `RUN_MAX_QUEUE_AGE` and
