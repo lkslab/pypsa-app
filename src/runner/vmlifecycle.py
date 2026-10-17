@@ -1,5 +1,6 @@
-"""The one VM launch path: the only module under `src/runner/` that calls
-`Sandbox.create`.
+"""The one VM lifecycle module: the only module under `src/runner/` that calls
+`Sandbox.create`, and the home of the one `VmCap` that caps run and call VMs
+together.
 
 Both the run transport (`runner.transports.microvm`) and the agent's tool/
 dry-run VMs (`runner.percall.vm`) go through `create_vm`, which bakes in
@@ -13,6 +14,14 @@ volumes and lifecycle flags. `boot_probe` lives here too rather than in
 only the guest-environment vocabulary (env dicts, mount constructors,
 constants) both callers compose their own mount tables from.
 
+`VmCap` counts every live VM carrying the `LABEL_KIND` label (both kinds)
+plus its own in-flight reservations, so a run VM and a call VM compete for
+the same `max_vms` slots.
+
+`VmCap` counts every live VM carrying the `LABEL_KIND` label (both kinds)
+plus its own in-flight reservations, so a run VM and a call VM compete for
+the same `max_vms` slots.
+
 `microsandbox` is imported eagerly here, as in `vmguest.py` and
 `transports/microvm.py`, since every importer of this module already depends
 on the `microvm` extra.
@@ -20,7 +29,9 @@ on the `microvm` extra.
 
 from __future__ import annotations
 
+import asyncio
 import os
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -31,13 +42,18 @@ from microsandbox import (
     Network,
     RootDisk,
     Sandbox,
+    SandboxStatus,
     SecurityProfile,
 )
 
+from runner.percall.executor import VmBusyError
 from runner.vmguest import STOP_TIMEOUT
-from runner.vmimage import PreparedImage, VmImageError, prepare_image
+from runner.vmhost import VmImageError
+from runner.vmimage import PreparedImage, prepare_image
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+    from contextlib import AbstractAsyncContextManager
     from pathlib import Path
 
     from microsandbox import MountConfig
@@ -46,6 +62,19 @@ if TYPE_CHECKING:
 # `start()` and the agent's dry-run runner, so both reference the same tag
 # regardless of the tarball's own image name.
 GUEST_LOADED_TAG = "pypsa-app-vm:loaded"
+
+# VM labels: what a VM is (`LABEL_KIND`, `run` or `call`), and for a run the
+# job and workdir it belongs to, read back by the transport's reattach sweep.
+LABEL_KIND = "pypsa-app.kind"
+LABEL_JOB = "pypsa-app.job"
+LABEL_WORKDIR = "pypsa-app.workdir"
+KIND_RUN = "run"
+KIND_CALL = "call"
+
+LIVE_STATUSES = (SandboxStatus.STARTING, SandboxStatus.RUNNING)
+
+_BUSY_DETAIL = "All VM slots are busy, retry in a moment"
+_POLL_INTERVAL = 0.5
 
 
 class VmConfigError(RuntimeError):
@@ -110,6 +139,79 @@ async def create_vm(  # noqa: PLR0913 one call site fanning out every Sandbox.cr
         idle_timeout=idle_timeout,
         pull_policy=spec.image.pull_policy,
     )
+
+
+async def count_live_vms(*, exclude: str | None = None) -> int:
+    """Live (`STARTING` or `RUNNING`) VMs of either kind, `exclude` (a VM
+    name) left out.
+
+    An idempotent relaunch of an already-live run VM passes its own name so
+    it does not count against the cap it is not taking a new slot from.
+    """
+    count = 0
+    for kind in (KIND_RUN, KIND_CALL):
+        cursor: str | None = None
+        while True:
+            page = await Sandbox.list_with(cursor=cursor, labels={LABEL_KIND: kind})
+            count += sum(
+                1
+                for h in page.sandboxes
+                if h.status in LIVE_STATUSES and h.name != exclude
+            )
+            cursor = page.next_cursor
+            if cursor is None:
+                break
+    return count
+
+
+class VmCap:
+    """The one in-process cap on run and call VMs together.
+
+    Admission counts the live labelled VMs (`count_live_vms`) plus this
+    cap's own in-flight reservations, so two concurrent callers cannot both
+    pass the check before either VM exists. It does not coordinate across
+    processes: one exec host owns one cap.
+    """
+
+    def __init__(self, max_vms: int, busy_wait: float) -> None:
+        self.max_vms = max_vms
+        self.busy_wait = busy_wait
+        self._lock = asyncio.Lock()
+        self._reserved = 0
+
+    def slot(
+        self,
+        kind: str,  # noqa: ARG002 reserved for per-kind policy, the cap is shared today
+        *,
+        wait: float,
+        exclude: str | None = None,
+    ) -> AbstractAsyncContextManager[None]:
+        """A held VM slot of `kind`.
+
+        Under `max_vms` it reserves and yields. Otherwise it polls every
+        0.5 s until `wait` seconds have elapsed, then raises `VmBusyError`.
+        The reservation is dropped on exit, however the body ends.
+        """
+        return self._slot(wait, exclude)
+
+    @asynccontextmanager
+    async def _slot(self, wait: float, exclude: str | None) -> AsyncIterator[None]:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + wait
+        while True:
+            async with self._lock:
+                live = await count_live_vms(exclude=exclude)
+                if live + self._reserved < self.max_vms:
+                    self._reserved += 1
+                    break
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise VmBusyError(_BUSY_DETAIL)
+            await asyncio.sleep(min(_POLL_INTERVAL, remaining))
+        try:
+            yield
+        finally:
+            self._reserved -= 1
 
 
 async def boot_probe(

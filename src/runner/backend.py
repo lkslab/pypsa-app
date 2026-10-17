@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from runner.models import JobCreate, JobState
     from runner.settings import VmSettings
     from runner.transport import Transport
+    from runner.vmlifecycle import VmCap
 
 logger = logging.getLogger(__name__)
 
@@ -458,8 +459,9 @@ class ShellBackend:
         )
 
 
-def build_backend(config: RunnerConfig) -> ShellBackend:
-    """Build the `ShellBackend` for `config.local_runtime`."""
+def build_backend(config: RunnerConfig, cap: VmCap | None = None) -> ShellBackend:
+    """Build the `ShellBackend` for `config.local_runtime`. `cap` is only
+    used by the `microvm` runtime, which refuses to build without one."""
     transport: Transport
     if config.local_runtime == "microvm":
         try:
@@ -469,7 +471,10 @@ def build_backend(config: RunnerConfig) -> ShellBackend:
         except ModuleNotFoundError as exc:
             msg = "microsandbox is not installed, install the microvm extra"
             raise LaunchError(msg) from exc
-        transport = MicroVMTransport(config)
+        if cap is None:
+            msg = "a VmCap is required for the microvm runtime"
+            raise LaunchError(msg)
+        transport = MicroVMTransport(config, cap)
     else:
         transport = ProcessTransport()
     return ShellBackend(transport, config)

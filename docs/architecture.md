@@ -82,7 +82,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent`, `agent_contract`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
-- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.snakemake_args`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
+- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.snakemake_args`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlifecycle`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
   - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
@@ -549,14 +549,13 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the per-call runtime (`runner.percall.vm`).
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
 - `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
-- `vmlaunch.py`: The one VM launch path: the only module under `src/runner/` that calls `Sandbox.create`.
+- `vmlifecycle.py`: The one VM lifecycle module: the only module under `src/runner/` that calls `Sandbox.create`, and the home of the one `VmCap` that caps run and call VMs together.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
 
 ### src/runner/percall
 
 runner's per-call execution shape: ephemeral, one call, one executor.
 
-- `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
 - `executor.py`: Command execution seam for per-call execution.

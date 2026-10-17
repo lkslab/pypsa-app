@@ -24,7 +24,6 @@ from pathlib import Path
 import pytest
 
 from runner.control import APP_DIR
-from runner.percall.admission import VmAdmission
 from runner.percall.executor import (
     ExecResult,
     VmBusyError,
@@ -32,6 +31,7 @@ from runner.percall.executor import (
     stage_path,
 )
 from runner.percall.policy import MountPolicy
+from runner.vmlifecycle import VmCap
 from tests.helpers.vm_env import NO_NESTED_EGRESS
 from tests.helpers.waiting import async_wait_for
 
@@ -40,13 +40,13 @@ pytestmark = [
     # Shares the session-scoped `microvm_runtime` fixture's event loop
     # (`loop_scope="session"` on that fixture in conftest.py); otherwise
     # pytest-asyncio's default function-scoped loop would tear down between
-    # tests while the fixture's VMs and admission locks are still live.
+    # tests while the fixture's VMs and cap are still live.
     pytest.mark.asyncio(loop_scope="session"),
 ]
 
 
 async def test_captures_stdout_and_exit_code(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     result = await executor.run(
         ["/bin/sh", "-c", "echo hi"], tmp_path, timeout=10, output_cap=1024
     )
@@ -56,7 +56,7 @@ async def test_captures_stdout_and_exit_code(microvm_runtime, tmp_path: Path) ->
 
 
 async def test_stderr_captured_separately(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     result = await executor.run(
         ["/bin/sh", "-c", "echo out; echo err 1>&2"],
         tmp_path,
@@ -68,7 +68,7 @@ async def test_stderr_captured_separately(microvm_runtime, tmp_path: Path) -> No
 
 
 async def test_nonzero_exit_code_reported(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     result = await executor.run(
         ["/bin/sh", "-c", "exit 3"], tmp_path, timeout=10, output_cap=1024
     )
@@ -76,7 +76,7 @@ async def test_nonzero_exit_code_reported(microvm_runtime, tmp_path: Path) -> No
 
 
 async def test_timeout_returns_promptly(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     start = time.monotonic()
     result = await executor.run(
         ["/bin/sh", "-c", "sleep 300"], tmp_path, timeout=2, output_cap=1024
@@ -90,7 +90,7 @@ async def test_timeout_returns_promptly(microvm_runtime, tmp_path: Path) -> None
 async def test_oversized_output_truncated_per_stream(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     cap = 100
     cmd = (
         'python3 -c "import sys; '
@@ -107,7 +107,7 @@ async def test_oversized_output_truncated_per_stream(
 async def test_output_exactly_at_cap_is_not_truncated(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     cap = 1000
     cmd = f"python3 -c \"import sys; sys.stdout.write('a'*{cap})\""
     result = await executor.run(
@@ -120,7 +120,7 @@ async def test_output_exactly_at_cap_is_not_truncated(
 async def test_missing_binary_is_reported_not_raised(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     result = await executor.run(
         ["definitely-not-a-real-binary"], tmp_path, timeout=10, output_cap=1024
     )
@@ -133,7 +133,7 @@ async def test_workdir_visible_at_real_path_with_correct_ownership(
 ) -> None:
     host_file = tmp_path / "host-created.txt"
     host_file.write_text("hi")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     listing = await executor.run(
         ["/bin/sh", "-c", "ls"], tmp_path, timeout=10, output_cap=1024
@@ -157,7 +157,7 @@ async def test_tool_job_file_write_is_mirror_permissions_on_host(
 ) -> None:
     """MIRROR host permissions. A guest write lands with the same mode a host
     process creating the file would get (0o644 for a plain redirect)."""
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     write = await executor.run(
         ["/bin/sh", "-c", "echo hi > created-by-tool.txt"],
@@ -176,7 +176,7 @@ async def test_dryrun_job_boots_the_runner_image_and_sees_the_workdir(
     microvm_runtime, tmp_path: Path
 ) -> None:
     (tmp_path / "marker.txt").write_text("hi")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     result = await executor.run(
         ["pixi", "--version"], tmp_path, timeout=60, output_cap=4096, job="dryrun"
@@ -198,7 +198,7 @@ async def test_tool_job_has_the_baked_tool_stack_with_no_network(
     the scientific stack; the job still has no network (`test_no_network`
     and `test_tool_job_has_no_network_but_dryrun_job_does` cover that
     generally, unaffected by which python3 answers)."""
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     which = await executor.run(
         ["/bin/sh", "-c", "command -v python3"], tmp_path, timeout=10, output_cap=1024
@@ -222,7 +222,7 @@ async def test_dryrun_job_has_no_stray_python3_on_path(
     """The dry-run job's `guest_env` never puts /opt/tools on PATH, so
     nothing stray from the tool stack leaks into a project's own pixi.lock
     resolution."""
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     which = await executor.run(
         ["/bin/sh", "-c", "command -v python3"],
@@ -237,7 +237,7 @@ async def test_dryrun_job_has_no_stray_python3_on_path(
 async def test_tool_job_has_no_network_but_dryrun_job_does(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     tool_result = await executor.run(
         [
@@ -272,7 +272,7 @@ async def test_app_dir_is_hidden_and_guest_writes_never_reach_the_host(
     app_dir = tmp_path / APP_DIR
     app_dir.mkdir()
     (app_dir / "host-marker.txt").write_text("secret")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     listing = await executor.run(
         ["/bin/sh", "-c", f"ls {APP_DIR}"], tmp_path, timeout=10, output_cap=1024
@@ -298,7 +298,7 @@ async def test_git_dir_is_readable_but_never_writable_from_the_guest(
     (git_dir / "hooks").mkdir(parents=True)
     config = git_dir / "config"
     config.write_text("[core]\n\tbare = false\n")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     read = await executor.run(
         ["/bin/sh", "-c", "cat .git/config"], tmp_path, timeout=10, output_cap=1024
@@ -324,7 +324,7 @@ async def test_git_dir_is_readable_but_never_writable_from_the_guest(
 async def test_guest_cannot_plant_a_git_dir_before_the_clone(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     result = await executor.run(
         ["/bin/sh", "-c", "mkdir -p .git/hooks && echo bad > .git/config"],
@@ -346,7 +346,7 @@ async def test_sibling_project_directory_is_not_visible(
     sibling = tmp_path / "sibling-project"
     sibling.mkdir()
     (sibling / "secret.txt").write_text("nope")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     result = await executor.run(
         ["/bin/sh", "-c", "ls .."], cwd, timeout=10, output_cap=1024
@@ -355,7 +355,7 @@ async def test_sibling_project_directory_is_not_visible(
 
 
 async def test_no_network(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     result = await executor.run(
         [
             "python3",
@@ -373,7 +373,7 @@ async def test_canary_env_var_and_stray_fds_are_not_inherited(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HOST_CANARY_VAR", "leaked")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     result = await executor.run(
         ["/bin/sh", "-c", "env | grep -c HOST_CANARY_VAR; ls /proc/self/fd"],
@@ -388,28 +388,28 @@ async def test_canary_env_var_and_stray_fds_are_not_inherited(
     assert all(int(fd) < 10 for fd in lines[1:])
 
 
-async def test_admission_per_user_cap_raises_busy_across_different_workdirs(
+async def test_full_cap_raises_busy_across_different_workdirs(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
         microvm_runtime,
-        "admission",
-        VmAdmission(max_total=4, max_per_user=1, wait_seconds=0.5),
+        "cap",
+        VmCap(1, 0.5),
     )
     cwd_a = tmp_path / "a"
     cwd_b = tmp_path / "b"
     cwd_a.mkdir()
     cwd_b.mkdir()
-    executor = microvm_runtime.executor_for("same-user")
+    executor = microvm_runtime.executor()
 
     task_a = asyncio.create_task(
         executor.run(["/bin/sh", "-c", "sleep 3"], cwd_a, timeout=10, output_cap=1024)
     )
     await async_wait_for(
-        lambda: microvm_runtime.admission.active_for("same-user") == 1 or None,
+        lambda: microvm_runtime.cap._reserved == 1 or None,
         timeout=10,
         interval=0.05,
-        message="task_a never claimed the per-user slot",
+        message="task_a never claimed the slot",
     )
     try:
         with pytest.raises(VmBusyError):
@@ -420,34 +420,10 @@ async def test_admission_per_user_cap_raises_busy_across_different_workdirs(
         await task_a
 
 
-async def test_admission_two_different_users_both_proceed(
-    microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        microvm_runtime,
-        "admission",
-        VmAdmission(max_total=4, max_per_user=1, wait_seconds=0.5),
-    )
-    cwd_a = tmp_path / "a"
-    cwd_b = tmp_path / "b"
-    cwd_a.mkdir()
-    cwd_b.mkdir()
-
-    results = await asyncio.gather(
-        microvm_runtime.executor_for("user-a").run(
-            ["/bin/sh", "-c", "echo a"], cwd_a, timeout=10, output_cap=1024
-        ),
-        microvm_runtime.executor_for("user-b").run(
-            ["/bin/sh", "-c", "echo b"], cwd_b, timeout=10, output_cap=1024
-        ),
-    )
-    assert all(r.exit_code == 0 for r in results)
-
-
 async def test_same_cwd_runs_are_serialized(microvm_runtime, tmp_path: Path) -> None:
     marker = tmp_path / "marker.txt"
     marker.write_text("")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     script_a = f"echo A-start >> {marker.name}; sleep 0.5; echo A-end >> {marker.name}"
     script_b = script_a.replace("A-", "B-")
@@ -475,10 +451,10 @@ async def test_queued_same_cwd_call_holds_no_slot_while_waiting(
     hold the slot while waiting (which would make it busy out instead)."""
     monkeypatch.setattr(
         microvm_runtime,
-        "admission",
-        VmAdmission(max_total=1, max_per_user=1, wait_seconds=0.5),
+        "cap",
+        VmCap(1, 0.5),
     )
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     results = await asyncio.gather(
         executor.run(
@@ -498,7 +474,7 @@ async def test_symlink_escape_does_not_leak_onto_the_host(
 ) -> None:
     cwd = tmp_path / "project"
     cwd.mkdir()
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     result = await executor.run(
         ["/bin/sh", "-c", "ln -s /etc/passwd leak && ln -s ../sibling escape-dir"],
@@ -524,7 +500,7 @@ async def test_dotdot_traversal_does_not_escape_the_workdir(
     sibling = tmp_path / "sibling"
     sibling.mkdir()
     (sibling / "secret.txt").write_text("nope")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     result = await executor.run(
         ["/bin/sh", "-c", "echo x > ../escape.txt; cat ../sibling/secret.txt"],
@@ -543,7 +519,7 @@ async def test_procfs_magic_links_do_not_expose_the_host_root(
     cwd = tmp_path / "project"
     cwd.mkdir()
     (tmp_path / "sibling").mkdir()
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     result = await executor.run(
         [
@@ -570,7 +546,7 @@ async def test_remount_and_mount_attempts_inside_the_workdir_are_rejected(
     app_dir = tmp_path / APP_DIR
     app_dir.mkdir()
     (app_dir / "host-marker.txt").write_text("secret")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     cmd = (
         f"mount -o remount,rw .git; echo m=$?; "
@@ -599,7 +575,7 @@ async def test_quota_flood_is_capped_on_the_host(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(microvm_runtime.vm, "workdir_quota_mib", 32)
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     result = await executor.run(
         ["/bin/sh", "-c", "dd if=/dev/zero of=flood.bin bs=1M count=200"],
@@ -616,7 +592,7 @@ async def test_quota_flood_is_capped_on_the_host(
 async def test_output_cap_holds_under_an_output_flood(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     start = time.monotonic()
     result = await executor.run(
         ["/bin/sh", "-c", "yes | head -c 50000000"],
@@ -645,7 +621,7 @@ async def test_readonly_record_path_is_mounted_and_readable_but_not_writable(
     pq.write_table(pa.table({"a": [1, 2, 3]}), record_dir / "data.parquet")
     workdir = tmp_path / "workdir"
     workdir.mkdir()
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     read = await executor.run(
         [
@@ -688,7 +664,7 @@ async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
     net_dir = workdir / APP_DIR / "networks" / "net-1"
     net_dir.mkdir(parents=True)
     pq.write_table(pa.table({"a": [1]}), net_dir / "data.parquet")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     read = await executor.run(
         [
@@ -720,7 +696,7 @@ async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
 async def test_stream_yields_lines_then_terminal_result(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     items = [
         item
         async for item in executor.stream(
@@ -744,7 +720,7 @@ async def test_stream_slow_consumer_of_fast_exited_child_is_not_timed_out(
     reported as timed out just because the consumer's own pace ran past the
     deadline; the already-queued EXITED event (and trailing stdout) is
     drained instead."""
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     items: list[str | ExecResult] = []
     async for item in executor.stream(
         ["/bin/sh", "-c", "echo a; echo b; echo c"],
@@ -768,7 +744,7 @@ async def test_stream_chatty_overrunning_command_times_out_within_bound(
     """A command that keeps emitting output faster than `_DRAIN_TIMEOUT`
     must not hold the drain open forever: it used to, since each event read
     got a fresh bound instead of one absolute cutoff for the whole drain."""
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     start = time.monotonic()
     items: list[str | ExecResult] = [
         item
@@ -790,7 +766,7 @@ async def test_stream_chatty_overrunning_command_times_out_within_bound(
 async def test_stream_aclose_mid_stream_returns_promptly(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     gen = executor.stream(
         ["/bin/sh", "-c", "echo line1; sleep 30; echo line2"],
         tmp_path,
@@ -799,16 +775,16 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     )
     first = await anext(gen)
     assert first == "line1"
-    assert microvm_runtime.admission.active_for("user-a") == 1
+    assert microvm_runtime.cap._reserved == 1
 
     start = time.monotonic()
     await gen.aclose()
     elapsed = time.monotonic() - start
     assert elapsed < 15
     # aclosing forces _stream_locked's own finally to run, which destroys the
-    # VM and, via the `async with ... admission.slot(...)` it unwinds
-    # through, releases the admission slot too.
-    assert microvm_runtime.admission.active_for("user-a") == 0
+    # VM and, via the `async with ... cap.slot(...)` it unwinds
+    # through, releases the cap slot too.
+    assert microvm_runtime.cap._reserved == 0
 
 
 async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(
@@ -816,7 +792,7 @@ async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(
 ) -> None:
     """A `stage` entry under `.pypsa-app` lands in the guest's shadow. The
     command reads it, the host never carries it - during or after the call."""
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
     rel = stage_path(".txt")
 
     result = await executor.run(
@@ -835,7 +811,7 @@ async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(
 async def test_write_text_lands_on_the_host_at_the_right_path(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     await executor.write_text("results/notes/summary.md", "# hi\n", tmp_path)
 
@@ -852,7 +828,7 @@ async def test_write_text_into_git_fails_and_the_host_file_is_unchanged(
     git_dir.mkdir()
     config = git_dir / "config"
     config.write_text("[core]\n\tbare = false\n")
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     with pytest.raises(WriteRefusedError, match=r"\.git/config"):
         await executor.write_text(
@@ -871,7 +847,7 @@ async def test_write_text_into_the_app_dir_never_reaches_the_host(
     app_dir.mkdir()
     project_json = app_dir / "project.json"
     project_json.write_text('{"id": "real"}')
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     await executor.write_text(f"{APP_DIR}/project.json", '{"id": "planted"}', tmp_path)
 
@@ -884,7 +860,7 @@ async def test_workdir_readonly_refuses_workdir_writes_but_not_snakemake_dir(
     """A live run's read-only workdir: a shell write fails and leaves the
     host unchanged, while `.snakemake/` (the dry-run lock dir) stays
     writable."""
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     refused = await executor.run(
         ["/bin/sh", "-c", "echo x > f"],
@@ -908,7 +884,7 @@ async def test_workdir_readonly_refuses_workdir_writes_but_not_snakemake_dir(
 
 
 async def test_workdir_writable_by_default(microvm_runtime, tmp_path: Path) -> None:
-    executor = microvm_runtime.executor_for("user-a")
+    executor = microvm_runtime.executor()
 
     result = await executor.run(
         ["/bin/sh", "-c", "echo x > f"], tmp_path, timeout=10, output_cap=1024

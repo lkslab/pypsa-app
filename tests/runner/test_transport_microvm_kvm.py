@@ -51,6 +51,7 @@ from runner.backend import (
 from runner.config import RunnerConfig
 from runner.models import JobCreate
 from runner.settings import VmSettings
+from runner.vmlifecycle import VmCap
 from tests.helpers.git import git
 from tests.helpers.vm_env import NO_NESTED_EGRESS
 from tests.runner.fakes import write_fake_pixi
@@ -129,7 +130,7 @@ def _backend(
         vm=vm,
         **({"max_vms": max_vms} if max_vms is not None else {}),
     )
-    return build_backend(config)
+    return build_backend(config, VmCap(config.max_vms, 1.0))
 
 
 def _shim_pixi(workdir: Path, body: str) -> Path:

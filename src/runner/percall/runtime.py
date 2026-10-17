@@ -5,7 +5,8 @@
 `disabled` refuses every call, and `microvm` lazily imports `runner.percall.vm` so
 importing this module never requires the `microvm` extra. The `microvm`
 runtime also needs `VmSettings` (`runner.settings`), the VM host image/sizing
-settings shared with the run transport, and a `VmAdmission` capping its VMs.
+settings shared with the run transport, and the `VmCap` capping its VMs
+together with the run VMs.
 """
 
 from collections.abc import AsyncGenerator, Mapping
@@ -24,10 +25,10 @@ from runner.percall.executor import (
 from runner.percall.policy import MountPolicy
 
 if TYPE_CHECKING:
-    from runner.percall.admission import VmAdmission
     from runner.settings import VmSettings
+    from runner.vmlifecycle import VmCap
 
-Runtime = Literal["microvm", "disabled", "unsafe-process"]
+Runtime = Literal["microvm", "disabled", "unsafe-process", "exec-host"]
 
 
 class RuntimeHealth(BaseModel):
@@ -47,7 +48,7 @@ class ExecRuntime(Protocol):
     async def start(self) -> None: ...
     async def stop(self) -> None: ...
     def health(self) -> RuntimeHealth: ...
-    def executor_for(self, user_id: str) -> Executor: ...
+    def executor(self) -> Executor: ...
 
 
 class DisabledExecutor:
@@ -121,7 +122,7 @@ class ProcessRuntime:
     def health(self) -> RuntimeHealth:
         return RuntimeHealth(runtime="unsafe-process", kvm_available=None)
 
-    def executor_for(self, user_id: str) -> Executor:  # noqa: ARG002 no per-user state
+    def executor(self) -> Executor:
         return LocalExecutor()
 
 
@@ -140,20 +141,28 @@ class DisabledRuntime:
     def health(self) -> RuntimeHealth:
         return RuntimeHealth(runtime="disabled", kvm_available=None)
 
-    def executor_for(self, user_id: str) -> Executor:  # noqa: ARG002 no per-user state
+    def executor(self) -> Executor:
         return DisabledExecutor()
 
 
 def build_runtime(
-    name: Runtime, vm: "VmSettings", admission: "VmAdmission"
+    name: Runtime, vm: "VmSettings | None", cap: "VmCap | None"
 ) -> ExecRuntime:
-    """Build the `ExecRuntime` called `name`. `vm` and `admission` are only
-    used by the `microvm` runtime, but every caller passes them: the host
-    builds them together at boot."""
+    """Build the `ExecRuntime` called `name`. `vm` and `cap` are only used
+    by the `microvm` runtime, which refuses to build without them."""
     if name == "unsafe-process":
         return ProcessRuntime()
     if name == "disabled":
         return DisabledRuntime()
+    if name != "microvm":
+        msg = f"no in-process runtime for {name!r}"
+        raise RuntimeUnavailableError(msg)
+    if cap is None:
+        msg = "a VmCap is required for the microvm runtime"
+        raise RuntimeUnavailableError(msg)
+    if vm is None:
+        msg = "VM settings are required for the microvm runtime"
+        raise RuntimeUnavailableError(msg)
     try:
         # Lazy: the microvm extra is optional.
         from runner.percall import vm as vm_module  # noqa: PLC0415
@@ -165,4 +174,4 @@ def build_runtime(
             raise
         msg = "microsandbox is not installed, install the microvm extra"
         raise RuntimeUnavailableError(msg) from e
-    return vm_module.MicroVMRuntime(vm, admission)
+    return vm_module.MicroVMRuntime(vm, cap)

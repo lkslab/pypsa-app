@@ -15,7 +15,6 @@ from pydantic_ai.models.test import TestModel
 import agent.jobs as jobs_module
 import agent.main as agent_main
 from agent.tools import agent as pydantic_agent
-from runner.percall.admission import VmAdmission
 from runner.percall.executor import ExecutorError, LocalExecutor
 from runner.percall.runtime import (
     DisabledExecutor,
@@ -28,18 +27,20 @@ from runner.percall.runtime import (
 from runner.settings import VmSettings
 from tests.helpers.agent_push import FakeSink
 
-_ADMISSION = VmAdmission(4, 2, 30.0)
+# The failing-import tests never reach `VmCap` (it needs the microvm extra to
+# import); build_runtime only forwards it.
+_CAP: Any = object()
 
 
 async def test_build_runtime_returns_process_runtime_for_unsafe_process() -> None:
-    runtime = build_runtime("unsafe-process", VmSettings(), _ADMISSION)
+    runtime = build_runtime("unsafe-process", VmSettings(), None)
     assert isinstance(runtime, ProcessRuntime)
     assert runtime.name == "unsafe-process"
     assert runtime.exec_allowed is True
 
 
 async def test_build_runtime_returns_disabled_runtime_by_default() -> None:
-    runtime = build_runtime("disabled", VmSettings(), _ADMISSION)
+    runtime = build_runtime("disabled", VmSettings(), None)
     assert isinstance(runtime, DisabledRuntime)
     assert runtime.name == "disabled"
     assert runtime.exec_allowed is False
@@ -59,7 +60,7 @@ async def test_build_runtime_microvm_raises_when_vm_import_fails(
     monkeypatch.setitem(sys.modules, "microsandbox", None)
     vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
     with pytest.raises(RuntimeUnavailableError):
-        build_runtime("microvm", vm, _ADMISSION)
+        build_runtime("microvm", vm, _CAP)
 
 
 async def test_build_runtime_microvm_propagates_a_broken_vm_import(
@@ -73,14 +74,19 @@ async def test_build_runtime_microvm_propagates_a_broken_vm_import(
     monkeypatch.setitem(sys.modules, "microsandbox", types.ModuleType("microsandbox"))
     vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
     with pytest.raises(ImportError) as excinfo:
-        build_runtime("microvm", vm, _ADMISSION)
+        build_runtime("microvm", vm, _CAP)
     assert not isinstance(excinfo.value, ModuleNotFoundError)
+
+
+async def test_build_runtime_microvm_requires_a_cap() -> None:
+    with pytest.raises(RuntimeUnavailableError, match="VmCap is required"):
+        build_runtime("microvm", VmSettings(), None)
 
 
 async def test_process_runtime_executor_is_local_executor() -> None:
     runtime = ProcessRuntime()
     await runtime.start()
-    executor = runtime.executor_for("u1")
+    executor = runtime.executor()
     assert isinstance(executor, LocalExecutor)
     await runtime.stop()
 
@@ -101,7 +107,7 @@ def test_disabled_runtime_health() -> None:
 async def test_disabled_runtime_executor_refuses_to_run() -> None:
     runtime = DisabledRuntime()
     await runtime.start()
-    executor = runtime.executor_for("u1")
+    executor = runtime.executor()
     assert isinstance(executor, DisabledExecutor)
     result = await executor.run(["echo", "hi"], cwd=None, timeout=5, output_cap=1024)
     assert result.stdout == ""
@@ -115,7 +121,7 @@ async def test_disabled_runtime_executor_refuses_to_run() -> None:
 async def test_disabled_runtime_executor_stream_yields_only_the_disabled_result() -> (
     None
 ):
-    executor = DisabledRuntime().executor_for("u1")
+    executor = DisabledRuntime().executor()
     items = [
         item
         async for item in executor.stream(
@@ -129,7 +135,7 @@ async def test_disabled_runtime_executor_stream_yields_only_the_disabled_result(
 
 
 async def test_disabled_runtime_executor_refuses_write_text(tmp_path: Path) -> None:
-    executor = DisabledRuntime().executor_for("u1")
+    executor = DisabledRuntime().executor()
     with pytest.raises(ExecutorError, match="disabled"):
         await executor.write_text("a.txt", "hi", tmp_path)
     assert not (tmp_path / "a.txt").exists()
@@ -255,7 +261,7 @@ class _FailingRuntime:
     def health(self) -> RuntimeHealth:  # pragma: no cover, never reached
         raise AssertionError
 
-    def executor_for(self, user_id: str):  # pragma: no cover, never reached
+    def executor(self):  # pragma: no cover, never reached
         raise AssertionError
 
 
@@ -263,7 +269,7 @@ def test_lifespan_start_failure_fails_test_client_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        agent_main, "build_runtime", lambda name, vm, admission: _FailingRuntime()
+        agent_main, "build_runtime", lambda name, vm, cap: _FailingRuntime()
     )
     with pytest.raises(RuntimeUnavailableError), TestClient(agent_main.create_app()):
         pass

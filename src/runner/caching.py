@@ -18,6 +18,9 @@ from pathlib import PurePosixPath
 OUTPUT_CACHE_SUBDIR = "output-cache"
 STORAGE_SUBDIR = "storage"
 OUTPUT_CACHE_ENV = "SNAKEMAKE_OUTPUT_CACHE"
+# The app-wide cache root under the projects dir, dot-prefixed so it can't
+# collide with a UUID-named project dir.
+SNAKEMAKE_CACHE_DIRNAME = ".snakemake-cache"
 
 
 def output_cache_path(cache_dir: str) -> str:

@@ -10,7 +10,7 @@ because its importers already depend on the `microvm`
 extra, unlike `vmimage.py`,
 which stays import-light for settings and runner modules loaded in every
 install. `Sandbox.create` itself, and the boot probe built on it, live in
-`vmlaunch.py`, the one module that calls it.
+`vmlifecycle.py`, the one module that calls it.
 """
 
 from __future__ import annotations

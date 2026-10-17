@@ -42,10 +42,9 @@ from runner.backend import (
     WorkdirBusyError,
     build_backend,
 )
-from runner.config import RunnerConfig
+from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.transport import TransportError
-from runner.vmhost import VmHostError
-from runner.vmimage import VmImageError
+from runner.vmhost import VmHostError, VmImageError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -78,11 +77,9 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
     return RunnerConfig(
         local_runtime=settings.resolved_run_runtime,
         pixi_path=settings.pixi_path,
-        # Snakemake refuses to run without a core count, and --keep-going lets
-        # jobs with no dependency on a failed one run to completion, so a run
-        # reports every reachable result and failure. Client args are appended
-        # after these, so an explicit --cores N from a client still wins.
-        default_snakemake_args=["--cores", "all", "--keep-going"],
+        # Client args are appended after these, so an explicit --cores N from
+        # a client still wins.
+        default_snakemake_args=DEFAULT_SNAKEMAKE_ARGS,
         cache_dir=vm.cache_dir or str(snakemake_cache_dir()),
         max_vms=settings.run_vm_slots,
         vm=vm,
@@ -165,7 +162,14 @@ class LocalComputeBackend:
         adapter, never boot-probes an image, while the worker's own instance
         runs that probe lazily on its first `create` (see `create`).
         """
-        return cls(build_backend(runner_config_from_settings(settings)))
+        config = runner_config_from_settings(settings)
+        cap = None
+        if config.local_runtime == "microvm":
+            # Lazy: `runner.vmlifecycle` imports the optional microvm extra.
+            from runner.vmlifecycle import VmCap  # noqa: PLC0415
+
+            cap = VmCap(config.max_vms, 0.0)
+        return cls(build_backend(config, cap))
 
     def create(
         self,

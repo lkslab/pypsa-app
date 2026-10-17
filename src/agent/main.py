@@ -28,7 +28,6 @@ from agent.jobs import Jobs, run_turn_job
 from agent.push import HttpPushSink, PushSink
 from agent.settings import AgentSettings
 from agent_contract.schemas import CellRunJob, TurnRequest
-from runner.percall.admission import VmAdmission
 from runner.percall.runtime import ExecRuntime, build_runtime
 from runner.settings import VmSettings
 
@@ -94,12 +93,13 @@ def create_app(
         settings = AgentSettings()
         active = runtime
         if active is None:
-            admission = VmAdmission(
-                settings.vm_max_vms,
-                settings.vm_max_vms_per_user,
-                settings.vm_admission_wait,
-            )
-            active = build_runtime(settings.exec_runtime, VmSettings(), admission)
+            cap = None
+            if settings.exec_runtime == "microvm":
+                # Lazy: `runner.vmlifecycle` imports the optional microvm extra.
+                from runner.vmlifecycle import VmCap  # noqa: PLC0415
+
+                cap = VmCap(settings.vm_max_vms, settings.vm_admission_wait)
+            active = build_runtime(settings.exec_runtime, VmSettings(), cap)
             await active.start()
         app.state.runtime = active
         watchdog = (
@@ -155,7 +155,7 @@ async def post_turn(
     # Always the runtime's executor, never the loop's LocalExecutor default: a
     # disabled runtime hands out a refusing executor, so a tool reaching
     # `deps.executor` can never run on the host by accident.
-    executor = runtime.executor_for(turn_request.user_id)
+    executor = runtime.executor()
     push_url = (
         f"{turn_request.app.base_url.rstrip('/')}"
         f"/api/v1/agent/turns/{turn_request.message_id}/push"
@@ -187,7 +187,7 @@ async def post_cell_run(
             status_code=503,
             content={"detail": "Code execution is disabled on this instance"},
         )
-    executor = runtime.executor_for(job.run.user_id)
+    executor = runtime.executor()
     sink = request.app.state.sink_factory(job.push_url, job.token)
     accepted = jobs.replace(
         f"report:{job.report_id}",

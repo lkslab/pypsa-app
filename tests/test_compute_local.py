@@ -24,8 +24,7 @@ from runner.backend import RunnerBusyError, ShellBackend
 from runner.config import RunnerConfig
 from runner.models import JobCreate
 from runner.transport import CommandResult
-from runner.vmhost import VmHostError
-from runner.vmimage import VmImageError
+from runner.vmhost import VmHostError, VmImageError
 from tests.runner.fakes import FakeTransport
 
 WORKDIR = "/work/project"

@@ -1,16 +1,18 @@
-"""Unit tests for `runner.vmlaunch`: `boot_probe`, `create_vm`'s baked-in
+"""Unit tests for `runner.vmlifecycle`: `boot_probe`, `create_vm`'s baked-in
 knobs, `require_pixi_cache_dir` and `make_app_dir_shadow`, the microsandbox
 SDK monkeypatched.
 
-`vmlaunch.py` imports `microsandbox` at module level (like `vmguest.py` and
+`vmlifecycle.py` imports `microsandbox` at module level (like `vmguest.py` and
 `transports/microvm.py`), so these tests patch the names bound inside
-`runner.vmlaunch` directly (`Sandbox`, `Image`), not the `microsandbox`
+`runner.vmlifecycle` directly (`Sandbox`, `Image`), not the `microsandbox`
 package itself. Still gated on `pytest.importorskip("microsandbox")` since it
 exercises real SDK types (`MicrosandboxError`, `PullPolicy`, `SecurityProfile`).
 """
 
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -22,8 +24,10 @@ pytest.importorskip("microsandbox")
 
 from microsandbox import MicrosandboxError, PullPolicy, SecurityProfile
 
-from runner import vmlaunch
-from runner.vmimage import PreparedImage, VmImageError
+from runner import vmlifecycle
+from runner.percall.executor import VmBusyError
+from runner.vmhost import VmImageError
+from runner.vmimage import PreparedImage
 
 # --- boot_probe --------------------------------------------------------------
 
@@ -96,15 +100,15 @@ async def test_boot_probe_returns_the_input_digest_when_set(
 ) -> None:
     fake_sandbox = _FakeSandboxSDK()
     fake_image = _FakeImage(digest="sha256:untouched")
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", fake_image)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", fake_image)
     image = PreparedImage(
         ref="pypsa-app-vm:loaded",
         pull_policy=PullPolicy.NEVER,
         digest="sha256:cafe",
     )
 
-    result = await vmlaunch.boot_probe(image, rootfs_mib=4096)
+    result = await vmlifecycle.boot_probe(image, rootfs_mib=4096)
 
     assert result.digest == "sha256:cafe"
     assert fake_image.get_calls == []
@@ -115,15 +119,15 @@ async def test_boot_probe_reads_the_digest_when_prepare_image_reported_none(
 ) -> None:
     fake_sandbox = _FakeSandboxSDK()
     fake_image = _FakeImage(digest="sha256:afterboot")
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", fake_image)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", fake_image)
     image = PreparedImage(
         ref="ghcr.io/example/sandbox:latest",
         pull_policy=PullPolicy.IF_MISSING,
         digest=None,
     )
 
-    result = await vmlaunch.boot_probe(image, rootfs_mib=4096)
+    result = await vmlifecycle.boot_probe(image, rootfs_mib=4096)
 
     assert result.digest == "sha256:afterboot"
     assert fake_image.get_calls == ["ghcr.io/example/sandbox:latest"]
@@ -134,8 +138,8 @@ async def test_boot_probe_destroys_the_probe_even_when_exec_raises(
 ) -> None:
     fake_sandbox = _FakeSandboxSDK(fail_exec=True)
     fake_image = _FakeImage(digest="sha256:cafe")
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", fake_image)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", fake_image)
     image = PreparedImage(
         ref="pypsa-app-vm:loaded",
         pull_policy=PullPolicy.NEVER,
@@ -143,13 +147,13 @@ async def test_boot_probe_destroys_the_probe_even_when_exec_raises(
     )
 
     with pytest.raises(VmImageError):
-        await vmlaunch.boot_probe(image, rootfs_mib=4096)
+        await vmlifecycle.boot_probe(image, rootfs_mib=4096)
 
     assert fake_sandbox.probe is not None
     assert fake_sandbox.probe.destroyed is True
     assert fake_sandbox.probe.destroy_kwargs == {
         "force": True,
-        "timeout": vmlaunch.STOP_TIMEOUT,
+        "timeout": vmlifecycle.STOP_TIMEOUT,
     }
 
 
@@ -158,8 +162,8 @@ async def test_boot_probe_maps_microsandbox_error_on_create_to_vm_image_error(
 ) -> None:
     fake_sandbox = _FakeSandboxSDK(fail_create=True)
     fake_image = _FakeImage(digest="sha256:cafe")
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", fake_image)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", fake_image)
     image = PreparedImage(
         ref="pypsa-app-vm:loaded", pull_policy=PullPolicy.NEVER, digest=None
     )
@@ -168,7 +172,7 @@ async def test_boot_probe_maps_microsandbox_error_on_create_to_vm_image_error(
         VmImageError,
         match=r"^guest image pypsa-app-vm:loaded could not be booted: MicrosandboxError$",
     ):
-        await vmlaunch.boot_probe(image, rootfs_mib=4096)
+        await vmlifecycle.boot_probe(image, rootfs_mib=4096)
 
 
 # --- prepare_guest -------------------------------------------------------------
@@ -181,8 +185,8 @@ async def test_prepare_guest_resolves_then_boot_probes(
     shape both `start()` paths need."""
     fake_sandbox = _FakeSandboxSDK()
     fake_image = _FakeImage(digest="sha256:afterload")
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", fake_image)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", fake_image)
 
     async def fake_prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
         assert setting == "ghcr.io/example/runner:latest"
@@ -190,9 +194,9 @@ async def test_prepare_guest_resolves_then_boot_probes(
             ref=loaded_tag, pull_policy=PullPolicy.IF_MISSING, digest="sha256:cafe"
         )
 
-    monkeypatch.setattr(vmlaunch, "prepare_image", fake_prepare_image)
+    monkeypatch.setattr(vmlifecycle, "prepare_image", fake_prepare_image)
 
-    result = await vmlaunch.prepare_guest(
+    result = await vmlifecycle.prepare_guest(
         "ghcr.io/example/runner:latest",
         loaded_tag="pypsa-app-vm:loaded",
         rootfs_mib=4096,
@@ -212,7 +216,7 @@ async def test_prepare_guest_propagates_a_vm_image_error_from_the_probe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake_sandbox = _FakeSandboxSDK(fail_create=True)
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
 
     async def fake_prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
         del setting
@@ -220,10 +224,10 @@ async def test_prepare_guest_propagates_a_vm_image_error_from_the_probe(
             ref=loaded_tag, pull_policy=PullPolicy.NEVER, digest="sha256:cafe"
         )
 
-    monkeypatch.setattr(vmlaunch, "prepare_image", fake_prepare_image)
+    monkeypatch.setattr(vmlifecycle, "prepare_image", fake_prepare_image)
 
     with pytest.raises(VmImageError, match="could not be booted"):
-        await vmlaunch.prepare_guest(
+        await vmlifecycle.prepare_guest(
             "/some/tarball.tar", loaded_tag="pypsa-app-vm:loaded", rootfs_mib=4096
         )
 
@@ -247,7 +251,7 @@ class _FakeImageOci:
         return f"oci:{reference}:{kwargs.get('root_disk')}"
 
 
-def _spec(**overrides: Any) -> vmlaunch.VmSpec:
+def _spec(**overrides: Any) -> vmlifecycle.VmSpec:
     defaults: dict[str, Any] = {
         "image": PreparedImage(
             ref="ghcr.io/example/runner:latest",
@@ -261,18 +265,18 @@ def _spec(**overrides: Any) -> vmlaunch.VmSpec:
         "env": {"HOME": "/home/appuser"},
     }
     defaults.update(overrides)
-    return vmlaunch.VmSpec(**defaults)
+    return vmlifecycle.VmSpec(**defaults)
 
 
 async def test_create_vm_bakes_in_security_user_and_pull_policy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake_sandbox = _FakeCreateSandboxSDK()
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", _FakeImageOci())
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", _FakeImageOci())
     spec = _spec()
 
-    await vmlaunch.create_vm(
+    await vmlifecycle.create_vm(
         "my-vm",
         spec,
         workdir="/work/project",
@@ -300,10 +304,10 @@ async def test_create_vm_user_mirrors_the_host_process_uid_gid(
     import os
 
     fake_sandbox = _FakeCreateSandboxSDK()
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", _FakeImageOci())
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", _FakeImageOci())
 
-    await vmlaunch.create_vm(
+    await vmlifecycle.create_vm(
         "my-vm",
         _spec(),
         workdir="/work/project",
@@ -320,11 +324,11 @@ async def test_create_vm_image_built_with_a_managed_root_disk_sized_from_spec(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake_sandbox = _FakeCreateSandboxSDK()
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", _FakeImageOci())
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", _FakeImageOci())
     spec = _spec(rootfs_mib=16384)
 
-    await vmlaunch.create_vm(
+    await vmlifecycle.create_vm(
         "my-vm",
         spec,
         workdir="/work/project",
@@ -342,10 +346,10 @@ async def test_create_vm_defaults_detached_labels_and_idle_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake_sandbox = _FakeCreateSandboxSDK()
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", _FakeImageOci())
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", _FakeImageOci())
 
-    await vmlaunch.create_vm(
+    await vmlifecycle.create_vm(
         "my-vm",
         _spec(),
         workdir="/work/project",
@@ -364,10 +368,10 @@ async def test_create_vm_threads_detached_labels_and_idle_timeout_through(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake_sandbox = _FakeCreateSandboxSDK()
-    monkeypatch.setattr(vmlaunch, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(vmlaunch, "Image", _FakeImageOci())
+    monkeypatch.setattr(vmlifecycle, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmlifecycle, "Image", _FakeImageOci())
 
-    await vmlaunch.create_vm(
+    await vmlifecycle.create_vm(
         "my-vm",
         _spec(),
         workdir="/work/project",
@@ -389,12 +393,12 @@ async def test_create_vm_threads_detached_labels_and_idle_timeout_through(
 
 
 def test_require_pixi_cache_dir_returns_the_value_when_set() -> None:
-    assert vmlaunch.require_pixi_cache_dir("/cache/pixi") == "/cache/pixi"
+    assert vmlifecycle.require_pixi_cache_dir("/cache/pixi") == "/cache/pixi"
 
 
 def test_require_pixi_cache_dir_raises_vm_config_error_when_none() -> None:
-    with pytest.raises(vmlaunch.VmConfigError):
-        vmlaunch.require_pixi_cache_dir(None)
+    with pytest.raises(vmlifecycle.VmConfigError):
+        vmlifecycle.require_pixi_cache_dir(None)
 
 
 # --- make_app_dir_shadow --------------------------------------------------------
@@ -403,7 +407,7 @@ def test_require_pixi_cache_dir_raises_vm_config_error_when_none() -> None:
 def test_make_app_dir_shadow_creates_and_returns_the_child_dir(tmp_path: Path) -> None:
     shadow_root = tmp_path / "shadow"
 
-    result = vmlaunch.make_app_dir_shadow(shadow_root)
+    result = vmlifecycle.make_app_dir_shadow(shadow_root)
 
     assert result == shadow_root / "app_dir"
     assert result.is_dir()
@@ -413,9 +417,156 @@ def test_make_app_dir_shadow_is_idempotent_when_the_dir_already_exists(
     tmp_path: Path,
 ) -> None:
     shadow_root = tmp_path / "shadow"
-    first = vmlaunch.make_app_dir_shadow(shadow_root)
+    first = vmlifecycle.make_app_dir_shadow(shadow_root)
 
-    second = vmlaunch.make_app_dir_shadow(shadow_root)
+    second = vmlifecycle.make_app_dir_shadow(shadow_root)
 
     assert first == second
     assert second.is_dir()
+
+
+# --- count_live_vms and VmCap ----------------------------------------------------
+
+
+class _Handle:
+    def __init__(self, name: str, status: Any) -> None:
+        self.name = name
+        self.status = status
+
+
+class _Page:
+    def __init__(self, sandboxes: list[_Handle], next_cursor: str | None) -> None:
+        self.sandboxes = sandboxes
+        self.next_cursor = next_cursor
+
+
+class _ListSdk:
+    """`Sandbox.list_with` over a fixed `{kind: [handles]}` table, one page
+    per handle so pagination is exercised."""
+
+    def __init__(self, by_kind: dict[str, list[_Handle]]) -> None:
+        self.by_kind = by_kind
+
+    async def list_with(
+        self, *, cursor: str | None = None, labels: dict[str, str]
+    ) -> _Page:
+        handles = self.by_kind.get(labels[vmlifecycle.LABEL_KIND], [])
+        index = int(cursor or 0)
+        more = index + 1 < len(handles)
+        return _Page(handles[index : index + 1], str(index + 1) if more else None)
+
+
+def _live(name: str) -> _Handle:
+    return _Handle(name, vmlifecycle.SandboxStatus.RUNNING)
+
+
+async def test_count_live_vms_counts_both_kinds_and_skips_dead_and_excluded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stopped = _Handle("run-dead", vmlifecycle.SandboxStatus.STOPPED)
+    sdk = _ListSdk(
+        {
+            "run": [_live("run-a"), _live("run-b"), stopped],
+            "call": [_live("call-a")],
+        }
+    )
+    monkeypatch.setattr(vmlifecycle, "Sandbox", sdk)
+
+    assert await vmlifecycle.count_live_vms() == 3
+    assert await vmlifecycle.count_live_vms(exclude="run-a") == 2
+
+
+def _fake_live_count(monkeypatch: pytest.MonkeyPatch, live: list[int]) -> list[Any]:
+    """Make `count_live_vms` answer `live[0]`, recording each `exclude`."""
+    excludes: list[Any] = []
+
+    async def _count(*, exclude: str | None = None) -> int:
+        excludes.append(exclude)
+        return live[0]
+
+    monkeypatch.setattr(vmlifecycle, "count_live_vms", _count)
+    return excludes
+
+
+async def test_cap_admits_up_to_max_counting_in_flight_reservations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_live_count(monkeypatch, [0])
+    cap = vmlifecycle.VmCap(2, 0.0)
+
+    async with cap.slot("run", wait=0), cap.slot("call", wait=0):
+        with pytest.raises(VmBusyError):
+            async with cap.slot("call", wait=0):
+                pytest.fail("a third slot was admitted past max_vms=2")
+    async with cap.slot("run", wait=0):
+        pass
+
+
+async def test_cap_counts_live_vms_against_max(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_live_count(monkeypatch, [1])
+    cap = vmlifecycle.VmCap(2, 0.0)
+
+    async with cap.slot("run", wait=0):
+        with pytest.raises(VmBusyError):
+            async with cap.slot("run", wait=0):
+                pytest.fail("one live VM plus one reservation fills max_vms=2")
+
+
+async def test_full_cap_with_zero_wait_raises_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_live_count(monkeypatch, [1])
+    cap = vmlifecycle.VmCap(1, 30.0)
+
+    start = time.monotonic()
+    with pytest.raises(VmBusyError):
+        async with cap.slot("run", wait=0):
+            pytest.fail("admitted into a full cap")
+    assert time.monotonic() - start < 1
+
+
+async def test_slot_freed_during_wait_admits_the_waiter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live = [1]
+    _fake_live_count(monkeypatch, live)
+    cap = vmlifecycle.VmCap(1, 5.0)
+
+    async def _free_later() -> None:
+        await asyncio.sleep(0.2)
+        live[0] = 0
+
+    freer = asyncio.create_task(_free_later())
+    async with cap.slot("call", wait=cap.busy_wait):
+        pass
+    await freer
+
+
+async def test_slot_is_dropped_when_the_body_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_live_count(monkeypatch, [0])
+    cap = vmlifecycle.VmCap(1, 0.0)
+
+    async def _fail_inside_slot() -> None:
+        async with cap.slot("run", wait=0):
+            msg = "boom"
+            raise RuntimeError(msg)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        await _fail_inside_slot()
+    async with cap.slot("run", wait=0):
+        pass
+
+
+async def test_exclude_is_forwarded_to_the_live_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    excludes = _fake_live_count(monkeypatch, [0])
+    cap = vmlifecycle.VmCap(1, 0.0)
+
+    async with cap.slot("run", wait=0, exclude="run-x"):
+        pass
+    assert excludes == ["run-x"]

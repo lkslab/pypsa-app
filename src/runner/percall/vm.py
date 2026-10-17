@@ -24,8 +24,8 @@ model-driven write goes through this mount table too - `write_text` boots the
 same tool-class VM for the file tools, and staged inputs (`stage`) are placed
 through the guest fs into the `.pypsa-app` shadow - so no host Python writes
 a project path and the read-only `.git` holds for every tool, not just exec. The
-guest uid mirrors the host process, and admission is capped globally and per
-user through `runner.percall.admission.VmAdmission`. The exec event pump the
+guest uid mirrors the host process, and admission is capped together with the
+run VMs through `runner.vmlifecycle.VmCap`. The exec event pump the
 executor drives lives in `runner.percall.vmstream`, and the workdir mount triple
 is `runner.vmguest.isolated_workdir_mounts`, shared with the run transport.
 """
@@ -52,7 +52,6 @@ from microsandbox import (
 
 from runner.caching import output_cache_path
 from runner.control import APP_DIR
-from runner.percall.admission import VmAdmission
 from runner.percall.executor import (
     ExecResult,
     ExecutorError,
@@ -83,10 +82,12 @@ from runner.vmguest import (
     tool_env,
     workdir_mount,
 )
-from runner.vmhost import VmHostError, check_vm_host
-from runner.vmimage import PreparedImage, VmImageError
-from runner.vmlaunch import (
+from runner.vmhost import VmHostError, VmImageError, check_vm_host
+from runner.vmlifecycle import (
     GUEST_LOADED_TAG,
+    KIND_CALL,
+    LABEL_KIND,
+    VmCap,
     VmConfigError,
     VmSpec,
     create_vm,
@@ -97,6 +98,7 @@ from runner.vmlaunch import (
 
 if TYPE_CHECKING:
     from runner.settings import VmSettings
+    from runner.vmimage import PreparedImage
 
 logger = logging.getLogger(__name__)
 
@@ -259,10 +261,10 @@ class MicroVMRuntime:
     name: Runtime = "microvm"
     exec_allowed = True
 
-    def __init__(self, vm: "VmSettings", admission: VmAdmission) -> None:
+    def __init__(self, vm: "VmSettings", cap: VmCap) -> None:
         self.vm = vm
         self.image: PreparedImage | None = None
-        self.admission = admission
+        self.cap = cap
 
     @property
     def image_digest(self) -> str | None:
@@ -318,8 +320,8 @@ class MicroVMRuntime:
             kvm_available=True,
         )
 
-    def executor_for(self, user_id: str) -> "MicroVMExecutor":
-        return MicroVMExecutor(self, user_id)
+    def executor(self) -> "MicroVMExecutor":
+        return MicroVMExecutor(self)
 
 
 async def _create_vm(
@@ -346,6 +348,7 @@ async def _create_vm(
             volumes=volumes,
             ephemeral=True,
             max_duration=timeout + 30,
+            labels={LABEL_KIND: KIND_CALL},
         )
     except MicrosandboxError:
         logger.warning("VM failed to start", exc_info=True, extra={"vm": vm_name})
@@ -421,11 +424,10 @@ async def _destroy_vm(
 
 
 class MicroVMExecutor:
-    """One ephemeral libkrun microVM per `run` call, scoped to one user."""
+    """One ephemeral libkrun microVM per call, labelled `kind=call`."""
 
-    def __init__(self, runtime: MicroVMRuntime, user_id: str) -> None:
+    def __init__(self, runtime: MicroVMRuntime) -> None:
         self._runtime = runtime
-        self._user_id = user_id
 
     async def run(
         self,
@@ -443,7 +445,7 @@ class MicroVMExecutor:
         # must not hold a VM slot while nothing of its own is running.
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.admission.slot(self._user_id),
+            self._runtime.cap.slot(KIND_CALL, wait=self._runtime.cap.busy_wait),
         ):
             return await self._run_locked(
                 argv,
@@ -473,7 +475,7 @@ class MicroVMExecutor:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.admission.slot(self._user_id),
+            self._runtime.cap.slot(KIND_CALL, wait=self._runtime.cap.busy_wait),
         ):
             await self._write_text_locked(path, content, resolved_cwd, policy)
 
@@ -671,7 +673,7 @@ class MicroVMExecutor:
         # must not hold a VM slot while nothing of its own is running.
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.admission.slot(self._user_id),
+            self._runtime.cap.slot(KIND_CALL, wait=self._runtime.cap.busy_wait),
         ):
             gen = self._stream_locked(
                 argv,
