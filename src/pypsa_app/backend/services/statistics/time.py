@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, TypedDict
 
 import pandas as pd
 
+from pypsa_app.backend.schemas.network import MapSnapshotsResponse
 from pypsa_app.backend.services.statistics.support import require_flat_record
 from recordstats.time import step_expr, window_conditions
 from recordstats.views import record_sql
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
 __all__ = [
     "MapFrameSteps",
     "MapHorizon",
-    "MapSnapshots",
     "axis",
     "bucketed_axis",
     "effective_step",
@@ -87,13 +87,7 @@ def horizon(axis: pd.DataFrame, *, is_datetime: bool) -> MapHorizon | None:
     )
 
 
-class MapSnapshots(TypedDict):
-    datetime: bool
-    horizon: MapHorizon | None
-    snapshots: list[str]
-
-
-def network_map_snapshots(record_path: Path) -> MapSnapshots:
+def network_map_snapshots(record_path: Path) -> MapSnapshotsResponse:
     """The record's whole snapshot axis, one entry per snapshot, ascending.
 
     ISO (`pd.Timestamp.isoformat()`) on a timestamp axis, the index value
@@ -110,7 +104,7 @@ def network_map_snapshots(record_path: Path) -> MapSnapshots:
             if is_datetime
             else [str(value) for value in values["snapshot"]]
         )
-        return MapSnapshots(
+        return MapSnapshotsResponse(
             datetime=is_datetime, horizon=map_horizon, snapshots=snapshots
         )
 

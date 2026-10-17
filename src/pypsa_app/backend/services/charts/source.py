@@ -10,8 +10,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from pypsa_app.backend.services.charts.definition import Source
-    from pypsa_app.backend.services.charts.spec import ChartSpec
+    from pypsa_app.backend.schemas.charts import ChartSpec, Source
 
 
 class ChartSource(Protocol):

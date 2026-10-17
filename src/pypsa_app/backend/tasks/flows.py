@@ -4,7 +4,7 @@ import logging
 import uuid as _uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any, Literal, TypedDict, cast
 
 from prefect import flow
 from prefect.context import FlowRunContext, get_run_context
@@ -15,7 +15,7 @@ from pypsa_app.backend.kernel.workdir import drop_staged_upload
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
-from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
+from pypsa_app.backend.schemas.task import TaskResultResponse
 from pypsa_app.backend.services.networks.store import (
     convert_project_source,
     convert_upload,
@@ -26,6 +26,17 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
 
 logger = logging.getLogger(__name__)
+
+
+class TaskResult(TypedDict):
+    """TaskResultResponse after model_dump, the plain-JSON shape the flow persists."""
+
+    status: Literal["success", "error"]
+    task_id: str
+    generated_at: str | None
+    data: Any | None
+    request: dict[str, Any] | None
+    error: str | None
 
 
 def _flow_run_id() -> str:

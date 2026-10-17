@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -37,7 +38,8 @@ from pypsa_app.backend.kernel.workdir import (
     set_source_verdict,
 )
 from pypsa_app.backend.models import ProjectRole, Run, RunStatus, User
-from pypsa_app.backend.services.networks import store
+from pypsa_app.backend.services.networks import export, store
+from pypsa_app.backend.services.projects.workdir import workdir_listing
 from pypsa_app.backend.tasks import conversions
 from tests.helpers.git import mark_checkout
 from tests.helpers.networks import (
@@ -1049,3 +1051,55 @@ def test_a_record_is_current_right_after_an_upload_publishes(env) -> None:
 
     assert listed.to_queue == []
     assert [e.state for e in listed.entries] == ["ready"]
+
+
+def test_export_response_leaves_no_temp_file_when_the_write_fails(
+    env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _app, project, _root = env
+    add_record_network(project, "results/grid.record", sited_network())
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    def boom(self: pypsa.Network, *_args: object, **_kwargs: object) -> None:
+        msg = "disk full"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(pypsa.Network, "export_to_netcdf", boom)
+
+    with pytest.raises(RuntimeError, match="disk full"):
+        export.export_response(project, "results/grid.record")
+
+    assert not list(scratch.iterdir())
+
+
+def test_export_response_leaves_no_temp_file_when_the_response_fails(
+    env, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _app, project, _root = env
+    add_record_network(project, "results/grid.record", sited_network())
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        msg = "no response"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(export, "FileResponse", boom)
+
+    with pytest.raises(RuntimeError, match="no response"):
+        export.export_response(project, "results/grid.record")
+
+    assert not list(scratch.iterdir())
+
+
+def test_workdir_listing_of_the_root_reports_the_empty_path(env) -> None:
+    _app, project, root = env
+    (root / "results").mkdir()
+
+    listed = workdir_listing(project, "")
+
+    assert listed.path == ""
+    assert [entry.path for entry in listed.entries] == ["results"]

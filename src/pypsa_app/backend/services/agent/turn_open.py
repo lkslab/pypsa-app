@@ -17,6 +17,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, overload
 
 from sqlalchemy.exc import IntegrityError
@@ -31,6 +32,7 @@ from pypsa_app.backend.models import (
     MessageStatus,
     utcnow,
 )
+from pypsa_app.backend.schemas.agent import TurnStartedResponse
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.client import start_agent_turn
 from pypsa_app.backend.services.agent.errors import (
@@ -57,6 +59,7 @@ from pypsa_app.backend.services.agent.versions import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from agent_contract.skills import SkillName
     from pypsa_app.backend.models import AgentSession
     from pypsa_app.backend.services.agent.turn_log import TurnLog
 
@@ -310,11 +313,38 @@ async def start_turn(log: TurnLog, open_fn: OpenFn) -> uuid.UUID | None:
     return await asyncio.shield(_start(log, open_fn))
 
 
+async def start_interactive_turn(
+    log: TurnLog,
+    db: Session,
+    session: AgentSession,
+    content: str,
+    *,
+    skill: SkillName | None,
+) -> TurnStartedResponse:
+    """Post a chat message and start its turn, off the event loop."""
+    message_id = await start_turn(
+        log, partial(open_interactive_turn, db, session, content, skill=skill)
+    )
+    return TurnStartedResponse(message_id=message_id)
+
+
+async def start_regenerate_turn(
+    log: TurnLog, db: Session, session: AgentSession, message_id: uuid.UUID
+) -> TurnStartedResponse:
+    """Answer the session's last prompt again and start the new reply's turn."""
+    new_id = await start_turn(
+        log, partial(open_regenerate_turn, db, session, message_id)
+    )
+    return TurnStartedResponse(message_id=new_id)
+
+
 __all__ = [
     "AssistantUnavailableError",
     "TurnInProgressError",
     "open_interactive_turn",
     "open_regenerate_turn",
     "open_spec",
+    "start_interactive_turn",
+    "start_regenerate_turn",
     "start_turn",
 ]

@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import ComputeBackendRow, User, backend_allowlist
 from pypsa_app.backend.permissions import is_admin
+from pypsa_app.backend.schemas.backend import BackendPublicResponse, BackendResponse
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 
 if TYPE_CHECKING:
@@ -30,15 +31,26 @@ class RunRequestError(DomainError):
         super().__init__(detail, status_code=status_code)
 
 
-def list_backends(db: Session) -> list[ComputeBackendRow]:
+def backend_response(row: ComputeBackendRow) -> BackendResponse:
+    """A backend row as the admin API reports it."""
+    return BackendResponse.model_validate(row)
+
+
+def admin_backends(db: Session) -> list[BackendResponse]:
     """Every registered compute backend by name, allowlists loaded."""
-    return list(
-        db.scalars(
-            select(ComputeBackendRow)
-            .options(selectinload(ComputeBackendRow.allowlist_users))
-            .order_by(ComputeBackendRow.name)
-        )
+    rows = db.scalars(
+        select(ComputeBackendRow)
+        .options(selectinload(ComputeBackendRow.allowlist_users))
+        .order_by(ComputeBackendRow.name)
     )
+    return [backend_response(row) for row in rows]
+
+
+def user_backends(db: Session, user: User) -> list[BackendPublicResponse]:
+    """The backends ``user`` may run on, as the API reports them."""
+    return [
+        BackendPublicResponse.model_validate(row) for row in get_user_backends(user, db)
+    ]
 
 
 def get_user_backends(user: User, db: Session) -> Sequence[ComputeBackendRow]:
@@ -135,7 +147,10 @@ def select_backend(
 
 __all__ = [
     "RunRequestError",
+    "admin_backends",
+    "backend_response",
     "default_backend",
     "get_user_backends",
     "select_backend",
+    "user_backends",
 ]

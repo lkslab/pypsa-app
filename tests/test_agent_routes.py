@@ -64,6 +64,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     write_artifact,
 )
 from pypsa_app.backend.services.agent.session_report import save_session_report
+from pypsa_app.backend.services.agent.session_view import session_responses
 from pypsa_app.backend.services.agent.turn_log import LogEntry
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
@@ -1824,6 +1825,53 @@ def test_viewer_demoted_after_starting_a_session_gets_403_on_next_message(
 
     r = _post(agent_client, session_id, "again")
     assert r.status_code == 403
+
+
+def test_demoted_viewer_gets_403_from_every_editor_session_route(
+    app: FastAPI, agent_client, db: Session, stub_turn
+) -> None:
+    project = _add_project(db, add_user(db))
+    editor = add_user(db)
+    member = add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+    session_id = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "c", "project_id": str(project.id)}
+    ).json()["id"]
+    member.role = ProjectRole.VIEWER
+    db.commit()
+    message_id = uuid.uuid4()
+    base = f"{AGENT_PREFIX}/sessions/{session_id}/messages"
+
+    assert _post(agent_client, session_id, "x").status_code == 403
+    assert agent_client.post(f"{base}/{message_id}/regenerate").status_code == 403
+    r = agent_client.put(f"{base}/{message_id}/active-version", json={"index": 1})
+    assert r.status_code == 403
+
+
+def test_session_responses_batch_issues_one_query_per_lookup(
+    db: Session,
+) -> None:
+    user = _caller(db)
+    project = _add_project(db, user)
+    sessions = [AgentSession(user_id=user.id, project_id=project.id) for _ in range(10)]
+    db.add_all(sessions)
+    db.commit()
+
+    statements: list[str] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        responses = session_responses(db, sessions)
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert len(responses) == 10
+    assert sum("agent_monitors" in s for s in statements) == 1
+    assert sum("FROM agent_messages" in s for s in statements) == 1
 
 
 def _name(agent_client, session_id: str) -> str:

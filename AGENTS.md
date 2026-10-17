@@ -112,8 +112,11 @@ Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/test
 
 - Python ≥3.13; relative imports are banned (ruff).
 - Commits follow conventional commits (`fix:`, `feat:`, `refactor(backend):`).
-- Routes are thin adapters over services; queries, commits and refusals belong to a service. The
-  `route-thinness` hook enforces it, and routes never import other route modules.
+- Routes are thin adapters over services; queries, commits and refusals belong to a service.
+  A route returns what one service call returns and never names a schema at runtime. The
+  `route-thinness` hook (rules `sqlalchemy-import`, `session-call`, `schema-call`,
+  `response-model`) and the `routes-stay-thin` import contract enforce it, and routes never
+  import other route modules.
 - Services, tasks, filters and utils raise `DomainError` subclasses, never `fastapi.HTTPException`
   (ruff `TID251`; exemptions in `pyproject.toml`). `DomainError.detail` is client-facing: name the
   artifact or the rule, never a filesystem path.

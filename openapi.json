@@ -309,6 +309,19 @@
     "title": "AgentBundleSubmitResponse",
     "type": "object"
    },
+   "AgentCancelResponse": {
+    "properties": {
+     "cancelled": {
+      "title": "Cancelled",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "cancelled"
+    ],
+    "title": "AgentCancelResponse",
+    "type": "object"
+   },
    "AgentConnectionTestRequest": {
     "properties": {
      "api_key": {
@@ -10462,11 +10475,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "additionalProperties": {
-          "type": "boolean"
-         },
-         "title": "Response Cancel Api V1 Agent Sessions  Session Id  Cancel Post",
-         "type": "object"
+         "$ref": "#/components/schemas/AgentCancelResponse"
         }
        }
       },
@@ -11068,6 +11077,134 @@
      }
     },
     "summary": "Me",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/oidc/callback": {
+   "get": {
+    "description": "Finish a login, exchanging the code, resolving the user, opening a session.",
+    "operationId": "callback_api_v1_auth_oidc_callback_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "code",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Code"
+      }
+     },
+     {
+      "in": "query",
+      "name": "state",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "State"
+      }
+     },
+     {
+      "in": "query",
+      "name": "error",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Error"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Callback",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/oidc/login": {
+   "get": {
+    "description": "Start a login, redirecting to the IdP with the flow's state in a cookie.",
+    "operationId": "login_api_v1_auth_oidc_login_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "next",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Next"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Login",
     "tags": [
      "auth"
     ]

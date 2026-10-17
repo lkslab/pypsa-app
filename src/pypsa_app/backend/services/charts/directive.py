@@ -17,7 +17,7 @@ from pypsa_app.backend.services.charts.definition import FORMS
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from pypsa_app.backend.services.charts.definition import ChartDefinition
+    from pypsa_app.backend.schemas.charts import ChartDefinition
 
 __all__ = [
     "ParsedChart",

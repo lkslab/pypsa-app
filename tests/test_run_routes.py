@@ -44,6 +44,7 @@ from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import dispatch, logs, storage
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
+from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import run_flow
 from runner.models import JobCreate, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
@@ -816,6 +817,57 @@ def test_create_stores_and_echoes_pull(
         row = session.get(Run, uuid.UUID(body["id"]))
         assert row is not None
         assert row.pull == ["results/**", "logs/**"]
+
+
+def test_create_with_a_callback_host_outside_the_allowed_domains_is_422(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "callback_url_allowed_domains", "example.com")
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(app, db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "callback_url": "https://evil.test/x"},
+    )
+
+    assert res.status_code == 422
+    assert res.json()["detail"] == (
+        "callback_url host 'evil.test' is not in the allowed domains"
+    )
+    assert db.scalar(select(Run)) is None
+
+
+def test_create_with_a_callback_while_callbacks_are_disabled_is_422(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "callback_url_allowed_domains", "")
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(app, db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "callback_url": "https://example.com/x"},
+    )
+
+    assert res.status_code == 422
+    assert res.json()["detail"] == "Callbacks are not enabled on this server"
+
+
+def test_the_run_detail_redacts_the_callback_url(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    run.callback_url = "https://hooks.example.com/secret/token?k=v"
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert res.json()["callback_url"] == "https://hooks.example.com/***"
 
 
 def _layout_project(

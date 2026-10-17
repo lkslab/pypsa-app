@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from pydantic import BaseModel
-
+from pypsa_app.backend.schemas.charts import ChartFormInfo, ChartSourceInfo
 from pypsa_app.backend.services.charts.definition import FORMS, query_model
 from pypsa_app.backend.services.charts.sources import (
     attribute,
@@ -20,9 +19,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from pypsa_app.backend.services.charts.definition import ChartDefinition, Source
+    from pypsa_app.backend.schemas.charts import ChartDefinition, ChartSpec, Source
     from pypsa_app.backend.services.charts.source import ChartSource
-    from pypsa_app.backend.services.charts.spec import ChartSpec
 
 _BUILTIN: tuple[ChartSource, ...] = (
     statistics.SOURCE,
@@ -34,25 +32,6 @@ _BUILTIN: tuple[ChartSource, ...] = (
 )
 
 SOURCES: dict[Source, ChartSource] = {source.name: source for source in _BUILTIN}
-
-
-class ChartFormInfo(BaseModel):
-    """One form of a source, as the listing endpoint describes it."""
-
-    name: str
-    description: str
-    max_networks: int
-    needs_time: bool
-    facets: bool
-
-
-class ChartSourceInfo(BaseModel):
-    """A source with its forms and its query's JSON schema."""
-
-    name: str
-    description: str
-    forms: list[ChartFormInfo]
-    query_schema: dict[str, Any]
 
 
 def source_infos() -> list[ChartSourceInfo]:

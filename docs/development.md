@@ -72,7 +72,9 @@ legitimately lazy-import deep feature paths.
 
 **API types.** Regenerate after backend route or schema changes with the two commands in the
 README's Frontend section: `scripts/dump_openapi.py` merges server and local mode into repo-root
-`openapi.json` (the local settings router exists only in local mode), then `openapi-typescript`
+`openapi.json` (auth, feedback and admin mount when `auth_enabled`, OIDC when `auth_enabled` and
+`oidc_enabled`, `projects.local_router` when `is_local`, runs when `runs_enabled`, the agent when
+`is_local or agent_enabled`, settings always), then `openapi-typescript`
 pinned to typescript 5.9.3, because the repo's typescript 7 native preview breaks a bare
 `npx openapi-typescript`.
 
@@ -86,11 +88,16 @@ so a schema change can surface fixture errors in `tsc -b`. Complete the fixtures
 **Routes.** Routes are thin adapters over services, holding only HTTP concerns: dependencies,
 cookies, background tasks, response models. Queries, commits and refusals belong to a service. A
 route body that needs more than one service call plus response assembly is a signal to grow the
-service. `services/accounts/auth.py` and `services/accounts/users.py` are the reference shape.
+service. A route returns what one service call returns and never names a schema at runtime.
+`services/accounts/auth.py` and `services/accounts/users.py` are the reference shape.
 Routes never import from other route modules; shared HTTP helpers live in `api/utils/`, everything
 else in a service. The `route-thinness` pre-commit hook (`scripts/check_route_thinness.py`) fails
-any `sqlalchemy` import other than `Session` and any attribute call on a `Session` parameter under
-`api/routes/`.
+any `sqlalchemy` import other than `Session` (`sqlalchemy-import`), any attribute call on a
+`Session` parameter (`session-call`), any call to a name imported from `backend/schemas`
+(`schema-call`) and any `response_model` keyword on a decorator (`response-model`) under
+`api/routes/`; `agent/backchannel/` is exempt from the two schema rules until #285. The
+`routes-stay-thin` import-linter contract forbids routes importing `kernel`, `settings`, `pathlib`,
+`os` and `tempfile`.
 
 **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from
 `backend/errors.py` or their own module, never `fastapi.HTTPException`. Ruff's `TID251` bans it

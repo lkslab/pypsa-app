@@ -19,23 +19,31 @@ from pypsa_app.backend.filters import (
 )
 from pypsa_app.backend.models import (
     ComputeBackendRow,
+    Permission,
     ProjectMember,
     ProjectRole,
     User,
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
+from pypsa_app.backend.pagination import apply_pagination, list_meta
+from pypsa_app.backend.permissions import (
+    get_role_permissions,
+    permission_names_for_role,
 )
 from pypsa_app.backend.schemas.auth import (
+    PermissionsResponse,
     UserCreate,
     UserListResponse,
     UserResponse,
 )
-from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.backend import BackendResponse
+from pypsa_app.backend.schemas.common import (
+    FilteredListParams,
+    ListMeta,
+    MessageResponse,
+)
+from pypsa_app.backend.services.runs.access import backend_response
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +70,13 @@ def _is_last_admin(db: Session, user: User) -> bool:
     return admin_count == 1
 
 
+def user_response(user: User) -> UserResponse:
+    """A user row as the API reports it, with the permissions its role grants."""
+    response = UserResponse.model_validate(user)
+    response.permissions = permission_names_for_role(user.role)
+    return response
+
+
 def list_users_page(db: Session, filters: FilteredListParams) -> UserListResponse:
     """List users with pagination, an optional role filter, and text search."""
     query = select(User)
@@ -83,7 +98,7 @@ def list_users_page(db: Session, filters: FilteredListParams) -> UserListRespons
     users = db.scalars(users_query).all()
 
     return UserListResponse(
-        data=[UserResponse.model_validate(u) for u in users],
+        data=[user_response(u) for u in users],
         meta=ListMeta.model_validate(list_meta(total, filters, len(users))),
     )
 
@@ -246,13 +261,8 @@ def _sole_owned_project_count(db: Session, user: User) -> int:
     return len(sole_owned_ids)
 
 
-def delete_user(db: Session, user: User, *, actor: User) -> str:
-    """Delete a user and return the deleted username.
-
-    Refuses while the user still owns a project outright, so nothing is left
-    ownerless. Memberships and sessions in other projects follow FK cascades.
-    Content the user created elsewhere stays, now unattributed.
-    """
+def delete_user(db: Session, user: User, *, actor: User) -> MessageResponse:
+    """Delete a user, refusing while they still own a project outright."""
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")
 
@@ -267,7 +277,7 @@ def delete_user(db: Session, user: User, *, actor: User) -> str:
 
     logger.info("User deleted: %s by %s", username, actor.username)
 
-    return username
+    return MessageResponse(message=f"User {username} deleted successfully")
 
 
 def get_user_or_raise(db: Session, user_id: UUID) -> User:
@@ -284,7 +294,7 @@ def set_backend_allowlist(
     *,
     user_ids: list[UUID],
     actor: User,
-) -> ComputeBackendRow:
+) -> BackendResponse:
     """Replace ``backend``'s whole allowlist atomically.
 
     An unknown id 404s before anything is written. An empty list clears the
@@ -312,4 +322,15 @@ def set_backend_allowlist(
             removed=",".join(str(user_id) for user_id in sorted(removed)),
         )
 
-    return backend
+    return backend_response(backend)
+
+
+def permissions_catalogue() -> PermissionsResponse:
+    """Every permission and what each role is granted."""
+    return PermissionsResponse(
+        permissions=[p.value for p in Permission],
+        role_permissions={
+            role.value: [p.value for p in perms]
+            for role, perms in get_role_permissions().items()
+        },
+    )

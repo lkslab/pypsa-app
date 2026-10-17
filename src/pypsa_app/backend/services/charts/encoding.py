@@ -6,12 +6,13 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from pypsa_app.backend.services.charts.spec import ChartRenderError, Encoding
+from pypsa_app.backend.schemas.charts import Encoding
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
     from recordstats.query import StatisticsFrame, StatisticsQuery
 
-__all__ = ["MAX_SERIES", "Encoding", "assign_encoding"]
+__all__ = ["MAX_SERIES", "assign_encoding"]
 
 MAX_SERIES = 24
 

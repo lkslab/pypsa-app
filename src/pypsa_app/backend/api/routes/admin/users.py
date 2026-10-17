@@ -15,7 +15,6 @@ from pypsa_app.backend.models import (
     Permission,
     User,
 )
-from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.auth import (
     PasswordResetRequest,
     UserCreate,
@@ -23,9 +22,10 @@ from pypsa_app.backend.schemas.auth import (
     UserResponse,
     UserRoleUpdate,
 )
-from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.services.accounts import users as users_service
 from pypsa_app.backend.services.accounts.email import send_account_approved_email
+from pypsa_app.backend.services.accounts.users import user_response
 
 router = APIRouter()
 
@@ -40,42 +40,44 @@ def list_users(
     return users_service.list_users_page(db, filters)
 
 
-@router.get("/users/{user_id}", response_model=UserResponse)
+@router.get("/users/{user_id}")
 def get_user_detail(
     user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
-) -> User:
+) -> UserResponse:
     """Get a single user by ID."""
-    return user
+    return user_response(user)
 
 
-@router.post("/users", response_model=UserResponse, status_code=201)
+@router.post("/users", status_code=201)
 def create_user(
     body: UserCreate,
     admin: Annotated[User, Depends(require_permission(Permission.USERS_MANAGE))],
     db: Annotated[Session, Depends(get_db)],
-) -> User:
+) -> UserResponse:
     """Create an active user with a password. MEMBER or ADMIN, admin's choice."""
-    return users_service.create_user(db, body, actor=admin)
+    return user_response(users_service.create_user(db, body, actor=admin))
 
 
-@router.patch("/users/{user_id}/role", response_model=UserResponse)
+@router.patch("/users/{user_id}/role")
 def update_user_role(
     role_update: UserRoleUpdate,
     user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> User:
+) -> UserResponse:
     """Update user role"""
-    return users_service.update_role(db, user, role_update.role, actor=admin)
+    return user_response(
+        users_service.update_role(db, user, role_update.role, actor=admin)
+    )
 
 
-@router.post("/users/{user_id}/approve", response_model=UserResponse)
+@router.post("/users/{user_id}/approve")
 def approve_user(
     background_tasks: BackgroundTasks,
     user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> User:
+) -> UserResponse:
     """Approve a pending user"""
     approved = users_service.approve_user(db, user, actor=admin)
 
@@ -86,7 +88,7 @@ def approve_user(
             approved.email,
         )
 
-    return approved
+    return user_response(approved)
 
 
 @router.post("/users/{user_id}/reset-password", status_code=204)
@@ -101,24 +103,24 @@ def reset_user_password(
     return Response(status_code=204)
 
 
-@router.post("/users/{user_id}/disable", response_model=UserResponse)
+@router.post("/users/{user_id}/disable")
 def disable_user(
     user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> User:
+) -> UserResponse:
     """Block a user's login and revoke their sessions. Also serves as reject."""
-    return users_service.disable_user(db, user, actor=admin)
+    return user_response(users_service.disable_user(db, user, actor=admin))
 
 
-@router.post("/users/{user_id}/enable", response_model=UserResponse)
+@router.post("/users/{user_id}/enable")
 def enable_user(
     user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> User:
+) -> UserResponse:
     """Return a disabled user to active."""
-    return users_service.enable_user(db, user, actor=admin)
+    return user_response(users_service.enable_user(db, user, actor=admin))
 
 
 @router.delete("/users/{user_id}")
@@ -128,5 +130,4 @@ def delete_user(
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Delete a user."""
-    username = users_service.delete_user(db, user, actor=admin)
-    return MessageResponse(message=f"User {username} deleted successfully")
+    return users_service.delete_user(db, user, actor=admin)

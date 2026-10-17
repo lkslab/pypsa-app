@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, TypedDict, Unpack
 
 import pandas as pd
 
+from pypsa_app.backend.schemas.network import MapFramesResponse
 from pypsa_app.backend.services.map.metrics import (
     BRANCH_TYPES,
     EngineOptions,
@@ -54,7 +55,6 @@ __all__ = [
     "MapFrameBranches",
     "MapFrameBuses",
     "MapFrameSteps",
-    "MapFrames",
     "MapHorizon",
     "Step",
     "UnknownBusCarrierError",
@@ -80,19 +80,6 @@ class MapFrameBranches(TypedDict):
     flow: list[list[float | None]]  # flow[k][i]: step k, row i
 
 
-class MapFrames(TypedDict):
-    carrier: str | None
-    has_results: bool
-    datetime: bool
-    step: Step
-    units: dict[str, str]
-    horizon: MapHorizon | None
-    transmission_carriers: list[str]
-    steps: MapFrameSteps
-    buses: MapFrameBuses
-    branches: MapFrameBranches
-
-
 def network_map_frames(
     record_path: Path,
     bus_carrier: str | None,
@@ -100,7 +87,7 @@ def network_map_frames(
     step: Step | None,
     start: datetime | None,
     end: datetime | None,
-) -> MapFrames:
+) -> MapFramesResponse:
     """Time-varying energy balance and flow for one bus carrier of the record.
 
     `bus_carrier=None` resolves to AC when the record has AC buses, else the
@@ -155,7 +142,7 @@ def network_map_frames(
         steps_meta, labels = step_labels(sql, window)
         energy, unit = _bus_energy(sql, resolved, carriers, window, steps_meta, labels)
         flow = _branch_flow(sql, resolved, window, steps_meta, labels)
-        return MapFrames(
+        return MapFramesResponse(
             carrier=resolved,
             has_results=True,
             datetime=is_datetime,
@@ -178,8 +165,8 @@ def _empty_frames(
     carrier: str | None = None,
     units: dict[str, str] | None = None,
     transmission_carriers: list[str] | None = None,
-) -> MapFrames:
-    return MapFrames(
+) -> MapFramesResponse:
+    return MapFramesResponse(
         carrier=carrier,
         has_results=has_results,
         datetime=is_datetime,

@@ -277,28 +277,36 @@ def test_lookup_route_is_403_for_a_non_owner(app: FastAPI, db: Session) -> None:
 
 
 def test_lookup_service_autocomplete_substring_capped_active_only(
-    db: Session,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(settings, "sharing_member_lookup_enabled", True)
     for i in range(12):
         add_user(db, email=f"finder-{i}@example.com")
-    add_user(db, email="finder-disabled@example.com", status=UserStatus.DISABLED)
+    disabled = add_user(
+        db, email="finder-disabled@example.com", status=UserStatus.DISABLED
+    )
 
     with new_session() as session:
-        results = lookup_users(session, "finder", autocomplete=True)
+        results = lookup_users(session, "finder").data
 
     assert len(results) == 10
-    assert all(u.status == UserStatus.ACTIVE for u in results)
-    assert all("finder" in (u.email or "") for u in results)
-    assert results == sorted(results, key=lambda u: u.username)
+    assert disabled.id not in {u.id for u in results}
+    usernames = [u.username for u in results]
+    assert usernames == sorted(usernames)
 
 
-def test_lookup_service_autocomplete_false_substring_is_empty(db: Session) -> None:
-    add_user(db, email="onlysubstring@example.com")
+def test_lookup_service_autocomplete_off_returns_only_an_exact_match(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "sharing_member_lookup_enabled", False)
+    target = add_user(db, email="onlysubstring@example.com")
 
     with new_session() as session:
-        results = lookup_users(session, "onlysubstr", autocomplete=False)
+        substring = lookup_users(session, "onlysubstr")
+        exact = lookup_users(session, "onlysubstring@example.com")
 
-    assert results == []
+    assert substring.data == []
+    assert [u.id for u in exact.data] == [target.id]
 
 
 def test_lookup_route_substring_is_empty_when_disabled_exact_email_still_returns(

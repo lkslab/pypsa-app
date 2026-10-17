@@ -28,6 +28,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.permissions import permission_names_for_role
 from pypsa_app.backend.ratelimit import build_rate_limiter
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
@@ -175,6 +176,26 @@ def test_setup_cookie_authenticates_me(build_app: Callable[..., FastAPI]) -> Non
 
     assert me.status_code == 200
     assert me.json()["username"] == "root"
+
+
+def test_me_carries_the_permissions_of_the_role(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app()
+    with TestClient(app) as client:
+        client.post(
+            "/auth/setup",
+            json={
+                "username": "root",
+                "email": "root@example.com",
+                "password": GOOD_PASSWORD,
+            },
+        )
+
+        me = client.get("/auth/me")
+
+    assert me.json()["permissions"] == permission_names_for_role(UserRole.ADMIN)
+    assert me.json()["permissions"]
 
 
 def test_setup_too_short_password_is_422(build_app: Callable[..., FastAPI]) -> None:

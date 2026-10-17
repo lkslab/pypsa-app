@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 import pandas as pd
 
+from pypsa_app.backend.schemas.network import MapSourcesResponse, SourceValuesResponse
 from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.sources import (
     RegistryAttr,
@@ -51,7 +52,6 @@ if TYPE_CHECKING:
     from datetime import datetime
     from pathlib import Path
 
-    from pypsa_app.backend.services.statistics.time import MapFrameSteps, MapHorizon
     from recordstats.views import RecordSQL, SourceSpec
 
 # The map's node type and its three branch types, the only ones the map lens
@@ -70,13 +70,6 @@ class SourceEntry(TypedDict):
     signed: bool
     time_varying: bool
     aggregation: Literal["sum", "mean"] | None
-
-
-class MapSources(TypedDict):
-    """The whole catalog for one record: statistics plus per-type attributes."""
-
-    statistics: dict[str, list[SourceEntry]]
-    attributes: dict[str, list[SourceEntry]]
 
 
 def _is_negative(value: Any) -> bool:
@@ -349,7 +342,7 @@ def _component_attributes(sql: RecordSQL, component: str) -> list[SourceEntry]:
     return sorted(entries.values(), key=lambda entry: entry["name"])
 
 
-def network_map_sources(record_path: Path) -> MapSources:
+def network_map_sources(record_path: Path) -> MapSourcesResponse:
     """The map source catalog for the record at `record_path`.
 
     Statistics are fixed metadata, the result ones dropped on an unsolved
@@ -364,7 +357,7 @@ def network_map_sources(record_path: Path) -> MapSources:
             for component in MAP_COMPONENTS
             if component in sql.components
         }
-        return MapSources(
+        return MapSourcesResponse(
             statistics={
                 "bus": _statistics(_BUS_STATISTICS, solved=solved),
                 "branch": _statistics(_BRANCH_STATISTICS, solved=solved),
@@ -382,28 +375,6 @@ def _statistics(entries: list[SourceEntry], *, solved: bool) -> list[SourceEntry
 # --- values service ----------------------------------------------------
 
 
-class SourceValues(TypedDict):
-    """One source's actual data, every member of `component`, sorted by name.
-
-    `values` holds one inner list per step, aligned with `name` - exactly one
-    inner list and `steps=None` for a non-varying source, whose single list
-    is instead the per-member value itself.
-    """
-
-    component: str
-    source: str
-    unit: str | None
-    dtype: Literal["numeric", "categorical"]
-    time_varying: bool
-    aggregation: Literal["sum", "mean"] | None
-    datetime: bool
-    step: Step
-    horizon: MapHorizon | None
-    steps: MapFrameSteps | None
-    name: list[str]
-    values: list[list[float | str | None]]
-
-
 def network_source_values(
     record_path: Path,
     component: str,
@@ -412,7 +383,7 @@ def network_source_values(
     step: Step | None,
     start: datetime | None,
     end: datetime | None,
-) -> SourceValues:
+) -> SourceValuesResponse:
     """One source's per-member (and, if time-varying, per-step) data.
 
     `component` must be in `MAP_COMPONENTS` and held by the record
@@ -443,7 +414,7 @@ def network_source_values(
 
         if not resolved.time_varying:
             values = static_values(sql, component, source, resolved, member_names, rows)
-            return SourceValues(
+            return SourceValuesResponse(
                 component=component,
                 source=source,
                 unit=resolved.unit,
@@ -464,7 +435,7 @@ def network_source_values(
         steps_meta, step_values = time_varying_values(
             sql, source, resolved, member_names, rows, window
         )
-        return SourceValues(
+        return SourceValuesResponse(
             component=component,
             source=source,
             unit=resolved.unit,

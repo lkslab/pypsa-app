@@ -389,3 +389,14 @@ def test_create_app_installs_the_settings_it_was_given() -> None:
     create_app(given)
 
     assert settings_module.current() is given
+
+
+def test_version_in_local_mode_reports_both_sharing_flags_false(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    _migrate(monkeypatch, tmp_path)
+
+    body = TestClient(build()).get(VERSION_PATH).json()
+
+    assert body["sharing"] == {"instance_visible": False, "member_lookup": False}

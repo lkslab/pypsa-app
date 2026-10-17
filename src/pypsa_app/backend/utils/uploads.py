@@ -17,6 +17,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+def max_upload_bytes() -> int:
+    """The configured upload size limit in bytes."""
+    return settings.max_upload_size_mb * 1024 * 1024
+
+
 def stream_to_file_with_limit(
     chunks: Iterable[bytes], dest: Path, max_bytes: int
 ) -> int:
