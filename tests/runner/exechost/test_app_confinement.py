@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.runner.exechost.helpers import WORKDIR, SpawningTransport, backend, client
+from tests.runner.exechost.helpers import SpawningTransport, backend, client, workdir
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,8 +37,9 @@ async def test_run_cwd_dotdot_escape_is_403(tmp_path: Path) -> None:
 
 
 async def test_run_cwd_inside_root_works(tmp_path: Path) -> None:
+    (tmp_path / "p").mkdir()
     async with client(projects_root=str(tmp_path)) as http:
-        response = await http.post("/calls/run", json=_call(str(tmp_path)))
+        response = await http.post("/calls/run", json=_call(str(tmp_path / "p")))
 
     assert response.status_code == 200
 
@@ -64,30 +65,61 @@ async def test_write_text_cwd_outside_root_is_403(tmp_path: Path) -> None:
     assert not (tmp_path / "a.txt").exists()
 
 
-async def test_relative_workdir_query_is_403() -> None:
-    async with client(projects_root="/work") as http:
+async def test_relative_workdir_query_is_403(tmp_path: Path) -> None:
+    async with client(projects_root=tmp_path) as http:
         response = await http.get("/jobs/job-1", params={"workdir": "project"})
 
     assert response.status_code == 403
 
 
-async def test_workdir_query_outside_root_is_403() -> None:
-    async with client(projects_root="/work") as http:
+async def test_workdir_query_outside_root_is_403(tmp_path: Path) -> None:
+    async with client(projects_root=tmp_path) as http:
         response = await http.get("/jobs/job-1", params={"workdir": "/etc"})
 
     assert response.status_code == 403
 
 
-async def test_put_job_workdir_outside_root_is_403() -> None:
-    async with client(backend(SpawningTransport()), projects_root="/work") as http:
+async def test_put_job_workdir_outside_root_is_403(tmp_path: Path) -> None:
+    async with client(backend(SpawningTransport()), projects_root=tmp_path) as http:
         response = await http.put("/jobs/job-1", json={"workdir_path": "/etc"})
 
     assert response.status_code == 403
     assert response.json()["error"] == "PathOutsideRootError"
 
 
-async def test_workdir_inside_root_reaches_the_shell() -> None:
-    async with client(projects_root="/work") as http:
-        response = await http.get("/jobs/nope", params={"workdir": WORKDIR})
+async def test_workdir_inside_root_reaches_the_shell(tmp_path: Path) -> None:
+    async with client(projects_root=tmp_path) as http:
+        response = await http.get("/jobs/nope", params={"workdir": workdir(tmp_path)})
 
     assert response.status_code == 404
+
+
+async def test_symlink_inside_root_pointing_out_is_403(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "escape").symlink_to(tmp_path)
+    async with client(projects_root=root) as http:
+        response = await http.post("/calls/run", json=_call(str(root / "escape")))
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("suffix", ["", "/", "/p/.."])
+async def test_the_root_itself_is_403(suffix: str, tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    (root / "p").mkdir(parents=True)
+    async with client(projects_root=root) as http:
+        run = await http.post("/calls/run", json=_call(f"{root}{suffix}"))
+        job = await http.get("/jobs/job-1", params={"workdir": f"{root}{suffix}"})
+
+    assert run.status_code == 403
+    assert job.status_code == 403
+
+
+async def test_nul_byte_path_is_403(tmp_path: Path) -> None:
+    async with client(projects_root=tmp_path) as http:
+        run = await http.post("/calls/run", json=_call(f"{tmp_path}/a\x00b"))
+        job = await http.get("/jobs/job-1", params={"workdir": f"{tmp_path}/a\x00b"})
+
+    assert run.status_code == 403
+    assert job.status_code == 403

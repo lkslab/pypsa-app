@@ -36,6 +36,7 @@ from runner.percall.executor import ExecResult
 from runner.percall.runtime import ExecRuntime, build_runtime
 from runner.protocols import JobSurface
 from runner.settings import VmSettings
+from runner.transport import TransportError
 
 logger = logging.getLogger(__name__)
 
@@ -121,16 +122,26 @@ def _get_runtime(request: Request) -> ExecRuntime:
 
 
 def confine(raw: str, root: Path) -> Path:
-    """`raw` resolved, if it is absolute and inside `root`.
+    """`raw` resolved, if it is absolute and strictly inside `root`.
+
+    The root itself is refused: a call's `cwd` is mounted as its workdir, so
+    the root would expose every project.
 
     Raises:
-        PathOutsideRootError: `raw` is relative or resolves outside `root`.
+        PathOutsideRootError: `raw` is relative, malformed, or resolves to
+            `root` or outside it.
     """
+    msg = "path must be absolute and inside the projects root"
     path = Path(raw)
-    if not path.is_absolute() or not path.resolve().is_relative_to(root):
-        msg = "path must be absolute and inside the projects root"
+    if not path.is_absolute():
         raise PathOutsideRootError(msg)
-    return path.resolve()
+    try:
+        resolved = path.resolve()
+    except ValueError:  # embedded NUL byte
+        raise PathOutsideRootError(msg) from None
+    if resolved == root or not resolved.is_relative_to(root):
+        raise PathOutsideRootError(msg)
+    return resolved
 
 
 def _get_root(request: Request) -> Path:
@@ -239,6 +250,9 @@ def _call_routes(secured: APIRouter) -> None:
         # truncated 200 stream.
         try:
             head = await _until_disconnect(request, first())
+        except StopAsyncIteration:
+            msg = "call stream ended without a result"
+            raise TransportError(msg) from None
         except BaseException:
             await items.aclose()
             raise

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import TYPE_CHECKING, Any
 
-from runner.exechost.app import create_app
+import pytest
+
+from runner.exechost.app import ClientGoneError, _until_disconnect, create_app
 from runner.percall.executor import ExecResult, VmBusyError
 from runner.percall.runtime import ProcessRuntime, Runtime, RuntimeHealth
 from tests.runner.exechost.helpers import AUTH, backend, client, settings
@@ -18,23 +21,32 @@ if TYPE_CHECKING:
     from runner.percall.executor import Executor
 
 
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    path = tmp_path / "project"
+    path.mkdir()
+    return path
+
+
 def _body(cwd: Path | str, argv: list[str]) -> dict[str, Any]:
     return {"argv": argv, "cwd": str(cwd), "timeout": 10, "output_cap": 10_000}
 
 
-async def test_run_echoes_stdout(tmp_path: Path) -> None:
-    async with client() as http:
-        response = await http.post("/calls/run", json=_body(tmp_path, ["echo", "hi"]))
+async def test_run_echoes_stdout(tmp_path: Path, project: Path) -> None:
+    async with client(projects_root=tmp_path) as http:
+        response = await http.post("/calls/run", json=_body(project, ["echo", "hi"]))
 
     assert response.status_code == 200
     assert response.json()["stdout"] == "hi\n"
     assert response.json()["exit_code"] == 0
 
 
-async def test_stream_yields_lines_then_one_result(tmp_path: Path) -> None:
-    async with client() as http:
+async def test_stream_yields_lines_then_one_result(
+    tmp_path: Path, project: Path
+) -> None:
+    async with client(projects_root=tmp_path) as http:
         response = await http.post(
-            "/calls/stream", json=_body(tmp_path, ["printf", "a\\nb\\n"])
+            "/calls/stream", json=_body(project, ["printf", "a\\nb\\n"])
         )
 
     assert response.headers["content-type"].startswith("application/x-ndjson")
@@ -46,37 +58,41 @@ async def test_stream_yields_lines_then_one_result(tmp_path: Path) -> None:
     assert items[-1]["result"]["exit_code"] == 0
 
 
-async def test_write_text_under_readonly_policy_is_403(tmp_path: Path) -> None:
-    async with client() as http:
+async def test_write_text_under_readonly_policy_is_403(
+    tmp_path: Path, project: Path
+) -> None:
+    async with client(projects_root=tmp_path) as http:
         response = await http.post(
             "/calls/write-text",
             json={
                 "path": "notes.txt",
                 "content": "x",
-                "cwd": str(tmp_path),
+                "cwd": str(project),
                 "policy": {"workdir_readonly": True},
             },
         )
 
     assert response.status_code == 403
     assert response.json()["error"] == "WriteRefusedError"
-    assert not (tmp_path / "notes.txt").exists()
+    assert not (project / "notes.txt").exists()
 
 
-async def test_write_text_writes_and_is_204(tmp_path: Path) -> None:
-    async with client() as http:
+async def test_write_text_writes_and_is_204(tmp_path: Path, project: Path) -> None:
+    async with client(projects_root=tmp_path) as http:
         response = await http.post(
             "/calls/write-text",
-            json={"path": "notes.txt", "content": "x", "cwd": str(tmp_path)},
+            json={"path": "notes.txt", "content": "x", "cwd": str(project)},
         )
 
     assert response.status_code == 204
-    assert (tmp_path / "notes.txt").read_text() == "x"
+    assert (project / "notes.txt").read_text() == "x"
 
 
-async def test_readonly_run_is_403_workdir_readonly(tmp_path: Path) -> None:
-    body = _body(tmp_path, ["true"]) | {"policy": {"workdir_readonly": True}}
-    async with client() as http:
+async def test_readonly_run_is_403_workdir_readonly(
+    tmp_path: Path, project: Path
+) -> None:
+    body = _body(project, ["true"]) | {"policy": {"workdir_readonly": True}}
+    async with client(projects_root=tmp_path) as http:
         response = await http.post("/calls/run", json=body)
 
     assert response.status_code == 403
@@ -124,10 +140,12 @@ class _FakeRuntime(ProcessRuntime):
         return self._executor  # type: ignore[return-value]
 
 
-async def test_busy_run_and_stream_are_503(tmp_path: Path) -> None:
-    async with client(runtime=_FakeRuntime(_BusyExecutor())) as http:
-        run = await http.post("/calls/run", json=_body(tmp_path, ["true"]))
-        stream = await http.post("/calls/stream", json=_body(tmp_path, ["true"]))
+async def test_busy_run_and_stream_are_503(tmp_path: Path, project: Path) -> None:
+    async with client(
+        runtime=_FakeRuntime(_BusyExecutor()), projects_root=tmp_path
+    ) as http:
+        run = await http.post("/calls/run", json=_body(project, ["true"]))
+        stream = await http.post("/calls/stream", json=_body(project, ["true"]))
 
     assert run.status_code == 503
     assert run.json() == {"error": "VmBusyError", "detail": "no slot"}
@@ -135,10 +153,12 @@ async def test_busy_run_and_stream_are_503(tmp_path: Path) -> None:
     assert stream.json()["error"] == "VmBusyError"
 
 
-async def test_disconnect_cancels_the_run_task(tmp_path: Path) -> None:
+async def test_disconnect_cancels_the_run_task(tmp_path: Path, project: Path) -> None:
     executor = _HangingExecutor()
-    app = create_app(settings(), shell=backend(), runtime=_FakeRuntime(executor))
-    payload = json.dumps(_body(tmp_path, ["true"])).encode()
+    app = create_app(
+        settings(tmp_path), shell=backend(), runtime=_FakeRuntime(executor)
+    )
+    payload = json.dumps(_body(project, ["true"])).encode()
     inbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
     inbox.put_nowait({"type": "http.request", "body": payload, "more_body": False})
     sent: list[dict[str, Any]] = []
@@ -175,3 +195,84 @@ async def test_disconnect_cancels_the_run_task(tmp_path: Path) -> None:
         await asyncio.wait_for(request, 5)
 
     assert executor.cancelled.is_set()
+
+
+class _StreamExecutor:
+    """`stream` yields `items`, then ends without a result unless one is listed."""
+
+    def __init__(self, *items: str | ExecResult) -> None:
+        self._items = items
+
+    async def stream(
+        self, *args: object, **kwargs: object
+    ) -> AsyncGenerator[str | ExecResult]:
+        for item in self._items:
+            yield item
+
+
+async def test_stream_ending_before_any_item_is_503(
+    tmp_path: Path, project: Path
+) -> None:
+    async with client(
+        runtime=_FakeRuntime(_StreamExecutor()), projects_root=tmp_path
+    ) as http:
+        response = await http.post("/calls/stream", json=_body(project, ["true"]))
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "error": "TransportError",
+        "detail": "call stream ended without a result",
+    }
+
+
+async def test_stream_ending_after_a_line_has_a_trailing_error(
+    tmp_path: Path,
+    project: Path,
+) -> None:
+    async with client(
+        runtime=_FakeRuntime(_StreamExecutor("a")), projects_root=tmp_path
+    ) as http:
+        response = await http.post("/calls/stream", json=_body(project, ["true"]))
+
+    items = [json.loads(line) for line in response.text.splitlines()]
+    assert items[0] == {"line": "a"}
+    assert items[-1]["error"]["error"] == "TransportError"
+
+
+async def test_mapped_server_error_is_logged_at_warning(
+    tmp_path: Path, project: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with client(
+        runtime=_FakeRuntime(_BusyExecutor()), projects_root=tmp_path
+    ) as http:
+        with caplog.at_level(logging.WARNING, logger="runner.exechost.app"):
+            await http.post("/calls/run", json=_body(project, ["true"]))
+
+    assert any(
+        r.levelno == logging.WARNING and "VmBusyError" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+class _Gone:
+    async def is_disconnected(self) -> bool:
+        return True
+
+
+async def test_teardown_failure_after_disconnect_is_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def fails_on_cancel() -> None:
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            msg = "teardown broke"
+            raise RuntimeError(msg) from None
+
+    with (
+        caplog.at_level(logging.WARNING, logger="runner.exechost.app"),
+        pytest.raises(ClientGoneError),
+    ):
+        await _until_disconnect(_Gone(), fails_on_cancel())  # type: ignore[arg-type]
+
+    assert any("teardown" in r.getMessage() for r in caplog.records)

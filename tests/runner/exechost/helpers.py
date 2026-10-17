@@ -17,13 +17,13 @@ from tests.runner.fakes import FakeTransport
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+    from pathlib import Path
 
     from runner.percall.runtime import ExecRuntime
     from runner.protocols import JobSurface
 
 SECRET = "s3cret-s3cret-s3cret"
 AUTH = {"Authorization": f"Bearer {SECRET}"}
-WORKDIR = "/work/project"
 
 
 class SpawningTransport(FakeTransport):
@@ -45,10 +45,15 @@ class SpawningTransport(FakeTransport):
         self.alive_jobs.add(job_id)
 
 
-def settings(projects_root: str = "/") -> ExecHostSettings:
+def settings(projects_root: Path) -> ExecHostSettings:
     return ExecHostSettings(
-        secret=SECRET, projects_root=projects_root, EXEC_RUNTIME="unsafe-process"
+        secret=SECRET, projects_root=str(projects_root), EXEC_RUNTIME="unsafe-process"
     )
+
+
+def workdir(root: Path) -> str:
+    """A project directory under `root`, as a request sends it."""
+    return str(root / "project")
 
 
 def backend(transport: FakeTransport | None = None) -> ShellBackend:
@@ -62,8 +67,8 @@ async def client(
     shell: JobSurface | None = None,
     runtime: ExecRuntime | None = None,
     *,
+    projects_root: Path,
     headers: dict[str, str] | None = None,
-    projects_root: str = "/",
 ) -> AsyncIterator[httpx.AsyncClient]:
     app = create_app(
         settings(projects_root),
