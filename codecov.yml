@@ -2,8 +2,10 @@ comment: false
 
 codecov:
   notify:
-    # 2 pytest matrix legs (sqlite, postgres) + 1 frontend job.
-    after_n_builds: 3
+    # A PR uploads coverage twice: the sqlite pytest leg and the frontend job.
+    # A main push adds the postgres leg, whose third upload re-notifies
+    # (harmless with `comment: false`). Test-results uploads are not builds.
+    after_n_builds: 2
 
 # Ratchet, not a fixed bar. `auto` compares against the base commit, so a PR
 # fails only when it lowers coverage. The threshold absorbs the jitter of
@@ -25,6 +27,7 @@ flags:
     paths:
     - src/pypsa_app
     - src/agent
+    - src/agent_contract
     - src/runner
     - src/recordstats
     carryforward: true
