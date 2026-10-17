@@ -93,10 +93,7 @@ BundleVerdict = Literal["pass", "fail", "infra-error", "transient"]
 
 
 def _failed_run_verdict(run: Run) -> tuple[BundleVerdict, str | None]:
-    """The verdict of a run that settles without post-run checks, plus the
-    cause text of its failed job when that job's class decided it. The run
-    never produced artifacts to check, and the resume's existing log tail
-    already carries the failure detail."""
+    """Verdict of a run settling without post-run checks, plus a deciding cause text."""
     if run.status == RunStatus.CRASHED:
         return "infra-error", None
     job = failed_job_of(run)

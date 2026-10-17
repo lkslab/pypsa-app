@@ -47,7 +47,7 @@ _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP colu
 # Opens every section of a traceback built from rule log tails (`job_logs`).
 TAIL_HEADER = "== tail of "
 
-# Bytes read from the end of each log; job_logs and the plugin's evidence agree.
+# Must match the plugin's `TAIL_BYTES`.
 TAIL_BYTES = 4096
 
 # Kept in step with the logger plugin's copy, which cannot import this module.

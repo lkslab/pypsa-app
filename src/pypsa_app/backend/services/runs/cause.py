@@ -16,7 +16,7 @@ from pypsa_app.backend.models import RunJobCauseClass
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-# Opens a traceback-derived or `sacct`-derived section of `RunJob.traceback`.
+# Opens the `sacct` section of `RunJob.traceback`.
 VERDICT_HEADER = "== scheduler verdict "
 
 DATA_HOSTS: tuple[str, ...] = (

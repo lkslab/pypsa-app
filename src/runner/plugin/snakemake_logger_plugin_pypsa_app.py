@@ -142,11 +142,7 @@ def _tail(path: Path) -> tuple[int, str] | None:
 
 
 def _relative(raw: str, cwd: Path) -> str | None:
-    """`raw` as a cwd-relative path, None when it lies outside the cwd.
-
-    An absolute path may reach the cwd through a symlink (`/home` ->
-    `/gpfs/home`), so a failed lexical check retries on the real paths.
-    """
+    """`raw` as a cwd-relative path, None when outside the cwd (symlinks resolved)."""
     absolute = Path(os.path.normpath(cwd / raw))
     try:
         return absolute.relative_to(cwd).as_posix()
