@@ -97,7 +97,8 @@ def browser_url(calls):
 
 def test_bare_invocation_serves_and_opens_browser_in_local(cli):
     calls = cli()
-    assert calls.uvicorn.call_args.args[0] == "pypsa_app.backend.main:app"
+    assert calls.uvicorn.call_args.args[0] == "pypsa_app.backend.main:create_app"
+    assert calls.uvicorn.call_args.kwargs["factory"] is True
     assert calls.uvicorn.call_args.kwargs["host"] == "127.0.0.1"
     assert calls.uvicorn.call_args.kwargs["port"] == 8000
     assert browser_url(calls) == "http://127.0.0.1:8000/"

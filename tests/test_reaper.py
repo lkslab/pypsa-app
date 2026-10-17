@@ -315,7 +315,7 @@ def test_failing_deregister_does_not_mask_the_boot_error(
     app_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app_factory()
-    from pypsa_app.backend import main
+    from pypsa_app.backend import boot
 
     def _boom(*_a: object, **_k: object) -> None:
         raise RuntimeError("late boot step failed")
@@ -323,7 +323,7 @@ def test_failing_deregister_does_not_mask_the_boot_error(
     def _deregister_boom() -> None:
         raise OSError("deregister down")
 
-    monkeypatch.setattr(main, "verify_agent_runtime", _boom)
+    monkeypatch.setattr(boot, "verify_agent_runtime", _boom)
     monkeypatch.setattr(liveness, "deregister", _deregister_boom)
 
     with pytest.raises(RuntimeError, match="late boot step failed"):
@@ -381,12 +381,12 @@ def test_failed_boot_deregisters_its_instance(
     app_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app_factory()
-    from pypsa_app.backend import main
+    from pypsa_app.backend import boot
 
     def _boom(*_a: object, **_k: object) -> None:
         raise RuntimeError("late boot step failed")
 
-    monkeypatch.setattr(main, "verify_agent_runtime", _boom)
+    monkeypatch.setattr(boot, "verify_agent_runtime", _boom)
     with new_session() as db:
         before = set(db.scalars(select(Instance.id)))
 

@@ -127,7 +127,8 @@ def main(
         opener.start()
 
     uvicorn.run(
-        "pypsa_app.backend.main:app",
+        "pypsa_app.backend.main:create_app",
+        factory=True,
         host=host,
         port=port,
         reload=reload,

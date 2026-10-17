@@ -24,8 +24,8 @@ from prefect.client.schemas.objects import StateType
 from prefect.states import State
 from sqlalchemy import select
 
-import pypsa_app.backend.main as main_module
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import boot
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
@@ -1577,7 +1577,7 @@ def test_lifespan_refuses_to_boot_on_a_spawner_mismatch(
         )
         raise SpawnerMismatchError(msg)
 
-    monkeypatch.setattr(main_module, "verify_agent_runtime", _raise)
+    monkeypatch.setattr(boot, "verify_agent_runtime", _raise)
 
     app = create_app()
     with (
@@ -1618,7 +1618,7 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
         backends_file=str(backends_path),
     )
     monkeypatch.setattr(
-        main_module,
+        boot,
         "get_cache_service",
         lambda: SimpleNamespace(ping=lambda: True),
     )
@@ -1635,7 +1635,7 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
         msg = "boom"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(main_module, "ensure_run_limits", _raise)
+    monkeypatch.setattr(boot, "ensure_run_limits", _raise)
 
     app = create_app()
     with (
@@ -1671,7 +1671,7 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backe
         backends_file=str(backends_path),
     )
     monkeypatch.setattr(
-        main_module,
+        boot,
         "get_cache_service",
         lambda: SimpleNamespace(ping=lambda: True),
     )
@@ -1680,7 +1680,7 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backe
     async def _noop_run_limits(**_kwargs: object) -> None:
         return None
 
-    monkeypatch.setattr(main_module, "ensure_run_limits", _noop_run_limits)
+    monkeypatch.setattr(boot, "ensure_run_limits", _noop_run_limits)
 
     app = create_app()
     with TestClient(app):
@@ -1715,13 +1715,13 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
         db.add(ComputeBackendRow(name="stale", type=BackendType.SLURM_SSH))
         db.commit()
     monkeypatch.setattr(
-        main_module,
+        boot,
         "get_cache_service",
         lambda: SimpleNamespace(ping=lambda: True),
     )
 
     app = create_app()
-    with caplog.at_level(logging.INFO, logger=main_module.__name__), TestClient(app):
+    with caplog.at_level(logging.INFO, logger=boot.__name__), TestClient(app):
         assert app.state.backend_registry.all_backends() == {}
     assert "No compute backends configured" in caplog.text
 
@@ -1776,7 +1776,7 @@ def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
         run_runtime="unsafe-process",
     )
     monkeypatch.setattr(
-        main_module,
+        boot,
         "get_cache_service",
         lambda: SimpleNamespace(ping=lambda: True),
     )
@@ -1784,7 +1784,7 @@ def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
     async def _noop_run_limits(**_kwargs: object) -> None:
         return None
 
-    monkeypatch.setattr(main_module, "ensure_run_limits", _noop_run_limits)
+    monkeypatch.setattr(boot, "ensure_run_limits", _noop_run_limits)
 
     app = create_app()
     with TestClient(app):
@@ -1818,7 +1818,7 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_run_runtime_di
         run_runtime="unsafe-process",
     )
     monkeypatch.setattr(
-        main_module,
+        boot,
         "get_cache_service",
         lambda: SimpleNamespace(ping=lambda: True),
     )
@@ -1826,7 +1826,7 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_run_runtime_di
     async def _noop_run_limits(**_kwargs: object) -> None:
         return None
 
-    monkeypatch.setattr(main_module, "ensure_run_limits", _noop_run_limits)
+    monkeypatch.setattr(boot, "ensure_run_limits", _noop_run_limits)
 
     with TestClient(create_app()):
         pass
@@ -1878,7 +1878,7 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
         backends_file=str(missing_path),
     )
     monkeypatch.setattr(
-        main_module,
+        boot,
         "get_cache_service",
         lambda: SimpleNamespace(ping=lambda: True),
     )

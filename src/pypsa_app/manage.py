@@ -16,7 +16,7 @@ from pypsa_app.backend.migrations import run_migrations, verify_schema
 def _prepare_db() -> None:
     """Upgrade to head and refuse to touch a schema this build does not describe.
 
-    Mirrors the app's own boot sequence (`backend.main._prepare_database`), so
+    Mirrors the app's own boot sequence (`backend.boot._prepare_database`), so
     the command is safe to run standalone against an already-migrated database
     and loud about one that has drifted.
     """

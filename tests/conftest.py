@@ -482,14 +482,20 @@ def _prefect_harness() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _keep_caplog_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep caplog working: `create_app` reconfigures logging with `force=True`."""
+    monkeypatch.setattr("pypsa_app.backend.main.configure_logging", lambda *_: None)
+
+
+@pytest.fixture(autouse=True)
 def _in_process_local_agent(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Serve the agent app in-process in local-mode lifespans instead of spawning it."""
-    import pypsa_app.backend.main as backend_main
+    from pypsa_app.backend import boot
     from pypsa_app.backend.services.agent import endpoint
     from tests.helpers.agent_asgi import start_asgi_agent, stop_asgi_agent
 
-    monkeypatch.setattr(backend_main, "start_local_agent", start_asgi_agent)
-    monkeypatch.setattr(backend_main, "stop_local_agent", stop_asgi_agent)
+    monkeypatch.setattr(boot, "start_local_agent", start_asgi_agent)
+    monkeypatch.setattr(boot, "stop_local_agent", stop_asgi_agent)
     yield
     endpoint.reset()
 

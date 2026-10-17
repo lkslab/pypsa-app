@@ -61,8 +61,11 @@ def paths(app: FastAPI) -> set[str]:
     return set(app.openapi()["paths"])
 
 
-def test_the_module_level_app_is_importable() -> None:
-    """The point of the refactor: importing main used to be all-or-nothing."""
+def test_main_has_no_module_level_app() -> None:
+    """Importing main builds nothing; uvicorn runs the factory instead."""
+    with pytest.raises(ImportError):
+        from pypsa_app.backend.main import app
+
     app = create_app()
 
     assert isinstance(app, FastAPI)
