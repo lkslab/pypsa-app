@@ -23,6 +23,13 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.policy import ROLE_RANK
+from pypsa_app.backend.schemas.auth import UserPublicResponse
+from pypsa_app.backend.schemas.project import (
+    MemberLookupResponse,
+    ProjectMemberListResponse,
+    ProjectMemberResponse,
+)
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     from uuid import UUID
@@ -65,19 +72,29 @@ def _owner_count(db: Session, project: Project) -> int:
     )
 
 
-def list_members(db: Session, project: Project) -> list[ProjectMember]:
+def member_response(member: ProjectMember) -> ProjectMemberResponse:
+    """``member`` as the membership list shows it."""
+    return ProjectMemberResponse(
+        user=UserPublicResponse.model_validate(member.user),
+        role=member.role,
+        created_at=member.created_at,
+    )
+
+
+def list_members(db: Session, project: Project) -> ProjectMemberListResponse:
     """Every membership row on ``project``, owners first, then by join order."""
     members = db.scalars(
         select(ProjectMember)
         .options(joinedload(ProjectMember.user))
         .where(ProjectMember.project_id == project.id)
     ).all()
-    return sorted(members, key=lambda m: (-ROLE_RANK[m.role], m.created_at))
+    ordered = sorted(members, key=lambda m: (-ROLE_RANK[m.role], m.created_at))
+    return ProjectMemberListResponse(data=[member_response(m) for m in ordered])
 
 
 def add_member(
     db: Session, project: Project, *, user_id: UUID, role: ProjectRole, actor: User
-) -> ProjectMember:
+) -> ProjectMemberResponse:
     """Add a user to a project at ``role``.
 
     A pending or disabled user can still be added, membership is independent
@@ -102,12 +119,12 @@ def add_member(
         subject_id=str(user_id),
         role=role.value,
     )
-    return member
+    return member_response(member)
 
 
 def change_role(
     db: Session, project: Project, *, user_id: UUID, role: ProjectRole, actor: User
-) -> ProjectMember:
+) -> ProjectMemberResponse:
     """Change an existing member's role.
 
     Refuses to demote a project's only owner. An owner may change their own
@@ -137,7 +154,7 @@ def change_role(
         role=role.value,
         old_role=old_role.value,
     )
-    return member
+    return member_response(member)
 
 
 def remove_member(db: Session, project: Project, *, user_id: UUID, actor: User) -> None:
@@ -162,37 +179,38 @@ def remove_member(db: Session, project: Project, *, user_id: UUID, actor: User) 
     )
 
 
-def lookup_users(db: Session, q: str, *, autocomplete: bool) -> list[User]:
+def lookup_users(db: Session, q: str) -> MemberLookupResponse:
     """Active users a project owner can add, matched by username or email.
 
     An exact case-insensitive match on either field always qualifies; with
-    ``autocomplete`` and a query of at least two characters, a
+    ``settings.sharing_member_lookup_enabled`` and a query of at least two characters, a
     case-insensitive substring match on either field also qualifies. Results
     are capped at 10 and ordered by username either way.
     """
     q = q.strip()
     if not q:
-        return []
+        return MemberLookupResponse(data=[])
 
     exact = _escape_like(q)
     conditions = [
         User.username.ilike(exact, escape="\\"),
         User.email.ilike(exact, escape="\\"),
     ]
-    if autocomplete and len(q) >= _MIN_AUTOCOMPLETE_QUERY_LEN:
+    if settings.sharing_member_lookup_enabled and len(q) >= _MIN_AUTOCOMPLETE_QUERY_LEN:
         substring = f"%{_escape_like(q)}%"
         conditions += [
             User.username.ilike(substring, escape="\\"),
             User.email.ilike(substring, escape="\\"),
         ]
 
-    return list(
-        db.scalars(
-            select(User)
-            .where(User.status == UserStatus.ACTIVE, or_(*conditions))
-            .order_by(User.username)
-            .limit(10)
-        ).all()
+    users = db.scalars(
+        select(User)
+        .where(User.status == UserStatus.ACTIVE, or_(*conditions))
+        .order_by(User.username)
+        .limit(10)
+    ).all()
+    return MemberLookupResponse(
+        data=[UserPublicResponse.model_validate(u) for u in users]
     )
 
 
@@ -202,5 +220,6 @@ __all__ = [
     "change_role",
     "list_members",
     "lookup_users",
+    "member_response",
     "remove_member",
 ]

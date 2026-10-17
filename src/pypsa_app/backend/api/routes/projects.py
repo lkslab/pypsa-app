@@ -5,8 +5,6 @@ machine, adopting a directory as a project and browsing the filesystem to find
 one. Server mode never mounts it.
 """
 
-import posixpath
-from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -30,11 +28,6 @@ from pypsa_app.backend.api.utils.streaming import (
     iter_upload_file,
 )
 from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
-from pypsa_app.backend.kernel.workdir import (
-    list_workdir,
-    resolve_workdir_file,
-    write_workdir_file,
-)
 from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.project import (
@@ -68,6 +61,11 @@ from pypsa_app.backend.services.projects.registry import (
     browse_directory,
     register_project_dir,
 )
+from pypsa_app.backend.services.projects.workdir import (
+    upload_workdir_file,
+    workdir_file,
+    workdir_listing,
+)
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     prepare_workflow_clone,
@@ -75,7 +73,6 @@ from pypsa_app.backend.services.projects.workflow import (
     workflow_status,
 )
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import clone_workflow_flow, queue_task
 from pypsa_app.backend.tasks.conversions import queue_due_conversions
 
@@ -148,12 +145,7 @@ async def delete_project(
     A registered project's directory is the user's, so deleting one only
     forgets it, the rows go and nothing inside the directory is touched.
     """
-    project = auth.model
-    registered = project.path is not None
-    await delete_project_cascade(project, db, registry)
-    return MessageResponse(
-        message="Project unregistered" if registered else "Project deleted"
-    )
+    return await delete_project_cascade(auth.model, db, registry)
 
 
 @local_router.post("/register", status_code=201)
@@ -226,8 +218,7 @@ async def get_project_workflow(
     auth: Annotated[Authorized[Project], Depends(require_project())],
 ) -> WorkflowStatusResponse:
     """Report the project's workflow status."""
-    info = await workflow_status(auth.model)
-    return WorkflowStatusResponse(**asdict(info))
+    return await workflow_status(auth.model)
 
 
 @router.post(
@@ -252,16 +243,7 @@ def list_project_workdir(
     ] = "",
 ) -> WorkdirListingResponse:
     """List the immediate children of one workdir directory."""
-    entries = [
-        WorkdirEntryResponse(
-            name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
-        )
-        for entry in list_workdir(auth.model, path)
-    ]
-    normalized = posixpath.normpath(path)
-    return WorkdirListingResponse(
-        path="" if normalized == "." else normalized, entries=entries
-    )
+    return workdir_listing(auth.model, path)
 
 
 @router.get("/{project_id}/workdir/{path:path}")
@@ -274,7 +256,7 @@ def download_project_workdir_file(
     ] = None,
 ) -> StreamingResponse:
     """Download a workdir file, or display inline with ?format=text."""
-    file_path = resolve_workdir_file(auth.model, path)
+    file_path = workdir_file(auth.model, path)
     return file_download_response(file_path, path, output_format)
 
 
@@ -286,8 +268,4 @@ def upload_project_workdir_file(
     db: Annotated[Session, Depends(get_db)],
 ) -> WorkdirEntryResponse:
     """Upload a file to a workdir-relative path. Needs a workflow checkout."""
-    max_bytes = settings.max_upload_size_mb * 1024 * 1024
-    entry = write_workdir_file(db, auth.model, path, iter_upload_file(file), max_bytes)
-    return WorkdirEntryResponse(
-        name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
-    )
+    return upload_workdir_file(db, auth.model, path, iter_upload_file(file))

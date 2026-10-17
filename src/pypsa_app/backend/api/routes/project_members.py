@@ -10,8 +10,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import Authorized, get_db, require_project
-from pypsa_app.backend.models import Project, ProjectMember, ProjectRole
-from pypsa_app.backend.schemas.auth import UserPublicResponse
+from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.schemas.project import (
     MemberLookupResponse,
     ProjectMemberAdd,
@@ -26,17 +25,8 @@ from pypsa_app.backend.services.projects.members import (
     lookup_users,
     remove_member,
 )
-from pypsa_app.backend.settings import settings
 
 router = APIRouter()
-
-
-def _member_response(member: ProjectMember) -> ProjectMemberResponse:
-    return ProjectMemberResponse(
-        user=UserPublicResponse.model_validate(member.user),
-        role=member.role,
-        created_at=member.created_at,
-    )
 
 
 @router.get("/{project_id}/members")
@@ -45,8 +35,7 @@ def list_project_members(
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectMemberListResponse:
     """List every membership row on a project, owners first."""
-    members = list_members(db, auth.model)
-    return ProjectMemberListResponse(data=[_member_response(m) for m in members])
+    return list_members(db, auth.model)
 
 
 @router.post("/{project_id}/members", status_code=201)
@@ -56,10 +45,9 @@ def add_project_member(
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectMemberResponse:
     """Add a user to a project. Owner (or admin) only."""
-    member = add_member(
+    return add_member(
         db, auth.model, user_id=body.user_id, role=body.role, actor=auth.user
     )
-    return _member_response(member)
 
 
 @router.patch("/{project_id}/members/{user_id}")
@@ -71,10 +59,7 @@ def update_project_member_role(
 ) -> ProjectMemberResponse:
     """Change a member's role. Owner (or admin) only; an owner may change
     their own role too, subject to the last-owner rule."""
-    member = change_role(
-        db, auth.model, user_id=user_id, role=body.role, actor=auth.user
-    )
-    return _member_response(member)
+    return change_role(db, auth.model, user_id=user_id, role=body.role, actor=auth.user)
 
 
 @router.delete("/{project_id}/members/{user_id}", status_code=204)
@@ -101,10 +86,7 @@ def lookup_project_members(
     Substring matching is gated behind `settings.sharing_member_lookup_enabled`;
     off, only an exact username or email match returns.
     """
-    users = lookup_users(db, q, autocomplete=settings.sharing_member_lookup_enabled)
-    return MemberLookupResponse(
-        data=[UserPublicResponse.model_validate(u) for u in users]
-    )
+    return lookup_users(db, q)
 
 
 __all__ = ["router"]

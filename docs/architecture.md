@@ -384,6 +384,7 @@ Project lifecycle: creation, membership, registry, git and workflow.
 - `open_file.py`: Opening one network file from the user's own disk as a new project.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
+- `workdir.py`: A project's workdir over HTTP: the listing, one file, and an upload.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
 
 ### src/pypsa_app/backend/services/reports

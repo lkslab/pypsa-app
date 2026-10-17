@@ -43,10 +43,15 @@ from pypsa_app.backend.kernel.workdir import (
     SourceVerdict,
     set_source_verdict,
 )
+from pypsa_app.backend.policy import resolved_role
+from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import NetworkDetail, NetworkEntry
 from pypsa_app.backend.services.networks.info import record_info
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
+from pypsa_app.backend.utils.uploads import (
+    max_upload_bytes,
+    stream_to_file_with_limit,
+)
 from pypsa_app.backend.utils.validation import validate_external_url
 
 if TYPE_CHECKING:
@@ -54,7 +59,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project, ProjectRole, Run
+    from pypsa_app.backend.models import Project, Run
+    from pypsa_app.backend.policy import Access
 
 logger = logging.getLogger(__name__)
 
@@ -416,7 +422,7 @@ def run_networks(project: Project, run_id: UUID) -> list[NetworkEntry]:
     ]
 
 
-def network_detail(project: Project, path: str, role: ProjectRole) -> NetworkDetail:
+def network_detail(project: Project, path: str, access: Access) -> NetworkDetail:
     """The network at `path` with the headline facts its record carries.
 
     Its state is the one the listing shows for the path, so a record whose
@@ -448,12 +454,12 @@ def network_detail(project: Project, path: str, role: ProjectRole) -> NetworkDet
         meta=meta,
         facets=info["facets"],
         tags=tags if isinstance(tags, list) else None,
-        effective_role=role,
+        effective_role=resolved_role(access),
     )
 
 
-def delete_network(project: Project, path: str) -> str:
-    """Remove the uploaded network's record at `path`, returning its name."""
+def delete_network(project: Project, path: str) -> MessageResponse:
+    """Remove the uploaded network's record at `path`."""
     record_dir = require_network(project, path)
     stamp = read_stamp(record_dir)
     if stamp is None or stamp.origin != "upload":
@@ -465,7 +471,8 @@ def delete_network(project: Project, path: str) -> str:
     # A sweep that got there first leaves the delete done all the same.
     with contextlib.suppress(NetworkNotFoundError):
         workdir.delete_network_record(project, path)
-    return PurePosixPath(path).stem
+    name = PurePosixPath(path).stem
+    return MessageResponse(message=f"Network {name} deleted successfully")
 
 
 def check_source_suffix(filename: str) -> str:
@@ -495,16 +502,11 @@ def check_source_url(scheme: str, path: str | None) -> str:
     return workdir.check_ingest_name(name)
 
 
-def _max_upload_bytes() -> int:
-    return settings.max_upload_size_mb * 1024 * 1024
-
-
 def stage_upload_file(
     db: Session,
     project: Project,
     filename: str,
     chunks: Iterable[bytes],
-    max_bytes: int,
 ) -> str:
     """Receive an uploaded file into the project's staging and return its upload id.
 
@@ -517,7 +519,7 @@ def stage_upload_file(
     workdir.require_workdir_writable(db, project)
     upload_id, path = workdir.stage_upload(project, name)
     try:
-        stream_to_file_with_limit(chunks, path, max_bytes)
+        stream_to_file_with_limit(chunks, path, max_upload_bytes())
     except Exception:
         workdir.drop_staged_upload(project, upload_id)
         raise
@@ -540,7 +542,7 @@ def stage_upload_url(db: Session, project: Project, url: str) -> str:
 def download_upload(project: Project, upload_id: str, url: str) -> None:
     """Download `url` into the staged upload, refusing redirects and oversize bodies."""
     validate_external_url(url)
-    max_bytes = _max_upload_bytes()
+    max_bytes = max_upload_bytes()
     path = workdir.staged_upload_path(project, upload_id)
     timeout = httpx.Timeout(connect=10, read=30, write=None, pool=5)
     with httpx.stream("GET", url, follow_redirects=False, timeout=timeout) as resp:

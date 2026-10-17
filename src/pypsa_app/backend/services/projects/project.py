@@ -39,7 +39,11 @@ from pypsa_app.backend.policy import (
     visible_projects_clause,
 )
 from pypsa_app.backend.schemas.auth import UserPublicResponse
-from pypsa_app.backend.schemas.common import FilteredListParams, ListMeta
+from pypsa_app.backend.schemas.common import (
+    FilteredListParams,
+    ListMeta,
+    MessageResponse,
+)
 from pypsa_app.backend.schemas.project import (
     AdminProjectListResponse,
     AdminProjectResponse,
@@ -177,7 +181,7 @@ async def delete_project_cascade(
     project: Project,
     db: Session,
     registry: BackendRegistry,
-) -> None:
+) -> MessageResponse:
     """Delete a project and everything attached to it.
 
     Every report row/file, session and run delete, the Prefect cancel
@@ -195,6 +199,7 @@ async def delete_project_cascade(
     The session is rolled back, undoing only what is still pending, and the
     error propagates to the catch-all handler's 500.
     """
+    registered = project.path is not None
     try:
         contents = project_contents(db, project)
         await run_in_threadpool(
@@ -203,6 +208,9 @@ async def delete_project_cascade(
     except Exception:
         db.rollback()
         raise
+    return MessageResponse(
+        message="Project unregistered" if registered else "Project deleted"
+    )
 
 
 def _build_project_field_map() -> FieldMap:
