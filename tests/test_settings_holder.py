@@ -61,18 +61,18 @@ def test_override_validation_error_propagates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="DATABASE_URL must be a postgresql URL"):
         settings_override(mode="server")
 
 
+@pytest.mark.xdist_group("settings_holder_restore")
 def test_autouse_fixture_restores_installed_instance_part_one() -> None:
     _installed.append(Settings())
     install(_installed[0])
     assert current() is _installed[0]
 
 
+@pytest.mark.xdist_group("settings_holder_restore")
 def test_autouse_fixture_restores_installed_instance_part_two() -> None:
-    if not _installed:
-        pytest.skip("part one ran in another xdist worker")
     assert current() is not _installed[0]
     assert current() is _ORIGINAL

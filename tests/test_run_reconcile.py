@@ -54,6 +54,7 @@ from pypsa_app.backend.services.runs.status import (
 from runner.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
+from tests.helpers.settings import repatch_runs_enabled
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -1711,6 +1712,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
         redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
     )
+    assert settings_module.settings.runs_enabled is False
     with new_session() as db:
         db.add(ComputeBackendRow(name="stale", type=BackendType.SLURM_SSH))
         db.commit()
@@ -1832,6 +1834,8 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_run_runtime_di
         pass
 
     monkeypatch.setattr(settings_module.settings, "run_runtime", "disabled")
+    repatch_runs_enabled(monkeypatch, settings_module.current())
+    assert settings_module.settings.runs_enabled is False
 
     with TestClient(create_app()):
         pass

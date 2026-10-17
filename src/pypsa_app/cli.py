@@ -50,17 +50,17 @@ class _DefaultGroup(click.Group):
     """A group that runs `serve` unless the first argument names a command."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
-        help_flags = ctx.help_option_names
-        if args and args[0] in help_flags:
-            return super().parse_args(ctx, args)
-        if not args or args[0] not in self.commands:
+        if not args or args[0] not in {*self.commands, *ctx.help_option_names}:
             args = ["serve", *args]
         return super().parse_args(ctx, args)
 
 
 @click.group(
     cls=_DefaultGroup,
-    help="Run the PyPSA app. With no command, `serve` runs: `pypsa-app [TARGET]`.",
+    help=(
+        "Run the PyPSA app. With no command, runs `serve`; "
+        "see `pypsa-app serve --help`."
+    ),
 )
 def main() -> None:
     pass

@@ -69,7 +69,7 @@ class TickHealth:
     """The tick loop's consecutive-failure counter, owned by the lifespan.
 
     Per process by design: it reports this process's own loop, not the fleet's.
-    One instance per process, constructed by ``_make_lifespan`` and stashed
+    One instance per process, constructed by ``boot.make_lifespan`` and stashed
     on ``app.state.tick_health`` as well as passed into the loop.
     """
 

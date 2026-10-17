@@ -16,7 +16,7 @@ def password_login_enabled(db: Session) -> bool:
     )
 
 
-def set_password_login_override(db: Session, enabled: bool) -> None:  # noqa: FBT001 the brief fixes the signature
+def set_password_login_override(db: Session, *, enabled: bool) -> None:
     """Write the override row when enabled, delete it otherwise."""
     runtime_settings.set_value(
         db,

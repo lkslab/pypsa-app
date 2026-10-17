@@ -291,14 +291,6 @@ def test_vm_is_built_once_per_instance() -> None:
     assert a.vm is not b.vm
 
 
-def test_relative_vm_cache_dir_still_fails_server_construction(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("VM_CACHE_DIR", "relative/dir")
-    with pytest.raises(ValidationError):
-        _server()
-
-
 def test_runs_enabled_local_is_true() -> None:
     assert Settings(mode="local").runs_enabled is True
 

@@ -133,11 +133,12 @@ def test_server_mode_without_a_secret_keeps_none() -> None:
 
 def test_create_app_and_settings_agree_on_the_secret() -> None:
     from pypsa_app.backend.main import create_app
-    from pypsa_app.backend.settings import current
+    from pypsa_app.backend.settings import current, settings
 
     instance = Settings(mode="local")
     create_app(instance)
     assert current() is instance
+    assert settings.agent_service_secret == instance.agent_service_secret
     assert instance.agent_service_secret
 
 

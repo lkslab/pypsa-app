@@ -27,6 +27,7 @@ from pypsa_app.backend.ratelimit import (
     rate_limit_login,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
+from tests.helpers.settings import repatch_runs_enabled
 from tests.helpers.users import add_project, add_user, credential_headers
 
 _SERVER_ENV = {
@@ -307,6 +308,7 @@ def real_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(settings_module.settings, "ratelimit_enabled", False)
         for name, value in overrides.items():
             monkeypatch.setattr(settings_module.settings, name, value)
+        repatch_runs_enabled(monkeypatch, settings_module.current())
         run_migrations()
         monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
         return create_app()

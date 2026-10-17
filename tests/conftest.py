@@ -41,7 +41,7 @@ from pypsa_app.backend.settings import settings
 from runner.settings import VmSettings
 from runner.vmhost import kvm_available
 from tests.helpers import reaper
-from tests.helpers.settings import settings_override
+from tests.helpers.settings import repatch_runs_enabled, settings_override
 
 # Shared workdir-store fixtures (workdir tests).
 pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
@@ -627,6 +627,7 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             monkeypatch.setattr(settings_module.settings, "database_url", url)
             for name, value in settings_overrides.items():
                 monkeypatch.setattr(settings_module.settings, name, value)
+            repatch_runs_enabled(monkeypatch, settings_module.current())
         else:
             settings_override(data_dir=str(tmp_path), **settings_overrides)
         run_migrations()
