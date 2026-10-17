@@ -31,7 +31,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `agent`, `agent_contract`
-- Forbidden: `pypsa`, `pandas`, `duckdb`, `datarecord`
+- Forbidden: `pypsa`, `pandas`, `duckdb`, `datarecord`, `recordstats`
 
 ### recordstats-standalone
 

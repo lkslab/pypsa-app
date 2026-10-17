@@ -16,10 +16,9 @@ statistics engine does not cover, one network), sankey, cost_treemap,
 capacity_map and conversion_graph, the last four each drawing their own
 single form.
 
-A statistics chart's query is exactly the `statistics` tool's query: the
-same metric and options, so a query you already ran as a table charts
-unchanged. Nothing else shapes the chart: there is no x, y, colour or
-stacked option; the one layout choice is facet, below. The encoding
+A statistics chart's query is the statistics source's query_schema, as
+`list_chart_sources` returns it: the metric and its options. Nothing else
+shapes the chart: there is no x, y, colour or stacked option; the one layout choice is facet, below. The encoding
 is a deterministic rule on the frame the query returns. x is the time column (snapshot or step) when the frame has one,
 else the first groupby column, else a structural level (network, period,
 scenario). The series are the next remaining dimension. A dimension holding

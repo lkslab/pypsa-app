@@ -2,10 +2,9 @@
 
 Most tools call the pypsa-app API. The exec tools additionally run commands
 through the executor seam inside the session's project directory, and are hidden
-unless the turn carries both an exec config and a project. clone_workflow and
-list_workflow_configs are the exceptions, since they only call the app's own
-back channel, not unconfined exec, so they are hidden only for lack of a
-project.
+unless the turn carries both an exec config and a project. clone_workflow is
+the exception, since it only calls the app's own back channel, not unconfined
+exec, so it is hidden only for lack of a project.
 
 A model-facing tool must meet the typed-tool criterion in docs/agent.md;
 anything else is skill text plus exec.
@@ -80,7 +79,6 @@ from agent.subagents import (
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import ArmedMonitor, BackendInfo, MonitorContext
 from agent_contract.skills import LOAD_TOOL_NAME
-from recordstats.vocabulary import StatisticsParams
 
 logger = logging.getLogger(__name__)
 
@@ -242,90 +240,6 @@ async def list_networks(
     return result
 
 
-@core_toolset.tool(prepare=_project_present)
-async def query_network(
-    ctx: RunContext[TurnDeps], path: str, sql: str
-) -> dict[str, Any]:
-    """Run a read-only SQL SELECT against a network's record.
-
-    Use it for raw attributes and topology: component tables, time series,
-    which bus a unit sits on. For anything the `statistics` tool covers --
-    capacities, costs, energy, curtailment, prices, revenue -- call that
-    instead of aggregating by hand. path is the network's record path from
-    list_networks. The SQL runs over the static_<component>, conn_<component>,
-    input_<attribute>, output_<attribute>, dim_snapshot, snapshot_weightings,
-    period_weightings, scenario_weightings, network_meta and network_metadata
-    views (the response lists which exist). network_metadata holds the
-    network's n.meta, one row per top-level key with the value as JSON; filter
-    by key and drill in with json_extract rather than selecting every row,
-    since one value can run to tens of KB.
-    """
-    return await back_channel(
-        ctx.deps, "POST", "/agent/networks/query", json={"path": path, "sql": sql}
-    )
-
-
-# Rows of a statistics table the model sees; the back channel sends no more
-# (`AGENT_ROWS`), and `total_rows` counts the rest.
-STATISTICS_ROW_CAP = 200
-
-
-def _statistics_view(table: dict[str, Any]) -> dict[str, Any]:
-    """What the model sees of a statistics table: the first rows, in full."""
-    columns: dict[str, list[Any]] = table["columns"]
-    total: int = table["total_rows"]
-    return {
-        "metric": table["metric"],
-        "unit": table["unit"],
-        "columns": list(columns),
-        "rows": [
-            [columns[name][i] for name in columns]
-            for i in range(min(len(columns.get("value", [])), STATISTICS_ROW_CAP))
-        ],
-        "total_rows": total,
-        "truncated": total > STATISTICS_ROW_CAP,
-    }
-
-
-async def statistics_impl(
-    deps: TurnDeps,
-    networks: list[str],
-    query: StatisticsParams,
-) -> dict[str, Any]:
-    """Post a statistics query through the back channel, rows capped."""
-    body = {
-        "networks": networks,
-        "query": query.model_dump(exclude_unset=True, mode="json"),
-    }
-    result = await back_channel(deps, "POST", "/agent/statistics", json=body)
-    if "error" in result:
-        return result
-    return _statistics_view(result)
-
-
-@core_toolset.tool(prepare=_project_present)
-async def statistics(
-    ctx: RunContext[TurnDeps],
-    networks: list[str],
-    query: StatisticsParams,
-) -> dict[str, Any]:
-    """Compute an energy system statistic over one or several networks.
-
-    The same engine as pypsa's n.statistics, with snapshot and period
-    weightings applied, so quote it instead of summing by hand. networks are
-    record paths from list_networks (all in this project). query holds the
-    metric and its options. Returns metric, unit, columns, rows (the first
-    200), total_rows and truncated; narrow with groupby or filters when
-    truncated is true.
-
-    Neither groupby_time, step nor window applies to the capacity, capex, fom
-    and overnight cost metrics. storage (capacity metrics), cost_types (opex,
-    system_cost), direction and weighting (prices) only apply to the metrics
-    named. A refused option surfaces as a retry naming it.
-    """
-    return await statistics_impl(ctx.deps, networks, query)
-
-
 def _backends_notice(backends: list[BackendInfo]) -> str:
     """The user's backends as a list, the default one marked."""
     default = next((b for b in backends if b.default), None)
@@ -347,7 +261,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     The working-directory and clone guidance applies whenever a project
     exists, exec on or off, since clone_workflow only queues an app-owned
     clone, and the chart guide too, since the chart tools need no exec. The
-    analysis guidance picks exec or the typed reads on the same branch. The
+    exec-disabled fragment is the whole analysis guidance when exec is off. The
     code-execution workflow lines (dispatch) only apply when
     the turn also carries an exec config. The study skill's body
     (`skills/study/SKILL.md`) carries the .pypsa-app/ artifact-tools clause
@@ -375,10 +289,11 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         text = f"{text}\n\n{TREE.render('study-stage', stage=deps.project.stage)}"
     if len(deps.backends) > 1:
         text = f"{text}\n\n{_backends_notice(deps.backends)}"
-    exec_off = deps.exec_config is None
-    analysis_notice = TREE.render("analysis-typed" if exec_off else "analysis-exec")
-    workflow_notice = TREE.render("exec-disabled" if exec_off else "exec-workflow")
     chart_guide = TREE.render("chart-guide")
+    if deps.exec_config is None:
+        return f"{text}\n\n{TREE.render('exec-disabled')}\n\n{chart_guide}"
+    analysis_notice = TREE.render("analysis-exec")
+    workflow_notice = TREE.render("exec-workflow")
     return f"{text}\n\n{analysis_notice}\n\n{workflow_notice}\n\n{chart_guide}"
 
 
@@ -465,11 +380,6 @@ async def clone_workflow_impl(
         )
     )
     return body
-
-
-async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
-    """List the config files that exist in the project's cloned workflow."""
-    return await back_channel(deps, "GET", "/agent/workflow-configs")
 
 
 async def monitor_impl(
@@ -580,23 +490,13 @@ async def clone_workflow(
 
 
 @core_toolset.tool(prepare=_project_present)
-async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
-    """List the config files that exist in the project's cloned workflow.
-
-    Reads the actual clone, so this is what to use to find a real configfile
-    to pass to snakemake here (e.g. config/test/config.validator.yaml) and to
-    answer "what can I run here".
-    """
-    return await list_workflow_configs_impl(ctx.deps)
-
-
-@core_toolset.tool(prepare=_project_present)
 async def run_config(
     ctx: RunContext[TurnDeps], configfile: str, backend: str | None = None
 ) -> dict[str, Any]:
     """Dispatch a one-off run of a chosen workflow config through the app.
 
-    Pick configfile from list_workflow_configs. backend is a name from the
+    Pick configfile from the clone's config files, found with a glob over
+    config/ and the root config YAMLs. backend is a name from the
     backends listed in the context. Left out, the run uses the default.
     Returns a run reference immediately while the run executes in the
     background — never poll it; the session resumes on its own once the run

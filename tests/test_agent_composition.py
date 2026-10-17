@@ -34,6 +34,7 @@ from agent_contract.schemas import (
     ProjectDirInfo,
     TurnRequest,
 )
+from agent_contract.skills import LOAD_TOOL_NAME
 from tests.helpers.agent import run_context, study_sections, tool_names
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -98,13 +99,14 @@ async def http():
 
 
 def _full_request(skills: list[str] | None = None) -> TurnRequest:
-    """A turn with a project, exec and knowledge all active, widest toolset."""
+    """A local-mode turn with project, exec and knowledge active, widest toolset."""
     return TurnRequest(
         session_id="s1",
         message_id="m1",
         user_id="u1",
         prompt="hello",
         skills=skills or [],
+        local_mode=True,
         roles={
             "chat": ModelConfig(
                 model="claude-sonnet-4-5",
@@ -384,6 +386,56 @@ async def test_no_registered_tool_is_named_baseline() -> None:
     assert not {n for n in study_names if "baseline" in n}
 
 
+async def test_registered_tool_names_are_pinned() -> None:
+    names = await _registered_tool_names(["study"])
+
+    assert names == {
+        # core
+        "cancel_run",
+        "clone_workflow",
+        "delegate",
+        "edit_file",
+        "edit_report",
+        "get_run_status",
+        "list_networks",
+        "monitor",
+        "read_file",
+        "read_report",
+        "run_config",
+        "run_python",
+        "run_shell",
+        "save_report",
+        "snakemake",
+        "write_file",
+        # knowledge
+        "get_carrier",
+        "get_data_quality",
+        "get_method",
+        "get_topic_card",
+        "list_carriers",
+        "list_topics",
+        # policy
+        "get_policy_coverage",
+        "query_policy",
+        # chart
+        "create_chart",
+        "list_chart_sources",
+        # runs
+        "add_backend",
+        # artifact
+        "edit_artifact",
+        "read_artifact",
+        "write_artifact",
+        # bundle
+        "close_study",
+        "submit_bundle",
+        # check
+        "check_artifacts",
+        LOAD_TOOL_NAME,
+    }
+    assert not names & {"statistics", "query_network", "list_workflow_configs"}
+
+
 def test_promote_network_is_in_no_toolset() -> None:
     for name, toolset in TOOLSETS.items():
         assert "promote_network" not in toolset_tool_names(toolset), name
@@ -468,7 +520,7 @@ def test_exec_on_appends_the_workflow_guidance_and_chart_guide(
     assert "a second read" in TREE.system
 
 
-def test_exec_on_project_turn_teaches_exec_analysis_not_typed(
+def test_exec_on_project_turn_teaches_exec_analysis(
     project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
 ) -> None:
     deps = TurnDeps(
@@ -479,24 +531,27 @@ def test_exec_on_project_turn_teaches_exec_analysis_not_typed(
         exec_config=exec_config,
     )
 
-    text = project_instructions(run_context(deps))
+    text = " ".join(project_instructions(run_context(deps)).split())
 
-    assert TREE.render("analysis-exec") in text
-    assert TREE.render("analysis-typed") not in text
+    assert " ".join(TREE.render("analysis-exec").split()) in text
     assert 'pypsa.Network("' in text
+    assert "clone_workflow" in text
+    assert "n.statistics" in text
 
 
-def test_exec_off_project_turn_teaches_typed_analysis_not_exec(
+def test_exec_off_project_turn_carries_only_the_exec_disabled_guidance(
     project: ProjectDirInfo, http: httpx.AsyncClient
 ) -> None:
     deps = TurnDeps(
         app_base_url="http://app:8000", turn_token="tok", http=http, project=project
     )
 
-    text = project_instructions(run_context(deps))
+    text = " ".join(project_instructions(run_context(deps)).split())
 
-    assert TREE.render("analysis-typed") in text
+    assert " ".join(TREE.render("exec-disabled").split()) in text
     assert TREE.render("analysis-exec") not in text
+    assert "analysis needs code execution" in text.lower()
+    assert "charts still work" in text
 
 
 @pytest.mark.parametrize("with_exec", [False, True])
@@ -519,31 +574,21 @@ def test_system_no_longer_steers_analysis_tools() -> None:
     assert "run_python" not in TREE.system
 
 
-@pytest.mark.parametrize("with_exec", [False, True])
 def test_analysis_notice_joins_the_workflow_notice_with_one_blank_line(
-    project: ProjectDirInfo,
-    exec_config: ExecConfig,
-    http: httpx.AsyncClient,
-    *,
-    with_exec: bool,
+    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
 ) -> None:
     deps = TurnDeps(
         app_base_url="http://app:8000",
         turn_token="tok",
         http=http,
         project=project,
-        exec_config=exec_config if with_exec else None,
+        exec_config=exec_config,
     )
 
     text = project_instructions(run_context(deps))
 
-    analysis, workflow = (
-        ("analysis-exec", "exec-workflow")
-        if with_exec
-        else ("analysis-typed", "exec-disabled")
-    )
-    last_line = TREE.render(analysis).splitlines()[-1]
-    first_line = TREE.render(workflow).splitlines()[0]
+    last_line = TREE.render("analysis-exec").splitlines()[-1]
+    first_line = TREE.render("exec-workflow").splitlines()[0]
     assert f"{last_line}\n\n{first_line}" in text
     assert f"{last_line}\n\n\n" not in text
 

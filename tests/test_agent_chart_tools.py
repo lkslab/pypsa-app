@@ -197,7 +197,7 @@ async def test_instructions_contain_the_chart_guide(deps: TurnDeps) -> None:
 def test_chart_guide_states_definitions_and_the_directive_contract() -> None:
     text = " ".join(CHART_GUIDE.split())
     assert "list_chart_sources" in text
-    assert "query is exactly the `statistics` tool's query" in text
+    assert "query is the statistics source's query_schema" in text
     assert "directive is the full definition" in text
     assert "repairing a broken network path" in text
 

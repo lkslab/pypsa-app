@@ -265,9 +265,9 @@ ignore_imports = ["pypsa_app.backend.kernel.record -> datarecord"]
 [[tool.importlinter.contracts]]
 name = "agent-stays-light"
 type = "forbidden"
-# Indirect imports count, so the agent reaches only recordstats.vocabulary.
+# Indirect imports count, so the agent imports nothing from recordstats.
 source_modules = ["agent", "agent_contract"]
-forbidden_modules = ["pypsa", "pandas", "duckdb", "datarecord"]
+forbidden_modules = ["pypsa", "pandas", "duckdb", "datarecord", "recordstats"]
 
 [[tool.importlinter.contracts]]
 name = "recordstats-standalone"
