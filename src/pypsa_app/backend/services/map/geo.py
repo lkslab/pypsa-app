@@ -22,6 +22,7 @@ from shapely.geometry import LineString, MultiLineString
 from shapely.ops import linemerge
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.schemas.network import MapGeoResponse
 from pypsa_app.backend.utils.serializers import clean_float
 from recordstats.views import connection_table, static_table
 
@@ -109,17 +110,7 @@ class MapConversion(TypedDict):
     capacity: float | None
 
 
-class MapGeo(TypedDict):
-    carrier: str | None
-    carriers: list[str]
-    dropped: int
-    locations: MapLocations
-    edges: MapEdges
-    units: dict[str, list[MapUnitGroup]]
-    conversions: dict[str, list[MapConversion]]
-
-
-def network_map(record_path: Path, bus_carrier: str | None) -> MapGeo:
+def network_map(record_path: Path, bus_carrier: str | None) -> MapGeoResponse:
     """The map payload for one bus carrier of the record at `record_path`.
 
     `bus_carrier=None` resolves to AC when the network has AC buses, else the
@@ -159,7 +150,7 @@ def network_map(record_path: Path, bus_carrier: str | None) -> MapGeo:
         )
     )
 
-    return MapGeo(
+    return MapGeoResponse(
         carrier=resolved,
         carriers=carriers,
         dropped=dropped,
@@ -172,8 +163,8 @@ def network_map(record_path: Path, bus_carrier: str | None) -> MapGeo:
     )
 
 
-def _empty_map() -> MapGeo:
-    return MapGeo(
+def _empty_map() -> MapGeoResponse:
+    return MapGeoResponse(
         carrier=None,
         carriers=[],
         dropped=0,

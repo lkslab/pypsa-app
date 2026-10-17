@@ -16,7 +16,7 @@ from pypsa_app.backend.services.charts.compilers.frames import label, number
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from pypsa_app.backend.services.charts.spec import Encoding
+    from pypsa_app.backend.schemas.charts import Encoding
 
 ROW_PX = 28
 CHROME_PX = 120

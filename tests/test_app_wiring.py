@@ -385,3 +385,14 @@ def test_app_reads_the_settings_it_was_given(
     monkeypatch.setattr(settings_module.settings, attribute, "sentinel-not-used")
     # Building must not raise, and must not consult the patched global.
     assert isinstance(build(), FastAPI)
+
+
+def test_version_in_local_mode_reports_both_sharing_flags_false(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    _migrate(monkeypatch, tmp_path)
+
+    body = TestClient(build()).get(VERSION_PATH).json()
+
+    assert body["sharing"] == {"instance_visible": False, "member_lookup": False}

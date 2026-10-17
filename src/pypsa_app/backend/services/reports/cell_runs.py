@@ -26,6 +26,7 @@ from pypsa_app.backend.kernel.workdir import (
     write_report_outputs,
 )
 from pypsa_app.backend.models import Project, Report, ReportCellRun, ReportRunStatus
+from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
 from pypsa_app.backend.services import execution
 from pypsa_app.backend.services.agent.turn_spec import (
@@ -440,7 +441,7 @@ def stop_run(db: Session, report: Report) -> ReportOutputs:
     return load_outputs(db, report)
 
 
-def clear_outputs(db: Session, report: Report) -> None:
+def clear_outputs(db: Session, report: Report) -> MessageResponse:
     """Stop any running run, delete every run row, then delete the sidecar."""
     project = report.project
     report_id = report.id
@@ -449,6 +450,7 @@ def clear_outputs(db: Session, report: Report) -> None:
     db.execute(delete(ReportCellRun).where(ReportCellRun.report_id == report_id))
     db.commit()
     delete_report_outputs(project, report_id)
+    return MessageResponse(message="Report outputs cleared")
 
 
 def reap_stale_report_runs(db: Session) -> int:

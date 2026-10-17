@@ -29,7 +29,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
-from pypsa_app.backend.services.projects.workflow import WorkflowStatusInfo
+from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.git import mark_checkout
 
@@ -77,8 +77,8 @@ async def test_run_config_mid_clone_halts_on_the_clone_monitor(
     mark_checkout(workdir)
     token = _mint_turn(db, user, project)
 
-    async def cloning(_project: Project) -> WorkflowStatusInfo:
-        return WorkflowStatusInfo(
+    async def cloning(_project: Project) -> WorkflowStatusResponse:
+        return WorkflowStatusResponse(
             status="cloning",
             error=None,
             workflow_url=None,

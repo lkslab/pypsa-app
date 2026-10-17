@@ -5,13 +5,14 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from pypsa_app.backend.schemas.charts import Encoding
 from pypsa_app.backend.services.charts.compilers.bars import bar_layout, bars
 from pypsa_app.backend.services.charts.compilers.facets import (
     MAX_PANELS,
     facet_panels,
 )
 from pypsa_app.backend.services.charts.compilers.lines import lines
-from pypsa_app.backend.services.charts.spec import ChartRenderError, Encoding
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 
 def _bar_frame(panels: list[str] | None = None) -> pd.DataFrame:

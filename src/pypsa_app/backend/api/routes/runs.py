@@ -1,7 +1,6 @@
 """Workflow run routes."""
 
 import logging
-from collections.abc import Sequence
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
@@ -19,19 +18,14 @@ from pypsa_app.backend.api.deps import (
     resolve_access,
 )
 from pypsa_app.backend.api.utils.streaming import file_download_response
-from pypsa_app.backend.kernel.workdir import (
-    resolve_workdir_file,
-)
 from pypsa_app.backend.models import (
-    ComputeBackendRow,
     Project,
     ProjectRole,
     Run,
     User,
 )
-from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
-from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.run import (
     ConfigDeviationsResponse,
     RunCreate,
@@ -44,8 +38,9 @@ from pypsa_app.backend.services.projects.config_deviations import (
     run_config_deviations,
     run_config_snapshot,
 )
+from pypsa_app.backend.services.projects.workdir import workdir_file
 from pypsa_app.backend.services.runs import control
-from pypsa_app.backend.services.runs.access import get_user_backends
+from pypsa_app.backend.services.runs.access import user_backends
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
@@ -60,13 +55,13 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.get("/backends", response_model=list[BackendPublicResponse])
+@router.get("/backends")
 def list_user_backends(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> Sequence[ComputeBackendRow]:
+) -> list[BackendPublicResponse]:
     """Return the backends available to the current user."""
-    return get_user_backends(user, db)
+    return user_backends(db, user)
 
 
 @router.post("/", status_code=201)
@@ -220,7 +215,7 @@ def download_run_output(
 ) -> StreamingResponse:
     """Download an output file, or display inline with ?format=text."""
     run = auth.model
-    file_path = resolve_workdir_file(run.project, path)
+    file_path = workdir_file(run.project, path)
     return file_download_response(file_path, path, output_format)
 
 
@@ -235,9 +230,7 @@ def cancel_run(
     Settles the row first. The job stop and callback run after the response.
     """
     run = auth.model
-    outcome = control.cancel_run(db, run)
-    if outcome is not None:
-        control.schedule_cancel_followup(background_tasks.add_task, run.id, outcome)
+    response = control.cancel_and_follow_up(db, run, add_task=background_tasks.add_task)
 
     logger.info(
         "Run cancelled",
@@ -247,7 +240,7 @@ def cancel_run(
         },
     )
 
-    return MessageResponse(message="Run cancelled")
+    return response
 
 
 @router.delete("/{run_id}")
@@ -259,7 +252,7 @@ def delete_run(
     """Delete a run, cancel if still active, and delete the DB row."""
     run = auth.model
     run_id = str(run.id)
-    control.delete_run(db, run, registry)
+    response = control.delete_run(db, run, registry)
 
     logger.info(
         "Run removed",
@@ -269,4 +262,4 @@ def delete_run(
         },
     )
 
-    return MessageResponse(message="Run removed")
+    return response

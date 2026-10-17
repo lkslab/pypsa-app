@@ -1,7 +1,7 @@
 """Task response schemas"""
 
 from datetime import datetime
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -59,20 +59,3 @@ class TaskResultResponse(BaseModel):
     data: Any | None = None
     request: dict[str, Any] | None = None
     error: str | None = None
-
-
-class TaskResult(TypedDict):
-    """
-    TaskResultResponse after model_dump — the shape the flow persists and the
-    client polls back. Persisted results have to be plain JSON, so the boundary
-    is a dict; naming it keeps callers from having to read the flow body to
-    learn the keys.
-    A `status` of "error" means the task completed but the work inside failed.
-    """
-
-    status: Literal["success", "error"]
-    task_id: str
-    generated_at: str | None
-    data: Any | None
-    request: dict[str, Any] | None
-    error: str | None

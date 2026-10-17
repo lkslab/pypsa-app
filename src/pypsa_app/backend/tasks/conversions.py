@@ -20,7 +20,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.schemas.network import NetworkEntry
+from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.services.networks.store import (
     drop_orphans,
     mark_interrupted,
@@ -84,7 +84,7 @@ async def _queue(project: Project, sources: list[ScannedSource]) -> None:
             key = f"{key}:{flow_run.id}"
 
 
-async def list_networks(db: Session, project: Project) -> list[NetworkEntry]:
+async def list_networks(db: Session, project: Project) -> ProjectNetworkListResponse:
     """The project's networks, queueing a conversion for each due source."""
 
     def _scan() -> tuple[list[NetworkEntry], list[ScannedSource]]:
@@ -97,7 +97,9 @@ async def list_networks(db: Session, project: Project) -> list[NetworkEntry]:
     entries, to_queue = await run_in_threadpool(_scan)
     await _queue(project, to_queue)
     uploading = await _uploading(project)
-    return sorted([*entries, *uploading], key=lambda entry: entry.path)
+    return ProjectNetworkListResponse(
+        data=sorted([*entries, *uploading], key=lambda entry: entry.path)
+    )
 
 
 async def _uploading(project: Project) -> list[NetworkEntry]:

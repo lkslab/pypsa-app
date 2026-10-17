@@ -7,6 +7,7 @@ from typing import Any, cast
 from urllib.parse import urlparse
 from uuid import UUID
 
+from starlette.requests import Request
 from starlette.responses import Response
 
 from pypsa_app.backend.cache import REDIS_AVAILABLE
@@ -177,33 +178,34 @@ def _cookie_secure(base_url: str) -> bool:
     return not is_localhost
 
 
-def attach_session_cookie[R: Response](
-    response: R, user_id: UUID, *, base_url: str
-) -> R:
-    """Set the session cookie on any Response (JSON or Redirect).
+def request_session_id(request: Request) -> str | None:
+    """The session id the request's cookie carries, if any."""
+    return request.cookies.get(SESSION_COOKIE_NAME)
 
-    A session cookie with no Max-Age: the browser drops it when it closes, and
-    the Redis TTL (slid by touch) is the sole expiry authority.
-    """
+
+def attach_session_cookie[R: Response](
+    response: R, user_id: UUID, *, base_url: str | None = None
+) -> R:
+    """Set the session cookie, with no Max-Age so the Redis TTL is the sole expiry."""
     store = get_session_store()
     session_id = store.create_session(user_id)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=session_id,
         httponly=True,
-        secure=_cookie_secure(base_url),
+        secure=_cookie_secure(base_url or settings.base_url),
         samesite="lax",
     )
     return response
 
 
-def clear_session_cookie[R: Response](response: R, *, base_url: str) -> R:
+def clear_session_cookie[R: Response](response: R, *, base_url: str | None = None) -> R:
     """Delete the session cookie with the same attributes attach set."""
     response.delete_cookie(
         key=SESSION_COOKIE_NAME,
         path="/",
         httponly=True,
-        secure=_cookie_secure(base_url),
+        secure=_cookie_secure(base_url or settings.base_url),
         samesite="lax",
     )
     return response

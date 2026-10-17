@@ -15,7 +15,7 @@ from pypsa_app.backend.schemas.statistics import (
 from pypsa_app.backend.services.networks.store import require_network
 from pypsa_app.backend.services.statistics.service import (
     statistics_query,
-    statistics_table,
+    statistics_response,
 )
 
 router = APIRouter()
@@ -38,5 +38,4 @@ def post_statistics(
     )
     query = statistics_query(body.networks, body.query)
     records = [require_network(project, path) for path in query.networks]
-    table = statistics_table(query, records)
-    return StatisticsResponse.model_validate(table, from_attributes=True)
+    return statistics_response(query, records)

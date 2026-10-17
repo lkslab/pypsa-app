@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.models import Permission, User, UserRole, UserStatus
 from tests.helpers.users import add_user, authenticate_as
 
 GOOD_PASSWORD = "correct-horse"
@@ -472,3 +472,9 @@ def test_user_stats_route_is_gone(app: FastAPI, db: Session) -> None:
     res = TestClient(app).get(f"/admin/users/{target.id}/stats")
 
     assert res.status_code == 404
+
+
+def test_permissions_catalogue_lists_every_permission(app: FastAPI) -> None:
+    body = TestClient(app).get("/admin/permissions").json()
+
+    assert set(body["permissions"]) == {p.value for p in Permission}

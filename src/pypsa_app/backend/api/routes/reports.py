@@ -116,8 +116,7 @@ def delete_report(
     auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    report_service.delete_report(db, auth.model)
-    return MessageResponse(message="Report deleted")
+    return report_service.delete_report(db, auth.model)
 
 
 # ---------------------------------------------------------------------------
@@ -156,8 +155,7 @@ def delete_report_outputs(
     auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    report_runs.clear_outputs(db, auth.model)
-    return MessageResponse(message="Report outputs cleared")
+    return report_runs.clear_outputs(db, auth.model)
 
 
 @router.post(

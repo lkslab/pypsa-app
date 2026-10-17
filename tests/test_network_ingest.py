@@ -146,7 +146,7 @@ def test_a_file_upload_keeps_its_record_and_source_side_by_side(
     page = component_page(
         root / "networks" / "grid.record", "Generator", offset=0, limit=100
     )
-    assert page["index"] == ["g0"]
+    assert page.index == ["g0"]
     stamp = read_stamp(root / "networks" / "grid.record")
     assert stamp is not None
     assert stamp.source_path == f"networks/grid{suffix}"
@@ -570,7 +570,7 @@ def test_a_nul_in_a_file_name_is_a_domain_error(db: Session) -> None:
     project = add_project(db, admin_user(db))
 
     with pytest.raises(DomainError, match="NUL"):
-        store.stage_upload_file(db, project, "a\x00b.nc", iter([b"x"]), 10)
+        store.stage_upload_file(db, project, "a\x00b.nc", iter([b"x"]))
 
     assert not list_staged_uploads(project)
 

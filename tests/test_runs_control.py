@@ -140,6 +140,40 @@ def test_cancel_queued_also_cancels_the_flow_run(
     assert _load(run.id).status == RunStatus.CANCELLED
 
 
+def test_cancel_and_follow_up_schedules_nothing_when_the_transition_is_lost(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry)
+    with new_session() as other:
+        row = other.get(Run, run.id)
+        assert row is not None
+        row.status = RunStatus.FAILED
+        other.commit()
+    scheduled: list[tuple[object, ...]] = []
+
+    response = control.cancel_and_follow_up(
+        db, run, add_task=lambda *args, **kwargs: scheduled.append(args)
+    )
+
+    assert response.message == "Run cancelled"
+    assert scheduled == []
+
+
+def test_cancel_and_follow_up_schedules_the_stop_after_a_won_cancel(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(monkeypatch, FakeComputeBackend())
+    run = _local_run(db, app.state.backend_registry)
+    scheduled: list[tuple[object, ...]] = []
+
+    control.cancel_and_follow_up(
+        db, run, add_task=lambda *args, **kwargs: scheduled.append(args)
+    )
+
+    assert scheduled == [(control.stop_cancelled_run, run.id)]
+
+
 def test_cancel_loses_to_a_terminal_write_from_another_session(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

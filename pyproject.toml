@@ -233,7 +233,7 @@ type = "layers"
 layers = [
     "pypsa_app.backend.api",
     "pypsa_app.backend.services : pypsa_app.backend.tasks",
-    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
     "pypsa_app.backend.process : pypsa_app.backend.utils",
 ]
 
@@ -245,13 +245,54 @@ source_modules = [
     "pypsa_app.backend.tasks",
     "pypsa_app.backend.filters",
     "pypsa_app.backend.utils",
-    "pypsa_app.backend.schemas",
     "pypsa_app.backend.observability",
     "pypsa_app.backend.referee",
     "pypsa_app.backend.process",
     "pypsa_app.backend.runtime_settings",
 ]
 forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
+
+[[tool.importlinter.contracts]]
+name = "schemas-are-pure"
+type = "forbidden"
+source_modules = ["pypsa_app.backend.schemas"]
+forbidden_modules = [
+    "pypsa_app.backend.services",
+    "pypsa_app.backend.tasks",
+    "pypsa_app.backend.api",
+    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.auth",
+    "pypsa_app.backend.permissions",
+    "pypsa_app.backend.policy",
+    "pypsa_app.backend.settings",
+    "fastapi",
+]
+# Direct imports only: models reaches settings through database, so the direct
+# door is the rule.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "routes-stay-thin"
+type = "forbidden"
+source_modules = ["pypsa_app.backend.api.routes"]
+forbidden_modules = [
+    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.settings",
+    "pathlib",
+    "os",
+    "tempfile",
+]
+# Direct imports only: a route reaches the kernel, settings and the filesystem
+# through a service.
+allow_indirect_imports = true
+ignore_imports = [
+    # The backchannel still reads workdirs itself (#285).
+    "pypsa_app.backend.api.routes.agent.backchannel.bundle -> pypsa_app.backend.kernel.workdir",
+    "pypsa_app.backend.api.routes.agent.backchannel.reports -> pypsa_app.backend.kernel.workdir",
+    "pypsa_app.backend.api.routes.agent.backchannel.workdir -> pypsa_app.backend.kernel.workdir",
+    # OIDC reads settings directly (#287).
+    "pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings",
+]
 
 [[tool.importlinter.contracts]]
 name = "record-doors"

@@ -9,6 +9,7 @@ copy of it beside the record), and every open makes a new project.
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError, RegistrationError
@@ -22,8 +23,6 @@ from pypsa_app.backend.kernel.record import (
 from pypsa_app.backend.services.projects.project import create_project
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project, User
@@ -31,12 +30,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def open_network_file(db: Session, path: Path, user: User) -> Project:
+def open_network_file(db: Session, path: str | Path, user: User) -> Project:
     """Convert the network file at `path` into a new project named after its stem.
 
     The project is deleted again if the conversion fails, so a launch that never
     succeeds leaves no orphan project behind.
     """
+    path = Path(path)
     _validate_path(path)
     project = create_project(db, owner=user, name=path.stem, description=None)
     try:

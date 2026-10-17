@@ -10,16 +10,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
-from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import Authorized, get_db, require_project
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
 from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.models import Project, ProjectRole
-from pypsa_app.backend.pagination import PaginationParams
 from pypsa_app.backend.ratelimit import rate_limit_expensive
-from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.common import MessageResponse, PaginationParams
 from pypsa_app.backend.schemas.network import (
     ComponentDataResponse,
     MapFramesResponse,
@@ -40,10 +38,7 @@ from pypsa_app.backend.services.map.catalog import (
 from pypsa_app.backend.services.map.frames import network_map_frames
 from pypsa_app.backend.services.map.geo import network_map
 from pypsa_app.backend.services.map.metrics import network_map_metrics
-from pypsa_app.backend.services.networks.export import (
-    export_filename,
-    export_netcdf,
-)
+from pypsa_app.backend.services.networks.export import export_response
 from pypsa_app.backend.services.networks.store import (
     delete_network,
     network_detail,
@@ -53,7 +48,6 @@ from pypsa_app.backend.services.networks.store import (
 )
 from pypsa_app.backend.services.networks.tables import component_page
 from pypsa_app.backend.services.statistics.time import network_map_snapshots
-from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.conversions import list_networks, queue_upload
 from recordstats.time import Step
 
@@ -70,7 +64,7 @@ async def list_project_networks(
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectNetworkListResponse:
     """List the project's networks, converting any new or changed network file."""
-    return ProjectNetworkListResponse(data=await list_networks(db, auth.model))
+    return await list_networks(db, auth.model)
 
 
 @router.post("/{project_id}/networks/upload", status_code=202)
@@ -82,14 +76,12 @@ async def upload_network(
     """Accept a network file (`.nc`, `.h5`, `.xlsx`) and convert it into a record
     in the project's `networks/` folder in the background.
     """
-    max_bytes = settings.max_upload_size_mb * 1024 * 1024
     upload_id = await run_in_threadpool(
         stage_upload_file,
         db,
         auth.model,
         file.filename or "",
         iter_upload_file(file),
-        max_bytes,
     )
     return await queue_upload(db, auth.user, auth.model, upload_id)
 
@@ -113,10 +105,7 @@ def get_project_network(
     auth: Annotated[Authorized[Project], Depends(require_project())], path: NetworkPath
 ) -> NetworkDetail:
     """One network's entry with the headline facts its record carries."""
-    role = auth.access.role
-    if role is None:  # pragma: no cover - require_project resolved a role
-        raise AssertionError
-    return network_detail(auth.model, path, role)
+    return network_detail(auth.model, path, auth.access)
 
 
 @router.get("/{project_id}/networks/components/{component_name}")
@@ -132,7 +121,7 @@ def get_component_data(
 
     No network is built for this. The record answers the page out of parquet.
     """
-    page = component_page(
+    return component_page(
         require_network(auth.model, path),
         component_name,
         offset=pagination.offset,
@@ -143,7 +132,6 @@ def get_component_data(
         search=search,
         name_eq=name_eq,
     )
-    return ComponentDataResponse(**page)
 
 
 @router.get("/{project_id}/networks/map")
@@ -156,7 +144,7 @@ def get_network_map(
 
     No network is built for this either, and nothing here is cached server-side.
     """
-    return MapGeoResponse(**network_map(require_network(auth.model, path), carrier))
+    return network_map(require_network(auth.model, path), carrier)
 
 
 @router.get("/{project_id}/networks/map/metrics")
@@ -166,8 +154,7 @@ def get_network_map_metrics(
     carrier: Annotated[str | None, Query()] = None,
 ) -> MapMetricsResponse:
     """One bus carrier's capacity statistics, read straight from the record."""
-    payload = network_map_metrics(require_network(auth.model, path), carrier)
-    return MapMetricsResponse(**payload)
+    return network_map_metrics(require_network(auth.model, path), carrier)
 
 
 @router.get("/{project_id}/networks/map/frames")
@@ -183,10 +170,9 @@ def get_network_map_frames(
 
     `start`/`end` window the snapshots, inclusive/exclusive.
     """
-    payload = network_map_frames(
+    return network_map_frames(
         require_network(auth.model, path), carrier, step=step, start=start, end=end
     )
-    return MapFramesResponse(**payload)
 
 
 @router.get("/{project_id}/networks/map/snapshots")
@@ -194,8 +180,7 @@ def get_network_map_snapshots(
     auth: Annotated[Authorized[Project], Depends(require_project())], path: NetworkPath
 ) -> MapSnapshotsResponse:
     """The whole snapshot axis, raw values ascending, plus its horizon."""
-    payload = network_map_snapshots(require_network(auth.model, path))
-    return MapSnapshotsResponse(**payload)
+    return network_map_snapshots(require_network(auth.model, path))
 
 
 @router.get("/{project_id}/networks/map/sources")
@@ -203,8 +188,7 @@ def get_network_map_sources(
     auth: Annotated[Authorized[Project], Depends(require_project())], path: NetworkPath
 ) -> MapSourcesResponse:
     """The map source catalog, read straight from the record."""
-    payload = network_map_sources(require_network(auth.model, path))
-    return MapSourcesResponse(**payload)
+    return network_map_sources(require_network(auth.model, path))
 
 
 @router.get("/{project_id}/networks/map/values")
@@ -221,7 +205,7 @@ def get_network_map_values(
 
     `start`/`end` window the snapshots, inclusive/exclusive.
     """
-    payload = network_source_values(
+    return network_source_values(
         require_network(auth.model, path),
         component,
         source,
@@ -229,7 +213,6 @@ def get_network_map_values(
         start=start,
         end=end,
     )
-    return SourceValuesResponse(**payload)
 
 
 @router.get(
@@ -245,22 +228,7 @@ def export_network(
     request and unlinked once the response has streamed; nothing netcdf is
     stored.
     """
-    record_dir = require_network(auth.model, path)
-    tmp_path = export_netcdf(record_dir)
-    try:
-        return FileResponse(
-            tmp_path,
-            media_type="application/x-netcdf",
-            background=BackgroundTask(tmp_path.unlink, missing_ok=True),
-            # Not `filename=`, which emits `filename*=` for names with spaces.
-            headers={
-                "Content-Disposition": f'attachment; filename="{export_filename(path)}"'
-            },
-        )
-    except Exception:
-        # Once the BackgroundTask above is registered, it owns the cleanup.
-        tmp_path.unlink(missing_ok=True)
-        raise
+    return export_response(auth.model, path)
 
 
 @router.delete("/{project_id}/networks")
@@ -269,5 +237,4 @@ def delete_project_network(
     path: NetworkPath,
 ) -> MessageResponse:
     """Delete an uploaded network's record. A converted or workflow one is 409."""
-    name = delete_network(auth.model, path)
-    return MessageResponse(message=f"Network {name} deleted successfully")
+    return delete_network(auth.model, path)

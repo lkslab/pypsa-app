@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from pypsa_app.backend.services.charts.spec import MAX_HEIGHT, MIN_HEIGHT
+from pypsa_app.backend.schemas.charts import MAX_HEIGHT, MIN_HEIGHT
 
 # Past this many categories, or with a label this long, bars go horizontal.
 HORIZONTAL_ABOVE = 6

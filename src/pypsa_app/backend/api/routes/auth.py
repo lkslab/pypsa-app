@@ -15,6 +15,7 @@ from pypsa_app.backend.api.deps import get_db, get_unscoped_user_optional
 from pypsa_app.backend.auth.session import (
     attach_session_cookie,
     clear_session_cookie,
+    request_session_id,
 )
 from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_login
@@ -28,7 +29,7 @@ from pypsa_app.backend.schemas.auth import (
 )
 from pypsa_app.backend.services.accounts import auth as auth_service
 from pypsa_app.backend.services.accounts.email import send_new_user_pending_email
-from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
+from pypsa_app.backend.services.accounts.users import user_response
 
 router = APIRouter()
 
@@ -45,12 +46,11 @@ def _require_password_login(db: Session) -> None:
 
 def _sign_in(response: Response, user: User) -> None:
     """Open a session for the user and set the cookie on the response."""
-    attach_session_cookie(response, user.id, base_url=settings.base_url)
+    attach_session_cookie(response, user.id)
 
 
 @router.post(
     "/setup",
-    response_model=UserResponse,
     status_code=201,
     dependencies=[Depends(rate_limit_login)],
 )
@@ -58,7 +58,7 @@ def setup(
     body: SetupRequest,
     response: Response,
     db: Annotated[Session, Depends(get_db)],
-) -> User:
+) -> UserResponse:
     """Create the first admin while no login-capable user exists. 409 afterwards.
 
     The password-less system row from local mode does not count, so a reused
@@ -67,12 +67,11 @@ def setup(
     _require_password_login(db)
     user = auth_service.setup(db, body)
     _sign_in(response, user)
-    return user
+    return user_response(user)
 
 
 @router.post(
     "/register",
-    response_model=UserResponse,
     status_code=201,
     dependencies=[Depends(rate_limit_login)],
 )
@@ -80,7 +79,7 @@ def register(
     body: RegisterRequest,
     background: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
-) -> User:
+) -> UserResponse:
     """Register a pending account awaiting admin approval."""
     _require_password_login(db)
     result = auth_service.register(db, body)
@@ -92,38 +91,38 @@ def register(
             send_new_user_pending_email, result.admin_emails, result.user.username
         )
 
-    return result.user
+    return user_response(result.user)
 
 
-@router.post(
-    "/login", response_model=UserResponse, dependencies=[Depends(rate_limit_login)]
-)
+@router.post("/login", dependencies=[Depends(rate_limit_login)])
 def login(
     body: LoginRequest,
     response: Response,
     db: Annotated[Session, Depends(get_db)],
-) -> User:
+) -> UserResponse:
     """Sign in by username or email. 401 on bad creds, 403 for a pending user."""
     _require_password_login(db)
     user = auth_service.login(db, body)
     _sign_in(response, user)
-    return user
+    return user_response(user)
 
 
 @router.post("/logout", status_code=204)
 def logout(request: Request) -> Response:
     """Delete the session and clear the cookie. 204 either way."""
-    auth_service.sign_out(request.cookies.get(SESSION_COOKIE_NAME))
+    auth_service.sign_out(request_session_id(request))
 
     response = Response(status_code=204)
-    clear_session_cookie(response, base_url=settings.base_url)
+    clear_session_cookie(response)
     return response
 
 
-@router.get("/me", response_model=UserResponse)
-def me(user: Annotated[User | None, Depends(get_unscoped_user_optional)]) -> User:
+@router.get("/me")
+def me(
+    user: Annotated[User | None, Depends(get_unscoped_user_optional)],
+) -> UserResponse:
     """The signed-in user, or 401. Never 400."""
-    return auth_service.require_signed_in(user)
+    return user_response(auth_service.require_signed_in(user))
 
 
 @router.put("/password", status_code=204)
@@ -142,7 +141,7 @@ def change_password(
         signed_in,
         body.current_password,
         body.new_password,
-        keep_session_id=request.cookies.get(SESSION_COOKIE_NAME),
+        keep_session_id=request_session_id(request),
     )
 
     return Response(status_code=204)

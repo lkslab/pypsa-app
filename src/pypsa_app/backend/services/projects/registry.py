@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def register_project_dir(db: Session, path: Path, user: User) -> Project:
+def register_project_dir(db: Session, path: str | Path, user: User) -> Project:
     """Adopt an existing checkout at ``path`` as a project owned by ``user``.
 
     Reattaches when the directory already carries a live project identity or
@@ -40,6 +40,7 @@ def register_project_dir(db: Session, path: Path, user: User) -> Project:
     way the directory ends up stamped. The workflow url is read off `origin`
     for display only, so any scheme (or no remote at all) is fine.
     """
+    path = Path(path)
     _validate_checkout(path)
 
     project = _reattach(db, path, user)

@@ -7,12 +7,21 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.errors import NotFoundError
-from pypsa_app.backend.schemas.charts import ChartLint
+from pypsa_app.backend.schemas.charts import (
+    ChartLint,
+    ChartNetwork,
+    ChartRenderResponse,
+)
 from pypsa_app.backend.services.charts.cache import cached_spec
 from pypsa_app.backend.services.charts.compilers.facets import MAX_PANELS
-from pypsa_app.backend.services.charts.definition import query_model
+from pypsa_app.backend.services.charts.definition import (
+    parse_definition,
+    query_model,
+)
+from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.charts.registry import render_definition
 from pypsa_app.backend.services.charts.spec import ChartRenderError
+from pypsa_app.backend.services.charts.titles import default_title
 from pypsa_app.backend.services.networks.store import network_name, optional_network
 
 if TYPE_CHECKING:
@@ -20,8 +29,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pypsa_app.backend.models import Project
-    from pypsa_app.backend.services.charts.definition import ChartDefinition
-    from pypsa_app.backend.services.charts.spec import ChartSpec
+    from pypsa_app.backend.schemas.charts import (
+        ChartDefinition,
+        ChartRenderRequest,
+        ChartSpec,
+    )
 
 __all__ = [
     "RenderedChart",
@@ -29,6 +41,7 @@ __all__ = [
     "chart_lint",
     "render_cached",
     "render_chart",
+    "render_chart_response",
     "resolve_records",
 ]
 
@@ -37,7 +50,7 @@ __all__ = [
 class RenderedChart:
     definition: ChartDefinition
     spec: ChartSpec
-    networks: list[dict[str, str]]
+    networks: list[ChartNetwork]
 
 
 def cache_dump(definition: ChartDefinition) -> dict[str, Any]:
@@ -132,7 +145,25 @@ def render_chart(project: Project, definition: ChartDefinition) -> RenderedChart
         definition=definition,
         spec=spec,
         networks=[
-            {"id": path, "name": network_name(record, path)}
+            ChartNetwork(id=path, name=network_name(record, path))
             for path, record in zip(paths, records, strict=True)
         ],
+    )
+
+
+def render_chart_response(
+    project: Project, body: ChartRenderRequest
+) -> ChartRenderResponse:
+    """The chart `body` asks for over the project's networks, with title and lint."""
+    definition = parse_definition(
+        body.source, body.form, body.query, body.networks, body.facet
+    )
+    rendered = render_chart(project, definition)
+    return ChartRenderResponse(
+        definition=rendered.definition,
+        spec=rendered.spec,
+        networks=rendered.networks,
+        title=default_title(rendered.definition),
+        directive=chart_directive(rendered.definition),
+        lint=chart_lint(rendered.spec, rendered.definition.facet),
     )

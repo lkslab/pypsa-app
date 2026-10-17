@@ -10,14 +10,31 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `pypsa_app.backend.api`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
-  3. `pypsa_app.backend.kernel`
+  3. `pypsa_app.backend.kernel : pypsa_app.backend.schemas`
   4. `pypsa_app.backend.process : pypsa_app.backend.utils`
 
 ### lower-layers-never-see-fastapi
 
 - Type: `forbidden`
-- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`, `pypsa_app.backend.runtime_settings`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`, `pypsa_app.backend.runtime_settings`
 - Forbidden: `fastapi`, `pypsa_app.backend.api`
+
+### schemas-are-pure
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.schemas`
+- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.kernel`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `fastapi`
+
+### routes-stay-thin
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.api.routes`
+- Forbidden: `pypsa_app.backend.kernel`, `pypsa_app.backend.settings`, `pathlib`, `os`, `tempfile`
+- Ignored imports:
+  - `pypsa_app.backend.api.routes.agent.backchannel.bundle -> pypsa_app.backend.kernel.workdir`
+  - `pypsa_app.backend.api.routes.agent.backchannel.reports -> pypsa_app.backend.kernel.workdir`
+  - `pypsa_app.backend.api.routes.agent.backchannel.workdir -> pypsa_app.backend.kernel.workdir`
+  - `pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings`
 
 ### record-doors
 
@@ -113,7 +130,7 @@ PyPSA App
 - `main.py`: The ASGI application and everything that assembles it.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
 - `models.py`: SQLAlchemy database models
-- `pagination.py`: Shared pagination and sorting utilities for list endpoints.
+- `pagination.py`: Pagination and sorting utilities for list endpoints, free of FastAPI imports.
 - `permissions.py`: The instance-admin capability table.
 - `policy.py`: Project-membership policy, who can do what on a project and why.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
@@ -240,7 +257,7 @@ Pydantic schemas for API request/response models.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
-- `charts.py`: Chart schemas: the render request and its response.
+- `charts.py`: Chart schemas: the render request and response, and the chart wire types.
 - `common.py`: Common response schemas shared across routes
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `network.py`: Network response schemas
@@ -257,6 +274,9 @@ Pydantic schemas for API request/response models.
 Backend services: the root holds only `execution.py`, the rest live in packages.
 
 - `execution.py`: The backend's client of runner's per-call execution shape.
+- `redis_admin.py`: Redis cache inspection and clearing for the admin routes.
+- `settings.py`: The assistant connection and model catalogue settings, as the API reports them.
+- `version.py`: The bootstrap payload the frontend branches on.
 
 ### src/pypsa_app/backend/services/accounts
 
@@ -289,6 +309,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
+- `session_view.py`: Session and message responses: the ORM rows plus what only a query knows.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its specs and bundle runs.
 - `status.py`: The one writer moving an agent message off ``streaming``.
@@ -312,7 +333,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache.
 - `source.py`: The protocol every chart source satisfies.
-- `spec.py`: The rendered chart: a theme-neutral option plus what styles it.
+- `spec.py`: The rendered chart's engine constants, error and frame conversion.
 - `titles.py`: A chart's default title, derived from its definition.
 
 ### src/pypsa_app/backend/services/charts/compilers
@@ -370,6 +391,7 @@ Project lifecycle: creation, membership, registry, git and workflow.
 - `open_file.py`: Opening one network file from the user's own disk as a new project.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
+- `workdir.py`: A project's workdir over HTTP: the listing, one file, and an upload.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
 
 ### src/pypsa_app/backend/services/reports

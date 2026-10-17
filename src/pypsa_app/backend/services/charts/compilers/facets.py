@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from pypsa_app.backend.schemas.charts import Encoding
 from pypsa_app.backend.services.charts.compilers.axes import (
     Drawn,
     clamp_height,
@@ -20,7 +21,7 @@ from pypsa_app.backend.services.charts.compilers.frames import (
     x_labels,
 )
 from pypsa_app.backend.services.charts.compilers.lines import lines
-from pypsa_app.backend.services.charts.spec import ChartRenderError, Encoding
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
