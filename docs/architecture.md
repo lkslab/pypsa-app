@@ -25,6 +25,17 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `pypsa_app.backend.schemas`
 - Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.kernel`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `fastapi`
 
+### routes-stay-thin
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.api.routes`
+- Forbidden: `pypsa_app.backend.kernel`, `pypsa_app.backend.settings`, `pathlib`, `os`, `tempfile`
+- Ignored imports:
+  - `pypsa_app.backend.api.routes.agent.backchannel.bundle -> pypsa_app.backend.kernel.workdir`
+  - `pypsa_app.backend.api.routes.agent.backchannel.reports -> pypsa_app.backend.kernel.workdir`
+  - `pypsa_app.backend.api.routes.agent.backchannel.workdir -> pypsa_app.backend.kernel.workdir`
+  - `pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings`
+
 ### record-doors
 
 - Type: `forbidden`

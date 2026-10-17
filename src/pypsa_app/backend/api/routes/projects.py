@@ -5,7 +5,6 @@ machine, adopting a directory as a project and browsing the filesystem to find
 one. Server mode never mounts it.
 """
 
-from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, UploadFile
@@ -160,7 +159,7 @@ async def register_project(
     access can be a plain OWNER role. The directory's network files are
     converted in the background once the response is sent.
     """
-    project = await run_in_threadpool(register_project_dir, db, Path(body.path), user)
+    project = await run_in_threadpool(register_project_dir, db, body.path, user)
     background.add_task(queue_due_conversions, project.id)
     return owner_project_response(project)
 
@@ -174,7 +173,7 @@ async def open_project_file(
     """Open one network file from disk as a new project holding it, converted
     into its `networks/` folder. Synchronous, and the file is never written to.
     """
-    project = await run_in_threadpool(open_network_file, db, Path(body.path), user)
+    project = await run_in_threadpool(open_network_file, db, body.path, user)
     return owner_project_response(project)
 
 

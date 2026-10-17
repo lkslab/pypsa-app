@@ -3,8 +3,10 @@
 Reports ``path:line: rule`` for ``sqlalchemy-import`` (anything but
 ``from sqlalchemy.orm import Session``) and ``session-call`` (an attribute call
 on a ``Session`` parameter, or any attribute access on one, which also catches
-bound methods like ``db.add`` and aliases like ``s = db``). Scans
-``api/routes`` by default. Stdlib only.
+bound methods like ``db.add`` and aliases like ``s = db``), ``schema-call``
+(a call to, or an attribute call on, a name imported from
+``pypsa_app.backend.schemas``) and ``response-model`` (a ``response_model``
+keyword on a decorator call). Scans ``api/routes`` by default. Stdlib only.
 """
 
 from __future__ import annotations
@@ -25,6 +27,44 @@ ROUTES_DIR = (
     / "api"
     / "routes"
 )
+
+# Paths exempt from the two schema rules only; the SQLAlchemy rules still apply.
+# The agent backchannel still builds schemas in its routes (#285).
+SCHEMA_RULE_DEBT = ("api/routes/agent/backchannel/",)
+SCHEMAS_MODULE = "pypsa_app.backend.schemas"
+
+
+def _schema_names(tree: ast.AST) -> frozenset[str]:
+    """Names bound by ``from pypsa_app.backend.schemas... import X``."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0:
+            module = node.module or ""
+            if module == SCHEMAS_MODULE or module.startswith(SCHEMAS_MODULE + "."):
+                names.update(a.asname or a.name for a in node.names)
+    return frozenset(names)
+
+
+def _schema_rules(tree: ast.AST) -> Iterator[tuple[int, str]]:
+    schemas = _schema_names(tree)
+    decorators = {
+        id(d)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        for d in node.decorator_list
+    }
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        callee = node.func
+        if isinstance(callee, ast.Attribute):
+            callee = callee.value
+        if isinstance(callee, ast.Name) and callee.id in schemas:
+            yield node.lineno, "schema-call"
+        if id(node) in decorators and any(
+            kw.arg == "response_model" for kw in node.keywords
+        ):
+            yield node.lineno, "response-model"
 
 
 def _is_session(annotation: ast.expr | None) -> bool:
@@ -120,9 +160,11 @@ def _walk(node: ast.AST, sessions: frozenset[str]) -> Iterator[tuple[int, str]]:
 
 def check(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(), filename=str(path))
-    return [
-        f"{path}:{line}: {rule}" for line, rule in sorted(set(_walk(tree, frozenset())))
-    ]
+    found = set(_walk(tree, frozenset()))
+    posix = path.resolve().as_posix()
+    if not any(prefix in posix for prefix in SCHEMA_RULE_DEBT):
+        found.update(_schema_rules(tree))
+    return [f"{path}:{line}: {rule}" for line, rule in sorted(found)]
 
 
 def main(argv: list[str]) -> int:

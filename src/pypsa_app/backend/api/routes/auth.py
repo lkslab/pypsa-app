@@ -15,6 +15,7 @@ from pypsa_app.backend.api.deps import get_db, get_unscoped_user_optional
 from pypsa_app.backend.auth.session import (
     attach_session_cookie,
     clear_session_cookie,
+    request_session_id,
 )
 from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_login
@@ -29,7 +30,6 @@ from pypsa_app.backend.schemas.auth import (
 from pypsa_app.backend.services.accounts import auth as auth_service
 from pypsa_app.backend.services.accounts.email import send_new_user_pending_email
 from pypsa_app.backend.services.accounts.users import user_response
-from pypsa_app.backend.settings import SESSION_COOKIE_NAME, settings
 
 router = APIRouter()
 
@@ -46,7 +46,7 @@ def _require_password_login(db: Session) -> None:
 
 def _sign_in(response: Response, user: User) -> None:
     """Open a session for the user and set the cookie on the response."""
-    attach_session_cookie(response, user.id, base_url=settings.base_url)
+    attach_session_cookie(response, user.id)
 
 
 @router.post(
@@ -110,10 +110,10 @@ def login(
 @router.post("/logout", status_code=204)
 def logout(request: Request) -> Response:
     """Delete the session and clear the cookie. 204 either way."""
-    auth_service.sign_out(request.cookies.get(SESSION_COOKIE_NAME))
+    auth_service.sign_out(request_session_id(request))
 
     response = Response(status_code=204)
-    clear_session_cookie(response, base_url=settings.base_url)
+    clear_session_cookie(response)
     return response
 
 
@@ -141,7 +141,7 @@ def change_password(
         signed_in,
         body.current_password,
         body.new_password,
-        keep_session_id=request.cookies.get(SESSION_COOKIE_NAME),
+        keep_session_id=request_session_id(request),
     )
 
     return Response(status_code=204)
