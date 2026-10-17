@@ -5,15 +5,31 @@ Staleness comparisons and lease writes use ``db_now`` so skewed clocks agree.
 
 import enum
 import uuid
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, DateTime, Select, func, or_, select, text, update
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    Select,
+    exists,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.compiler import compiles
-from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
 from sqlalchemy.sql.expression import FunctionElement
 from sqlalchemy.sql.type_api import TypeEngine
 from sqlalchemy.sql.visitors import InternalTraversal
+
+from pypsa_app.backend.models import Job, JobKind
+
+JOB_LEASE = timedelta(seconds=60)
 
 
 class db_now(FunctionElement[datetime]):  # noqa: N801 - reads as a SQL function
@@ -122,6 +138,71 @@ def renew_claim(
     renewed = db.execute(stmt).scalar_one_or_none()
     db.commit()
     return renewed
+
+
+def _next_job(kinds: Collection[JobKind]) -> Select[tuple[uuid.UUID]]:
+    """Oldest due open job of ``kinds`` whose group has no other held row."""
+    held = aliased(Job)
+    group_busy = exists().where(
+        held.group_key == Job.group_key,
+        held.claimed_by.is_not(None),
+        held.done_at.is_(None),
+        held.id != Job.id,
+    )
+    return (
+        select(Job.id)
+        .where(
+            Job.done_at.is_(None),
+            Job.kind.in_(kinds),
+            or_(Job.lease_until.is_(None), Job.lease_until <= db_now()),
+            ~group_busy,
+        )
+        .order_by(Job.created_at, Job.id)
+        .limit(1)
+    )
+
+
+def claim_job(
+    db: Session,
+    *,
+    kinds: Collection[JobKind],
+    claimed_by: uuid.UUID,
+    lease: timedelta = JOB_LEASE,
+) -> Job | None:
+    """Lease the oldest due job of ``kinds`` to ``claimed_by``, committed.
+
+    A group_key admits one held row at a time, backed by ``uq_jobs_group_held``.
+    SQLite opens the write transaction first and claims in one UPDATE; Postgres
+    locks the candidate with SKIP LOCKED, and a group race loses on the index.
+    ``db`` must have no transaction begun.
+    """
+    sqlite = db.get_bind().dialect.name == "sqlite"
+    if sqlite and not db.in_transaction():
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    candidate = _next_job(kinds)
+    if not sqlite:
+        candidate = claim(candidate)
+    stmt = (
+        update(Job)
+        .where(
+            Job.id == candidate.scalar_subquery() if sqlite else Job.id.in_(candidate)
+        )
+        .values(
+            claimed_by=claimed_by,
+            lease_until=db_now(lease),
+            heartbeat_at=db_now(),
+            attempts=Job.attempts + 1,
+        )
+        .returning(Job)
+        .execution_options(synchronize_session=False, populate_existing=True)
+    )
+    try:
+        job = db.execute(stmt).scalars().one_or_none()
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return None
+    return job
 
 
 class SweepLock(enum.IntEnum):
