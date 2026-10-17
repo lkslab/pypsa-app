@@ -490,8 +490,8 @@ async def run_config(
 
     Pick configfile from the clone's config files: glob config/ and the root
     config YAMLs when exec is available, else use a path the user names.
-    backend is a name from the
-    backends listed in the context. Left out, the run uses the default.
+    backend is a name from the backends listed in the context. Left out, the
+    run uses the default.
     Returns a run reference immediately while the run executes in the
     background — never poll it; the session resumes on its own once the run
     settles.
