@@ -1,10 +1,9 @@
-"""Exec composition evals: does the model reach for `run_python` over the typed reads?
+"""Exec composition evals: does the model answer data questions with an exec read?
 
-Gated by `conftest.py` like the chart evals. Each turn's final `ANSWER:` line
-is graded against a truth from the fixture network, in two modes. `withheld`
-hides the typed reads so the model must compose them in exec. `taught` leaves
-every tool visible so the `analysis-exec` guidance alone must pick `run_python`.
-Set `EVAL_REPEATS` to sample a case several times.
+Gated by `conftest.py` like the chart evals. Every tool is visible, so the
+`analysis-exec` guidance alone must make the first data read `run_python` or
+`run_shell`. Each turn's final `ANSWER:` line is graded against a truth from
+the fixture network. Set `EVAL_REPEATS` to sample a case several times.
 """
 
 import os
@@ -15,7 +14,6 @@ import httpx
 import pytest
 
 from pypsa_app.backend.models import Project
-from tests.evals.conftest import withhold_tools
 from tests.evals.exec_cases import EXEC_CASES, ExecCase, exec_network, grade
 from tests.evals.turns import (
     TurnEvent,
@@ -30,14 +28,13 @@ if REPEATS < 1:
     raise ValueError(f"EVAL_REPEATS must be at least 1, got {REPEATS}")
 MAX_EXEC_ATTEMPTS = 3
 EXEC_TOOLS = frozenset({"run_python", "run_shell"})
-WITHHELD = ("statistics", "query_network", "list_workflow_configs")
+RETIRED = frozenset({"statistics", "query_network", "list_workflow_configs"})
 # The first of these a turn calls is its choice of data read.
-DATA_READS = frozenset({"run_python", "run_shell", "statistics", "query_network"})
+DATA_READS = EXEC_TOOLS | {"read_file"}
 _FAILED_EXEC = re.compile(r'^\{"error"|Traceback|"exit_code": [1-9]')
 
-TAUGHT_CASES = tuple(c for c in EXEC_CASES if c.family != "list_workflow_configs")
 # Cases collected by the gate's nested run, which clears EVAL_REPEATS.
-CASE_COUNT = len(EXEC_CASES) + len(TAUGHT_CASES)
+CASE_COUNT = len(EXEC_CASES)
 _REPEATS = range(1, REPEATS + 1)
 
 
@@ -58,7 +55,6 @@ async def _drive(
     http: httpx.AsyncClient,
     project: Project,
     case: ExecCase,
-    mode: str,
     repeat: int,
 ) -> tuple[list[TurnEvent], list[str], bool]:
     """One turn: its events, tool names in call order, and whether it graded right."""
@@ -73,7 +69,7 @@ async def _drive(
     passed = grade(case, answer_text(events), truth)
     exec_calls = sum(1 for name in tools if name in EXEC_TOOLS)
     print(
-        f"[eval] exec {mode} {case.id} r{repeat}: pass={passed} "
+        f"[eval] exec {case.id} r{repeat}: pass={passed} "
         f"exec_calls={exec_calls} failed_exec={_failed_exec(events)} "
         f"tools={','.join(tools)}"
     )
@@ -82,35 +78,16 @@ async def _drive(
 
 @pytest.mark.parametrize("repeat", _REPEATS)
 @pytest.mark.parametrize("case", EXEC_CASES, ids=[c.id for c in EXEC_CASES])
-async def test_exec_composes_withheld_read(
-    http: httpx.AsyncClient,
-    project: Project,
-    monkeypatch: pytest.MonkeyPatch,
-    case: ExecCase,
-    repeat: int,
+async def test_exec_answers_with_an_exec_read(
+    http: httpx.AsyncClient, project: Project, case: ExecCase, repeat: int
 ) -> None:
-    withhold_tools(monkeypatch, *WITHHELD)
+    _events, tools, passed = await _drive(http, project, case, repeat)
 
-    _events, tools, passed = await _drive(http, project, case, "withheld", repeat)
-
-    assert not set(tools) & set(WITHHELD), f"called a withheld tool: {tools}"
+    assert not RETIRED & set(tools), f"called a retired tool: {tools}"
+    first_read = next((name for name in tools if name in DATA_READS), None)
+    assert first_read in EXEC_TOOLS, f"first data read was {first_read}: {tools}"
     exec_calls = sum(1 for name in tools if name in EXEC_TOOLS)
-    assert exec_calls >= 1, f"no exec call: {tools}"
     assert exec_calls <= MAX_EXEC_ATTEMPTS, (
         f"{exec_calls} exec calls, more than the {MAX_EXEC_ATTEMPTS} budget"
     )
-    assert passed, "the ANSWER line did not match the truth"
-
-
-@pytest.mark.parametrize("repeat", _REPEATS)
-@pytest.mark.parametrize("case", TAUGHT_CASES, ids=[c.id for c in TAUGHT_CASES])
-async def test_exec_is_the_taught_default(
-    http: httpx.AsyncClient, project: Project, case: ExecCase, repeat: int
-) -> None:
-    _events, tools, passed = await _drive(http, project, case, "taught", repeat)
-
-    first_read = next((name for name in tools if name in DATA_READS), None)
-    assert first_read == "run_python", f"first data read was {first_read}: {tools}"
-    typed = {"statistics", "query_network"} & set(tools)
-    assert not typed, f"called a typed read: {sorted(typed)}"
     assert passed, "the ANSWER line did not match the truth"

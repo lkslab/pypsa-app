@@ -13,6 +13,7 @@ import pytest
 from tests.evals.exec_cases import (
     EXEC_CASES,
     ExecCase,
+    config_truth,
     exec_network,
     grade,
     seed_exec_project,
@@ -41,6 +42,18 @@ def test_reference_script_matches_truth(case: ExecCase, tmp_path: Path) -> None:
     assert run.returncode == 0, run.stderr
     truth = case.truth(exec_network(), tmp_path)
     assert grade(case, run.stdout, truth), (run.stdout, truth)
+
+
+def test_config_truth_matches_the_seeded_tree(tmp_path: Path) -> None:
+    seed_exec_project(tmp_path)
+
+    assert config_truth(tmp_path) == frozenset(
+        {
+            "config/config.default.yaml",
+            "config/test/config.validator.yaml",
+            "config.custom.yaml",
+        }
+    )
 
 
 def test_grade_rejects_a_wrong_answer() -> None:
