@@ -10,14 +10,20 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `pypsa_app.backend.api`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
-  3. `pypsa_app.backend.kernel`
+  3. `pypsa_app.backend.kernel : pypsa_app.backend.schemas`
   4. `pypsa_app.backend.process : pypsa_app.backend.utils`
 
 ### lower-layers-never-see-fastapi
 
 - Type: `forbidden`
-- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`, `pypsa_app.backend.runtime_settings`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`, `pypsa_app.backend.runtime_settings`
 - Forbidden: `fastapi`, `pypsa_app.backend.api`
+
+### schemas-are-pure
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.schemas`
+- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.kernel`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `fastapi`
 
 ### record-doors
 

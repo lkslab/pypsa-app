@@ -233,7 +233,7 @@ type = "layers"
 layers = [
     "pypsa_app.backend.api",
     "pypsa_app.backend.services : pypsa_app.backend.tasks",
-    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
     "pypsa_app.backend.process : pypsa_app.backend.utils",
 ]
 
@@ -245,13 +245,31 @@ source_modules = [
     "pypsa_app.backend.tasks",
     "pypsa_app.backend.filters",
     "pypsa_app.backend.utils",
-    "pypsa_app.backend.schemas",
     "pypsa_app.backend.observability",
     "pypsa_app.backend.referee",
     "pypsa_app.backend.process",
     "pypsa_app.backend.runtime_settings",
 ]
 forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
+
+[[tool.importlinter.contracts]]
+name = "schemas-are-pure"
+type = "forbidden"
+source_modules = ["pypsa_app.backend.schemas"]
+forbidden_modules = [
+    "pypsa_app.backend.services",
+    "pypsa_app.backend.tasks",
+    "pypsa_app.backend.api",
+    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.auth",
+    "pypsa_app.backend.permissions",
+    "pypsa_app.backend.policy",
+    "pypsa_app.backend.settings",
+    "fastapi",
+]
+# Direct imports only: models reaches settings through database, so the direct
+# door is the rule.
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "record-doors"
