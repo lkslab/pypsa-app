@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 CheckStatus = Literal["healthy", "unhealthy", "skipped", "unconfined"]
 
 PROBE_TIMEOUT = 3.0
+# Probes that talk over httpx time out inside `PROBE_TIMEOUT`, so their own
+# error reaches the report instead of the generic "no answer" one.
+CLIENT_TIMEOUT = PROBE_TIMEOUT - 0.5
 
 
 class Check(TypedDict):

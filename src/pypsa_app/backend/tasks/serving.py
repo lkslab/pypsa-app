@@ -26,7 +26,7 @@ from prefect.deployments.runner import RunnerDeployment
 from prefect.flows import Flow
 
 from pypsa_app.backend.observability.health import (
-    PROBE_TIMEOUT,
+    CLIENT_TIMEOUT,
     Check,
     healthy,
     unhealthy,
@@ -173,7 +173,7 @@ class PrefectProbe:
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.get(
-                    f"{settings.prefect_api_url}/health", timeout=PROBE_TIMEOUT
+                    f"{settings.prefect_api_url}/health", timeout=CLIENT_TIMEOUT
                 )
         except httpx.HTTPError as exc:
             return unhealthy(str(exc))
@@ -203,16 +203,12 @@ class ServerWorkerProbe:
     name = "worker"
 
     async def check(self) -> Check:
-        try:
-            async with get_client() as client:
-                deployments = await client.read_deployments(
-                    deployment_filter=DeploymentFilter(
-                        name=DeploymentFilterName(any_=[RUN_DEPLOYMENT_NAME])
-                    )
+        async with get_client() as client:
+            deployments = await client.read_deployments(
+                deployment_filter=DeploymentFilter(
+                    name=DeploymentFilterName(any_=[RUN_DEPLOYMENT_NAME])
                 )
-        except Exception as exc:
-            logger.debug("Worker health probe failed", exc_info=True)
-            return unhealthy(str(exc))
+            )
 
         now = datetime.now(UTC)
         ages = [

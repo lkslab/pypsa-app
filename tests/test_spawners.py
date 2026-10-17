@@ -13,7 +13,7 @@ import httpx
 import pytest
 import respx
 
-from pypsa_app.backend.observability.health import Check
+from pypsa_app.backend.observability.health import PROBE_TIMEOUT, Check
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.runs.spawners import (
     AgentProbe,
@@ -275,6 +275,11 @@ def _probe_settings(runtime: str) -> None:
             httpx.ConnectError("refused"),
             {"status": "unhealthy", "detail": "agent service unreachable"},
         ),
+        (
+            "disabled",
+            httpx.ReadTimeout("stalled"),
+            {"status": "unhealthy", "detail": "agent service unreachable"},
+        ),
     ],
     ids=[
         "unsafe-process",
@@ -284,6 +289,7 @@ def _probe_settings(runtime: str) -> None:
         "disabled",
         "garbled",
         "unreachable",
+        "stalled",
     ],
 )
 async def test_agent_probe_outcomes(
@@ -300,3 +306,19 @@ async def test_agent_probe_outcomes(
 
     assert AgentProbe.name == "agent"
     assert result == check
+
+
+async def test_agent_probe_times_out_inside_the_probe_budget() -> None:
+    """The client gives up before `_guarded` does, so its own error is reported."""
+    _probe_settings("disabled")
+    seen: list[dict[str, float | None]] = []
+
+    def stall(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"])
+        raise httpx.ReadTimeout("stalled", request=request)
+
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(side_effect=stall)
+        await AgentProbe().check()
+
+    assert all(t < PROBE_TIMEOUT for t in seen[0].values() if t is not None)

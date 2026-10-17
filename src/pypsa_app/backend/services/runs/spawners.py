@@ -17,6 +17,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict
 
 from pypsa_app.backend.observability.health import (
+    CLIENT_TIMEOUT,
     Check,
     healthy,
     unconfined,
@@ -88,7 +89,7 @@ async def probe_agent(
     return SpawnerProbe(reachable=True, health=health, error="")
 
 
-async def verify_agent_runtime(settings: Settings) -> None:
+async def verify_agent_runtime(config: Settings) -> None:
     """Refuse to boot when this process's agent runtime disagrees with what the
     agent service itself reports.
 
@@ -99,7 +100,7 @@ async def verify_agent_runtime(settings: Settings) -> None:
     deliberately not wired here, it depends on a profile that does not exist
     yet.
     """
-    if not settings.agent_enabled:
+    if not config.agent_enabled:
         return
 
     probe = await probe_agent()
@@ -114,7 +115,7 @@ async def verify_agent_runtime(settings: Settings) -> None:
         raise SpawnerMismatchError(msg)
 
     reported = probe.health.runtime
-    expected = settings.resolved_agent_exec_runtime
+    expected = config.resolved_agent_exec_runtime
     if reported != expected:
         msg = (
             f"AGENT_EXEC_RUNTIME={expected} but the agent "
@@ -133,7 +134,7 @@ class AgentProbe:
     name = "agent"
 
     async def check(self) -> Check:  # noqa: PLR0911 -- one return per verdict
-        probe = await probe_agent()
+        probe = await probe_agent(timeout=CLIENT_TIMEOUT)
         if not probe.reachable:
             return unhealthy("agent service unreachable")
         if probe.health is None:

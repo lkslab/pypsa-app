@@ -187,7 +187,7 @@ async def test_server_worker_probe_never_polled(
     assert check == {"status": "unhealthy", "detail": "no worker deployment found"}
 
 
-async def test_server_worker_probe_reports_a_raising_client(
+async def test_server_worker_probe_lets_a_client_failure_propagate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     @asynccontextmanager
@@ -197,10 +197,8 @@ async def test_server_worker_probe_reports_a_raising_client(
 
     monkeypatch.setattr(serving, "get_client", get_client)
 
-    assert await serving.ServerWorkerProbe().check() == {
-        "status": "unhealthy",
-        "detail": "prefect is down",
-    }
+    with pytest.raises(RuntimeError, match="prefect is down"):
+        await serving.ServerWorkerProbe().check()
 
 
 async def test_prefect_probe_reads_the_api_health() -> None:
