@@ -488,8 +488,9 @@ async def run_config(
 ) -> dict[str, Any]:
     """Dispatch a one-off run of a chosen workflow config through the app.
 
-    Pick configfile from the clone's config files, found with a glob over
-    config/ and the root config YAMLs. backend is a name from the
+    Pick configfile from the clone's config files: glob config/ and the root
+    config YAMLs when exec is available, else use a path the user names.
+    backend is a name from the
     backends listed in the context. Left out, the run uses the default.
     Returns a run reference immediately while the run executes in the
     background — never poll it; the session resumes on its own once the run

@@ -64,7 +64,12 @@ async def results_ready(
 async def project_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the project-scoped back-channel tools unless the turn has a project."""
+    """Hide list_networks, clone_workflow, run_config, monitor,
+    list_chart_sources and create_chart unless the turn has a project.
+
+    Each reaches a project-scoped back-channel route and needs no exec
+    config, unlike the exec tools.
+    """
     return tool_def if ctx.deps.project is not None else None
 
 
