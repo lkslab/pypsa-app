@@ -45,6 +45,9 @@ from pypsa_app.backend.models import (
     ProjectMember,
     ProjectRole,
     Run,
+    RunJob,
+    RunJobCauseClass,
+    RunJobStatus,
     RunStatus,
     User,
     UserRole,
@@ -1503,3 +1506,83 @@ def test_bundle_run_index_from_configfile(
     configfile: str, expected: int | None
 ) -> None:
     assert bundle_run_index_from_configfile(configfile) == expected
+
+
+def _failed_run_with_job(
+    db: Session,
+    tmp_path: Path,
+    cause_class: RunJobCauseClass | None,
+    cause: str | None = None,
+) -> tuple[Run, Project, AgentSession]:
+    user = db.scalar(select(User).where(User.username == "system"))
+    project = _registered_project(db, user, _local_git_repo(tmp_path))
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    run = _bundle_run(
+        db, user=user, project=project, session_id=session.id, status=RunStatus.FAILED
+    )
+    if cause_class is not None:
+        db.add(
+            RunJob(
+                run_id=run.id,
+                snakemake_job_id=1,
+                rule="solve",
+                status=RunJobStatus.FAILED,
+                cause_class=cause_class,
+                cause=cause,
+            )
+        )
+        db.commit()
+        db.refresh(run)
+    _write_manifest(project, session.id, 1, run, verify=[])
+    return run, project, session
+
+
+@pytest.mark.parametrize(
+    ("cause_class", "verdict"),
+    [
+        (RunJobCauseClass.EXTERNAL_TRANSIENT, "transient"),
+        (RunJobCauseClass.SCHEDULER_INFRA, "infra-error"),
+    ],
+)
+def test_settle_bundle_run_failed_job_cause_sets_verdict_and_cause_line(
+    app: FastAPI,
+    db: Session,
+    tmp_path: Path,
+    cause_class: RunJobCauseClass,
+    verdict: str,
+) -> None:
+    run, project, session = _failed_run_with_job(
+        db, tmp_path, cause_class, "HTTP 503 from the data server"
+    )
+
+    text = settle_bundle_run(db, run)
+
+    assert text == (
+        f"Bundle verdict: {verdict}\nCause: HTTP 503 from the data server\n"
+        "Manifest: runs/1/manifest.json (session artifact)"
+    )
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == verdict
+    (finding,) = manifest["findings"]
+    assert finding["code"] == cause_class.value
+    assert finding["level"] == "warn"
+    assert "HTTP 503 from the data server" in finding["msg"]
+
+
+@pytest.mark.parametrize("cause_class", [RunJobCauseClass.RESOURCE_KILL, None])
+def test_settle_bundle_run_other_failed_job_causes_settle_fail(
+    app: FastAPI,
+    db: Session,
+    tmp_path: Path,
+    cause_class: RunJobCauseClass | None,
+) -> None:
+    run, project, session = _failed_run_with_job(db, tmp_path, cause_class, "oom")
+
+    text = settle_bundle_run(db, run)
+
+    assert text == (
+        "Bundle verdict: fail\nManifest: runs/1/manifest.json (session artifact)"
+    )
+    assert read_manifest(project, session.id, 1)["findings"] == []

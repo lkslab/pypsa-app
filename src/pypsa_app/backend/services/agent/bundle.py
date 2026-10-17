@@ -38,7 +38,13 @@ from pypsa_app.backend.kernel.workdir import (
     record_rel_for,
     session_dir,
 )
-from pypsa_app.backend.models import AgentSession, Project, Run, RunStatus
+from pypsa_app.backend.models import (
+    AgentSession,
+    Project,
+    Run,
+    RunJobCauseClass,
+    RunStatus,
+)
 from pypsa_app.backend.referee.bundle import Bundle, ConfigChange, check_bundle, fold
 from pypsa_app.backend.referee.citations import CARRIER_BOOKS
 from pypsa_app.backend.referee.config_static import check_config_static
@@ -62,6 +68,7 @@ from pypsa_app.backend.services.agent.model_profile import (
 )
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.runs.record import failed_job_of
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workflows.profile import (
     GENERIC_CONFIG,
@@ -82,15 +89,27 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MANIFEST_NAME = "manifest.json"
-BundleVerdict = Literal["pass", "fail", "infra-error"]
+BundleVerdict = Literal["pass", "fail", "infra-error", "transient"]
 
-# Terminal statuses that settle without post-run checks. The run never
-# produced artifacts to check, and the resume's existing log tail already
-# carries the failure detail.
-_NO_CHECKS_VERDICT: dict[RunStatus, BundleVerdict] = {
-    RunStatus.FAILED: "fail",
-    RunStatus.CRASHED: "infra-error",
-}
+
+def _failed_run_verdict(run: Run) -> tuple[BundleVerdict, str | None]:
+    """The verdict of a run that settles without post-run checks, plus the
+    cause text of its failed job when that job's class decided it. The run
+    never produced artifacts to check, and the resume's existing log tail
+    already carries the failure detail."""
+    if run.status == RunStatus.CRASHED:
+        return "infra-error", None
+    job = failed_job_of(run)
+    if job is None:
+        return "fail", None
+    if job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT:
+        return "transient", job.cause
+    if job.cause_class == RunJobCauseClass.SCHEDULER_INFRA:
+        return "infra-error", job.cause
+    return "fail", None
+
+
+_NO_CHECKS_STATUSES = frozenset({RunStatus.FAILED, RunStatus.CRASHED})
 
 _BUNDLE_CONFIGFILE_RE = re.compile(
     rf"{re.escape(APP_DIR)}/sessions/[^/]+/{re.escape(SESSION_RUNS_DIR)}"
@@ -335,10 +354,15 @@ def _one_fail(code: str, msg: str) -> Verdict:
 
 
 def _verdict_block(
-    verdict: BundleVerdict, checks: Verdict | None, manifest_relpath: str | None
+    verdict: BundleVerdict,
+    checks: Verdict | None,
+    manifest_relpath: str | None,
+    cause: str | None = None,
 ) -> str:
     lines = [f"Bundle verdict: {verdict}"]
-    if verdict != "pass" and checks is not None and checks.findings:
+    if cause:
+        lines.append(f"Cause: {cause}")
+    elif verdict != "pass" and checks is not None and checks.findings:
         lines.append(checks.fail_lines())
     if manifest_relpath is not None:
         lines.append(f"Manifest: {manifest_relpath} (session artifact)")
@@ -499,10 +523,18 @@ def _settle_resolved(
 ) -> str:
     """Determine the verdict, rewrite the manifest, and render the text
     block, once the run's project/session/manifest are all in hand."""
+    cause: str | None = None
     try:
-        if run.status in _NO_CHECKS_VERDICT:
-            verdict: BundleVerdict = _NO_CHECKS_VERDICT[run.status]
+        if run.status in _NO_CHECKS_STATUSES:
+            verdict, cause = _failed_run_verdict(run)
             checks = Verdict(checker="bundle-settlement")
+            if cause is not None:
+                code = (
+                    "external-transient"
+                    if verdict == "transient"
+                    else "scheduler-infra"
+                )
+                checks.warn(code, cause)
         else:
             verdict, checks = _settle_completed(project, session, index, manifest)
     except Exception:  # a checker bug must not break the resume
@@ -510,6 +542,7 @@ def _settle_resolved(
             "Bundle settlement checks failed for run %s", run.id, exc_info=True
         )
         verdict = "infra-error"
+        cause = None
         checks = _one_fail(
             "settlement-error", "internal error while running post-run checks"
         )
@@ -519,7 +552,7 @@ def _settle_resolved(
     except Exception:  # the verdict still reaches the chat
         logger.warning("Manifest rewrite failed for run %s", run.id, exc_info=True)
 
-    return _verdict_block(verdict, checks, _manifest_relpath(index))
+    return _verdict_block(verdict, checks, _manifest_relpath(index), cause)
 
 
 def settle_bundle_run(db: Session, run: Run) -> str:
