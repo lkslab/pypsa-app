@@ -1,4 +1,4 @@
-"""Serving the built frontend: the app shell, its assets and the SPA fallback."""
+"""Serving the built frontend, its assets and the SPA fallback."""
 
 from pathlib import Path
 
@@ -17,11 +17,7 @@ BUILD_COMMAND = "cd frontend/app && npm install && npm run build"
 
 
 def missing_build_response() -> HTMLResponse:
-    """What a source checkout that never built the frontend gets instead of the app.
-
-    Installs from a wheel ship the build as package data, so this only ever
-    fires for developers.
-    """
+    """What a source checkout that never built the frontend gets instead of the app."""
     return HTMLResponse(
         "<!doctype html>\n"
         "<html><head><title>PyPSA App - frontend not built</title></head>\n"
@@ -50,9 +46,7 @@ SPA_EXCLUDED_PREFIXES = (
 def add_spa_routes(app: FastAPI) -> None:
     """Serve the built frontend.
 
-    Existence is checked per request rather than at startup, and StaticFiles
-    reads from disk each time, so a build appearing mid-run and a rebuild over
-    an existing one are both served without a restart.
+    Existence is checked per request, so a mid-run build needs no restart.
     """
 
     @app.get("/")
@@ -69,7 +63,7 @@ def add_spa_routes(app: FastAPI) -> None:
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa_catch_all(full_path: str) -> Response:
-        """SPA fallback: client-side routes get index.html, real files get served."""
+        """SPA fallback, client-side routes get index.html and real files get served."""
         if full_path.startswith(SPA_EXCLUDED_PREFIXES):
             raise HTTPException(status_code=404)
         candidate = (SPA_DIR / full_path).resolve()

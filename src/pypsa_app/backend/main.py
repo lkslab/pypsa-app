@@ -1,9 +1,6 @@
 """The ASGI application factory.
 
-`create_app` builds a fresh app and installs the Settings it is given, rather
-than the module freezing an app at import, so a test can construct the real
-wiring (the routers that are actually mounted, the middleware in the order it
-really runs) instead of re-assembling an approximation of it.
+`create_app` builds a fresh app per call, so tests construct the real wiring.
 """
 
 from fastapi import APIRouter, Depends, FastAPI, Request
@@ -59,9 +56,7 @@ def _add_middleware(app: FastAPI, settings: Settings) -> None:
 def _include_routers(app: FastAPI, settings: Settings) -> None:
     """Mount the routers this deployment offers.
 
-    Everything hangs off one parent router carrying the default rate-limit
-    tier, so no API route can be mounted without it. /health and the SPA stay
-    outside and unlimited.
+    Everything hangs off one parent router carrying the default rate limit.
     """
     api = APIRouter(dependencies=[Depends(rate_limit_default)])
     if settings.auth_enabled:

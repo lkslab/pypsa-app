@@ -215,9 +215,7 @@ class FakeSessionStore:
 def _restore_installed_settings() -> Iterator[None]:
     """Reinstall the pre-test settings instance and its explicit-field state.
 
-    Takes no fixtures and must be set up before `monkeypatch` so its teardown
-    runs after monkeypatch's undo. Autouse fixtures are set up in name order,
-    so `_bundled_knowledge`, the first to pull in monkeypatch, depends on it.
+    Takes no fixtures and must be set up before `monkeypatch`.
     """
     instance = settings_module.current()
     state = dict(instance.__dict__)

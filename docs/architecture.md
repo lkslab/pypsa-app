@@ -113,7 +113,7 @@ PyPSA App
 
 - `__version__.py`: Package metadata from pyproject.toml
 - `audit.py`: The one logger every client-relevant security event goes through.
-- `boot.py`: The lifespan: what the process does between starting and stopping.
+- `boot.py`: The lifespan, what the process does between starting and stopping.
 - `cache.py`: Redis cache infrastructure
 - `claims.py`: Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
 - `database.py`: The engine and session factory, built on first use rather than on import.
@@ -127,7 +127,7 @@ PyPSA App
 - `policy.py`: Project-membership policy, who can do what on a project and why.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `settings.py`: Application configuration using environment variables
-- `spa.py`: Serving the built frontend: the app shell, its assets and the SPA fallback.
+- `spa.py`: Serving the built frontend, its assets and the SPA fallback.
 
 ### src/pypsa_app/backend/api
 

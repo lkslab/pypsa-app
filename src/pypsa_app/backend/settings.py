@@ -20,9 +20,7 @@ logger = logging.getLogger(__name__)
 # package data. Tests point at a fixture tree by monkeypatching this constant.
 KNOWLEDGE_ROOT = Path(__file__).resolve().parents[1] / "knowledge"
 
-# Set by the CLI (`cli.py`) before `uvicorn.run`, never through Settings. It
-# names the address uvicorn actually bound to, resolved once at boot rather
-# than per request.
+# Set by the CLI before `uvicorn.run`, never through Settings.
 LOCAL_APP_URL_ENV = "PYPSA_APP_LOCAL_APP_URL"
 
 API_V1_PREFIX = "/api/v1"
@@ -42,10 +40,7 @@ DB_POOL_RECYCLE = 3600
 class Settings(BaseSettings):
     """Process configuration.
 
-    Constructed once per process and nothing writes to it afterwards. Mode
-    becomes policy only here: `vm`, `runs_enabled` and the local-mode agent
-    secret are derived at construction, and every other mode decision is a
-    property on this class.
+    Mode becomes policy only here, as derived values and properties on this class.
     """
 
     _vm: VmSettings = PrivateAttr()
@@ -313,17 +308,17 @@ class Settings(BaseSettings):
 
     @property
     def backends_editable(self) -> bool:
-        """The app may edit its own backends file (server mode: operator-owned)."""
+        """The app may edit its own backends file, server mode leaves it to ops."""
         return self.mode == "local"
 
     @property
     def data_dir_confined(self) -> bool:
-        """File paths must stay under `data_dir`; local mode's user may register any."""
+        """File paths must stay under `data_dir`, except in local mode."""
         return self.mode == "server"
 
     @property
     def resolved_agent_app_url(self) -> str | None:
-        """The URL the agent reaches this app on: the CLI-pinned one locally."""
+        """The URL the agent reaches this app on, the CLI-pinned one locally."""
         if self.is_local:
             return os.environ.get(LOCAL_APP_URL_ENV)
         return self.agent_app_url
@@ -644,7 +639,7 @@ class Settings(BaseSettings):
 
     @property
     def agent_enabled(self) -> bool:
-        """Local always spawns an agent; server needs a service URL and a secret."""
+        """Local always spawns an agent, server needs a service URL and a secret."""
         return self.is_local or bool(
             self.agent_service_url and self.agent_service_secret
         )
@@ -794,8 +789,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def build_vm(self) -> Self:
-        # Runs first so a malformed VM_* config fails construction in every
-        # mode and later validators read self.vm instead of constructing.
+        # Runs first so a malformed VM_* config fails construction in every mode.
         self._vm = VmSettings()
         return self
 
@@ -828,9 +822,7 @@ class Settings(BaseSettings):
 
         # Server mode requires the full stack. Auth is always on and the first-run
         # setup page provisions the initial admin, so no auth method is set in env.
-        # build_vm already failed a malformed VM_* config (e.g. a relative
-        # VM_CACHE_DIR); validate_microvm_run_runtime below adds the
-        # microvm-only requirements: VM_IMAGE and VM_PIXI_CACHE_DIR must be set.
+        # Microvm additionally requires VM_IMAGE and VM_PIXI_CACHE_DIR.
         if not self.database_url.startswith("postgresql"):
             msg = "DATABASE_URL must be a postgresql URL for MODE=server"
             raise ValueError(msg)
@@ -891,15 +883,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def decide_runs_enabled(self) -> Self:
-        """Local mode always runs on the vendored deps, server needs a backend.
+        """Local mode always runs, server needs a run runtime or a backends file.
 
-        Server mode counts either a configured `run_runtime` (the worker
-        executes runs directly on its own host, no backends file needed) or
-        a backends file's mere existence, not a full parse, so `Settings`
-        stays free of the `services` layer (`load_backends_file` lives there
-        and does the real parse and validation). This only gates router
-        mounting and the boot-time checks below it, both of which tolerate a
-        backends file that declares zero live backends.
+        Only existence is checked, so `Settings` stays free of the `services` layer.
         """
         self._runs_enabled = self.is_local or (
             self.run_runtime != "disabled" or self.backends_file_path.exists()
@@ -924,8 +910,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def mint_local_agent_secret(self) -> Self:
-        # The backend signs credentials, so it mints the secret for its own
-        # child. Server-only, so an override copy must not carry it.
+        # Server-only, so an override copy must not carry the minted secret.
         if self.is_local and not self.agent_service_secret:
             self.agent_service_secret = secrets.token_urlsafe(32)
             self.__pydantic_fields_set__.discard("agent_service_secret")

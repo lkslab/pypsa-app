@@ -7,11 +7,7 @@ from pypsa_app.backend.settings import settings
 
 
 def password_login_enabled(db: Session) -> bool:
-    """Whether password login is offered, on unless oidc_only, unless overridden.
-
-    The override is a used escape hatch, an admin flips password login back
-    on for an OIDC-only instance from the runtime store when the IdP is down.
-    """
+    """Whether password login is offered, on unless oidc_only and not overridden."""
     if not settings.oidc_only:
         return True
     return (

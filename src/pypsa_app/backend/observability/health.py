@@ -192,8 +192,7 @@ def _check_runs(settings: Settings) -> Check:
     integration suite's own signal for which shape the stack came up in.
     """
     runtime = settings.resolved_run_runtime
-    # The configured field is server-only and names the operator's choice; the
-    # resolved one is local mode's only option, which stays plain healthy.
+    # The configured field is server-only, local mode's resolved one stays healthy.
     if settings.run_runtime == "unsafe-process":
         return _unconfined(runtime)
     return _healthy(runtime)

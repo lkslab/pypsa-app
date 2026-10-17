@@ -20,9 +20,7 @@ import uvicorn
 
 VERSION = version("pypsa-app")
 
-# Poll the server this often, and give up waiting after this long, before
-# opening the browser. uvicorn only answers once lifespan startup (migrations,
-# Prefect, the backend registry) is done, so a reply means the app is actually ready.
+# Poll interval and give-up timeout before opening the browser.
 BROWSER_POLL_SECONDS = 0.25
 BROWSER_READY_TIMEOUT = 30.0
 
@@ -135,17 +133,14 @@ def serve(
     click.echo(f"   API docs: {url}docs")
     click.echo(f"\n   Database: {os.getenv('DATABASE_URL', 'Not configured')}")
 
-    # Pins the address the agent service dials back on. Goes through the
-    # environment, not an in-process value, so it survives the --reload
-    # subprocess. Harmless to set unconditionally, since only local mode reads it.
+    # Goes through the environment so it survives the --reload subprocess.
     loopback_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104
     if ":" in loopback_host:  # a literal IPv6 address needs bracketing in a URL
         loopback_host = f"[{loopback_host}]"
     os.environ["PYPSA_APP_LOCAL_APP_URL"] = f"http://{loopback_host}:{port}"
 
     if not server_mode and not no_browser:
-        # Daemon, so a start that dies (an occupied port, say) exits right away
-        # instead of leaving the waiter hanging.
+        # Daemon, so a failed start does not leave the waiter hanging.
         opener = threading.Thread(target=_open_when_ready, args=[url], daemon=True)
         opener.start()
 
@@ -226,18 +221,12 @@ def _register(target: Path) -> None:
 def manage() -> None:
     """Operator commands for a pypsa-app server-mode deployment.
 
-    They open a session against `DATABASE_URL` and never serve, so they run
-    unattended, e.g. `docker compose exec api pypsa-app manage ...`.
+    They open a session against `DATABASE_URL` and never serve.
     """
 
 
 def _prepare_db() -> None:
-    """Upgrade to head and refuse to touch a schema this build does not describe.
-
-    Mirrors the app's own boot sequence (`backend.boot._prepare_database`), so
-    the command is safe to run standalone against an already-migrated database
-    and loud about one that has drifted.
-    """
+    """Upgrade to head and refuse to touch a schema this build does not describe."""
     from pypsa_app.backend.database import get_engine  # noqa: PLC0415
     from pypsa_app.backend.migrations import (  # noqa: PLC0415
         run_migrations,
@@ -265,11 +254,7 @@ def _set_password_login_override(*, enabled: bool) -> None:
 
 @manage.command("enable-password-login")
 def enable_password_login() -> None:
-    """Set the runtime override so password login works even under OIDC-only.
-
-    The dead-IdP recovery path, flips the override row back on regardless of
-    `OIDC_ONLY`.
-    """
+    """Set the runtime override so password login works even under OIDC-only."""
     _set_password_login_override(enabled=True)
 
 

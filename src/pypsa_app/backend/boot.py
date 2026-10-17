@@ -1,4 +1,4 @@
-"""The lifespan: what the process does between starting and stopping."""
+"""The lifespan, what the process does between starting and stopping."""
 
 import asyncio
 import contextlib
@@ -36,8 +36,7 @@ def _prepare_database() -> None:
     # The default SQLite file lives here, so the directory must exist first.
     settings.data_dir_path.mkdir(parents=True, exist_ok=True)
     run_migrations()
-    # Refuse to serve against a schema this build does not describe, before
-    # Prefect, the reconcile loop, or auth start.
+    # Refuse a schema this build does not describe, before anything else starts.
     verify_schema(get_engine())
 
     db = new_session()
@@ -63,16 +62,14 @@ def _start_auth() -> None:
         )
         raise RuntimeError(msg)
 
-    # Connect now rather than on the first authenticated request, so a bad
-    # Redis configuration fails at startup.
+    # Connect now so a bad Redis configuration fails at startup.
     session.get_session_store()
 
 
 async def _sync_backend_registry(app: FastAPI) -> None:
     """Sync configured backends into the DB and load the live ones into the registry.
 
-    A `BackendsFileError` fails boot. Only local mode starts a Prefect server
-    here, since server mode never serves flows from the API process.
+    Only local mode starts a Prefect server here.
     """
     if settings.is_local:
         app.state.local_prefect.start()
@@ -120,7 +117,7 @@ async def _stop_liveness(task: asyncio.Task[None]) -> None:
 
 
 async def _abort_boot(app: FastAPI, heartbeat_task: asyncio.Task[None]) -> None:
-    """Undo what a failed boot started: the heartbeat, its row, the local agent."""
+    """Undo what a failed boot started, the heartbeat, its row and the local agent."""
     await _stop_liveness(heartbeat_task)
     await app.state.turn_log.aclose()
     if settings.is_local:
@@ -148,8 +145,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
         _prepare_database()
         _start_auth()
 
-        # A limiter that cannot count is a limiter that does not limit, so a
-        # misconfigured storage refuses to serve rather than serving unlimited.
+        # A limiter that cannot count does not limit, so refuse to serve.
         if app.state.rate_limiter is not None and not (
             await app.state.rate_limiter.storage.check()
         ):
