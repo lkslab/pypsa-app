@@ -13,8 +13,6 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import drop_staged_upload
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.observability.correlation import bound
-from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.schemas.task import TaskResultResponse
 from pypsa_app.backend.services.networks.store import (
     convert_project_source,
@@ -22,7 +20,7 @@ from pypsa_app.backend.services.networks.store import (
     download_upload,
 )
 from pypsa_app.backend.services.projects.workflow import clone_workflow
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.tasks.scope import flow_scope
 from pypsa_app.backend.utils.errors import sanitize_task_error
 
 logger = logging.getLogger(__name__)
@@ -51,10 +49,7 @@ def _flow_run_id() -> str:
 def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
     """Execute work with error handling and result formatting"""
     task_id = _flow_run_id()
-    with bound(task_id=task_id or None):
-        # A fresh subprocess per flow run never ran configure_logging, so
-        # nothing app-side would otherwise be correlated or formatted.
-        configure_logging(settings.resolved_log_format)
+    with flow_scope(task_id=task_id or None):
         try:
             data = func(**kwargs)
             # model_dump loses the TypedDict shape. The model's fields are

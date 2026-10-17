@@ -37,8 +37,7 @@ def test_wait_for_api_gives_up_when_the_client_keeps_failing(
 def test_main_serves_task_and_run_deployments_with_their_limits():
     with (
         patch("pypsa_app.worker.wait_for_api"),
-        patch("pypsa_app.worker.configure_logging"),
-        patch("pypsa_app.worker.init_error_tracking"),
+        patch("pypsa_app.worker.bootstrap"),
         patch("pypsa_app.worker.all_deployments", return_value=["task-dep"]),
         patch("pypsa_app.worker.run_deployments", return_value=["run-dep"]),
         patch("pypsa_app.worker.aserve", new=AsyncMock()) as aserve,

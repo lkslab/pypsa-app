@@ -236,6 +236,7 @@ The kernel layer below the service domains: workdir paths, layout, record.
 
 ### src/pypsa_app/backend/observability
 
+- `bootstrap.py`: Process setup: logging and error tracking, once per process.
 - `correlation.py`: Correlation ids threaded through a request, a Prefect flow, or a task.
 - `health.py`: Deep health checks, one verdict per dependency, computed at request time.
 - `logging.py`: Log formatting for the `extra={...}` context, in text or one-JSON-line form.
@@ -463,6 +464,7 @@ Background flows, their serving layer, and dispatch helpers.
 - `flows.py`: Prefect flows for long-running PyPSA operations
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating.
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
+- `scope.py`: The scope every flow entry point runs inside.
 - `serving.py`: Publishing the background flows to a Prefect serve loop.
 - `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
 

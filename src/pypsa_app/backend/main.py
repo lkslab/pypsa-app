@@ -28,10 +28,9 @@ from pypsa_app.backend.api.routes import (
     version,
 )
 from pypsa_app.backend.api.routes import settings as settings_routes
+from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.observability.correlation import RequestIdMiddleware
 from pypsa_app.backend.observability.health import check_health
-from pypsa_app.backend.observability.logging import configure_logging
-from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -141,8 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings is not None:
         install(settings)
     settings = current()
-    configure_logging(settings.resolved_log_format)
-    init_error_tracking(settings)
+    bootstrap(settings)
 
     app = FastAPI(
         title="PyPSA App",
