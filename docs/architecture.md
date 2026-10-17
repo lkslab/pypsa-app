@@ -169,12 +169,9 @@ Endpoints the agent service calls with a scoped credential.
 - `artifacts.py`: Agent session artifact read/write/edit.
 - `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
 - `bundle.py`: Agent bundle submission.
-- `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
-- `networks.py`: Agent ad hoc SQL query over a network record.
 - `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
-- `statistics.py`: Agent statistics over a scoped credential, same table as the public route.
 - `workdir.py`: Agent workdir write guard lookup.
 - `workflow.py`: Agent workflow clone.
 
@@ -301,7 +298,6 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
 - `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
 - `versions.py`: The active thread of a session and the versions of its last reply.
-- `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
 ### src/pypsa_app/backend/services/charts
 
@@ -357,11 +353,10 @@ The map lens: what is lens-specific and nothing shared.
 
 ### src/pypsa_app/backend/services/networks
 
-Network import, loading, promotion and the read-only query door.
+Network import, loading, and promotion.
 
 - `export.py`: Exporting a network record back to a netCDF file on demand.
 - `info.py`: A network record's headline facts: axes, component counts, `n.meta` and facets.
-- `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `store.py`: A project's networks, as the records its workdir holds.
 - `tables.py`: Paged reads of a component's static table, for the network component route.
 
@@ -421,7 +416,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 Record-backed statistics shared by the chart sources and the map lens.
 
-- `service.py`: A statistics query as a JSON-ready table, shared by the route and the agent.
+- `service.py`: A statistics query as a JSON-ready table, shared by the public route and charts.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
 - `support.py`: What the map and plots can show of a record, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.

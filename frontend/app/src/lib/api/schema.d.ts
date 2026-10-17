@@ -547,29 +547,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/networks/query": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Query Agent Network
-         * @description Run a read-only SQL query against a network's record.
-         *
-         *     404, same message either way, when the path is no network record in the
-         *     session's project.
-         */
-        post: operations["query_agent_network_api_v1_agent_networks_query_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/reports": {
         parameters: {
             query?: never;
@@ -923,30 +900,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/statistics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Agent Statistics
-         * @description The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.
-         *
-         *     `body.networks` are record paths in the session's project, whose id the
-         *     credential already carries. 404, same message either way, when one is no
-         *     network record there, as in `query_agent_network`.
-         */
-        post: operations["agent_statistics_api_v1_agent_statistics_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/turns/{message_id}/push": {
         parameters: {
             query?: never;
@@ -1003,29 +956,6 @@ export interface paths {
          * @description Clone the session project's workflow into its workdir in the background.
          */
         post: operations["create_agent_workflow_clone_api_v1_agent_workflow_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/workflow-configs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Workflow Configs
-         * @description The session project's own config files, to pick one to run.
-         *
-         *     Reads the clone itself, so a real project's configs (e.g.
-         *     `config/test/config.validator.yaml`) show up here.
-         */
-        get: operations["get_agent_workflow_configs_api_v1_agent_workflow_configs_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2654,26 +2584,6 @@ export interface components {
             /** Timeout */
             timeout?: number | null;
         };
-        /** AgentNetworkQuery */
-        AgentNetworkQuery: {
-            /** Path */
-            path: string;
-            /** Sql */
-            sql: string;
-        };
-        /** AgentNetworkQueryResponse */
-        AgentNetworkQueryResponse: {
-            /** Columns */
-            columns: string[];
-            /** Row Count */
-            row_count: number;
-            /** Rows */
-            rows: unknown[][];
-            /** Truncated */
-            truncated: boolean;
-            /** Views */
-            views: string[];
-        };
         /**
          * AgentReportEdit
          * @description Replace one unique snippet of the current text. An empty ``old_string``
@@ -2961,33 +2871,6 @@ export interface components {
             name?: string | null;
         };
         /**
-         * AgentStatisticsRequest
-         * @description The agent's statistics body: the turn's project is the credential's.
-         */
-        AgentStatisticsRequest: {
-            /** Networks */
-            networks: string[];
-            query: components["schemas"]["StatisticsParams"];
-        };
-        /**
-         * AgentStatisticsResponse
-         * @description The statistics response for the agent: the first rows and the full count.
-         */
-        AgentStatisticsResponse: {
-            /** Columns */
-            columns: {
-                [key: string]: (string | number | null)[];
-            };
-            /** Dimensions */
-            dimensions: string[];
-            /** Metric */
-            metric: string;
-            /** Total Rows */
-            total_rows: number;
-            /** Unit */
-            unit: string | null;
-        };
-        /**
          * AgentWorkflowClone
          * @description Clone ``workflow`` at ``ref`` into the session project's workdir.
          *
@@ -3016,14 +2899,6 @@ export interface components {
             status: "pending";
             /** Task Id */
             task_id: string;
-        };
-        /**
-         * AgentWorkflowConfigsResponse
-         * @description The workflow clone's own config files, workdir-relative POSIX paths.
-         */
-        AgentWorkflowConfigsResponse: {
-            /** Configs */
-            configs: string[];
         };
         /** ArtifactContent */
         ArtifactContent: {
@@ -5113,8 +4988,8 @@ export interface components {
         };
         /**
          * StatisticsRequest
-         * @description What the public route takes: the agent's body plus the `project_id` whose
-         *     workdir holds the `networks` record paths.
+         * @description What the public route takes: the `project_id` whose workdir holds the
+         *     `networks` record paths, and the query over them.
          */
         StatisticsRequest: {
             /** Networks */
@@ -6402,39 +6277,6 @@ export interface operations {
             };
         };
     };
-    query_agent_network_api_v1_agent_networks_query_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentNetworkQuery"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentNetworkQueryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_agent_report_api_v1_agent_reports_get: {
         parameters: {
             query?: never;
@@ -7107,39 +6949,6 @@ export interface operations {
             };
         };
     };
-    agent_statistics_api_v1_agent_statistics_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentStatisticsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentStatisticsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     push_turn_events_api_v1_agent_turns__message_id__push_post: {
         parameters: {
             query?: never;
@@ -7224,26 +7033,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_agent_workflow_configs_api_v1_agent_workflow_configs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentWorkflowConfigsResponse"];
                 };
             };
         };

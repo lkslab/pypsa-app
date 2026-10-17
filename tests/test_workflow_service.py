@@ -17,12 +17,10 @@ from prefect.client.orchestration import get_client
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import (
-    WorkflowNotReadyError,
     has_workflow,
     project_dir,
 )
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.agent.workflow_configs import project_workflow_configs
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
     WorkflowRequestError,
@@ -371,8 +369,6 @@ def test_a_provisioned_checkout_without_a_sha_is_not_ready(db: Session) -> None:
     mark_checkout(project_dir(project))
 
     assert not has_workflow(project)
-    with pytest.raises(WorkflowNotReadyError):
-        project_workflow_configs(project)
 
     project.workflow_sha = "a" * 40
     assert has_workflow(project)

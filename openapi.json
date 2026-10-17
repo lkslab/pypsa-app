@@ -977,69 +977,6 @@
     "title": "AgentMonitorArm",
     "type": "object"
    },
-   "AgentNetworkQuery": {
-    "properties": {
-     "path": {
-      "title": "Path",
-      "type": "string"
-     },
-     "sql": {
-      "maxLength": 4000,
-      "minLength": 1,
-      "title": "Sql",
-      "type": "string"
-     }
-    },
-    "required": [
-     "path",
-     "sql"
-    ],
-    "title": "AgentNetworkQuery",
-    "type": "object"
-   },
-   "AgentNetworkQueryResponse": {
-    "properties": {
-     "columns": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Columns",
-      "type": "array"
-     },
-     "row_count": {
-      "title": "Row Count",
-      "type": "integer"
-     },
-     "rows": {
-      "items": {
-       "items": {},
-       "type": "array"
-      },
-      "title": "Rows",
-      "type": "array"
-     },
-     "truncated": {
-      "title": "Truncated",
-      "type": "boolean"
-     },
-     "views": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Views",
-      "type": "array"
-     }
-    },
-    "required": [
-     "columns",
-     "rows",
-     "row_count",
-     "truncated",
-     "views"
-    ],
-    "title": "AgentNetworkQueryResponse",
-    "type": "object"
-   },
    "AgentReportEdit": {
     "description": "Replace one unique snippet of the current text. An empty ``old_string``\nmatches only an empty document, so it writes the first text.",
     "properties": {
@@ -1777,93 +1714,6 @@
     "title": "AgentSessionUpdate",
     "type": "object"
    },
-   "AgentStatisticsRequest": {
-    "additionalProperties": false,
-    "description": "The agent's statistics body: the turn's project is the credential's.",
-    "properties": {
-     "networks": {
-      "items": {
-       "type": "string"
-      },
-      "maxItems": 8,
-      "minItems": 1,
-      "title": "Networks",
-      "type": "array"
-     },
-     "query": {
-      "$ref": "#/components/schemas/StatisticsParams"
-     }
-    },
-    "required": [
-     "networks",
-     "query"
-    ],
-    "title": "AgentStatisticsRequest",
-    "type": "object"
-   },
-   "AgentStatisticsResponse": {
-    "description": "The statistics response for the agent: the first rows and the full count.",
-    "properties": {
-     "columns": {
-      "additionalProperties": {
-       "items": {
-        "anyOf": [
-         {
-          "type": "string"
-         },
-         {
-          "type": "number"
-         },
-         {
-          "type": "integer"
-         },
-         {
-          "type": "null"
-         }
-        ]
-       },
-       "type": "array"
-      },
-      "title": "Columns",
-      "type": "object"
-     },
-     "dimensions": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Dimensions",
-      "type": "array"
-     },
-     "metric": {
-      "title": "Metric",
-      "type": "string"
-     },
-     "total_rows": {
-      "title": "Total Rows",
-      "type": "integer"
-     },
-     "unit": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Unit"
-     }
-    },
-    "required": [
-     "metric",
-     "unit",
-     "dimensions",
-     "columns",
-     "total_rows"
-    ],
-    "title": "AgentStatisticsResponse",
-    "type": "object"
-   },
    "AgentWorkflowClone": {
     "description": "Clone ``workflow`` at ``ref`` into the session project's workdir.\n\n``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the app's default\nworkflow.",
     "properties": {
@@ -1916,23 +1766,6 @@
      "monitor_id"
     ],
     "title": "AgentWorkflowClonedResponse",
-    "type": "object"
-   },
-   "AgentWorkflowConfigsResponse": {
-    "description": "The workflow clone's own config files, workdir-relative POSIX paths.",
-    "properties": {
-     "configs": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Configs",
-      "type": "array"
-     }
-    },
-    "required": [
-     "configs"
-    ],
-    "title": "AgentWorkflowConfigsResponse",
     "type": "object"
    },
    "ArtifactContent": {
@@ -7509,7 +7342,7 @@
    },
    "StatisticsRequest": {
     "additionalProperties": false,
-    "description": "What the public route takes: the agent's body plus the `project_id` whose\nworkdir holds the `networks` record paths.",
+    "description": "What the public route takes: the `project_id` whose workdir holds the\n`networks` record paths, and the query over them.",
     "properties": {
      "networks": {
       "items": {
@@ -7530,9 +7363,9 @@
      }
     },
     "required": [
+     "project_id",
      "networks",
-     "query",
-     "project_id"
+     "query"
     ],
     "title": "StatisticsRequest",
     "type": "object"
@@ -9964,48 +9797,6 @@
     ]
    }
   },
-  "/api/v1/agent/networks/query": {
-   "post": {
-    "description": "Run a read-only SQL query against a network's record.\n\n404, same message either way, when the path is no network record in the\nsession's project.",
-    "operationId": "query_agent_network_api_v1_agent_networks_query_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentNetworkQuery"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentNetworkQueryResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Query Agent Network",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/reports": {
    "get": {
     "description": "Read the session's bound report, markdown plus the ``updated_at``\ntoken a later ``POST`` must echo back.",
@@ -11006,48 +10797,6 @@
     ]
    }
   },
-  "/api/v1/agent/statistics": {
-   "post": {
-    "description": "The first `AGENT_ROWS` rows of a statistic over the turn's project's networks.\n\n`body.networks` are record paths in the session's project, whose id the\ncredential already carries. 404, same message either way, when one is no\nnetwork record there, as in `query_agent_network`.",
-    "operationId": "agent_statistics_api_v1_agent_statistics_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentStatisticsRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentStatisticsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Agent Statistics",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/turns/{message_id}/push": {
    "post": {
     "description": "Take a batch of a turn's events from its agent.\n\nOnly the credential minted for this turn may call it.",
@@ -11162,28 +10911,6 @@
      }
     },
     "summary": "Create Agent Workflow Clone",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/workflow-configs": {
-   "get": {
-    "description": "The session project's own config files, to pick one to run.\n\nReads the clone itself, so a real project's configs (e.g.\n`config/test/config.validator.yaml`) show up here.",
-    "operationId": "get_agent_workflow_configs_api_v1_agent_workflow_configs_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentWorkflowConfigsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Agent Workflow Configs",
     "tags": [
      "agent"
     ]
