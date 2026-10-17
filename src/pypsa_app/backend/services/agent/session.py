@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import select, update
 from sqlalchemy.orm import joinedload
 
+from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.errors import DomainError, NotFoundError
 from pypsa_app.backend.filters import (
     FieldMap,
@@ -22,16 +23,20 @@ from pypsa_app.backend.models import (
     AgentSession,
     MessageStatus,
     Project,
+    ProjectRole,
     TitleSource,
     utcnow,
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
+from pypsa_app.backend.policy import effective_role, satisfies
 from pypsa_app.backend.schemas.agent import (
+    AgentCancelResponse,
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.versions import active_messages
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
@@ -118,8 +123,8 @@ def apply_generated_title(
     return new_title
 
 
-def request_cancel(db: Session, session: AgentSession) -> bool:
-    """Flag ``session``'s streaming turn for cancellation, True when one was.
+def request_cancel(db: Session, session: AgentSession) -> AgentCancelResponse:
+    """Flag ``session``'s streaming turn for cancellation, ``cancelled`` when one was.
 
     The agent reads the flag off its next push ack and ends the turn, so any
     api replica can cancel a turn another replica started.
@@ -133,7 +138,7 @@ def request_cancel(db: Session, session: AgentSession) -> bool:
         .values(cancel_requested=True)
     )
     db.commit()
-    return cast("CursorResult[Any]", result).rowcount > 0
+    return AgentCancelResponse(cancelled=cast("CursorResult[Any]", result).rowcount > 0)
 
 
 def delete_agent_session(session: AgentSession, db: Session) -> None:
@@ -144,6 +149,24 @@ def delete_agent_session(session: AgentSession, db: Session) -> None:
     """
     db.delete(session)
     db.commit()
+
+
+def admin_delete_session(db: Session, admin: User, session: AgentSession) -> None:
+    """Delete any session on an admin's behalf, auditing an override.
+
+    Audited when the access came through the admin capability alone, or sits
+    below EDITOR. ``via_admin`` resolves to OWNER and would otherwise pass.
+    """
+    access = effective_role(
+        admin,
+        session.project,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
+    if access.via_admin or not satisfies(access, ProjectRole.EDITOR):
+        admin_override(admin, session.project, action="delete session")
+    session_id = session.id
+    delete_agent_session(session, db)
+    logger.info("Session deleted by admin: %s by %s", session_id, admin.username)
 
 
 def list_sessions_page(

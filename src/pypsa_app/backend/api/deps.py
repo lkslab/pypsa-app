@@ -18,6 +18,7 @@ from pypsa_app.backend.auth.credentials import (
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
+    AgentSession,
     ComputeBackendRow,
     Permission,
     Project,
@@ -29,6 +30,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
+from pypsa_app.backend.services.agent.session import get_own_session
 from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
@@ -275,6 +277,32 @@ def require_project(
     return _dep
 
 
+def require_editable_session() -> Callable[..., AgentSession]:
+    """The caller's own session, with EDITOR on its project.
+
+    A caller demoted to viewer since creating the session still owns it but
+    gets 403, a caller who lost all access gets 404.
+    """
+
+    def _dep(
+        request: Request,
+        session_id: UUID = Path(...),
+        db: Session = Depends(get_db),
+        user: User = Depends(get_active_user),
+    ) -> AgentSession:
+        session = get_own_session(db, user, session_id)
+        resolve_access(
+            user,
+            session.project,
+            ProjectRole.EDITOR,
+            not_found="Session not found",
+            request=request,
+        )
+        return session
+
+    return _dep
+
+
 def resolve_body_project(
     db: Session,
     user: User,
@@ -446,6 +474,7 @@ __all__ = [
     "get_unscoped_user_optional",
     "get_user",
     "load_project",
+    "require_editable_session",
     "require_permission",
     "require_project",
     "require_report",

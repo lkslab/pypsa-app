@@ -17,10 +17,12 @@ from prefect import get_client
 from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
 
+from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.models import Run, RunStatus
+from pypsa_app.backend.models import ProjectRole, Run, RunStatus
+from pypsa_app.backend.policy import effective_role, satisfies
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
@@ -36,6 +38,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.models import User
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
     from pypsa_app.backend.services.runs.callback import PendingCallback
 
@@ -233,9 +236,31 @@ def delete_run(db: Session, run: Run, registry: BackendRegistry) -> MessageRespo
     return MessageResponse(message="Run removed")
 
 
+def admin_delete_run(
+    db: Session, admin: User, run: Run, registry: BackendRegistry
+) -> MessageResponse:
+    """Delete any run on an admin's behalf, auditing an override.
+
+    Audited when the access came through the admin capability alone, or sits
+    below EDITOR. ``via_admin`` resolves to OWNER and would otherwise pass.
+    """
+    access = effective_role(
+        admin,
+        run.project,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
+    if access.via_admin or not satisfies(access, ProjectRole.EDITOR):
+        admin_override(admin, run.project, action="delete run")
+    run_id = run.id
+    response = delete_run(db, run, registry)
+    logger.info("Run deleted by admin: %s by %s", run_id, admin.username)
+    return response
+
+
 __all__ = [
     "CancelOutcome",
     "RunNotCancellableError",
+    "admin_delete_run",
     "cancel_and_follow_up",
     "cancel_prefect_run",
     "cancel_run",

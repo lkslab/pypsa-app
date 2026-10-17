@@ -5,7 +5,6 @@ that, listing every session across every user and project, or deleting one,
 never reading its messages.
 """
 
-import logging
 from typing import Annotated
 from uuid import UUID
 
@@ -13,27 +12,19 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
-    audit_admin_override,
     get_db,
     require_permission,
 )
-from pypsa_app.backend.models import (
-    Permission,
-    ProjectRole,
-    User,
-)
-from pypsa_app.backend.policy import effective_role, satisfies
+from pypsa_app.backend.models import Permission, User
 from pypsa_app.backend.schemas.agent import AgentSessionListResponse
 from pypsa_app.backend.schemas.common import FilteredListParams
 from pypsa_app.backend.services.agent.session import (
-    delete_agent_session,
+    admin_delete_session,
     get_session_for_admin,
     list_sessions_page,
 )
-from pypsa_app.backend.settings import settings
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
 
 
 @router.get("/sessions")
@@ -56,17 +47,4 @@ def delete_session_admin(
     admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
 ) -> None:
     """Delete any assistant session (admin only)."""
-    agent_session = get_session_for_admin(db, session_id)
-
-    access = effective_role(
-        admin,
-        agent_session.project,
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-    )
-    # via_admin already resolves to OWNER and would pass the check below
-    # silently, so audit it explicitly.
-    if access.via_admin or not satisfies(access, ProjectRole.EDITOR):
-        audit_admin_override(admin, agent_session.project, action="delete session")
-
-    delete_agent_session(agent_session, db)
-    logger.info("Session deleted by admin: %s by %s", session_id, admin.username)
+    admin_delete_session(db, admin, get_session_for_admin(db, session_id))

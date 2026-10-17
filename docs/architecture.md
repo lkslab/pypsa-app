@@ -301,6 +301,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
+- `session_view.py`: Session and message responses: the ORM rows plus what only a query knows.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its specs and bundle runs.
 - `status.py`: The one writer moving an agent message off ``streaming``.

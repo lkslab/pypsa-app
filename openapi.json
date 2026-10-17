@@ -309,6 +309,19 @@
     "title": "AgentBundleSubmitResponse",
     "type": "object"
    },
+   "AgentCancelResponse": {
+    "properties": {
+     "cancelled": {
+      "title": "Cancelled",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "cancelled"
+    ],
+    "title": "AgentCancelResponse",
+    "type": "object"
+   },
    "AgentConnectionTestRequest": {
     "properties": {
      "api_key": {
@@ -10593,11 +10606,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "additionalProperties": {
-          "type": "boolean"
-         },
-         "title": "Response Cancel Api V1 Agent Sessions  Session Id  Cancel Post",
-         "type": "object"
+         "$ref": "#/components/schemas/AgentCancelResponse"
         }
        }
       },

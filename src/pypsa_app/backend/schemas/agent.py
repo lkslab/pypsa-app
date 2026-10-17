@@ -290,6 +290,10 @@ class TurnStartedResponse(BaseModel):
     message_id: UUID
 
 
+class AgentCancelResponse(BaseModel):
+    cancelled: bool
+
+
 class ActiveVersionRequest(BaseModel):
     # 1-based position among the last reply's completed versions, oldest first.
     index: int = Field(ge=1)

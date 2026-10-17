@@ -34,8 +34,7 @@ def rate(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> FeedbackResponse:
-    row = rate_message(db, user, session_id, message_id, body)
-    return FeedbackResponse.model_validate(row)
+    return rate_message(db, user, session_id, message_id, body)
 
 
 @router.delete(
@@ -56,5 +55,4 @@ def submit(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> FeedbackResponse:
-    row = submit_feedback(db, user, body)
-    return FeedbackResponse.model_validate(row)
+    return submit_feedback(db, user, body)

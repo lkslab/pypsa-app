@@ -5,7 +5,6 @@ channel instead, gated by role rather than ownership."""
 
 import logging
 import uuid
-from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -16,7 +15,7 @@ from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,
     get_turn_log,
-    resolve_access,
+    require_editable_session,
     resolve_body_project,
 )
 from pypsa_app.backend.models import (
@@ -27,6 +26,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.schemas.agent import (
     ActiveVersionRequest,
     AgentArtifactCheckResponse,
+    AgentCancelResponse,
     AgentMessageCreate,
     AgentMessageResponse,
     AgentSessionCreate,
@@ -39,8 +39,6 @@ from pypsa_app.backend.services.agent.artifacts import (
     check_artifacts,
     peek_artifact,
 )
-from pypsa_app.backend.services.agent.feedback import ratings_for_session
-from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
     create_session as create_session_row,
 )
@@ -49,42 +47,30 @@ from pypsa_app.backend.services.agent.session import (
     get_own_session,
     get_session_message,
     list_own_sessions,
-    live_message_ids,
     request_cancel,
 )
 from pypsa_app.backend.services.agent.session import (
     update_session as update_session_row,
 )
 from pypsa_app.backend.services.agent.session_report import bound_report_id
+from pypsa_app.backend.services.agent.session_view import (
+    message_responses,
+    session_response,
+    session_responses,
+)
 from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.agent.turn_open import (
-    open_interactive_turn,
-    open_regenerate_turn,
-    start_turn,
+    start_interactive_turn,
+    start_regenerate_turn,
 )
 from pypsa_app.backend.services.agent.turn_stream import turn_sse
 from pypsa_app.backend.services.agent.versions import (
-    active_messages,
     set_active_version,
-    version_fields,
 )
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-def _session_response(db: Session, session: AgentSession) -> AgentSessionResponse:
-    """One session's full response.
-
-    Adds to the ORM fields what only the route knows, its currently
-    armed/pending monitors, its live message if any, and the primary
-    agents the caller may switch it to.
-    """
-    response = AgentSessionResponse.model_validate(session)
-    response.monitors = active_monitors(db, [session.id]).get(session.id, [])
-    response.live_message_id = live_message_ids(db, [session.id]).get(session.id)
-    return response
 
 
 @router.get("/sessions/")
@@ -93,17 +79,7 @@ def list_sessions(
     user: Annotated[User, Depends(get_active_user)],
     filter_q: Annotated[str | None, Query(description="JSON filter AST")] = None,
 ) -> list[AgentSessionResponse]:
-    sessions = list_own_sessions(db, user, filter_q)
-    session_ids = [s.id for s in sessions]
-    monitors_by_session = active_monitors(db, session_ids)
-    live_ids = live_message_ids(db, session_ids)
-    responses = []
-    for session in sessions:
-        response = AgentSessionResponse.model_validate(session)
-        response.monitors = monitors_by_session.get(session.id, [])
-        response.live_message_id = live_ids.get(session.id)
-        responses.append(response)
-    return responses
+    return session_responses(db, list_own_sessions(db, user, filter_q))
 
 
 @router.get("/sessions/{session_id}")
@@ -113,7 +89,7 @@ def get_session(
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSessionResponse:
     session = get_own_session(db, user, session_id)
-    return _session_response(db, session)
+    return session_response(db, session)
 
 
 @router.post("/sessions/", status_code=201)
@@ -142,7 +118,7 @@ def create_session(
         else None
     )
     session = create_session_row(db, user, project, body, report_id)
-    return _session_response(db, session)
+    return session_response(db, session)
 
 
 @router.patch("/sessions/{session_id}")
@@ -154,7 +130,7 @@ def update_session(
 ) -> AgentSessionResponse:
     session = get_own_session(db, user, session_id)
     session = update_session_row(db, session, body)
-    return _session_response(db, session)
+    return session_response(db, session)
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
@@ -177,17 +153,7 @@ def list_messages(
     In local mode ``ratings_for_session`` returns an empty dict (no
     ``Feedback`` row can exist there), so no mode branch is needed.
     """
-    session = get_own_session(db, user, session_id)
-    ratings = ratings_for_session(db, user, session_id)
-    responses = []
-    versions = version_fields(session)
-    for message in active_messages(session):
-        response = AgentMessageResponse.model_validate(message)
-        response.rating = ratings.get(message.id)
-        if message.id in versions:
-            response.version_index, response.version_count = versions[message.id]
-        responses.append(response)
-    return responses
+    return message_responses(db, user, get_own_session(db, user, session_id))
 
 
 @router.get("/sessions/{session_id}/artifacts/check")
@@ -216,18 +182,14 @@ def get_session_artifact(
     Unlike the model's own back-channel read, an observer leaves no trace.
     A fresh specs.yaml stays unwritten.
     """
-    session = get_own_session(db, user, session_id)
-    content = peek_artifact(session, name)
-    return ArtifactContent(name=name, content=content)
+    return peek_artifact(get_own_session(db, user, session_id), name)
 
 
 @router.post("/sessions/{session_id}/messages")
 async def post_message(
-    session_id: uuid.UUID,
     body: AgentMessageCreate,
-    request: Request,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
+    session: Annotated[AgentSession, Depends(require_editable_session())],
     log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> TurnStartedResponse:
     """Async on purpose. start_turn needs the running event loop, and a sync
@@ -238,68 +200,35 @@ async def post_message(
     Starting a turn demands EDITOR on the session's project, not just
     ownership. A caller demoted to viewer since the session was created still
     owns the session but gets 403 here."""
-    session = get_own_session(db, user, session_id)
-    resolve_access(
-        user,
-        session.project,
-        ProjectRole.EDITOR,
-        not_found="Session not found",
-        request=request,
+    return await start_interactive_turn(
+        log, db, session, body.content, skill=body.skill
     )
-    # open_interactive_turn resolves the assistant's capability, which may
-    # fetch the provider's model list. start_turn runs it in a worker thread,
-    # off the event loop this async route runs on.
-    message_id = await start_turn(
-        log, partial(open_interactive_turn, db, session, body.content, skill=body.skill)
-    )
-    return TurnStartedResponse(message_id=message_id)
 
 
 @router.post("/sessions/{session_id}/messages/{message_id}/regenerate")
 async def regenerate_message(
-    session_id: uuid.UUID,
+    session_id: uuid.UUID,  # noqa: ARG001 path param the session dependency resolves
     message_id: uuid.UUID,
-    request: Request,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
+    session: Annotated[AgentSession, Depends(require_editable_session())],
     log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> TurnStartedResponse:
     """Answer the session's last prompt again as a new version of its last
     reply. Async for the same reason as `post_message`."""
-    session = get_own_session(db, user, session_id)
-    resolve_access(
-        user,
-        session.project,
-        ProjectRole.EDITOR,
-        not_found="Session not found",
-        request=request,
-    )
-    new_id = await start_turn(
-        log, partial(open_regenerate_turn, db, session, message_id)
-    )
-    return TurnStartedResponse(message_id=new_id)
+    return await start_regenerate_turn(log, db, session, message_id)
 
 
 @router.put(
     "/sessions/{session_id}/messages/{message_id}/active-version", status_code=204
 )
 def put_active_version(
-    session_id: uuid.UUID,
+    session_id: uuid.UUID,  # noqa: ARG001 path param the session dependency resolves
     message_id: uuid.UUID,
     body: ActiveVersionRequest,
-    request: Request,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
+    session: Annotated[AgentSession, Depends(require_editable_session())],
 ) -> Response:
     """Switch the last reply to its ``body.index``-th completed version."""
-    session = get_own_session(db, user, session_id)
-    resolve_access(
-        user,
-        session.project,
-        ProjectRole.EDITOR,
-        not_found="Session not found",
-        request=request,
-    )
     set_active_version(db, session, message_id, body.index)
     return Response(status_code=204)
 
@@ -337,6 +266,6 @@ def cancel(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> dict[str, bool]:
+) -> AgentCancelResponse:
     """Flag the session's streaming turn, the agent stops on its next ack."""
-    return {"cancelled": request_cancel(db, get_own_session(db, user, session_id))}
+    return request_cancel(db, get_own_session(db, user, session_id))
