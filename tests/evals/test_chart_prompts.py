@@ -16,8 +16,9 @@ import pytest
 
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.settings import API_V1_PREFIX
+from tests.evals.test_exec_prompts import CASE_COUNT as EXEC_CASE_COUNT
+from tests.evals.turns import TurnEvent, create_session, events_named, post_turn
 
-AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 RENDER_URL = f"{API_V1_PREFIX}/charts/render"
 MAX_CREATE_ATTEMPTS = 2
 # A family whose prompt does not pin one chart form (see the "vague" case in
@@ -27,58 +28,7 @@ ANY = "any"
 FAMILIES: list[dict[str, Any]] = json.loads(
     (Path(__file__).parent / "prompts.json").read_text()
 )["families"]
-
-TurnEvent = tuple[str, dict[str, Any]]
-
-
-@pytest.fixture
-async def http(live_base_url: str):
-    """A real network client against the live server, see `live_base_url`."""
-    async with httpx.AsyncClient(base_url=live_base_url, timeout=60.0) as client:
-        yield client
-
-
-async def _create_session(http: httpx.AsyncClient, project_id: str) -> str:
-    r = await http.post(
-        f"{AGENT_PREFIX}/sessions/",
-        json={"name": "eval", "project_id": project_id},
-    )
-    assert r.status_code == 201, r.text
-    return r.json()["id"]
-
-
-async def _post_turn(
-    http: httpx.AsyncClient, session_id: str, prompt: str
-) -> list[TurnEvent]:
-    """Post one prompt and collect every SSE event of the turn, in order.
-
-    Parses this app's own `/events` route: a real streaming GET against the
-    live server (see `conftest.py::live_base_url`), not a buffered one.
-    """
-    started = await http.post(
-        f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": prompt}
-    )
-    assert started.status_code == 200, started.text
-    message_id = started.json()["message_id"]
-
-    events: list[TurnEvent] = []
-    async with http.stream(
-        "GET",
-        f"{AGENT_PREFIX}/sessions/{session_id}/events",
-        params={"message": message_id},
-    ) as response:
-        assert response.status_code == 200, await response.aread()
-        event_name = ""
-        async for line in response.aiter_lines():
-            if line.startswith("event:"):
-                event_name = line[len("event:") :].strip()
-            elif line.startswith("data:") and event_name:
-                events.append((event_name, json.loads(line[len("data:") :].strip())))
-    return events
-
-
-def _events_named(events: list[TurnEvent], name: str) -> list[dict[str, Any]]:
-    return [data for event_name, data in events if event_name == name]
+CASE_COUNT = len(FAMILIES)  # one case per family
 
 
 def _create_chart_attempts(events: list[TurnEvent]) -> int:
@@ -102,13 +52,13 @@ async def _render(
 async def test_family_produces_a_valid_chart(
     http: httpx.AsyncClient, project: Project, family: dict[str, Any]
 ) -> None:
-    session_id = await _create_session(http, str(project.id))
-    events = await _post_turn(http, session_id, family["prompt"])
+    session_id = await create_session(http, str(project.id))
+    events = await post_turn(http, session_id, family["prompt"])
 
-    errors = _events_named(events, "error")
+    errors = events_named(events, "error")
     assert not errors, f"turn errored: {errors}"
 
-    charts = _events_named(events, "chart")
+    charts = events_named(events, "chart")
     assert len(charts) == 1, f"expected exactly one chart event, got {len(charts)}"
 
     attempts = _create_chart_attempts(events)
@@ -156,6 +106,7 @@ def test_eval_suite_is_skipped_without_credentials(
     `pytest tests/evals -m eval` in a subprocess, then reading the expected
     skip count back from its own output.
     """
+    monkeypatch.delenv("EVAL_REPEATS", raising=False)
     monkeypatch.delenv("EVAL_MODEL_URL", raising=False)
     monkeypatch.delenv("EVAL_MODEL_KEY", raising=False)
     monkeypatch.delenv("EVAL_MODEL", raising=False)
@@ -170,6 +121,6 @@ def test_eval_suite_is_skipped_without_credentials(
         check=False,
     )
 
-    expected_skips = len(FAMILIES)  # one case per family
+    expected_skips = CASE_COUNT + EXEC_CASE_COUNT
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"{expected_skips} skipped" in result.stdout, result.stdout
