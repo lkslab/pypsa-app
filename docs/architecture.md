@@ -393,6 +393,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
+- `cause.py`: Cause extraction and classification for a failed job.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `control.py`: Cancel and delete for a run: settle the row, then stop the job.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
@@ -495,6 +496,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 
 The wire contract shared by the backend and the agent service.
 
+- `causes.py`: The cause classes a failed job is filed under.
 - `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.

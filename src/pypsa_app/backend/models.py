@@ -744,6 +744,18 @@ class RunJobCache(enum.StrEnum):
     STORED = "STORED"
 
 
+class RunJobCauseClass(enum.StrEnum):
+    """Why a job failed, as filed by the hub's rules or the diagnostician."""
+
+    CONFIG = "config"
+    INPUT_DATA = "input-data"
+    SOLVER = "solver"
+    RESOURCE_KILL = "resource-kill"
+    EXTERNAL_TRANSIENT = "external-transient"
+    SCHEDULER_INFRA = "scheduler-infra"
+    UNKNOWN = "unknown"
+
+
 class RunJob(Base):
     """One Snakemake job within a run, projected from the backend's event stream.
 
@@ -791,6 +803,11 @@ class RunJob(Base):
         str_enum(RunJobCache, "run_job_cache"), nullable=True
     )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scheduler_job_id: Mapped[str | None] = mapped_column(String(64))
+    cause_class: Mapped[RunJobCauseClass | None] = mapped_column(
+        str_enum(RunJobCauseClass, "run_job_cause_class"), nullable=True
+    )
+    cause: Mapped[str | None] = mapped_column(Text)
 
 
 class Run(Base):

@@ -34,6 +34,7 @@ from pypsa_app.backend.models import (
     ComputeBackendRow,
     Project,
     Run,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
     utcnow,
@@ -58,6 +59,7 @@ from pypsa_app.backend.services.runs.status import (
 )
 from pypsa_app.backend.tasks import run_flow
 from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
+from tests.helpers import evidence
 from tests.helpers.compute import (
     BlockingCollectBackend,
     FakeComputeBackend,
@@ -2441,3 +2443,45 @@ def test_flow_wires_ensure_run_limits_and_held_slots(
     assert ensure_calls == [{"slots": slots, "project_id": project.id}]
     assert held_calls == [(project.id, False, slots is not None)]
     assert fake.health_calls == 1
+
+
+def test_evidence_events_skip_the_hub_log_read_and_carry_the_cause(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    failed = evidence.job_error_event(
+        1,
+        external_jobid="5346061",
+        sections=[("scheduler-log", "logs/s.out", evidence.SCHEDULER_LOG_ZENODO_504)],
+        sacct=None,
+    )
+    events = "".join(
+        json.dumps(e) + "\n"
+        for e in ({"event": "job_info", "jobid": 1, "rule": "solve"}, failed)
+    )
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=1)],
+        events=[events],
+    )
+    fake.workdir_files["logs/solve.log"] = "should stay unread"
+    install_fake_backend(monkeypatch, fake)
+    reads: list[str] = []
+    original = fake.read_workdir_tail
+
+    def spy(workdir, path, limit):
+        reads.append(path)
+        return original(workdir, path, limit)
+
+    monkeypatch.setattr(fake, "read_workdir_tail", spy)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _execute(run)
+
+    db.expire_all()
+    (job,) = job_rows(db, run.id)
+    assert reads == []
+    assert job.cause == evidence.ZENODO_CAUSE
+    assert job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT

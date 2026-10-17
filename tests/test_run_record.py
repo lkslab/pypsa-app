@@ -12,8 +12,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from agent_contract.causes import CAUSE_CLASSES
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunJobCache, RunJobStatus, RunStatus
+from pypsa_app.backend.models import (
+    Project,
+    Run,
+    RunJobCache,
+    RunJobCauseClass,
+    RunJobStatus,
+    RunStatus,
+)
 from pypsa_app.backend.services.runs.record import (
     TAIL_HEADER,
     FailedJobLogs,
@@ -24,6 +32,7 @@ from pypsa_app.backend.services.runs.record import (
     job_rows,
     rule_aggregates,
 )
+from tests.helpers import evidence
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -702,3 +711,146 @@ class TestDeletingRunDeletesJobRows:
 
         with new_session() as fresh:
             assert job_rows(fresh, run_id) == []
+
+
+def _evidence_job(db: Session, event: dict):
+    run = _run(db)
+    failures = apply_events(db, run, [event])
+    db.commit()
+    (job,) = _reload(db, run).jobs
+    return job, failures, run
+
+
+class TestApplyEventsEvidence:
+    def test_scheduler_log_cause_and_class(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid="5346061",
+            sections=[
+                ("rule-log", "logs/solve.log", ""),
+                (
+                    "scheduler-log",
+                    "logs/slurm-5346061.out",
+                    evidence.SCHEDULER_LOG_ZENODO_504,
+                ),
+            ],
+            sacct=None,
+        )
+        job, failures, _ = _evidence_job(db, event)
+
+        assert failures == []
+        assert job.cause == evidence.ZENODO_CAUSE
+        assert job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+        assert job.scheduler_job_id == "5346061"
+        assert job.traceback.index("logs/solve.log") < job.traceback.index(
+            "scheduler job 5346061, "
+        )
+        assert job.error_message.startswith(f"{evidence.ZENODO_CAUSE}\n")
+
+    def test_sacct_oom_without_sections(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7, external_jobid="5346061", sections=[], sacct=evidence.SACCT_OOM
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.RESOURCE_KILL
+        assert job.traceback.startswith("== scheduler verdict (sacct job 5346061) ==")
+        assert "State: OUT_OF_MEMORY" in job.traceback
+        assert job.cause == "Slurm job 5346061 ended OUT_OF_MEMORY (exit code 0:125)"
+
+    def test_solver_log(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[
+                ("rule-log", "logs/solve.log", evidence.RULE_LOG_SOLVER_INFEASIBLE)
+            ],
+            sacct=None,
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.SOLVER
+        assert job.scheduler_job_id is None
+
+    def test_noise_is_unknown_with_bare_message(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[("rule-log", "logs/solve.log", evidence.RULE_LOG_NOISE)],
+            sacct=None,
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.UNKNOWN
+        assert job.cause is None
+        assert job.error_message == event["message"]
+
+    def test_node_fail_is_scheduler_infra(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7, external_jobid="12", sections=[], sacct=evidence.SACCT_NODE_FAIL
+        )
+        job, _, _ = _evidence_job(db, event)
+
+        assert job.cause_class == RunJobCauseClass.SCHEDULER_INFRA
+
+    def test_paired_traceback_keeps_exception_and_leads(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid=None,
+            sections=[("rule-log", "logs/solve.log", evidence.RULE_LOG_NOISE)],
+            sacct=None,
+        )
+        event["exception"] = "ValueError: boom"
+        event["traceback"] = "Traceback (most recent call last):\nValueError: boom"
+        job, failures, _ = _evidence_job(db, event)
+
+        assert failures == []
+        assert job.cause == "ValueError: boom"
+        assert job.error_message.startswith("ValueError: boom\n")
+        assert job.traceback.startswith("Traceback (most recent call last):")
+        assert job.traceback.index("Traceback") < job.traceback.index(TAIL_HEADER)
+
+    def test_replay_is_idempotent(self, db: Session) -> None:
+        event = evidence.job_error_event(
+            7,
+            external_jobid="5346061",
+            sections=[
+                ("scheduler-log", "logs/s.out", evidence.SCHEDULER_LOG_ZENODO_504)
+            ],
+            sacct=evidence.SACCT_OOM,
+        )
+        run = _run(db)
+        apply_events(db, run, [event])
+        db.commit()
+        (first,) = _reload(db, run).jobs
+        snapshot = (
+            first.traceback,
+            first.error_message,
+            first.cause,
+            first.cause_class,
+        )
+        apply_events(db, run, [event])
+        db.commit()
+        (second,) = _reload(db, run).jobs
+        assert snapshot == (
+            second.traceback,
+            second.error_message,
+            second.cause,
+            second.cause_class,
+        )
+
+    def test_event_without_evidence_still_returns_failed_logs(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        failures = apply_events(
+            db,
+            run,
+            [{"event": "job_error", "jobid": 1, "message": "Error", "log": ["a.log"]}],
+        )
+        assert len(failures) == 1
+        assert failures[0].job.cause_class is None
+
+
+def test_cause_class_enum_matches_contract() -> None:
+    assert {c.value for c in RunJobCauseClass} == set(CAUSE_CLASSES)
