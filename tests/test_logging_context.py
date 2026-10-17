@@ -75,7 +75,7 @@ def test_configure_logging_can_be_called_twice() -> None:
 def test_bootstrap_twice_leaves_one_root_handler(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # conftest stubs the call so caplog keeps its handler; this test wants the real one.
+    # conftest stubs this out, the test wants the real one.
     monkeypatch.setattr(
         "pypsa_app.backend.observability.bootstrap.configure_logging",
         configure_logging,

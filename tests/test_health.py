@@ -48,9 +48,7 @@ PROBE_NAMES = ["database", "cache", "prefect", "worker", "agent", "runs", "recon
 
 @pytest.fixture(autouse=True)
 def _isolated_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """The database probe reads the process-global settings, same as the rest
-    of the app. Point it at a private sqlite file so the test doesn't depend
-    on whatever the real data directory holds."""
+    """Point the database probe at a private sqlite file."""
     monkeypatch.setattr(
         settings_module.settings, "database_url", f"sqlite:///{tmp_path}/health.db"
     )

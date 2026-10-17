@@ -54,7 +54,7 @@ class Base(DeclarativeBase):
 
 
 def check_database() -> Check:
-    """A `SELECT 1` through a fresh session, the database health verdict."""
+    """Health verdict from a `SELECT 1` through a fresh session."""
     try:
         with new_session() as session:
             session.execute(text("SELECT 1"))

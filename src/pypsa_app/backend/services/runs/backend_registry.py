@@ -216,22 +216,17 @@ __all__ = [
 
 
 class RunsProbe:
-    """The resolved run runtime, not a probe of anything remote. It is this
-    process's own config, so `disabled` and `microvm` always report healthy
-    since a lying config fails the real confined run tests instead.
-    A server-mode `unsafe-process` mirrors the agent probe's `unconfined`
-    convention (an honestly reported unsafe runtime, not a failure); local
-    mode always resolves to `unsafe-process` too but stays plain healthy,
-    since single-user local mode has no other runtime to choose. `detail`
-    stays the resolved runtime verbatim either way, `checks["runs"]` is the
-    integration suite's own signal for which shape the stack came up in.
+    """The resolved run runtime, read from this process's own config.
+
+    Server-mode `unsafe-process` is `unconfined`, any other runtime is healthy,
+    and `detail` is always the resolved runtime.
     """
 
     name = "runs"
 
     async def check(self) -> Check:
         runtime = settings.resolved_run_runtime
-        # The configured field is server-only, local mode's resolved one stays healthy.
+        # The configured field is server-only, so local mode stays healthy.
         if settings.run_runtime == "unsafe-process":
             return unconfined(runtime)
         return healthy(runtime)

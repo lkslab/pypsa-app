@@ -17,8 +17,7 @@ def flow_scope(
 ) -> Iterator[None]:
     """Bind the correlation ids and bootstrap the process for one flow run.
 
-    A fresh subprocess per flow run never ran bootstrap, so nothing app-side
-    would otherwise be correlated, formatted or reported to Sentry.
+    Each flow run is a fresh subprocess that has not bootstrapped.
     """
     with bound(run_id=run_id, task_id=task_id):
         bootstrap(settings)

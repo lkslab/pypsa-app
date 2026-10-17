@@ -197,9 +197,7 @@ class LocalWorkerProbe:
 class ServerWorkerProbe:
     """At least one fresh `last_polled` on the run deployment.
 
-    A server-mode run finishes in the worker process, so the only honest way
-    to know the worker is alive is to ask Prefect. The time budget is the
-    caller's.
+    A server-mode run finishes in the worker process, so only Prefect knows it is alive.
     """
 
     name = "worker"

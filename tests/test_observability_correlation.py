@@ -118,8 +118,7 @@ def test_a_request_emits_one_access_log_line_carrying_the_request_id(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO)
-    # The filter that stamps request_id is attached by `configure_logging` to
-    # the real handler; conftest stubs that out, so attach it to caplog's.
+    # conftest stubs configure_logging, so attach its filter to caplog's handler.
     caplog.handler.addFilter(ContextFilter())
 
     TestClient(build()).get(VERSION_PATH, headers={REQUEST_ID_HEADER: "acceptance-1"})

@@ -59,8 +59,7 @@ logger = logging.getLogger(__name__)
 # minute at the default 10s run_sync_interval.
 _ESCALATION_THRESHOLD = 6
 
-# Consecutive failed passes before `/health` reports the reconcile loop unhealthy,
-# earlier than the log escalation above so the probe flips before the loud log.
+# Flips `/health` before the log escalation above.
 RECONCILE_UNHEALTHY_AFTER = 3
 
 
@@ -73,8 +72,7 @@ def _jittered(interval: float) -> float:
 class TickHealth:
     """The tick loop's consecutive-failure counter, owned by the lifespan.
 
-    Per process by design: it reports this process's own loop, not the fleet's,
-    which is what the reconcile probe publishes through `/health`.
+    Per process by design: it reports this process's own loop, not the fleet's.
     One instance per process, constructed by ``boot.make_lifespan`` and stashed
     on ``app.state.tick_health`` as well as passed into the loop.
     """

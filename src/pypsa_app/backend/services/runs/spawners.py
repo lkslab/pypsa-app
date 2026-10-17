@@ -128,12 +128,7 @@ async def verify_agent_runtime(settings: Settings) -> None:
 
 
 class AgentProbe:
-    """The assistant's exec spawner: `unconfined` (not unhealthy) when it
-    honestly reports running unsafely, `unhealthy` when its runtime disagrees
-    with this process's setting. The boot-time `verify_agent_runtime` skips
-    that comparison while the agent is still coming up, so this is where a
-    misconfigured pair surfaces afterwards.
-    """
+    """The assistant's exec spawner, `unhealthy` if its runtime mismatches ours."""
 
     name = "agent"
 

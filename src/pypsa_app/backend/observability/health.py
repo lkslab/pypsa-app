@@ -1,10 +1,7 @@
 """Deep health checks, one verdict per dependency, computed at request time.
 
-This module aggregates injected probes. Each dependency's check lives beside
-what it probes, and `boot.install_health_probes` picks the set for the
-deployment shape. A server-mode run finishes in the worker process, so the
-only honest way to know whether the worker is alive is to ask Prefect, not to
-count something the API process itself tracked.
+Aggregates injected probes, each defined beside what it probes.
+`boot.install_health_probes` picks the set for the deployment shape.
 """
 
 import asyncio
@@ -50,7 +47,7 @@ class Probe(Protocol):
 
 
 class SkippedProbe:
-    """A probe slot the deployment shape does not use, so the report keeps its key."""
+    """A probe slot this deployment shape does not use."""
 
     def __init__(self, name: str) -> None:
         self.name = name
@@ -72,7 +69,7 @@ def unconfined(detail: str) -> Check:
 
 
 async def _guarded(probe: Probe) -> Check:
-    """One probe inside the shared budget, a timeout or a raise becomes `unhealthy`."""
+    """Run one probe within `PROBE_TIMEOUT`, a timeout or raise is `unhealthy`."""
     try:
         return await asyncio.wait_for(probe.check(), PROBE_TIMEOUT)
     except TimeoutError:
