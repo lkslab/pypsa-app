@@ -75,10 +75,10 @@ async def create_run(
     """Submit a new run inside its project's workdir.
 
     Demands EDITOR on ``body.project_id``. A provisioned project runs its
-    pinned workflow, a registered one the user's own checkout in place. One
-    creation path for every backend: every run is the same job body
-    (``tasks/run_job.py``) over the ``ComputeBackend`` resolved for it,
-    in-process for local, over SSH for slurm-ssh.
+    pinned workflow, a registered one the user's own checkout in place. Inserts
+    the QUEUED row and its ``run`` job together and returns; a worker claims
+    the job and runs it (``tasks/run_job.py``) over the ``ComputeBackend``
+    resolved for it. The route never contacts a backend.
     """
     project = load_project(db, body.project_id)
     access = resolve_access(
@@ -225,9 +225,11 @@ def cancel_run(
     auth: Annotated[Authorized[Run], Depends(require_run(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    """Cancel a running run. Keeps the record visible.
+    """Cancel a run. Keeps the record visible.
 
-    Settles the row first. The job stop and callback run after the response.
+    A run no worker holds is settled CANCELLED here, the job stop and callback
+    run after the response. A held run only gets the cancel flag and reports
+    ``cancelling`` until its worker settles it.
     """
     run = auth.model
     response = control.cancel_and_follow_up(db, run, add_task=background_tasks.add_task)
@@ -249,7 +251,7 @@ def delete_run(
     db: Annotated[Session, Depends(get_db)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
-    """Delete a run, cancel if still active, and delete the DB row."""
+    """Delete a run: settle it CANCELLED if still active, then remove the row."""
     run = auth.model
     run_id = str(run.id)
     response = control.delete_run(db, run, registry)

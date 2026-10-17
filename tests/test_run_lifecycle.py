@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend import jobs
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import project_dir
@@ -142,6 +143,11 @@ def test_create_submits_through_the_mocked_client(
     assert body["status"] == "QUEUED"
     run_id = uuid.UUID(body["id"])
     assert client.created == []
+    with new_session() as fresh:
+        job = jobs.open_job(fresh, "run", run_id)
+        assert job is not None
+        assert job.group_key == f"project:{project.id}"
+        assert job.claimed_by is None
 
     assert drain_jobs(kinds=("run",)) == 1
 

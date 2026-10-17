@@ -1,6 +1,7 @@
-"""Cancel and delete for a run: settle the row, then stop the job.
+"""Cancel and delete for a run.
 
-``cancel_run`` only settles the row, so the response never waits on a cluster.
+``cancel_run`` flags a held run or settles the row, so the response never waits
+on a cluster.
 ``stop_cancelled_run`` is the best-effort follow-up scheduled after the
 response.
 """
@@ -10,6 +11,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, NamedTuple
 
+from pypsa_app.backend import jobs
 from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
@@ -17,12 +19,10 @@ from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services.runs import backend_registry
-from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, transition
 from pypsa_app.backend.services.runs.storage import delete_run_storage
-from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
@@ -37,32 +37,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _skip_local_backend_in_server_mode(run: Run) -> bool:
-    """True when this row runs on the `local` sentinel and this process is
-    server mode's API, not the worker.
-
-    In server mode the local sentinel's job lives in the worker container's
-    own pid/VM namespace, not this process's, so cancelling or deleting by a
-    stale pid here could hit an unrelated process on this host.
-    """
-    return not settings.prefect_embedded and is_local_backend(run.backend)
-
-
 def stop_job(run_id: uuid.UUID) -> None:
     """Ask the run's compute backend to stop its job. Best-effort, never raises.
 
-    A no-op when the row, project or backend row is gone, or for the local
-    sentinel in server mode.
+    A no-op when the row, project or backend row is gone.
     """
     try:
         with new_session() as db:
             run = db.get(Run, run_id)
-            if (
-                run is None
-                or run.project is None
-                or run.backend is None
-                or _skip_local_backend_in_server_mode(run)
-            ):
+            if run is None or run.project is None or run.backend is None:
                 return
             backend = backend_registry.compute_backend_for(run.backend)
             workdir = str(project_dir(run.project))
@@ -79,12 +62,8 @@ def stop_cancelled_run(run_id: uuid.UUID) -> None:
 
 
 def _best_effort_backend_delete(run: Run, registry: BackendRegistry) -> None:
-    """Ask the run's compute backend to remove its job, swallowing any failure.
-
-    Skips the local sentinel in server mode, see
-    `_skip_local_backend_in_server_mode`.
-    """
-    if run.project is None or _skip_local_backend_in_server_mode(run):
+    """Ask the run's compute backend to remove its job, swallowing any failure."""
+    if run.project is None:
         return
     backend = registry.get_backend(run.backend_id)
     if backend is None:
@@ -97,24 +76,37 @@ def _best_effort_backend_delete(run: Run, registry: BackendRegistry) -> None:
 
 class CancelOutcome(NamedTuple):
     callback: PendingCallback | None
+    # False when the worker holds the run: only the flag was set and the worker
+    # settles the row.
+    settled: bool
 
 
 def cancel_run(db: Session, run: Run) -> CancelOutcome | None:
-    """Settle a run CANCELLED. None when the row was already terminal."""
+    """Cancel a run. None when the row was already terminal.
+
+    A run whose job a worker holds only gets the cancel flag, the worker stops
+    its child and settles the row. Any other run is settled CANCELLED here.
+    """
+    target = jobs.request_cancel(db, "run", run.id)
+    if target.held:
+        db.commit()
+        return CancelOutcome(None, settled=False)
     won = transition(db, run.id, RunStatus.CANCELLED)
     db.commit()
     if won is None:
         return None
-    return CancelOutcome(won.callback)
+    return CancelOutcome(won.callback, settled=True)
 
 
 def schedule_cancel_followup(
     add_task: Callable[..., object], run_id: uuid.UUID, outcome: CancelOutcome
 ) -> None:
-    """Queue the job stop and the completion callback behind a won cancel.
+    """Queue the job stop and the completion callback behind a settled cancel.
 
     ``add_task`` is a ``BackgroundTasks.add_task``.
     """
+    if not outcome.settled:
+        return
     add_task(stop_cancelled_run, run_id)
     if outcome.callback is not None:
         add_task(send_pending, outcome.callback)
@@ -123,10 +115,13 @@ def schedule_cancel_followup(
 def cancel_and_follow_up(
     db: Session, run: Run, *, add_task: Callable[..., object]
 ) -> MessageResponse:
-    """Settle the run CANCELLED and queue the job stop and callback."""
+    """Cancel the run and queue the job stop and callback once it is settled."""
     outcome = cancel_run(db, run)
-    if outcome is not None:
-        schedule_cancel_followup(add_task, run.id, outcome)
+    if outcome is None:
+        return MessageResponse(message="Run already finished")
+    schedule_cancel_followup(add_task, run.id, outcome)
+    if not outcome.settled:
+        return MessageResponse(message="Run cancellation requested")
     return MessageResponse(message="Run cancelled")
 
 

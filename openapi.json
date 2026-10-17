@@ -6423,6 +6423,11 @@
       ],
       "title": "Callback Url"
      },
+     "cancelling": {
+      "default": false,
+      "title": "Cancelling",
+      "type": "boolean"
+     },
      "completed_at": {
       "anyOf": [
        {
@@ -6693,6 +6698,11 @@
      },
      "backend": {
       "$ref": "#/components/schemas/BackendPublicResponse"
+     },
+     "cancelling": {
+      "default": false,
+      "title": "Cancelling",
+      "type": "boolean"
      },
      "completed_at": {
       "anyOf": [
@@ -10092,7 +10102,7 @@
   },
   "/api/v1/agent/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a run this session dispatched.\n\nSettles the row, the job stop and callback run after the response. A run\nalready settled answers ``cancelled: false``. A run the user or another\nsession started is a 403, the same 404 scope as the status read.",
+    "description": "Cancel a run this session dispatched.\n\nA run no worker holds is settled, its job stop and callback run after the\nresponse. A held run only gets the cancel flag and still answers\n``cancelled: true``. A run already settled answers ``cancelled: false``. A run the user or another\nsession started is a 403, the same 404 scope as the status read.",
     "operationId": "cancel_agent_run_api_v1_agent_runs__run_id__cancel_post",
     "parameters": [
      {
@@ -14132,7 +14142,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. One\ncreation path for every backend: every run is the same job body\n(``tasks/run_job.py``) over the ``ComputeBackend`` resolved for it,\nin-process for local, over SSH for slurm-ssh.",
+    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. Inserts\nthe QUEUED row and its ``run`` job together and returns; a worker claims\nthe job and runs it (``tasks/run_job.py``) over the ``ComputeBackend``\nresolved for it. The route never contacts a backend.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
@@ -14200,7 +14210,7 @@
   },
   "/api/v1/runs/{run_id}": {
    "delete": {
-    "description": "Delete a run, cancel if still active, and delete the DB row.",
+    "description": "Delete a run: settle it CANCELLED if still active, then remove the row.",
     "operationId": "delete_run_api_v1_runs__run_id__delete",
     "parameters": [
      {
@@ -14290,7 +14300,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.\n\nSettles the row first. The job stop and callback run after the response.",
+    "description": "Cancel a run. Keeps the record visible.\n\nA run no worker holds is settled CANCELLED here, the job stop and callback\nrun after the response. A held run only gets the cancel flag and reports\n``cancelling`` until its worker settles it.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {

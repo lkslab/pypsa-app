@@ -147,7 +147,8 @@ def _delete_project_contents_sync(
     through `run_in_threadpool` -- since it carries launcher HTTP round trips
     and a multi-GB `shutil.rmtree` of a provisioned project's workdir, any of
     which would otherwise freeze the whole API process for the request's
-    duration. Runs go last because deleting one talks to the backend.
+    duration. Runs go last because deleting one settles a live run CANCELLED and
+    talks to the backend.
     """
     for report in contents.reports:
         fence_report(db, report.id)

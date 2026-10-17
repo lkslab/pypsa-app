@@ -612,7 +612,7 @@ export interface paths {
          *
          *     A provisioned project runs its workflow checkout in place. A registered
          *     project runs the user's checkout in place, like the runs route. One
-         *     creation path for every backend, ``dispatch_run`` picks the flow that
+         *     creation path for every backend, ``dispatch_run`` queues the job that
          *     executes it.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
@@ -659,8 +659,9 @@ export interface paths {
          * Cancel Agent Run
          * @description Cancel a run this session dispatched.
          *
-         *     Settles the row, the job stop and callback run after the response. A run
-         *     already settled answers ``cancelled: false``. A run the user or another
+         *     A run no worker holds is settled, its job stop and callback run after the
+         *     response. A held run only gets the cancel flag and still answers
+         *     ``cancelled: true``. A run already settled answers ``cancelled: false``. A run the user or another
          *     session started is a 403, the same 404 scope as the status read.
          */
         post: operations["cancel_agent_run_api_v1_agent_runs__run_id__cancel_post"];
@@ -1903,10 +1904,10 @@ export interface paths {
          * @description Submit a new run inside its project's workdir.
          *
          *     Demands EDITOR on ``body.project_id``. A provisioned project runs its
-         *     pinned workflow, a registered one the user's own checkout in place. One
-         *     creation path for every backend: every run is the same Prefect flow
-         *     (``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,
-         *     in-process for local, over SSH for slurm-ssh.
+         *     pinned workflow, a registered one the user's own checkout in place. Inserts
+         *     the QUEUED row and its ``run`` job together and returns; a worker claims
+         *     the job and runs it (``tasks/run_job.py``) over the ``ComputeBackend``
+         *     resolved for it. The route never contacts a backend.
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -1946,8 +1947,8 @@ export interface paths {
          * Get Run
          * @description Get run detail, read straight off the row.
          *
-         *     Progress, job counts and status all come off the run's own flow
-         *     (``tasks/run_flow.py``, with the reconcile poller as crash net), so this
+         *     Progress, job counts and status all come off the run's own job body
+         *     (``tasks/run_job.py``, with the reconcile sweep as crash net), so this
          *     never refreshes anything live.
          */
         get: operations["get_run_api_v1_runs__run_id__get"];
@@ -1955,7 +1956,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Run
-         * @description Delete a run, cancel if still active, and delete the DB row.
+         * @description Delete a run: settle it CANCELLED if still active, then remove the row.
          */
         delete: operations["delete_run_api_v1_runs__run_id__delete"];
         options?: never;
@@ -1974,9 +1975,11 @@ export interface paths {
         put?: never;
         /**
          * Cancel Run
-         * @description Cancel a running run. Keeps the record visible.
+         * @description Cancel a run. Keeps the record visible.
          *
-         *     Settles the row first. The job stop and callback run after the response.
+         *     A run no worker holds is settled CANCELLED here, the job stop and callback
+         *     run after the response. A held run only gets the cancel flag and reports
+         *     ``cancelling`` until its worker settles it.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
         delete?: never;
@@ -2063,9 +2066,9 @@ export interface paths {
          * @description Stream the run's app-side console log via SSE, or plain text with
          *     ?format=text.
          *
-         *     Reads only ``services/runs/logs.py``'s tail over the log file the flow
+         *     Reads only ``services/runs/logs.py``'s tail over the log file the run job
          *     itself appended to (``services/runs/storage.py``) plus the row's own
-         *     status; no backend and no Prefect involved. A run that has not launched
+         *     status; no backend involved. A run that has not launched
          *     yet streams an empty file until its row turns terminal or lines land.
          */
         get: operations["stream_run_logs_api_v1_runs__run_id__logs_get"];
@@ -4706,6 +4709,11 @@ export interface components {
             backend: components["schemas"]["BackendPublicResponse"];
             /** Callback Url */
             callback_url?: string | null;
+            /**
+             * Cancelling
+             * @default false
+             */
+            cancelling: boolean;
             /** Completed At */
             completed_at?: string | null;
             /** Configfile */
@@ -4794,6 +4802,11 @@ export interface components {
             /** Agent Session Id */
             agent_session_id?: string | null;
             backend: components["schemas"]["BackendPublicResponse"];
+            /**
+             * Cancelling
+             * @default false
+             */
+            cancelling: boolean;
             /** Completed At */
             completed_at?: string | null;
             /** Configfile */

@@ -20,6 +20,7 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend import jobs
+from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.kernel.workdir import project_dir
@@ -1360,6 +1361,25 @@ def test_local_run_cancel_marks_row_cancelled(app: FastAPI, db: Session) -> None
     # (nothing was ever RUNNING to settle), so the route itself is the only
     # thing that can stamp completed_at.
     assert run.completed_at is not None
+
+
+def test_cancel_of_a_claimed_run_sets_the_flag_and_reports_cancelling(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_non_terminal_local_run(app, db, project)
+    assert claim_job(db, kinds=("run",), claimed_by=uuid.uuid4()) is not None
+    db.commit()
+    client = TestClient(app)
+    assert client.get(f"/runs/{run.id}").json()["cancelling"] is False
+
+    res = client.post(f"/runs/{run.id}/cancel")
+
+    assert res.status_code == 200
+    assert res.json()["message"] == "Run cancellation requested"
+    body = client.get(f"/runs/{run.id}").json()
+    assert body["status"] == "RUNNING"
+    assert body["cancelling"] is True
 
 
 def test_local_run_delete_of_a_non_terminal_run_closes_its_job(

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { isTerminalRun, useProjectNetworks, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
+import { RunStatusBadge } from "@/components/run-status"
 import { projectPath } from "@/lib/open"
 import { FailureBanner } from "./FailureBanner"
 import { RunMetaLine } from "./RunMetaLine"
@@ -40,6 +41,11 @@ export function OverviewTab({
   return (
     <ScrollArea className="h-full">
       <div className="flex flex-col gap-4 p-4">
+        {run.cancelling && !terminal && (
+          <div>
+            <RunStatusBadge status={run.status} cancelling />
+          </div>
+        )}
         <RunMetaLine run={run} projectName={projectName} />
         {run.skipped_paths && run.skipped_paths.length > 0 && (
           <div>

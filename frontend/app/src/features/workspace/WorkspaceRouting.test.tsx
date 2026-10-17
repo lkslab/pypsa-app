@@ -34,6 +34,7 @@ const RUN: RunSummary = {
   project_id: "A",
   effective_role: "owner",
   has_config_snapshot: false,
+  cancelling: false,
   monitored: false,
 }
 

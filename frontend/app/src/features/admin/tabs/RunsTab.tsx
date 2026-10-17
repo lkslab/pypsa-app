@@ -14,7 +14,7 @@ import { RunStatusBadge } from "@/components/run-status"
 import { runPath } from "@/lib/open"
 
 const RUN_COLUMNS: ListColumn<RunSummary>[] = [
-  { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },
+  { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} cancelling={r.cancelling} /> },
   { value: "backend", label: "Backend", cellClassName: "text-sm", cell: (r) => r.backend.name },
   {
     value: "created",

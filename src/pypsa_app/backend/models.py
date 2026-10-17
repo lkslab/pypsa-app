@@ -27,7 +27,7 @@ from sqlalchemy.orm import (
     mapped_column,
     relationship,
 )
-from sqlalchemy.sql import false, func, text, true
+from sqlalchemy.sql import exists, false, func, text, true
 
 from pypsa_app.backend.database import Base
 
@@ -810,100 +810,6 @@ class RunJob(Base):
     cause: Mapped[str | None] = mapped_column(Text)
 
 
-class Run(Base):
-    """Persists run metadata for statistics.
-
-    Job metadata is projected from the backend's event stream onto
-    ``run_jobs`` rows (``services/runs/record.py``) and survives after the
-    backend itself garbage collects the job.
-    """
-
-    __tablename__ = "runs"
-
-    # The app's own identity for the run, used in URLs and callback payloads.
-    # Also the ref_id of the run's jobs row (tasks/run_job.py).
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    backend_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("compute_backends.id", ondelete="SET NULL"),
-        index=True,
-    )
-    backend: Mapped["ComputeBackendRow | None"] = relationship(
-        foreign_keys=[backend_id]
-    )
-    # Every run lives in a project, so this cascades with it rather than
-    # detaching.
-    project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("projects.id", ondelete="CASCADE"),
-        index=True,
-        nullable=False,
-    )
-    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
-    # Set when an agent turn created the run, so the run links back to its chat.
-    agent_session_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("agent_sessions.id", ondelete="SET NULL"),
-        index=True,
-    )
-    agent_session: Mapped["AgentSession | None"] = relationship(
-        foreign_keys=[agent_session_id]
-    )
-    # A plain study run, or a bundle's run onto its folded config (see RunKind).
-    kind: Mapped[str] = mapped_column(
-        String(16), default="study", server_default="study", nullable=False, index=True
-    )
-    created_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP, server_default=func.now()
-    )
-
-    # Job creation inputs (set once at creation, never synced)
-    workflow: Mapped[str] = mapped_column(Text)
-    configfile: Mapped[str | None] = mapped_column(String(512))
-    snakemake_args: Mapped[Any | None] = mapped_column(JSON)
-    # rsync filter patterns, workdir-relative. None pulls everything the
-    # backend allows. Meaningful only to a backend that pulls outputs back to
-    # the hub on collect (see services/runs/compute). No-op elsewhere.
-    pull: Mapped[Any | None] = mapped_column(JSON)
-    # The `keep` patterns of the workflow's pypsa-app.yaml, workdir-relative.
-    keep: Mapped[Any | None] = mapped_column(JSON)
-    # The config file this run launched with. Deferred so list queries never
-    # ship the text, and paired with a SQL-computed presence flag.
-    config_snapshot: Mapped[str | None] = mapped_column(Text, deferred=True)
-    has_config_snapshot: Mapped[bool] = column_property(config_snapshot.isnot(None))
-
-    callback_url: Mapped[str | None] = mapped_column(String(512))
-
-    # Job metadata (synced from the backend)
-    git_sha: Mapped[str | None] = mapped_column(String(40))
-    # Whether the checked-out workflow tree had uncommitted changes at run time.
-    git_dirty: Mapped[bool | None] = mapped_column(Boolean)
-    status: Mapped[RunStatus] = mapped_column(
-        str_enum(RunStatus, "run_status"),
-        default=RunStatus.QUEUED,
-        nullable=False,
-    )
-    exit_code: Mapped[int | None] = mapped_column(Integer)
-    # Client-facing explanation set only when a forced terminal fires, never
-    # for a run that ends through its own natural report.
-    status_reason: Mapped[str | None] = mapped_column(Text)
-    started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    total_job_count: Mapped[int | None] = mapped_column(Integer)
-    jobs_finished: Mapped[int | None] = mapped_column(Integer)
-    # The workflow's DAG, projected from the backend's `rulegraph` event.
-    rulegraph: Mapped[Any | None] = mapped_column(JSON)
-    # The workflow-level failure message (a `error` event's `exception` or
-    # `message`), distinct from a single job's own `error_message`.
-    error: Mapped[str | None] = mapped_column(Text)
-    # Workdir-relative paths `collect` found already newer at the hub and left
-    # alone (hub-wins). Null until a collect has run, empty once one has and
-    # found nothing to skip.
-    skipped_paths: Mapped[Any | None] = mapped_column(JSON)
-    # True when a job-reported terminal run parsed no events, null until decided.
-    telemetry_missing: Mapped[bool | None] = mapped_column(Boolean)
-    jobs: Mapped[list["RunJob"]] = relationship(
-        cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
-    )
-
-
 class Instance(Base):
     """One running api process, alive while its heartbeat is fresh.
 
@@ -975,6 +881,111 @@ class Job(Base):
         Integer, default=0, server_default="0", nullable=False
     )
     done_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+
+
+class Run(Base):
+    """Persists run metadata for statistics.
+
+    Job metadata is projected from the backend's event stream onto
+    ``run_jobs`` rows (``services/runs/record.py``) and survives after the
+    backend itself garbage collects the job.
+    """
+
+    __tablename__ = "runs"
+
+    # The app's own identity for the run, used in URLs and callback payloads.
+    # Also the ref_id of the run's jobs row (tasks/run_job.py).
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    backend_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("compute_backends.id", ondelete="SET NULL"),
+        index=True,
+    )
+    backend: Mapped["ComputeBackendRow | None"] = relationship(
+        foreign_keys=[backend_id]
+    )
+    # Every run lives in a project, so this cascades with it rather than
+    # detaching.
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
+    # Set when an agent turn created the run, so the run links back to its chat.
+    agent_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("agent_sessions.id", ondelete="SET NULL"),
+        index=True,
+    )
+    agent_session: Mapped["AgentSession | None"] = relationship(
+        foreign_keys=[agent_session_id]
+    )
+    # A plain study run, or a bundle's run onto its folded config (see RunKind).
+    kind: Mapped[str] = mapped_column(
+        String(16), default="study", server_default="study", nullable=False, index=True
+    )
+    created_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP, server_default=func.now()
+    )
+
+    # Job creation inputs (set once at creation, never synced)
+    workflow: Mapped[str] = mapped_column(Text)
+    configfile: Mapped[str | None] = mapped_column(String(512))
+    snakemake_args: Mapped[Any | None] = mapped_column(JSON)
+    # rsync filter patterns, workdir-relative. None pulls everything the
+    # backend allows. Meaningful only to a backend that pulls outputs back to
+    # the hub on collect (see services/runs/compute). No-op elsewhere.
+    pull: Mapped[Any | None] = mapped_column(JSON)
+    # The `keep` patterns of the workflow's pypsa-app.yaml, workdir-relative.
+    keep: Mapped[Any | None] = mapped_column(JSON)
+    # The config file this run launched with. Deferred so list queries never
+    # ship the text, and paired with a SQL-computed presence flag.
+    config_snapshot: Mapped[str | None] = mapped_column(Text, deferred=True)
+    has_config_snapshot: Mapped[bool] = column_property(config_snapshot.isnot(None))
+    # A cancel was requested on the run's open job and the worker has not
+    # settled the row yet.
+    cancelling: Mapped[bool] = column_property(
+        exists().where(
+            Job.kind == "run",
+            Job.ref_id == id,
+            Job.done_at.is_(None),
+            Job.cancel_requested.is_(true()),
+        ),
+        deferred=False,
+    )
+
+    callback_url: Mapped[str | None] = mapped_column(String(512))
+
+    # Job metadata (synced from the backend)
+    git_sha: Mapped[str | None] = mapped_column(String(40))
+    # Whether the checked-out workflow tree had uncommitted changes at run time.
+    git_dirty: Mapped[bool | None] = mapped_column(Boolean)
+    status: Mapped[RunStatus] = mapped_column(
+        str_enum(RunStatus, "run_status"),
+        default=RunStatus.QUEUED,
+        nullable=False,
+    )
+    exit_code: Mapped[int | None] = mapped_column(Integer)
+    # Client-facing explanation set only when a forced terminal fires, never
+    # for a run that ends through its own natural report.
+    status_reason: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    total_job_count: Mapped[int | None] = mapped_column(Integer)
+    jobs_finished: Mapped[int | None] = mapped_column(Integer)
+    # The workflow's DAG, projected from the backend's `rulegraph` event.
+    rulegraph: Mapped[Any | None] = mapped_column(JSON)
+    # The workflow-level failure message (a `error` event's `exception` or
+    # `message`), distinct from a single job's own `error_message`.
+    error: Mapped[str | None] = mapped_column(Text)
+    # Workdir-relative paths `collect` found already newer at the hub and left
+    # alone (hub-wins). Null until a collect has run, empty once one has and
+    # found nothing to skip.
+    skipped_paths: Mapped[Any | None] = mapped_column(JSON)
+    # True when a job-reported terminal run parsed no events, null until decided.
+    telemetry_missing: Mapped[bool | None] = mapped_column(Boolean)
+    jobs: Mapped[list["RunJob"]] = relationship(
+        cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
+    )
 
 
 TaskKind = Literal["clone", "upload", "upload_url", "convert"]

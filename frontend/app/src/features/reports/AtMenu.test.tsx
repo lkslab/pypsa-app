@@ -87,6 +87,7 @@ const RUN_CO2: RunResponse = {
   kind: "study",
   created_at: "2026-01-01T00:00:00Z",
   has_config_snapshot: false,
+  cancelling: false,
   monitored: false,
   keep: [],
 }

@@ -122,8 +122,9 @@ def cancel_agent_run(
 ) -> AgentRunCancelResponse:
     """Cancel a run this session dispatched.
 
-    Settles the row, the job stop and callback run after the response. A run
-    already settled answers ``cancelled: false``. A run the user or another
+    A run no worker holds is settled, its job stop and callback run after the
+    response. A held run only gets the cancel flag and still answers
+    ``cancelled: true``. A run already settled answers ``cancelled: false``. A run the user or another
     session started is a 403, the same 404 scope as the status read.
     """
     run = get_project_run(db, context.project, run_id)
