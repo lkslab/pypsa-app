@@ -89,6 +89,19 @@ def effective_role(
     return Access(role=None, via_admin=False)
 
 
+def resolved_role(access: Access) -> ProjectRole:
+    """``access.role``, asserting it is set.
+
+    Callers building a response have already passed an access check, so a
+    ``None`` role here is a bug, not a refusal.
+    """
+    role = access.role
+    if role is None:  # pragma: no cover - defensive
+        msg = "response built without a resolved role"
+        raise AssertionError(msg)
+    return role
+
+
 def satisfies(access: Access, minimum: ProjectRole) -> bool:
     """Whether ``access`` ranks at or above ``minimum`` on the viewer<editor<owner
     ladder."""
@@ -119,6 +132,7 @@ __all__ = [
     "Access",
     "effective_role",
     "membership_role",
+    "resolved_role",
     "satisfies",
     "visible_projects_clause",
 ]

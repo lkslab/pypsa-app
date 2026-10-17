@@ -526,6 +526,10 @@ def stage_upload_file(
 
 def stage_upload_url(db: Session, project: Project, url: str) -> str:
     """Open an empty staging for the file `url` names and return its upload id."""
+    try:
+        validate_external_url(url)
+    except ValueError as exc:
+        raise DomainError(str(exc), status_code=422) from exc
     parsed = httpx.URL(url)
     name = check_source_url(parsed.scheme, parsed.path)
     workdir.require_workdir_writable(db, project)

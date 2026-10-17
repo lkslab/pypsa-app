@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import delete, func, select, update
@@ -31,7 +32,12 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
-from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
+from pypsa_app.backend.policy import (
+    Access,
+    effective_role,
+    resolved_role,
+    visible_projects_clause,
+)
 from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.common import FilteredListParams, ListMeta
 from pypsa_app.backend.schemas.project import (
@@ -241,7 +247,6 @@ def list_projects_page(
             project_response(
                 p,
                 effective_role(user, p, instance_visible_enabled=visible_enabled),
-                instance_visible_enabled=visible_enabled,
             )
             for p in projects
         ],
@@ -424,7 +429,6 @@ def update_project(
     body: ProjectUpdate,
     *,
     actor: User,
-    instance_visible_enabled: bool,
 ) -> Project:
     """Apply a project's editable fields, auditing a visibility flip.
 
@@ -445,7 +449,7 @@ def update_project(
 
     visibility_changed = False
     if body.instance_visible is not None:
-        if body.instance_visible and not instance_visible_enabled:
+        if body.instance_visible and not settings.sharing_instance_visible_enabled:
             raise SharingDisabledError
         visibility_changed = body.instance_visible != project.instance_visible
         project.instance_visible = body.instance_visible
@@ -509,24 +513,21 @@ def apply_generated_project_name(
     return new_name
 
 
-def project_response(
-    project: Project, access: Access, *, instance_visible_enabled: bool
-) -> ProjectResponse:
+def project_response(project: Project, access: Access) -> ProjectResponse:
     """A project's response, stamped with the access it was resolved under.
 
-    The role is always resolved by the caller. The check below is defensive.
     Reports ``instance_visible=False`` while the setting is disabled, even
     when the row itself still carries the flag from before it was turned off.
+    ``path_missing`` answers for the directory as it is now.
     """
-    role = access.role
-    if role is None:  # pragma: no cover - defensive
-        msg = "project_response called without a resolved role"
-        raise AssertionError(msg)
+    role = resolved_role(access)
+    instance_visible_enabled = settings.sharing_instance_visible_enabled
     return ProjectResponse(
         id=project.id,
         name=project.name,
         description=project.description,
         path=project.path,
+        path_missing=project.path is not None and not Path(project.path).is_dir(),
         workflow_url=project.workflow_url,
         workflow_sha=project.workflow_sha,
         instance_visible=instance_visible_enabled and project.instance_visible,
@@ -536,3 +537,8 @@ def project_response(
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
+
+
+def owner_project_response(project: Project) -> ProjectResponse:
+    """A freshly created project's response, its creator being the owner."""
+    return project_response(project, Access(role=ProjectRole.OWNER, via_admin=False))

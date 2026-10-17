@@ -3,14 +3,12 @@
 import uuid
 from datetime import datetime
 from typing import Any, Literal
-from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from pypsa_app.backend.models import ProjectRole, RunJobCache, RunJobStatus, RunStatus
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
-from pypsa_app.backend.settings import settings
 
 # A plain study run, or a bundle's run onto its folded config.
 RunKind = Literal["study", "bundle"]
@@ -58,26 +56,9 @@ class RunCreate(BaseModel):
         ),
     )
 
-    @field_validator("callback_url")
-    @classmethod
-    def _validate_callback_domain(cls, v: HttpUrl | None) -> HttpUrl | None:
-        if v is None:
-            return v
-        allowed = settings.resolved_callback_domains
-        if not allowed:
-            msg = "Callbacks are not enabled on this server"
-            raise ValueError(msg)
-        host = v.host or ""
-        if not any(host == d or host.endswith(f".{d}") for d in allowed):
-            msg = f"callback_url host '{host}' is not in the allowed domains"
-            raise ValueError(msg)
-        return v
-
 
 class RunSummary(BaseModel):
     """Lightweight run representation for list endpoints."""
-
-    model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     status: RunStatus
@@ -193,14 +174,6 @@ class RunResponse(RunSummary):
     # Workdir-relative paths a collect found already newer at the hub and left
     # alone. Null until a collect has run, empty once one has and skipped none.
     skipped_paths: list[str] | None = None
-
-    @field_validator("callback_url", mode="before")
-    @classmethod
-    def _redact_callback_url(cls, v: str | None) -> str | None:
-        if not v:
-            return None
-        parsed = urlparse(v)
-        return f"{parsed.scheme}://{parsed.hostname}/***"
 
 
 class ConfigDeviation(BaseModel):

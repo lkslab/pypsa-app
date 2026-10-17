@@ -35,6 +35,7 @@ from pypsa_app.backend.services.runs.access import (
     get_user_backends,
     select_backend,
 )
+from pypsa_app.backend.services.runs.callback import check_callback_domain
 from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
 from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
@@ -154,6 +155,7 @@ async def dispatch_run(
         parse_client_args(params.snakemake_args)
     except SnakemakeArgsError as e:
         raise RunRequestError(422, str(e)) from e
+    check_callback_domain(params.callback_url)
     # Read before any flow run exists, so a malformed file refuses the create.
     layout = await run_in_threadpool(read_workflow_layout, project)
     pull = params.pull

@@ -786,6 +786,22 @@ def test_delete_cascade_rolls_back_pending_state_on_failure(
     assert not db.dirty
 
 
+def test_a_registered_project_reports_a_vanished_directory(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    project = add_project(db, admin_user(db))
+    project.path = str(root)
+    db.commit()
+    client = TestClient(app)
+    assert client.get(f"/projects/{project.id}").json()["path_missing"] is False
+
+    root.rmdir()
+
+    assert client.get(f"/projects/{project.id}").json()["path_missing"] is True
+
+
 def test_delete_of_a_registered_project_still_removes_its_report_files(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:

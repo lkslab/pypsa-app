@@ -25,7 +25,11 @@ from pypsa_app.backend.kernel.workdir import (
     write_report_file,
 )
 from pypsa_app.backend.models import Project, Report, ReportCellRun, utcnow
-from pypsa_app.backend.policy import effective_role, visible_projects_clause
+from pypsa_app.backend.policy import (
+    effective_role,
+    resolved_role,
+    visible_projects_clause,
+)
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
 from pypsa_app.backend.services.charts.directive import (
     directive_networks,
@@ -42,7 +46,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import ProjectRole, User
+    from pypsa_app.backend.models import User
     from pypsa_app.backend.policy import Access
 
 logger = logging.getLogger(__name__)
@@ -67,18 +71,6 @@ class ReportSnippetNotUniqueError(DomainError):
             f"old_string is not unique in the report ({count} matches), "
             "add more context"
         )
-
-
-def _role(access: Access) -> ProjectRole:
-    """``access.role`` is only ``None`` before any access check runs, which
-    never happens here because every caller already resolved the access
-    that reached this report.
-    """
-    role = access.role
-    if role is None:  # pragma: no cover, access is always resolved by this point
-        msg = "report response built without a resolved role"
-        raise AssertionError(msg)
-    return role
 
 
 class ReportSaveConflictError(DomainError):
@@ -131,7 +123,7 @@ def report_list_item(report: Report, access: Access) -> ReportListItem:
         id=report.id,
         name=report.name,
         project_id=report.project_id,
-        effective_role=_role(access),
+        effective_role=resolved_role(access),
         created_at=report.created_at,
         updated_at=report.updated_at,
     )
@@ -144,7 +136,7 @@ def report_response(report: Report, access: Access) -> ReportResponse:
         name=report.name,
         project_id=report.project_id,
         markdown=read_report_file(report.project, report.id),
-        effective_role=_role(access),
+        effective_role=resolved_role(access),
         created_at=report.created_at,
         updated_at=report.updated_at,
     )

@@ -5,9 +5,6 @@ import logging
 import socket
 import urllib.parse
 from pathlib import Path
-from typing import Annotated
-
-from pydantic import AfterValidator, HttpUrl
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.settings import settings
@@ -114,12 +111,3 @@ def validate_external_url(url: str) -> None:
         ):
             msg = "URLs pointing to internal or reserved networks are not allowed"
             raise ValueError(msg)
-
-
-def _validate_external_url(url: HttpUrl) -> HttpUrl:
-    validate_external_url(str(url))
-    return url
-
-
-ExternalHttpUrl = Annotated[HttpUrl, AfterValidator(_validate_external_url)]
-"""HttpUrl that rejects private, loopback, and reserved networks (SSRF guard)."""

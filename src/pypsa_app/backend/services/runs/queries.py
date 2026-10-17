@@ -33,7 +33,12 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
-from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
+from pypsa_app.backend.policy import (
+    Access,
+    effective_role,
+    resolved_role,
+    visible_projects_clause,
+)
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.run import (
     RunJobFailure,
@@ -44,16 +49,8 @@ from pypsa_app.backend.schemas.run import (
 )
 from pypsa_app.backend.services.agent.monitor_subjects import armed_subject_ids
 from pypsa_app.backend.services.runs import record
+from pypsa_app.backend.services.runs.callback import redacted_callback_url
 from pypsa_app.backend.settings import settings
-
-
-def _resolved_role(access: Access) -> ProjectRole:
-    """``access.role``, asserting since every call site here already resolved it."""
-    role = access.role
-    if role is None:  # pragma: no cover - defensive
-        msg = "run summary/response called without a resolved role"
-        raise AssertionError(msg)
-    return role
 
 
 def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
@@ -90,7 +87,7 @@ def run_summary(run: Run, access: Access, *, monitored: bool = False) -> RunSumm
     """A run's list-row response. Never touches ``run.jobs``,
     so listing a run with many job rows costs no more than one without."""
     return RunSummary(
-        **_run_summary_fields(run, _resolved_role(access)), monitored=monitored
+        **_run_summary_fields(run, resolved_role(access)), monitored=monitored
     )
 
 
@@ -99,7 +96,7 @@ def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunRes
     under. Unlike ``run_summary``, reads ``record.failed_job_of``,
     an extra query, affordable for a single row but never called from the
     list path."""
-    role = _resolved_role(access)
+    role = resolved_role(access)
     failed_job = record.failed_job_of(run)
     return RunResponse(
         **_run_summary_fields(run, role),
@@ -107,7 +104,7 @@ def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunRes
         snakemake_args=run.snakemake_args,
         pull=run.pull,
         keep=run.keep or [],
-        callback_url=run.callback_url,
+        callback_url=redacted_callback_url(run.callback_url),
         error=run.error,
         failed_job=(
             RunJobFailure.model_validate(failed_job) if failed_job is not None else None

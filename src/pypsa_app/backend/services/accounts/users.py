@@ -26,6 +26,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
+from pypsa_app.backend.permissions import permission_names_for_role
 from pypsa_app.backend.schemas.auth import (
     UserCreate,
     UserListResponse,
@@ -58,6 +59,13 @@ def _is_last_admin(db: Session, user: User) -> bool:
     return admin_count == 1
 
 
+def user_response(user: User) -> UserResponse:
+    """A user row as the API reports it, with the permissions its role grants."""
+    response = UserResponse.model_validate(user)
+    response.permissions = permission_names_for_role(user.role)
+    return response
+
+
 def list_users_page(db: Session, filters: FilteredListParams) -> UserListResponse:
     """List users with pagination, an optional role filter, and text search."""
     query = select(User)
@@ -79,7 +87,7 @@ def list_users_page(db: Session, filters: FilteredListParams) -> UserListRespons
     users = db.scalars(users_query).all()
 
     return UserListResponse(
-        data=[UserResponse.model_validate(u) for u in users],
+        data=[user_response(u) for u in users],
         meta=ListMeta.model_validate(list_meta(total, filters, len(users))),
     )
 

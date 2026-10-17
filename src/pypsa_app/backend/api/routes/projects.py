@@ -36,7 +36,6 @@ from pypsa_app.backend.kernel.workdir import (
     write_workdir_file,
 )
 from pypsa_app.backend.models import Project, ProjectRole, User
-from pypsa_app.backend.policy import Access
 from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.project import (
     CloseStudyRequest,
@@ -60,6 +59,7 @@ from pypsa_app.backend.services.projects.project import (
     create_project,
     delete_project_cascade,
     list_projects_page,
+    owner_project_response,
     project_contents_response,
     project_response,
     update_project,
@@ -106,11 +106,7 @@ def create_project_endpoint(
     project = create_project(
         db, owner=user, name=body.name, description=body.description
     )
-    return project_response(
-        project,
-        Access(role=ProjectRole.OWNER, via_admin=False),
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-    )
+    return owner_project_response(project)
 
 
 @router.get("/{project_id}")
@@ -118,11 +114,7 @@ def get_project(
     auth: Annotated[Authorized[Project], Depends(require_project())],
 ) -> ProjectResponse:
     """Get a project by ID."""
-    return project_response(
-        auth.model,
-        auth.access,
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-    )
+    return project_response(auth.model, auth.access)
 
 
 @router.get("/{project_id}/contents")
@@ -141,17 +133,8 @@ def update_project_endpoint(
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectResponse:
     """Update project properties. Owner (or admin) only."""
-    visible_enabled = settings.sharing_instance_visible_enabled
-    project = update_project(
-        db,
-        auth.model,
-        body,
-        actor=auth.user,
-        instance_visible_enabled=visible_enabled,
-    )
-    return project_response(
-        project, auth.access, instance_visible_enabled=visible_enabled
-    )
+    project = update_project(db, auth.model, body, actor=auth.user)
+    return project_response(project, auth.access)
 
 
 @router.delete("/{project_id}")
@@ -187,11 +170,7 @@ async def register_project(
     """
     project = await run_in_threadpool(register_project_dir, db, Path(body.path), user)
     background.add_task(queue_due_conversions, project.id)
-    return project_response(
-        project,
-        Access(role=ProjectRole.OWNER, via_admin=False),
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-    )
+    return owner_project_response(project)
 
 
 @local_router.post("/open-file", status_code=201)
@@ -204,11 +183,7 @@ async def open_project_file(
     into its `networks/` folder. Synchronous, and the file is never written to.
     """
     project = await run_in_threadpool(open_network_file, db, Path(body.path), user)
-    return project_response(
-        project,
-        Access(role=ProjectRole.OWNER, via_admin=False),
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
-    )
+    return owner_project_response(project)
 
 
 @local_router.get(
