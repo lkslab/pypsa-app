@@ -31,7 +31,6 @@ import pytest
 import uvicorn
 from sqlalchemy import select
 
-from agent.tools import core_toolset
 from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.charts import router as charts_router
@@ -175,16 +174,6 @@ async def http(live_base_url: str) -> AsyncIterator[httpx.AsyncClient]:
     """A real network client against the live server, see `live_base_url`."""
     async with httpx.AsyncClient(base_url=live_base_url, timeout=60.0) as client:
         yield client
-
-
-def withhold_tools(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
-    """Hide core tools from the model here, raising `KeyError` on an unknown name."""
-
-    async def hidden(ctx: object, tool_def: object) -> None:
-        return None
-
-    for name in names:
-        monkeypatch.setattr(core_toolset.tools[name], "prepare", hidden)
 
 
 @pytest.fixture

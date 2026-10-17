@@ -110,12 +110,9 @@ nothing equivalent.
 | `POST` | `/api/v1/agent/reports/edit` | `PUT /api/v1/reports/{report_id}` | Session-bound: edits the session's report in place |
 | `GET` | `/api/v1/agent/workdir/live-run` | - | Session-bound: reports whether the session can cancel the blocking run |
 | `POST` | `/api/v1/agent/bundle/submit` | - | Session-bound: gates the session's bundle and dispatches it as the session's run |
-| `POST` | `/api/v1/agent/networks/query` | - | Agent-only data: SQL over a network record |
-| `GET` | `/api/v1/agent/workflow-configs` | - | Agent-only data: the workflow's config files |
 | `GET` | `/api/v1/agent/artifacts/check` | `GET /api/v1/agent/sessions/{session_id}/artifacts/check` | Convergence blocked: the public twin is unmarked and cookie-only, so the credential cannot reach it; merging it is a follow-up |
 | `GET` | `/api/v1/agent/artifacts/{name}` | `GET /api/v1/agent/sessions/{session_id}/artifacts/{name}` | Shape drift: creates `specs.yaml` on first read, where the public twin only peeks |
 | `GET` | `/api/v1/agent/runs/{run_id}` | `GET /api/v1/runs/{run_id}` | Shape drift: the run is project-scoped like the public one; private adds the session-relative `dispatched_by_session` flag and the `log_lines` tail |
 | `PUT` | `/api/v1/agent/artifacts/{name}` | - | Agent-only data: writes a session artifact |
 | `POST` | `/api/v1/agent/artifacts/{name}/edit` | - | Agent-only data: edits a session artifact in place |
 | `POST` | `/api/v1/agent/backends` | - | Agent-only data: registers a compute backend from chat (local mode only; 403 in server mode) |
-| `POST` | `/api/v1/agent/statistics` | `POST /api/v1/statistics` | Shape drift: row cap plus `total_rows` in the response |

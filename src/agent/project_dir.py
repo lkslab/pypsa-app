@@ -64,15 +64,11 @@ async def results_ready(
 async def project_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide clone_workflow, list_workflow_configs, run_config, query_network
-    and list_networks unless the turn has a project.
+    """Hide list_networks, clone_workflow, run_config, monitor,
+    list_chart_sources and create_chart unless the turn has a project.
 
-    Unlike the other exec tools, none of these needs an exec config to be
-    safe to expose. clone_workflow, list_workflow_configs and run_config
-    only reach the app's own back channel (a queued Prefect git clone, a
-    config listing, or a run dispatch over it), and query_network and
-    list_networks only read a network's record through the app's own back
-    channel too. run_config is available in light mode as well as study.
+    Each reaches a project-scoped back-channel route and needs no exec
+    config, unlike the exec tools.
     """
     return tool_def if ctx.deps.project is not None else None
 

@@ -294,4 +294,6 @@ def test_the_analysis_fragments_load_in_the_tree() -> None:
     from agent.context import TREE
 
     assert "run_python" in TREE.render("analysis-exec")
-    assert "query_network" in TREE.render("analysis-typed")
+    assert "clone_workflow" in TREE.render("analysis-exec")
+    with pytest.raises(ContextError):
+        TREE.render("analysis-typed")

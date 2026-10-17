@@ -8,10 +8,12 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_body_project
 from pypsa_app.backend.models import ProjectRole, User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
-from pypsa_app.backend.schemas.statistics import StatisticsResponse
+from pypsa_app.backend.schemas.statistics import (
+    StatisticsRequest,
+    StatisticsResponse,
+)
 from pypsa_app.backend.services.networks.store import require_network
 from pypsa_app.backend.services.statistics.service import (
-    StatisticsRequest,
     statistics_query,
     statistics_table,
 )

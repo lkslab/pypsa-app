@@ -1,5 +1,7 @@
 """The statistics response, one tidy table."""
 
+from uuid import UUID
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
@@ -18,16 +20,11 @@ class StatisticsResponse(BaseModel):
     columns: dict[str, list[str | float | int | None]]
 
 
-class AgentStatisticsResponse(StatisticsResponse):
-    """The statistics response for the agent: the first rows and the full count."""
-
-    total_rows: int
-
-
-class AgentStatisticsRequest(BaseModel):
-    """The agent's statistics body: the turn's project is the credential's."""
+class StatisticsRequest(BaseModel):
+    """The `networks` record paths in the project's workdir, and the query over them."""
 
     model_config = ConfigDict(extra="forbid")
 
+    project_id: UUID
     networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
     query: StatisticsParams

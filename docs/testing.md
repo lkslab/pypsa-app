@@ -34,15 +34,13 @@ The integration marker is carried by the directory: `tests/integration/conftest.
 everything under it. The suite is strictly black-box: HTTP only, real auth endpoints, no app
 imports, no DB access.
 
-**Exec composition evals.** `tests/evals/test_exec_prompts.py` measures whether the model composes the
-pandas/SQL equivalents of `statistics`, `query_network` and `list_workflow_configs` through `run_python`.
-Two modes: `withheld` hides those three tools and requires a graded `ANSWER:` line within three exec
-calls; `taught` leaves every tool visible and requires the first data read to be `run_python`, with
-neither `statistics` nor `query_network` called. Set `EVAL_REPEATS=n` to sample each case n times. Each
-case prints `[eval] exec <mode> <case id> r<i>: pass=<bool> exec_calls=<n> failed_exec=<n> tools=<ordered
-names>`, so a run's output is the evidence table, and its pass rates are the evidence for the checkpoint
-before phase 5. `tests/test_eval_exec_cases.py` runs each case's reference script against its truth in the
-default suite, with no model.
+**Exec composition evals.** `tests/evals/test_exec_prompts.py` measures whether the model answers data
+questions with an exec read. One mode: every tool is visible, the first data read must be `run_python` or
+`run_shell`, no retired tool may be called, and
+the graded `ANSWER:` line must match within three exec calls. Set `EVAL_REPEATS=n` to sample each case n
+times. Each case prints `[eval] exec <case id> r<i>: pass=<bool> exec_calls=<n> failed_exec=<n>
+tools=<ordered names>`. `tests/test_eval_exec_cases.py` runs each case's reference script against its truth
+in the default suite, with no model.
 
 **Prefect.** Tests that submit or execute flows carry `pytest.mark.prefect` (usually a file-level
 `pytestmark`), which lazily boots the shared session harness. Unmarked tests skip the ~4s boot, and

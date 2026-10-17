@@ -1,9 +1,7 @@
 """Cases for the exec composition evals: data, truths and the grader.
 
-Each case asks for one number, bus or path set that a typed read would
-answer, so the eval can withhold the tool and check the model composes the
-equivalent in `run_python`. No fixtures, so the default suite runs every
-`reference_script` against its `truth` without a model.
+No fixtures, so the default suite runs every `reference_script` against its
+`truth` without a model.
 """
 
 import re
@@ -16,7 +14,6 @@ from typing import Literal
 import pypsa
 
 from pypsa_app.backend.kernel.record import write_network_record
-from pypsa_app.backend.services.agent.workflow_configs import list_workflow_configs
 from tests.helpers.networks import example_network, solved
 
 RECORD_PATH = "networks/ac_dc_meshed.record"
@@ -37,10 +34,27 @@ _CONFIG_FILES = {
 }
 
 
+def config_truth(workdir: Path) -> frozenset[str]:
+    """YAMLs under `config/` plus root `config*.yaml`/`.yml`, no dot-prefixed paths."""
+    found = {
+        p
+        for pattern in ("*.yaml", "*.yml")
+        for p in [
+            *(workdir / "config").rglob(pattern),
+            *workdir.glob(f"config{pattern}"),
+        ]
+        if p.is_file()
+    }
+    rels = (p.relative_to(workdir) for p in found)
+    return frozenset(
+        r.as_posix() for r in rels if not any(s.startswith(".") for s in r.parts)
+    )
+
+
 @dataclass(frozen=True)
 class ExecCase:
     id: str
-    family: Literal["statistics", "query_network", "list_workflow_configs"]
+    family: Literal["statistics", "frames", "configs"]
     prompt: str
     truth: Callable[[pypsa.Network, Path], Truth]
     # Prints the `ANSWER:` line from the project dir, as `run_python` would run it.
@@ -114,7 +128,7 @@ EXEC_CASES: tuple[ExecCase, ...] = (
     ),
     ExecCase(
         id="generator-bus",
-        family="query_network",
+        family="frames",
         prompt=(
             f"Which bus is the generator 'Norway Wind' attached to?{ANSWER_SUFFIX}"
         ),
@@ -124,14 +138,14 @@ EXEC_CASES: tuple[ExecCase, ...] = (
     ),
     ExecCase(
         id="line-count",
-        family="query_network",
+        family="frames",
         prompt=f"How many AC lines does the ac_dc_meshed network have?{ANSWER_SUFFIX}",
         truth=lambda n, _w: float(len(n.lines)),
         reference_script=_OPEN + 'print("ANSWER:", len(n.lines))\n',
     ),
     ExecCase(
         id="peak-load",
-        family="query_network",
+        family="frames",
         prompt=(
             "What is the peak total load in MW (the maximum over snapshots of "
             f"the summed load) in the ac_dc_meshed network?{ANSWER_SUFFIX}"
@@ -142,13 +156,13 @@ EXEC_CASES: tuple[ExecCase, ...] = (
     ),
     ExecCase(
         id="workflow-configs",
-        family="list_workflow_configs",
+        family="configs",
         prompt=(
             "List every workflow config file in this project: each YAML under "
             "config/ (recursively) and each root-level config*.yaml, skipping "
             f"hidden directories.{_PATHS_SUFFIX}"
         ),
-        truth=lambda _n, workdir: frozenset(list_workflow_configs(workdir)),
+        truth=lambda _n, workdir: config_truth(workdir),
         reference_script=(
             "from pathlib import Path\n"
             "found = {p.as_posix() for p in Path('config').rglob('*.yaml')\n"
