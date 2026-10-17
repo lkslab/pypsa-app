@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.schemas.statistics import StatisticsResponse
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
 
@@ -106,3 +107,16 @@ def _cell(value: object) -> Cell:
     if isinstance(value, (str, int)):
         return value
     return str(value)
+
+
+def statistics_response(
+    query: StatisticsQuery, records: Sequence[Path]
+) -> StatisticsResponse:
+    """`query` over the `records` as the HTTP response."""
+    table = statistics_table(query, records)
+    return StatisticsResponse(
+        metric=table.metric,
+        unit=table.unit,
+        dimensions=table.dimensions,
+        columns=table.columns,
+    )

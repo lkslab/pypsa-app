@@ -21,6 +21,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import Run, RunStatus
+from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.callback import send_pending
@@ -177,6 +178,20 @@ def schedule_cancel_followup(
         add_task(send_pending, outcome.callback)
 
 
+def cancel_and_follow_up(
+    db: Session, run: Run, *, add_task: Callable[..., object]
+) -> MessageResponse:
+    """Settle the run CANCELLED and queue the job stop and callback behind a won cancel.
+
+    ``add_task`` is a ``BackgroundTasks.add_task``. Nothing is queued when the
+    row was already terminal.
+    """
+    outcome = cancel_run(db, run)
+    if outcome is not None:
+        schedule_cancel_followup(add_task, run.id, outcome)
+    return MessageResponse(message="Run cancelled")
+
+
 class RunNotCancellableError(DomainError):
     """The run was not dispatched by the asking assistant session."""
 
@@ -198,7 +213,7 @@ def cancel_session_run(
     return cancel_run(db, run)
 
 
-def delete_run(db: Session, run: Run, registry: BackendRegistry) -> None:
+def delete_run(db: Session, run: Run, registry: BackendRegistry) -> MessageResponse:
     """Delete a run: cancel if still active, clean up, then drop the row.
 
     A still-non-terminal row is cancelled through Prefect first, since
@@ -215,11 +230,13 @@ def delete_run(db: Session, run: Run, registry: BackendRegistry) -> None:
 
     db.delete(run)
     db.commit()
+    return MessageResponse(message="Run removed")
 
 
 __all__ = [
     "CancelOutcome",
     "RunNotCancellableError",
+    "cancel_and_follow_up",
     "cancel_prefect_run",
     "cancel_run",
     "cancel_session_run",

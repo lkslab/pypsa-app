@@ -64,5 +64,4 @@ async def cancel_task(
     assistant armed on it is cleared so no resume turn fires for it.
     """
     require_task_access(str(task_id), user, db)
-    await cancel_task_service(db, str(task_id))
-    return MessageResponse(message="Task cancellation requested.")
+    return await cancel_task_service(db, str(task_id))

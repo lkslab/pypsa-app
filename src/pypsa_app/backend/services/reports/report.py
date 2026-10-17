@@ -30,6 +30,7 @@ from pypsa_app.backend.policy import (
     resolved_role,
     visible_projects_clause,
 )
+from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
 from pypsa_app.backend.services.charts.directive import (
     directive_networks,
@@ -294,7 +295,7 @@ def edit_report(db: Session, report: Report, old: str, new: str) -> Report:
     return _write_locked(db, locked, name=None, markdown=text.replace(old, new, 1))
 
 
-def delete_report(db: Session, report: Report) -> None:
+def delete_report(db: Session, report: Report) -> MessageResponse:
     """Delete a report's row and run rows, commit, then its file and sidecar.
 
     File removal is best-effort, a failure is logged and not raised.
@@ -322,3 +323,4 @@ def delete_report(db: Session, report: Report) -> None:
             extra={"report_id": str(report_id)},
             exc_info=True,
         )
+    return MessageResponse(message="Report deleted")
