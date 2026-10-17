@@ -20,6 +20,7 @@ from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+from tests.helpers.settings import settings_override
 
 
 @pytest.fixture(autouse=True)
@@ -39,8 +40,10 @@ REDIS_URL = "redis://localhost:6379/0"
 
 
 def build(**overrides: object) -> FastAPI:
-    """An app from settings, without touching the process-wide ones."""
-    return create_app(Settings(**overrides))
+    """An app from the installed settings, rebuilt through the helper only when
+    overridden: legacy attribute patches (server-only fields in local mode)
+    would not survive a revalidation."""
+    return create_app(settings_override(**overrides) if overrides else None)
 
 
 def build_authenticated(**overrides: object) -> FastAPI:
@@ -60,7 +63,7 @@ def paths(app: FastAPI) -> set[str]:
 
 def test_the_module_level_app_is_importable() -> None:
     """The point of the refactor: importing main used to be all-or-nothing."""
-    from pypsa_app.backend.main import app
+    app = create_app()
 
     assert isinstance(app, FastAPI)
     networks = f"{API_V1_PREFIX}/projects/{{project_id}}/networks"
@@ -377,11 +380,9 @@ def test_server_mode_mounts_the_feedback_routes() -> None:
     assert f"{API_V1_PREFIX}/admin/feedback" in server_paths
 
 
-@pytest.mark.parametrize("attribute", ["cors_origins"], ids=["cors"])
-def test_app_reads_the_settings_it_was_given(
-    attribute: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Not the module-level ones, which is the whole point of the parameter."""
-    monkeypatch.setattr(settings_module.settings, attribute, "sentinel-not-used")
-    # Building must not raise, and must not consult the patched global.
-    assert isinstance(build(), FastAPI)
+def test_create_app_installs_the_settings_it_was_given() -> None:
+    given = Settings()
+
+    create_app(given)
+
+    assert settings_module.current() is given

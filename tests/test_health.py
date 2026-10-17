@@ -25,7 +25,8 @@ from sqlalchemy.exc import OperationalError
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.observability import health as health_module
 from pypsa_app.backend.services.agent import endpoint
-from tests.test_app_wiring import build, build_authenticated
+from tests.test_app_wiring import build
+from tests.test_app_wiring import build_authenticated as _build_authenticated
 
 PREFECT_URL = "http://prefect:4200/api"
 AGENT_URL = "http://agent:9000"
@@ -46,6 +47,15 @@ def _agent_endpoint() -> Iterator[None]:
     endpoint.configure(AGENT_URL)
     yield
     endpoint.reset()
+
+
+def build_authenticated(**overrides: object) -> Any:
+    """The app's settings are the process-global ones, so the server-mode
+    postgres URL the build installs must give way to the private sqlite file."""
+    sqlite_url = settings_module.settings.database_url
+    app = _build_authenticated(**overrides)
+    settings_module.settings.database_url = sqlite_url
+    return app
 
 
 def _with_backend(tmp_path: Path, **overrides: object) -> Any:

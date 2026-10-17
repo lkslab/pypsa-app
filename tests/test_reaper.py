@@ -327,7 +327,7 @@ def test_failing_deregister_does_not_mask_the_boot_error(
     monkeypatch.setattr(liveness, "deregister", _deregister_boom)
 
     with pytest.raises(RuntimeError, match="late boot step failed"):
-        with TestClient(create_app(settings_module.settings)):
+        with TestClient(create_app()):
             pass
 
 
@@ -365,7 +365,7 @@ def test_boot_leaves_stale_rows_for_the_reaper(app_factory, tmp_path: Path) -> N
     with new_session() as db:
         rows = _Rows(db, tmp_path, owner, turn_age=_STALE_TURN, run_age=_STALE_RUN)
 
-    with TestClient(create_app(settings_module.settings)):
+    with TestClient(create_app()):
         pass
 
     with new_session() as db:
@@ -391,7 +391,7 @@ def test_failed_boot_deregisters_its_instance(
         before = set(db.scalars(select(Instance.id)))
 
     with pytest.raises(RuntimeError, match="late boot step failed"):
-        with TestClient(create_app(settings_module.settings)):
+        with TestClient(create_app()):
             pass
 
     with new_session() as db:

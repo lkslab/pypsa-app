@@ -309,7 +309,7 @@ def real_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
             monkeypatch.setattr(settings_module.settings, name, value)
         run_migrations()
         monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
-        return create_app(settings_module.settings)
+        return create_app()
 
     return _make
 

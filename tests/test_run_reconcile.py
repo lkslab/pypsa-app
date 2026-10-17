@@ -1579,7 +1579,7 @@ def test_lifespan_refuses_to_boot_on_a_spawner_mismatch(
 
     monkeypatch.setattr(main_module, "verify_agent_runtime", _raise)
 
-    app = create_app(settings_module.settings)
+    app = create_app()
     with (
         pytest.raises(RuntimeError, match="AGENT_EXEC_RUNTIME"),
         TestClient(app),
@@ -1637,7 +1637,7 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
 
     monkeypatch.setattr(main_module, "ensure_run_limits", _raise)
 
-    app = create_app(settings_module.settings)
+    app = create_app()
     with (
         pytest.raises(RuntimeError, match="Prefect API unreachable"),
         TestClient(app),
@@ -1682,7 +1682,7 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backe
 
     monkeypatch.setattr(main_module, "ensure_run_limits", _noop_run_limits)
 
-    app = create_app(settings_module.settings)
+    app = create_app()
     with TestClient(app):
         backends = app.state.backend_registry.all_backends()
         assert len(backends) == 1
@@ -1720,7 +1720,7 @@ def test_lifespan_server_boot_with_no_backends_file_deactivates_stale_rows(
         lambda: SimpleNamespace(ping=lambda: True),
     )
 
-    app = create_app(settings_module.settings)
+    app = create_app()
     with caplog.at_level(logging.INFO, logger=main_module.__name__), TestClient(app):
         assert app.state.backend_registry.all_backends() == {}
     assert "No compute backends configured" in caplog.text
@@ -1751,7 +1751,7 @@ def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_slurm_s
     )
     app_factory(backends_file=str(backends_path))
 
-    app = create_app(settings_module.settings)
+    app = create_app()
     with TestClient(app):
         names = {
             app.state.backend_registry.get_name(backend_id)
@@ -1786,7 +1786,7 @@ def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
 
     monkeypatch.setattr(main_module, "ensure_run_limits", _noop_run_limits)
 
-    app = create_app(settings_module.settings)
+    app = create_app()
     with TestClient(app):
         names = {
             app.state.backend_registry.get_name(backend_id)
@@ -1828,12 +1828,12 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_run_runtime_di
 
     monkeypatch.setattr(main_module, "ensure_run_limits", _noop_run_limits)
 
-    with TestClient(create_app(settings_module.settings)):
+    with TestClient(create_app()):
         pass
 
     monkeypatch.setattr(settings_module.settings, "run_runtime", "disabled")
 
-    with TestClient(create_app(settings_module.settings)):
+    with TestClient(create_app()):
         pass
 
     with new_session() as db:
@@ -1855,7 +1855,7 @@ def test_lifespan_local_boot_with_a_malformed_backends_file_refuses_to_boot(
     backends_path.write_text("not-a-backends-document: true\n")
     app_factory(backends_file=str(backends_path))
 
-    app = create_app(settings_module.settings)
+    app = create_app()
     with pytest.raises(BackendsFileError, match="backends"), TestClient(app):
         pass
 
@@ -1883,6 +1883,6 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
         lambda: SimpleNamespace(ping=lambda: True),
     )
 
-    app = create_app(settings_module.settings)
+    app = create_app()
     with pytest.raises(BackendsFileError, match=str(missing_path)), TestClient(app):
         pass

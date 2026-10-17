@@ -8,6 +8,7 @@ route cannot be added or dropped without touching the doc.
 
 import re
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.settings import Settings
+from pypsa_app.backend.settings import Settings, current, install
 
 THREAT_MODEL = Path(__file__).parent.parent / "docs" / "threat-model.md"
 BACKCHANNEL_MODULE = "pypsa_app.backend.api.routes.agent.backchannel"
@@ -31,7 +32,7 @@ DRIFT_HINT = (
 
 
 @pytest.fixture(scope="module")
-def server_app() -> FastAPI:
+def server_app() -> Iterator[FastAPI]:
     # Same construction as scripts/dump_openapi.py: nothing connects.
     with tempfile.TemporaryDirectory() as tmp:
         backends = Path(tmp) / "backends.yaml"
@@ -47,7 +48,11 @@ def server_app() -> FastAPI:
             agent_service_secret="dummy-inventory-secret",
             session_secret_key="dummy-inventory-secret",
         )
-        return create_app(settings)
+        previous = current()
+        try:
+            yield create_app(settings)
+        finally:
+            install(previous)
 
 
 def _mounted_backchannel(app: FastAPI) -> list:

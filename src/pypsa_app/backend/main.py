@@ -64,12 +64,11 @@ from pypsa_app.backend.services.runs.backend_registry import (
 )
 from pypsa_app.backend.services.runs.limits import ensure_run_limits
 from pypsa_app.backend.services.runs.spawners import verify_agent_runtime
-from pypsa_app.backend.settings import API_V1_PREFIX, Settings
-from pypsa_app.backend.settings import settings as default_settings
+from pypsa_app.backend.settings import API_V1_PREFIX, Settings, current, install
 from pypsa_app.backend.tasks.serving import LocalPrefect
 from pypsa_app.backend.tasks.tick import TickHealth, run_tick_loop
 
-configure_logging(default_settings.resolved_log_format)
+configure_logging(current().resolved_log_format)
 
 logger = logging.getLogger(__name__)
 
@@ -435,8 +434,10 @@ def _add_spa_routes(app: FastAPI) -> None:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    """Assemble the application. Defaults to the process-wide settings."""
-    settings = settings if settings is not None else default_settings
+    """Assemble the application, installing the given settings if any."""
+    if settings is not None:
+        install(settings)
+    settings = current()
 
     app = FastAPI(
         title="PyPSA App",

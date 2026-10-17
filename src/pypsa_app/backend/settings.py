@@ -3,7 +3,7 @@
 import logging
 import urllib.parse
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self, cast
 
 from platformdirs import user_data_dir
 from pydantic import Field, model_validator
@@ -841,6 +841,8 @@ class Settings(BaseSettings):
     def resolve_database_url(self) -> Self:
         if self.database_url == DERIVED_DATABASE_URL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
+            # A derived value is never an explicit field.
+            self.__pydantic_fields_set__.discard("database_url")
         return self
 
     @model_validator(mode="after")
@@ -872,4 +874,36 @@ SERVER_ONLY_FIELDS: frozenset[str] = frozenset(
 )
 
 
-settings = Settings()
+_installed: Settings | None = None
+
+
+def current() -> Settings:
+    """The installed settings, built from the environment on first use."""
+    global _installed  # noqa: PLW0603
+    if _installed is None:
+        _installed = Settings()
+    return _installed
+
+
+def install(instance: Settings) -> None:
+    """Make this instance the process-wide settings."""
+    global _installed  # noqa: PLW0603
+    _installed = instance
+
+
+class _SettingsProxy:
+    """Forwards attribute access to the installed settings."""
+
+    __slots__ = ()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(current(), name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(current(), name, value)
+
+    def __delattr__(self, name: str) -> None:
+        delattr(current(), name)
+
+
+settings = cast("Settings", _SettingsProxy())

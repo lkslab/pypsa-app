@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import new_session
@@ -60,7 +61,7 @@ from pypsa_app.backend.services.agent.bundle import (
     verdict_block,
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
-from pypsa_app.backend.settings import API_V1_PREFIX, settings
+from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import capture_turn_specs
 from tests.helpers.bundle import (
     MODEL,
@@ -371,7 +372,9 @@ def test_gate_bundle_missing_extraction_script_fails(
 ) -> None:
     # Patched on the class since patching the instance field would permanently
     # mark it in __pydantic_fields_set__ and leak into later tests.
-    monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
+    monkeypatch.setattr(
+        settings_module.Settings, "agent_exec_active", property(lambda _: True)
+    )
     user = db.scalar(select(User).where(User.username == "system"))
     repo = local_git_repo(tmp_path)
     project = registered_project(db, user, repo)
@@ -1357,7 +1360,9 @@ def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
 def test_settle_bundle_run_extraction_runs_and_validates_outputs(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
+    monkeypatch.setattr(
+        settings_module.Settings, "agent_exec_active", property(lambda _: True)
+    )
     user = db.scalar(select(User).where(User.username == "system"))
     repo = local_git_repo(tmp_path)
     (repo / "extract.py").write_text(EXTRACTION_PASS_SCRIPT)
