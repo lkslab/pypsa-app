@@ -14,13 +14,8 @@ from pypsa_app.backend.services.tasks import queue
 from pypsa_app.backend.tasks import short_tasks
 from pypsa_app.backend.tasks.task_job import execute_task
 from tests.helpers.git import git
-from tests.helpers.jobs import drain_jobs, patch_run_slots
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import admin_user
-
-
-@pytest.fixture(autouse=True)
-def _no_run_slots(monkeypatch: pytest.MonkeyPatch) -> None:
-    patch_run_slots(monkeypatch)
 
 
 @pytest.fixture

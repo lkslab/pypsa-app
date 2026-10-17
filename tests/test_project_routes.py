@@ -55,7 +55,7 @@ from pypsa_app.backend.services.projects.workflow import (
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workflows.profile import PROFILES
 from tests.helpers.git import git, mark_checkout
-from tests.helpers.jobs import drain_jobs, patch_run_slots
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.networks import add_network
 from tests.helpers.users import (
     add_member,
@@ -67,11 +67,6 @@ from tests.helpers.users import (
     bearer_identity,
     credential_headers,
 )
-
-
-@pytest.fixture(autouse=True)
-def _no_run_slots(monkeypatch: pytest.MonkeyPatch) -> None:
-    patch_run_slots(monkeypatch)
 
 
 @pytest.fixture
@@ -954,6 +949,7 @@ def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
                 "url": default_workflow_url(),
                 "ref": PROFILES["pypsa-eur"].pinned_ref,
             },
+            "group_key": f"project:{project.id}",
         }
     ]
     # Nothing lands on the row until an actual clone completes (the stub
@@ -993,6 +989,7 @@ def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
                 "url": "https://example.com/study.git",
                 "ref": None,
             },
+            "group_key": f"project:{project.id}",
         }
     ]
 

@@ -821,9 +821,7 @@ class Run(Base):
     __tablename__ = "runs"
 
     # The app's own identity for the run, used in URLs and callback payloads.
-    # Also the id of the Prefect flow run executing it (tasks/run_flow.py):
-    # one flow run is one run, local or HPC, so the row and its flow run
-    # always share an id rather than the row tracking one separately.
+    # Also the ref_id of the run's jobs row (tasks/run_job.py).
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     backend_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("compute_backends.id", ondelete="SET NULL"),
@@ -888,14 +886,6 @@ class Run(Base):
     status_reason: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    # Bumped by the executing flow while it is alive (both wrapper flows); the
-    # reconcile poller's own signal that a RUNNING row's worker is still there,
-    # distinct from Prefect's own state which a SIGKILLed worker never updates.
-    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    # Set while a flow (either wrapper) holds the run's project-lock and VM-slot
-    # leases, cleared once they are released. Lets a dead flow's leases be
-    # renewed, then released, by id instead of by the flow that acquired them.
-    concurrency_lease_id: Mapped[uuid.UUID | None] = mapped_column()
     total_job_count: Mapped[int | None] = mapped_column(Integer)
     jobs_finished: Mapped[int | None] = mapped_column(Integer)
     # The workflow's DAG, projected from the backend's `rulegraph` event.
@@ -909,9 +899,6 @@ class Run(Base):
     skipped_paths: Mapped[Any | None] = mapped_column(JSON)
     # True when a job-reported terminal run parsed no events, null until decided.
     telemetry_missing: Mapped[bool | None] = mapped_column(Boolean)
-    # Lease the reconcile pass claims the row with: due once NULL or past.
-    next_check_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, index=True)
-
     jobs: Mapped[list["RunJob"]] = relationship(
         cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
     )

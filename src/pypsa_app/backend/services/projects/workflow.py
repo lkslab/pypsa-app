@@ -23,11 +23,6 @@ from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.runs.limits import (
-    acquire_run_slots,
-    ensure_run_limits_sync,
-    hold_lease,
-)
 from pypsa_app.backend.services.tasks.queue import latest_task, task_status
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
@@ -68,65 +63,62 @@ class WorkflowReadyError(DomainError):
 def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
     """Clone a project's workflow into its workdir, returning HEAD's sha.
 
-    Runs in a worker with its own DB sessions. Holds the project's run slot
-    for the length of the clone, so a run and a clone never touch the workdir
-    at once. Idempotent, an existing `.git` dir is read, never recloned into,
-    so a second call (a retry, or a race that lost) is a no-op returning the
+    Runs in a worker with its own DB sessions. Its job shares the project's
+    group key with the project's runs, so a run and a clone never touch the
+    workdir at once. Idempotent, an existing `.git` dir is read, never recloned
+    into, so a second call (a retry, or a race that lost) is a no-op returning the
     checkout already there. Raises GitError on a clone failure, propagated
     to the caller (`execute_task` records it on the task row).
     """
-    ensure_run_limits_sync(project_id)
-    lease_id = acquire_run_slots(project_id, on_wait=lambda: None)
-    with hold_lease(lease_id):
-        with new_session() as db:
-            project = db.get(Project, project_id)
-            if project is None:
-                msg = f"project {project_id} not found"
-                raise ValueError(msg)
-            dest = project_workdir.project_dir(project)
+    with new_session() as db:
+        project = db.get(Project, project_id)
+        if project is None:
+            msg = f"project {project_id} not found"
+            raise ValueError(msg)
+        dest = project_workdir.project_dir(project)
 
-        if project_workdir.is_checkout(dest):
-            sha = workdir_git.head_sha_at(dest)
-            if sha is not None:
-                with new_session() as db:
-                    project = db.get(Project, project_id)
-                    if project is None:
-                        msg = f"project {project_id} not found"
-                        raise ValueError(msg)
-                    if project.workflow_sha is None or project.workflow_url is None:
-                        # A checkout that landed but never got recorded (a
-                        # worker crash between the clone and its own write,
-                        # or a pre-fix row): repair it here so the next
-                        # status read sees `ready` instead of stalling.
-                        project.workflow_url = workdir_git.origin_url(dest) or url
-                        project.workflow_sha = sha
-                        db.commit()
-                return sha
-
-        if not project_workdir.dir_holds_only_app_dir(dest):
-            raise WorkflowRequestError(409, "project directory already contains files")
-
-        workdir_git.clone_repo(url, dest, ref)
-        project_workdir.exclude_app_dir(dest)
-        project_workdir.ensure_app_dir(project)
-
+    if project_workdir.is_checkout(dest):
         sha = workdir_git.head_sha_at(dest)
-        if sha is None:
-            msg = f"clone of {url} produced no commit sha"
-            raise GitError(msg)
+        if sha is not None:
+            with new_session() as db:
+                project = db.get(Project, project_id)
+                if project is None:
+                    msg = f"project {project_id} not found"
+                    raise ValueError(msg)
+                if project.workflow_sha is None or project.workflow_url is None:
+                    # A checkout that landed but never got recorded (a
+                    # worker crash between the clone and its own write,
+                    # or a pre-fix row): repair it here so the next
+                    # status read sees `ready` instead of stalling.
+                    project.workflow_url = workdir_git.origin_url(dest) or url
+                    project.workflow_sha = sha
+                    db.commit()
+            return sha
 
-        with new_session() as db:
-            project = db.get(Project, project_id)
-            if project is None:
-                msg = f"project {project_id} not found"
-                raise ValueError(msg)
-            project.workflow_url = workdir_git.origin_url(dest) or url
-            project.workflow_sha = sha
-            db.commit()
-            db.refresh(project)
-            db.expunge(project)
-        _convert_checkout(project)
-        return sha
+    if not project_workdir.dir_holds_only_app_dir(dest):
+        raise WorkflowRequestError(409, "project directory already contains files")
+
+    workdir_git.clone_repo(url, dest, ref)
+    project_workdir.exclude_app_dir(dest)
+    project_workdir.ensure_app_dir(project)
+
+    sha = workdir_git.head_sha_at(dest)
+    if sha is None:
+        msg = f"clone of {url} produced no commit sha"
+        raise GitError(msg)
+
+    with new_session() as db:
+        project = db.get(Project, project_id)
+        if project is None:
+            msg = f"project {project_id} not found"
+            raise ValueError(msg)
+        project.workflow_url = workdir_git.origin_url(dest) or url
+        project.workflow_sha = sha
+        db.commit()
+        db.refresh(project)
+        db.expunge(project)
+    _convert_checkout(project)
+    return sha
 
 
 def _convert_checkout(project: Project) -> None:

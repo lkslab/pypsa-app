@@ -1,6 +1,6 @@
 """App-side per-run console log storage under ``settings.runs_path``.
 
-The flow (``tasks/run_flow.py``) is the only writer: it appends the compute
+The run job (``tasks/run_job.py``) is the only writer: it appends the compute
 backend's console tail to a run's ``stdout.log`` as it monitors the job.
 Everything else reads it, ``services/runs/logs.py``'s two tail generators and
 the agent's failed-run resume context. The only module in the app allowed to

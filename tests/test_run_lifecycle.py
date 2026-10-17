@@ -5,7 +5,6 @@ backend call, so they run against a bare app. The submit and cancel happy
 paths need a client, so the registry is mocked rather than reaching a backend.
 """
 
-import time
 import uuid
 from unittest.mock import Mock
 
@@ -26,9 +25,11 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.compute import ComputeError
-from pypsa_app.backend.tasks import run_flow
+from pypsa_app.backend.tasks import run_job
 from runner.models import JobStatusResponse
+from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.git import mark_checkout
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_project, add_user, admin_user, authenticate_as
 
 
@@ -115,21 +116,18 @@ def test_create_with_multiple_backends_and_no_id_is_400(
     assert res.status_code == 400
 
 
-@pytest.mark.prefect
 def test_create_submits_through_the_mocked_client(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The row's id is the wrapper flow's own run id; the submitted payload
-    only lands on the row once the flow itself submits, in the background,
-    through ``compute_backend_for`` rather than the route."""
+    """The route only inserts the QUEUED row and its job; the backend is
+    reached once a worker executes the job, through ``compute_backend_for``."""
     backend = add_backend(db, type_=BackendType.LOCAL)
     app.state.backend_registry.register(backend)
     project = add_pinned_project(db, "https://github.com/PyPSA/pypsa-eur")
-    client = Mock()
-    client.create.return_value = JobStatusResponse(
-        job_id="ignored", state="exited", exit_code=0
+    client = FakeComputeBackend(
+        [JobStatusResponse(job_id="ignored", state="exited", exit_code=0)]
     )
-    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _backend: client)
+    monkeypatch.setattr(run_job, "compute_backend_for", lambda _backend: client)
 
     res = TestClient(app).post(
         "/runs/",
@@ -143,21 +141,18 @@ def test_create_submits_through_the_mocked_client(
     body = res.json()
     assert body["status"] == "QUEUED"
     run_id = uuid.UUID(body["id"])
+    assert client.created == []
 
-    row = None
-    for _ in range(100):
-        with new_session() as fresh:
-            row = fresh.get(Run, run_id)
-        if row is not None and row.status is RunStatus.COMPLETED:
-            break
-        time.sleep(0.05)
+    assert drain_jobs(kinds=("run",)) == 1
 
-    assert row is not None
+    with new_session() as fresh:
+        row = fresh.get(Run, run_id)
+        assert row is not None
+        assert row.status is RunStatus.COMPLETED
     # The backend is keyed by whatever job id the caller picks, so the
-    # wrapper flow submits under the run's own id rather than one the
+    # run body submits under the run's own id rather than one the
     # (mocked) backend hands back.
-    assert client.create.call_args.args[0] == str(run_id)
-    client.create.assert_called_once()
+    assert [job_id for job_id, _spec in client.created] == [str(run_id)]
 
 
 # --- cancel ---------------------------------------------------------------

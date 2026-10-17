@@ -103,6 +103,25 @@ async def test_queue_task_inserts_a_row_and_an_open_job(app: FastAPI, db: Sessio
     assert queued.status_url.endswith(f"/tasks/status/{queued.task_id}")
 
 
+async def test_queue_task_passes_its_group_key_to_the_job(app: FastAPI, db: Session):
+    owner = admin_user(db)
+    project = add_project(db, owner)
+
+    queued = await queue.queue_task(
+        db,
+        kind="clone",
+        owner=owner,
+        project=project,
+        label="Workflow clone",
+        payload={},
+        group_key=f"project:{project.id}",
+    )
+
+    job = jobs.open_job(db, "task", uuid.UUID(queued.task_id))
+    assert job is not None
+    assert job.group_key == f"project:{project.id}"
+
+
 async def test_queue_task_prunes_nothing(app: FastAPI, db: Session):
     owner = admin_user(db)
     project = add_project(db, owner)

@@ -1,7 +1,7 @@
-"""A scripted `ComputeBackend` double for the run flow's lifecycle tests.
+"""A scripted `ComputeBackend` double for the run body's lifecycle tests.
 
 `FakeComputeBackend` walks a fixed sequence of backend responses, shared
-because one flow (`tasks/run_flow.py`) drives local and HPC runs alike.
+because one run body (`tasks/run_job.py`) drives local and HPC runs alike.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.compute import CollectResult, contained_path
-from pypsa_app.backend.tasks import run_flow
+from pypsa_app.backend.tasks import run_job
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
@@ -28,7 +28,6 @@ __all__ = [
     "BlockingCollectBackend",
     "FakeComputeBackend",
     "install_fake_backend",
-    "wait_for_create_calls",
 ]
 
 # The default `health()` answer, matching the fixed value every caller got
@@ -208,29 +207,12 @@ def install_fake_backend(
 ) -> FakeComputeBackend:
     """Patch both places a backend row resolves to a ``ComputeBackend``.
 
-    The flow worker resolves its own backend straight from a row
-    (``run_flow.compute_backend_for``); the app's registry, used by the
+    The run body resolves its own backend straight from a row
+    (``run_job.compute_backend_for``); the app's registry, used by the
     cancel/delete routes and startup health probe, resolves it separately
-    (``backend_registry.compute_backend_for``). A test driving both the flow
-    and a route needs the same fake behind each.
+    (``backend_registry.compute_backend_for``). A test driving both the run
+    body and a route needs the same fake behind each.
     """
-    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _row: fake)
+    monkeypatch.setattr(run_job, "compute_backend_for", lambda _row: fake)
     monkeypatch.setattr(backend_registry, "compute_backend_for", lambda _row: fake)
     return fake
-
-
-def wait_for_create_calls(
-    fake: FakeComputeBackend, count: int, timeout: float = 30.0
-) -> None:
-    """Block until the flow's background ``create`` call has run ``count`` times.
-
-    The deadline matches the suite's other flow waits: before ``create`` the
-    flow acquires its project lease through the shared Prefect server, which under
-    xdist load has taken over 5s.
-    """
-    deadline = time.monotonic() + timeout
-    while len(fake.created) < count:
-        if time.monotonic() > deadline:
-            msg = f"create was called {len(fake.created)} times, expected {count}"
-            raise AssertionError(msg)
-        time.sleep(0.02)

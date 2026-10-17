@@ -1,18 +1,14 @@
-"""Shared fixtures for the flow-level run tests: origins, projects, flow runs."""
+"""Shared fixtures for the run tests: git origins and projects."""
 
 from __future__ import annotations
 
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
-
-from prefect.client.orchestration import get_client
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
-    from prefect import Flow
-    from prefect.client.schemas.objects import FlowRun
 
 
 def local_git_origin() -> str:
@@ -46,11 +42,3 @@ def create_project_full(client: TestClient) -> str:
     )
     assert res.status_code == 201, res.text
     return res.json()["id"]
-
-
-def new_flow_run(
-    flow: Flow[..., Any], parameters: dict[str, Any] | None = None
-) -> FlowRun:
-    """Register a flow run up front, so its id can be a Run's id."""
-    with get_client(sync_client=True) as client:
-        return client.create_flow_run(flow, parameters=parameters)

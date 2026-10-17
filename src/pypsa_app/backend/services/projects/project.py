@@ -144,9 +144,7 @@ def _delete_project_contents_sync(
     project row itself.
 
     Runs entirely off the event loop -- `delete_project_cascade` reaches this
-    through `run_in_threadpool` -- since it can carry a Prefect cancel that
-    blocks a thread pool for its own result
-    (`runs.control._cancel_prefect_run_blocking`), launcher HTTP round trips,
+    through `run_in_threadpool` -- since it carries launcher HTTP round trips
     and a multi-GB `shutil.rmtree` of a provisioned project's workdir, any of
     which would otherwise freeze the whole API process for the request's
     duration. Runs go last because deleting one talks to the backend.
@@ -184,9 +182,9 @@ async def delete_project_cascade(
 ) -> MessageResponse:
     """Delete a project and everything attached to it.
 
-    Every report row/file, session and run delete, the Prefect cancel
-    a run's own delete can block on, launcher HTTP calls, and the workdir's
-    `shutil.rmtree` runs off the event loop, in one `run_in_threadpool` call
+    Every report row/file, session and run delete, launcher HTTP calls, and
+    the workdir's `shutil.rmtree` runs off the event loop, in one
+    `run_in_threadpool` call
     (`_delete_project_contents_sync`), so a single project delete can never
     freeze the whole API process the way running that on the event loop
     directly would.

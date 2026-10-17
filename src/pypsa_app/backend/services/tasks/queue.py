@@ -121,7 +121,7 @@ def require_task_access(db: Session, task_id: uuid.UUID, user: User) -> Task:
     return task
 
 
-def enqueue_task(
+def enqueue_task(  # noqa: PLR0913 one keyword per task column, plus the job's group
     db: Session,
     *,
     kind: TaskKind,
@@ -130,6 +130,7 @@ def enqueue_task(
     label: str,
     idempotency_key: str | None = None,
     owner: User | None = None,
+    group_key: str | None = None,
 ) -> Task:
     """Insert a QUEUED task and its open job in one commit.
 
@@ -151,7 +152,7 @@ def enqueue_task(
         idempotency_key=idempotency_key,
     )
     db.add(task)
-    jobs.enqueue(db, "task", task.id, group_key=None)
+    jobs.enqueue(db, "task", task.id, group_key=group_key)
     try:
         db.commit()
     except IntegrityError:
@@ -178,6 +179,7 @@ async def queue_task(
     project: Project,
     label: str,
     payload: dict[str, Any],
+    group_key: str | None = None,
 ) -> TaskQueuedResponse:
     """Queue a task for ``owner`` and return the standard queued response.
 
@@ -192,6 +194,7 @@ async def queue_task(
         payload=payload,
         label=label,
         owner=owner,
+        group_key=group_key,
     )
     logger.debug("Queued task", extra={"task_kind": kind, "task_id": str(task.id)})
     return TaskQueuedResponse(

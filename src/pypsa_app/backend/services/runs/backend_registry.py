@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 # Local mode's single backend row. Its type resolves to the in-process
 # LocalComputeBackend (compute_backend_for), never a real HTTP backend.
-# Local runs execute through the same run flow (tasks/run_flow.py) as every
+# Local runs execute through the same run job (tasks/run_job.py) as every
 # other backend.
 LOCAL_BACKEND_NAME = "local"
 
@@ -189,11 +189,11 @@ def load_configured_backends(
 
 
 def is_local_backend(backend: ComputeBackendRow | None) -> bool:
-    """True when ``backend`` is the local Prefect sentinel backend.
+    """True when ``backend`` is the local sentinel backend.
 
     Distinct from a null git_sha on a run: an HPC run has none set either,
-    for the brief window between dispatch and the run flow's own ``launch``
-    task actually landing (``tasks/run_flow.py``). ``backend`` is None when
+    for the brief window between dispatch and the run job's own ``launch``
+    step actually landing (``tasks/run_job.py``). ``backend`` is None when
     a run's backend row was since deleted (SET NULL), which has no way left
     to tell, so it resolves to False here — never local — and callers fall
     through to whichever check they already apply for that case.

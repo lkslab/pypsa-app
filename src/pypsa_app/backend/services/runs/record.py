@@ -2,7 +2,7 @@
 
 ``apply_events`` is the one place that turns the JSONL events
 ``runner.events.parse_events`` returns into ``RunJob`` row mutations,
-called by the run flow's monitor tick (``tasks/run_flow.py``) on every drain
+called by the run job's monitor tick (``tasks/run_job.py``) on every drain
 of a run's events tail. Rows are keyed by ``(run_id, snakemake_job_id)`` and
 every field write is a plain assignment, so replaying the same events twice
 (the offset-based tail can re-deliver a chunk it already applied) leaves the

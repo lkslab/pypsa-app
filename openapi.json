@@ -9994,7 +9994,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its workflow checkout in place. A registered\nproject runs the user's checkout in place, like the runs route. One\ncreation path for every backend, ``dispatch_run`` picks the flow that\nexecutes it.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its workflow checkout in place. A registered\nproject runs the user's checkout in place, like the runs route. One\ncreation path for every backend, ``dispatch_run`` queues the job that\nexecutes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "requestBody": {
      "content": {
@@ -14132,7 +14132,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. One\ncreation path for every backend: every run is the same Prefect flow\n(``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,\nin-process for local, over SSH for slurm-ssh.",
+    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. One\ncreation path for every backend: every run is the same job body\n(``tasks/run_job.py``) over the ``ComputeBackend`` resolved for it,\nin-process for local, over SSH for slurm-ssh.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
@@ -14244,7 +14244,7 @@
     ]
    },
    "get": {
-    "description": "Get run detail, read straight off the row.\n\nProgress, job counts and status all come off the run's own flow\n(``tasks/run_flow.py``, with the reconcile poller as crash net), so this\nnever refreshes anything live.",
+    "description": "Get run detail, read straight off the row.\n\nProgress, job counts and status all come off the run's own job body\n(``tasks/run_job.py``, with the reconcile sweep as crash net), so this\nnever refreshes anything live.",
     "operationId": "get_run_api_v1_runs__run_id__get",
     "parameters": [
      {
@@ -14474,7 +14474,7 @@
   },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream the run's app-side console log via SSE, or plain text with\n?format=text.\n\nReads only ``services/runs/logs.py``'s tail over the log file the flow\nitself appended to (``services/runs/storage.py``) plus the row's own\nstatus; no backend and no Prefect involved. A run that has not launched\nyet streams an empty file until its row turns terminal or lines land.",
+    "description": "Stream the run's app-side console log via SSE, or plain text with\n?format=text.\n\nReads only ``services/runs/logs.py``'s tail over the log file the run job\nitself appended to (``services/runs/storage.py``) plus the row's own\nstatus; no backend involved. A run that has not launched\nyet streams an empty file until its row turns terminal or lines land.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {

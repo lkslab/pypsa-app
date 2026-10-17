@@ -72,7 +72,7 @@ from pypsa_app.backend.services.runs import control, storage
 from pypsa_app.backend.services.runs.compute import CollectResult
 from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.tasks import run_flow
+from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.workflows.profile import PROFILES
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers.agent import capture_turn_specs
@@ -80,10 +80,8 @@ from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import mark_checkout
-from tests.helpers.jobs import drain_jobs, patch_run_slots
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_member, authenticate_as
-
-pytestmark = pytest.mark.prefect
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -2172,7 +2170,7 @@ def _mock_client(
         )
     )
     client.collect.return_value = CollectResult()
-    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _backend: client)
+    monkeypatch.setattr(run_job, "compute_backend_for", lambda _backend: client)
     return client
 
 
@@ -2187,9 +2185,8 @@ def _submit_run(agent_client: TestClient, token: str, **body) -> httpx.Response:
 def test_agent_run_happy_path(
     agent_client: TestClient, db: Session, monkeypatch
 ) -> None:
-    """The row's id is the wrapper flow's own run id at response time; the
-    submitted payload only lands once the flow itself submits, in the
-    background."""
+    """The route inserts the QUEUED row and its job; the payload only lands
+    once a worker executes the job."""
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
@@ -2211,18 +2208,14 @@ def test_agent_run_happy_path(
     run_id = uuid.UUID(body["run_id"])
     assert body["ref"] == f':run{{id="{run_id}"}}'
 
-    run = None
-    for _ in range(100):
-        with new_session() as session_:
-            run = session_.get(Run, run_id)
-        if run is not None and run.status is RunStatus.COMPLETED:
-            break
-        time.sleep(0.05)
+    assert drain_jobs(kinds=("run",)) == 1
 
+    with new_session() as session_:
+        run = session_.get(Run, run_id)
     assert run is not None
     assert run.status is RunStatus.COMPLETED
     # The backend is keyed by whatever job id the caller picks, so the
-    # wrapper flow submits under the run's own id.
+    # run body submits under the run's own id.
     assert client.create.call_args.args[0] == str(run_id)
     assert run.agent_session_id == session.id
     assert run.project_id == project.id
@@ -3132,8 +3125,6 @@ def local_agent_client(
 
     from pypsa_app.backend.services.projects import workflow as workflow_module
 
-    patch_run_slots(monkeypatch)
-
     def _fake_clone(_url: str, dest: Path, _ref: str | None = None) -> None:
         dest.mkdir(parents=True, exist_ok=True)
 
@@ -3287,6 +3278,7 @@ def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
                 "url": default_workflow_url(),
                 "ref": PROFILES["pypsa-eur"].pinned_ref,
             },
+            "group_key": f"project:{project.id}",
         }
     ]
     # Nothing lands on the row until an actual clone completes (the stub
@@ -3599,19 +3591,15 @@ def _cancel(client: TestClient, token: str, run: Run) -> httpx.Response:
 
 
 @pytest.fixture
-def stopped_runs(monkeypatch) -> list[tuple[uuid.UUID, bool]]:
+def stopped_runs(monkeypatch) -> list[uuid.UUID]:
     """Record the background job stops instead of reaching a backend."""
-    stopped: list[tuple[uuid.UUID, bool]] = []
-    monkeypatch.setattr(
-        control,
-        "stop_cancelled_run",
-        lambda run_id, *, prefect_cancel: stopped.append((run_id, prefect_cancel)),
-    )
+    stopped: list[uuid.UUID] = []
+    monkeypatch.setattr(control, "stop_cancelled_run", stopped.append)
     return stopped
 
 
 def test_agent_run_cancel_settles_own_queued_run(
-    agent_client: TestClient, db: Session, stopped_runs: list[tuple[uuid.UUID, bool]]
+    agent_client: TestClient, db: Session, stopped_runs: list[uuid.UUID]
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
@@ -3629,7 +3617,7 @@ def test_agent_run_cancel_settles_own_queued_run(
     }
     db.refresh(run)
     assert run.status is RunStatus.CANCELLED
-    assert stopped_runs == [(run.id, True)]
+    assert stopped_runs == [run.id]
 
 
 def test_agent_run_cancel_refuses_a_ui_started_run(
@@ -3695,7 +3683,7 @@ def test_agent_run_cancel_viewer_token_is_403(
 
 
 def test_agent_run_cancel_of_a_terminal_run_is_a_no_op(
-    agent_client: TestClient, db: Session, stopped_runs: list[tuple[uuid.UUID, bool]]
+    agent_client: TestClient, db: Session, stopped_runs: list[uuid.UUID]
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)

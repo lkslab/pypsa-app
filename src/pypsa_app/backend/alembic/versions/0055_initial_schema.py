@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0054
+Revision ID: 0055
 Revises:
-Create Date: 2026-10-18 00:08:00.200685
+Create Date: 2026-10-18 00:53:06.526812
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0054"
+revision: str = "0055"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -548,15 +548,12 @@ def upgrade() -> None:
         sa.Column("status_reason", sa.Text(), nullable=True),
         sa.Column("started_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("completed_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("concurrency_lease_id", sa.Uuid(), nullable=True),
         sa.Column("total_job_count", sa.Integer(), nullable=True),
         sa.Column("jobs_finished", sa.Integer(), nullable=True),
         sa.Column("rulegraph", sa.JSON(), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
         sa.Column("skipped_paths", sa.JSON(), nullable=True),
         sa.Column("telemetry_missing", sa.Boolean(), nullable=True),
-        sa.Column("next_check_at", sa.TIMESTAMP(), nullable=True),
         sa.ForeignKeyConstraint(
             ["agent_session_id"], ["agent_sessions.id"], ondelete="SET NULL"
         ),
@@ -571,9 +568,6 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"], unique=False)
     op.create_index(op.f("ix_runs_kind"), "runs", ["kind"], unique=False)
-    op.create_index(
-        op.f("ix_runs_next_check_at"), "runs", ["next_check_at"], unique=False
-    )
     op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
     op.create_table(
         "agent_runs",

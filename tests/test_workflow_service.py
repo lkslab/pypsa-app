@@ -29,7 +29,6 @@ from pypsa_app.backend.services.projects.workflow import (
 from pypsa_app.backend.settings import Settings, settings
 from pypsa_app.backend.workflows.profile import PROFILES
 from tests.helpers.git import git, mark_checkout
-from tests.helpers.jobs import patch_run_slots
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -38,11 +37,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 PYPSA_EUR = PROFILES["pypsa-eur"]
-
-
-@pytest.fixture(autouse=True)
-def _no_run_slots(monkeypatch: pytest.MonkeyPatch) -> None:
-    patch_run_slots(monkeypatch)
 
 
 @pytest.fixture

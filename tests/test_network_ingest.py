@@ -49,7 +49,6 @@ from pypsa_app.backend.tasks import conversions
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import git
-from tests.helpers.jobs import patch_run_slots
 from tests.helpers.networks import await_task, dtype_clash_network, upload
 from tests.helpers.users import (
     add_member,
@@ -68,11 +67,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 FORMATS = [".nc", ".h5", ".xlsx"]
-
-
-@pytest.fixture(autouse=True)
-def _no_run_slots(monkeypatch: pytest.MonkeyPatch) -> None:
-    patch_run_slots(monkeypatch)
 
 
 @pytest.fixture

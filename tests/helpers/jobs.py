@@ -1,17 +1,38 @@
 """Run claimed jobs in-process, the test stand-in for the worker loop."""
 
+import logging
 import uuid
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
-
-import pytest
+from collections.abc import Callable, Sequence
 
 from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import JobKind
+from pypsa_app.backend.models import JobKind, Run, RunStatus
+from pypsa_app.backend.tasks.run_job import execute_run
 from pypsa_app.backend.tasks.task_job import execute_task
 
-_EXECUTORS: dict[JobKind, Callable[[uuid.UUID], object]] = {"task": execute_task}
+logger = logging.getLogger(__name__)
+
+
+def _execute_run_job(run_id: uuid.UUID) -> object:
+    """Run a claimed run job the way the worker child does.
+
+    A failure is logged, not raised: the child exits on it and the tests read
+    the settled row.
+    """
+    with new_session() as db:
+        run = db.get(Run, run_id)
+        adoption = run is not None and run.status is RunStatus.RUNNING
+    try:
+        return execute_run(run_id, adoption=adoption)
+    except Exception:
+        logger.warning("Run %s failed", run_id, exc_info=True)
+        return None
+
+
+_EXECUTORS: dict[JobKind, Callable[[uuid.UUID], object]] = {
+    "task": execute_task,
+    "run": _execute_run_job,
+}
 
 
 def drain_jobs(*, kinds: Sequence[JobKind] = ("task",)) -> int:
@@ -27,18 +48,3 @@ def drain_jobs(*, kinds: Sequence[JobKind] = ("task",)) -> int:
         kind, ref_id = claimed
         _EXECUTORS[kind](ref_id)  # type: ignore[index]
         ran += 1
-
-
-def patch_run_slots(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make a clone's project run-slot lease a no-op, so it needs no Prefect API."""
-    from pypsa_app.backend.services.projects import workflow
-
-    @contextmanager
-    def _hold(_lease_id: uuid.UUID) -> Iterator[None]:
-        yield
-
-    monkeypatch.setattr(workflow, "ensure_run_limits_sync", lambda _project_id: None)
-    monkeypatch.setattr(
-        workflow, "acquire_run_slots", lambda _project_id, **_kw: uuid.uuid4()
-    )
-    monkeypatch.setattr(workflow, "hold_lease", _hold)

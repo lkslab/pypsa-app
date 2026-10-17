@@ -24,13 +24,12 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.models import Project, User
 from pypsa_app.backend.services.projects.registry import register_project_dir
 from tests.helpers.git import git
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
-
-pytestmark = pytest.mark.prefect
 
 
 @pytest.fixture
@@ -91,6 +90,7 @@ def test_register_surfaces_the_directorys_networks(
     project_id = res.json()["id"]
 
     def converted() -> dict | None:
+        drain_jobs()
         entry = networks_of(client, project_id).get("results/net.record")
         return entry if entry and entry["state"] == "ready" else None
 
@@ -112,14 +112,14 @@ def test_unregistering_leaves_the_records_on_disk(
     project_id = client.post("/projects/register", json={"path": str(repo)}).json()[
         "id"
     ]
+
+    def _converted() -> bool | None:
+        drain_jobs()
+        entry = networks_of(client, project_id).get("net.record", {})
+        return (entry.get("state") == "ready") or None
+
     wait_for(
-        lambda: (
-            (
-                networks_of(client, project_id).get("net.record", {}).get("state")
-                == "ready"
-            )
-            or None
-        ),
+        _converted,
         timeout=60,
         interval=0.3,
         message="network never converted",

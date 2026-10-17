@@ -1,4 +1,3 @@
-import contextvars
 import os
 import secrets
 import tempfile
@@ -510,92 +509,11 @@ def _bundled_knowledge(
 
 
 @pytest.fixture(autouse=True)
-def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
-    """Execute submitted flows in-process instead of through a serve loop.
-
-    Branches on marker to keep the Prefect harness out of the common path:
-
-    - `prefect`: pulls the harness lazily, then installs the seam below. A
-      real serve loop runs flow runs as fresh subprocesses, which would see
-      neither the per-test database nor any monkeypatched service. This seam
-      replaces only the submission: a real flow run is created against the
-      session's Prefect API and executed by the real flow engine in a worker
-      thread, so ids, states, and persisted results stay authentic.
-    - `prefect_serve`: pulls the harness lazily and yields, driving the real
-      deployment path instead.
-    - no marker: skips the harness entirely and monkeypatches the submission
-      points to raise, so a test that starts submitting flows without the
-      marker fails loudly instead of quietly hitting a real API.
-
-    Depending on fresh_engine and monkeypatch orders this teardown before
-    theirs, so a still-running flow finishes against its own test's engine and
-    settings instead of leaking into the next.
-    """
-    from pypsa_app.backend.services.runs import dispatch as run_dispatch
+def _no_local_prefect(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lifespan run in a test must not edit the process-wide Prefect environment."""
     from pypsa_app.backend.tasks.serving import LocalPrefect
 
-    if request.node.get_closest_marker("prefect_serve"):
-        request.getfixturevalue("_prefect_harness")
-        yield
-        return
-
-    # A lifespan run in an unrelated test must not start the real serve loop,
-    # since the daemon thread and its env edits are process-wide and would
-    # outlive the test. A `prefect_serve` test skips this patch and drives its
-    # own `LocalPrefect` instance for real.
     monkeypatch.setattr(LocalPrefect, "start", lambda self: None)
-
-    if not request.node.get_closest_marker("prefect"):
-
-        async def _unmarked_submit(*_args, **_kwargs):
-            msg = "this test submits a run flow - mark it with @pytest.mark.prefect"
-            raise RuntimeError(msg)
-
-        monkeypatch.setattr(run_dispatch, "arun_deployment", _unmarked_submit)
-        yield
-        return
-
-    request.getfixturevalue("_prefect_harness")
-
-    from concurrent.futures import ThreadPoolExecutor
-
-    from prefect.client.orchestration import get_client
-    from prefect.flow_engine import run_flow
-
-    from pypsa_app.backend.tasks import serving
-
-    flows_by_path = {
-        f"{fl.name}/{serving.RUN_DEPLOYMENT_NAME}": fl
-        for fl in serving.RUN_SERVED_FLOWS
-    }
-    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-flow")
-
-    by_key: dict[str, object] = {}
-
-    async def _submit_in_thread(
-        name, parameters=None, tags=None, idempotency_key=None, **_
-    ):
-        flow = flows_by_path[str(name)]
-        async with get_client() as client:
-            if idempotency_key in by_key:
-                # Prefect hands back the first submission's run, in its current state.
-                return await client.read_flow_run(by_key[idempotency_key])
-            flow_run = await client.create_flow_run(
-                flow, parameters=parameters, tags=tags
-            )
-        if idempotency_key is not None:
-            by_key[idempotency_key] = flow_run.id
-        # The flow engine must see the harness's settings context, which
-        # plain threads do not inherit.
-        ctx = contextvars.copy_context()
-        pool.submit(ctx.run, run_flow, flow, flow_run=flow_run, parameters=parameters)
-        return flow_run
-
-    # run_dispatch.dispatch_run submits runs through its own module-level
-    # import of the Prefect function.
-    monkeypatch.setattr(run_dispatch, "arun_deployment", _submit_in_thread)
-    yield
-    pool.shutdown(wait=True)
 
 
 @pytest.fixture

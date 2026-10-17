@@ -20,7 +20,6 @@ __all__ = [
     "PayloadTooLargeError",
     "RegistrationError",
     "SharingDisabledError",
-    "TaskBackendUnavailableError",
     "UnsupportedSourceError",
 ]
 
@@ -73,12 +72,6 @@ class PayloadTooLargeError(DomainError):
     """A streamed upload exceeded the configured size limit."""
 
     status_code = 413
-
-
-class TaskBackendUnavailableError(DomainError):
-    """A background flow could not be submitted during a Prefect startup window."""
-
-    status_code = 503
 
 
 class SharingDisabledError(DomainError):

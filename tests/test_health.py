@@ -9,7 +9,6 @@ import asyncio
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -293,7 +292,6 @@ def test_server_build_with_agent_probes_agent_and_exec_host() -> None:
 
 def test_local_health_over_real_probes() -> None:
     app = build()
-    app.state.local_prefect = SimpleNamespace(is_serving=False)
     boot.install_health_probes(app)
 
     with respx.mock:
@@ -309,20 +307,7 @@ def test_local_health_over_real_probes() -> None:
     assert checks["database"] == {"status": "healthy", "detail": ""}
     assert checks["cache"] == {"status": "healthy", "detail": "memory"}
     assert checks["prefect"] == {"status": "skipped", "detail": ""}
-    assert checks["worker"] == {
-        "status": "unhealthy",
-        "detail": "serve threads not running",
-    }
+    assert checks["worker"] == {"status": "healthy", "detail": "no served flows"}
     assert checks["exec_host"] == {"status": "healthy", "detail": "unsafe-process"}
     assert checks["reconcile"]["status"] == "healthy"
-    assert body["status"] == "degraded"
-
-    app.state.local_prefect = SimpleNamespace(is_serving=True)
-    boot.install_health_probes(app)
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(200, json={"status": "ok"})
-        )
-        body = TestClient(app).get("/health").json()
-    assert body["checks"]["worker"] == {"status": "healthy", "detail": ""}
     assert body["status"] == "healthy"

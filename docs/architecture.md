@@ -115,7 +115,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   2. `charts`
   3. `runs | networks | statistics`
 - Ignored imports:
-  - `pypsa_app.backend.tasks.run_flow -> pypsa_app.backend.services.networks.store`
+  - `pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store`
 
 ## src/pypsa_app
 
@@ -124,7 +124,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 PyPSA App
 
 - `cli.py`: Command-line interface for PyPSA App.
-- `worker.py`: Server-mode entrypoint that serves the run flows.
 
 ### src/pypsa_app/backend
 
@@ -424,16 +423,15 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `cause.py`: Cause extraction and classification for a failed job.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `control.py`: Cancel and delete for a run: settle the row, then stop the job.
-- `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
+- `dispatch.py`: Dispatching a new run: a QUEUED row and its job, local or HPC alike.
 - `exec_host.py`: Probe and boot-time verification of the exec host.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
 - `job_logs.py`: Enrich failed job rows with the tail of the logs their rule wrote.
-- `limits.py`: The Prefect global concurrency limits that queue runs.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: The stuck-run sweep: the net for runs no worker will settle.
 - `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
-- `status.py`: Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
+- `status.py`: Run status writes: the guarded ``transition`` and backend status application.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
 
 ### src/pypsa_app/backend/services/runs/compute
@@ -462,13 +460,13 @@ Short background tasks (clone, upload, convert) as `tasks` rows.
 
 ### src/pypsa_app/backend/tasks
 
-Background work: the short task bodies, their job body and the run flows.
+Background work: the short task bodies and the job bodies of tasks and runs.
 
 - `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating, prune finished jobs.
-- `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
+- `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
-- `serving.py`: Publishing the run flows to a Prefect serve loop.
+- `serving.py`: The ephemeral local Prefect wiring and the worker health probes.
 - `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.
 - `task_job.py`: The body of a claimed ``task`` job: run the task, write its outcome.
 - `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.

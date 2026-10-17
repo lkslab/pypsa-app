@@ -46,7 +46,7 @@ async def create_agent_run(
 
     A provisioned project runs its workflow checkout in place. A registered
     project runs the user's checkout in place, like the runs route. One
-    creation path for every backend, ``dispatch_run`` picks the flow that
+    creation path for every backend, ``dispatch_run`` queues the job that
     executes it.
     """
     user = context.user

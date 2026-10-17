@@ -39,6 +39,7 @@ async def create_agent_workflow_clone(
         project=project,
         label="Workflow clone",
         payload={"project_id": str(project.id), "url": url, "ref": ref},
+        group_key=f"project:{project.id}",
     )
     monitor = arm_monitor(
         db,

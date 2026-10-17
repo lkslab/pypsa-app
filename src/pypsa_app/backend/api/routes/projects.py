@@ -205,6 +205,7 @@ async def clone_project_workflow(
         project=project,
         label="Workflow clone",
         payload={"project_id": str(project.id), "url": url, "ref": ref},
+        group_key=f"project:{project.id}",
     )
 
 

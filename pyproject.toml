@@ -409,7 +409,7 @@ layers = ["projects | map", "charts", "runs | networks | statistics"]
 # A run's finalize converts the networks it produced, which `runs.dispatch`
 # reaches through the run flow.
 ignore_imports = [
-    "pypsa_app.backend.tasks.run_flow -> pypsa_app.backend.services.networks.store",
+    "pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store",
 ]
 
 [tool.ruff]

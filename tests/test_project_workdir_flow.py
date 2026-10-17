@@ -1,7 +1,7 @@
 """Project-required run creation and keyed dispatch, end to end.
 
 The pinning and payload rules run against a fake compute backend. The full
-lifecycle runs the real run flow against a throwaway local git remote, with
+lifecycle runs the real run body against a throwaway local git remote, with
 only pixi faked (a trivial always-succeeds shim on PATH) so no real snakemake
 executes.
 """
@@ -33,16 +33,15 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.runs import control
-from pypsa_app.backend.services.runs import limits as limits_module
-from pypsa_app.backend.tasks import run_flow
+from pypsa_app.backend.tasks import run_job
 from runner.models import JobStatusResponse
 from tests.helpers.compute import (
     FakeComputeBackend,
     install_fake_backend,
-    wait_for_create_calls,
 )
 from tests.helpers.flows import create_project, create_project_full, local_git_origin
 from tests.helpers.git import mark_checkout
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
@@ -50,8 +49,6 @@ if TYPE_CHECKING:
 
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
-
-pytestmark = pytest.mark.prefect
 
 
 def provisioned_dir(project_id) -> Path:
@@ -82,12 +79,11 @@ def add_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
 
 
 def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
-    """A fake compute backend for the flow to submit through.
+    """A fake compute backend for the run job to submit through.
 
-    Submission happens inside the flow (in the background), not on the
-    route, so this patches ``compute_backend_for`` rather than the registry.
-    A terminal status lets each submission return without entering the
-    flow's monitor loop.
+    Submission happens inside the run job, not on the route, so this patches
+    ``compute_backend_for`` rather than the registry. A terminal status lets
+    each submission return without entering the monitor loop.
     """
     return install_fake_backend(
         monkeypatch,
@@ -163,8 +159,9 @@ def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 201, res.text
-    # Submission happens inside the flow, in the background.
-    wait_for_create_calls(fake, 1)
+    # Submission happens when a worker executes the run job.
+    assert drain_jobs(kinds=("run",)) == 1
+    assert len(fake.created) == 1
     spec = fake.created[0][1]
     assert spec.workdir_path == str(provisioned_dir(project_id))
     # JobCreate has no cache/import fields for them to leak onto.
@@ -194,16 +191,16 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
     )
 
     assert res.status_code == 201, res.text
-    wait_for_create_calls(fake, 1)
+    assert drain_jobs(kinds=("run",)) == 1
     assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
 
 
-# --- full lifecycle, against the real run flow ---------------------------
+# --- full lifecycle, against the real run body ---------------------------
 
 
 @pytest.fixture
 def local_app(tmp_path, nc_file, monkeypatch: pytest.MonkeyPatch):
-    """A local-mode app whose runs execute the real run flow.
+    """A local-mode app whose runs execute the real run body.
 
     A trivial always-succeeds pixi shim goes on PATH, so a submitted run
     reaches COMPLETED without needing pixi or snakemake installed. Like a
@@ -260,6 +257,7 @@ def _submit(client: TestClient, project_id: str) -> str:
 
 def _poll(client: TestClient, run_id: str, target: str) -> str:
     def reached() -> str | None:
+        drain_jobs(kinds=("run",))
         res = client.get(f"{API}/runs/{run_id}", headers=JSON)
         assert res.status_code == 200, res.text
         return target if res.json()["status"] == target else None
@@ -311,26 +309,16 @@ def test_a_failing_conversion_never_fails_the_run(
         msg = "conversion exploded"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(run_flow, "convert_due", boom)
+    monkeypatch.setattr(run_job, "convert_due", boom)
     project_id = create_project_full(local_app)
     run_id = _submit(local_app, project_id)
 
     assert _poll(local_app, run_id, "COMPLETED") == "COMPLETED"
 
 
-def test_second_run_on_the_same_project_queues_then_completes(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+def test_second_run_on_the_same_project_completes_after_the_first(
+    local_app: TestClient,
 ) -> None:
-    """The second run genuinely queues behind the first's project lock and
-    then completes, rather than crashing or being silently dropped.
-
-    `_poll`'s budget is seconds, not `ACQUIRE_ATTEMPT_SECONDS`' real-world
-    30s between retries (fine for a production queue, far too slow for the
-    first's near-instant fake-pixi run to free the lock within this test),
-    so this shrinks it the same way `test_run_limits.py` does for its own
-    blocked-acquirer tests.
-    """
-    monkeypatch.setattr(limits_module, "ACQUIRE_ATTEMPT_SECONDS", 0.05)
     project_id = create_project_full(local_app)
     first = _submit(local_app, project_id)
     second = _submit(local_app, project_id)

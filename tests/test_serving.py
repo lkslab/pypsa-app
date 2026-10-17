@@ -1,17 +1,8 @@
-"""What the serve loop publishes.
+"""What `tasks/serving.py` still does: the ephemeral Prefect environment, the probes.
 
-The runtime side of serving (the ephemeral API, the daemon thread) is covered
-end-to-end elsewhere; what is pinned here is the deployment table itself, since
-a flow missing from it is a run that never starts and a name drift is a
-`run_deployment` lookup that 404s.
+No flows are served, so the worker probes report healthy and the local wiring
+only configures the environment.
 """
-
-import re
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
-from typing import Any
 
 import httpx
 import pytest
@@ -25,149 +16,35 @@ from tests.helpers.settings import settings_override
 # can restore the real implementation for itself.
 _REAL_LOCAL_PREFECT_START = serving.LocalPrefect.start
 
-
-def test_run_deployments_are_served_under_their_own_name() -> None:
-    deployments = serving.run_deployments()
-
-    assert serving.RUN_DEPLOYMENT_NAME == "pypsa-app-runs"
-    assert [d.flow_name for d in deployments] == ["run-workflow", "adopt-run"]
-    assert {d.name for d in deployments} == {serving.RUN_DEPLOYMENT_NAME}
-
-
-async def test_deployments_are_built_even_on_the_event_loop_thread() -> None:
-    """`to_deployment` is async-dispatched: in async context it hands back a
-    coroutine, and prefect's `serve()` chokes on those. The local lifespan runs
-    on the loop thread, so the builders must force the sync path."""
-    from prefect.deployments.runner import RunnerDeployment
-
-    built = serving.run_deployments()
-
-    assert built
-    assert all(isinstance(d, RunnerDeployment) for d in built)
-
-
-class _StubThread:
-    """Stands in for the real daemon thread `_start_serve_thread` hands back."""
-
-    def is_alive(self) -> bool:
-        return True
-
-
-def test_local_prefect_start_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A second `start()` while already serving is a no-op: the serve loop is
-    started exactly once, and `is_serving` only flips once it is."""
-    # The autouse fixture neuters LocalPrefect.start for the rest of this
-    # suite; restore the real implementation for this test alone.
-    monkeypatch.setattr(serving.LocalPrefect, "start", _REAL_LOCAL_PREFECT_START)
-    monkeypatch.setattr(serving, "_configure_ephemeral_prefect", lambda: None)
-
-    calls: list[tuple[str, int]] = []
-
-    def fake_start_serve_thread(build, limit, name):
-        calls.append((name, limit))
-        return _StubThread()
-
-    monkeypatch.setattr(serving, "_start_serve_thread", fake_start_serve_thread)
-
-    local_prefect = serving.LocalPrefect()
-    assert local_prefect.is_serving is False
-
-    local_prefect.start()
-    local_prefect.start()
-
-    assert calls == [("prefect-serve-runs", serving.settings.run_concurrency)]
-    assert local_prefect.is_serving is True
-
-
-# --- health probes -----------------------------------------------------------
-
 PREFECT_URL = "http://prefect:4200/api"
 
 
-def _fake_get_client(deployments: list[object]) -> Any:
-    @asynccontextmanager
-    async def get_client() -> AsyncIterator[Any]:
-        async def read_deployments(**_kwargs: object) -> list[object]:
-            return deployments
-
-        yield SimpleNamespace(read_deployments=read_deployments)
-
-    return get_client
-
-
-def _deployment(last_polled: datetime | None) -> SimpleNamespace:
-    return SimpleNamespace(last_polled=last_polled)
-
-
-async def test_local_worker_probe_follows_the_serve_threads(
+def test_local_prefect_start_configures_the_environment_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    local_prefect = serving.LocalPrefect()
-    probe = serving.LocalWorkerProbe(local_prefect)
-
-    assert probe.name == "worker"
-    assert await probe.check() == {
-        "status": "unhealthy",
-        "detail": "serve threads not running",
-    }
-
+    monkeypatch.setattr(serving.LocalPrefect, "start", _REAL_LOCAL_PREFECT_START)
+    calls: list[None] = []
     monkeypatch.setattr(
-        serving.LocalPrefect, "is_serving", property(lambda _self: True)
+        serving, "_configure_ephemeral_prefect", lambda: calls.append(None)
     )
-    assert await probe.check() == {"status": "healthy", "detail": ""}
+
+    local_prefect = serving.LocalPrefect()
+    local_prefect.start()
+    local_prefect.start()
+
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize(
-    ("age", "status"), [(5, "healthy"), (600, "unhealthy")], ids=["fresh", "stale"]
+    "probe_cls", [serving.LocalWorkerProbe, serving.ServerWorkerProbe]
 )
-async def test_server_worker_probe_ages_the_freshest_poll(
-    monkeypatch: pytest.MonkeyPatch, age: int, status: str
+async def test_worker_probes_report_healthy_with_no_served_flows(
+    probe_cls: type[serving.LocalWorkerProbe],
 ) -> None:
-    polled = datetime.now(UTC) - timedelta(seconds=age)
-    monkeypatch.setattr(serving, "get_client", _fake_get_client([_deployment(polled)]))
+    probe = probe_cls()
 
-    check = await serving.ServerWorkerProbe().check()
-
-    assert serving.ServerWorkerProbe.name == "worker"
-    assert check["status"] == status
-    match = re.fullmatch(r"last polled (\d+)s ago", check["detail"])
-    assert match
-    assert int(match.group(1)) >= age
-
-
-async def test_server_worker_probe_without_a_deployment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(serving, "get_client", _fake_get_client([]))
-
-    assert await serving.ServerWorkerProbe().check() == {
-        "status": "unhealthy",
-        "detail": "no worker deployment found",
-    }
-
-
-async def test_server_worker_probe_never_polled(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(serving, "get_client", _fake_get_client([_deployment(None)]))
-
-    check = await serving.ServerWorkerProbe().check()
-
-    assert check == {"status": "unhealthy", "detail": "no worker deployment found"}
-
-
-async def test_server_worker_probe_lets_a_client_failure_propagate(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    @asynccontextmanager
-    async def get_client() -> AsyncIterator[Any]:
-        raise RuntimeError("prefect is down")
-        yield
-
-    monkeypatch.setattr(serving, "get_client", get_client)
-
-    with pytest.raises(RuntimeError, match="prefect is down"):
-        await serving.ServerWorkerProbe().check()
+    assert probe.name == "worker"
+    assert await probe.check() == {"status": "healthy", "detail": "no served flows"}
 
 
 async def test_prefect_probe_reads_the_api_health() -> None:

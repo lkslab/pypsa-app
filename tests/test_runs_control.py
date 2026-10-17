@@ -12,10 +12,10 @@ import uuid
 
 import pytest
 from fastapi import FastAPI
-from prefect.client.orchestration import get_client
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     BackendType,
@@ -27,11 +27,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
-from pypsa_app.backend.tasks import run_flow
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
-from tests.helpers.flows import new_flow_run
-
-pytestmark = pytest.mark.prefect
 
 
 @pytest.fixture
@@ -40,8 +36,7 @@ def app(app_factory) -> FastAPI:
 
 
 def _local_run(db: Session, registry: BackendRegistry) -> Run:
-    """A RUNNING run on a registered `local`-type backend, id'd by a real,
-    never-executed flow run so the Prefect cancel has something to act on."""
+    """A RUNNING run on a registered `local`-type backend, with its job open."""
     project = Project(name="p")
     db.add(project)
     db.commit()
@@ -51,25 +46,18 @@ def _local_run(db: Session, registry: BackendRegistry) -> Run:
     db.commit()
     registry.register(backend)
 
-    flow_run = new_flow_run(run_flow.run_workflow_flow)
     run = Run(
-        id=flow_run.id,
+        id=uuid.uuid4(),
         backend_id=backend.id,
         project_id=project.id,
         workflow="https://example.invalid/wf",
         status=RunStatus.RUNNING,
     )
     db.add(run)
+    jobs.enqueue(db, "run", run.id, group_key=f"project:{project.id}")
     db.commit()
     db.refresh(run)
     return run
-
-
-def _flow_run_state_type(run_id) -> str:
-    with get_client(sync_client=True) as client:
-        flow_run = client.read_flow_run(run_id)
-    assert flow_run.state is not None
-    return flow_run.state.type.value
 
 
 def _load(run_id: uuid.UUID) -> Run:
@@ -93,7 +81,6 @@ def test_cancel_running_settles_the_row_and_stops_the_job_only(
 
     assert outcome is not None
     assert outcome.callback is not None
-    assert outcome.prefect_cancel is False
     row = _load(run.id)
     assert row.status == RunStatus.CANCELLED
     assert row.status_reason is None
@@ -101,10 +88,10 @@ def test_cancel_running_settles_the_row_and_stops_the_job_only(
     assert row.completed_at is not None
     assert fake.cancelled == []
 
-    control.stop_cancelled_run(run.id, prefect_cancel=outcome.prefect_cancel)
+    control.stop_cancelled_run(run.id)
 
     assert fake.cancelled == [str(run.id)]
-    assert _flow_run_state_type(run.id) != "CANCELLING"
+    assert jobs.open_job(db, "run", run.id) is None
 
 
 def test_cancel_queued_leaves_started_at_null(
@@ -122,7 +109,7 @@ def test_cancel_queued_leaves_started_at_null(
     assert row.started_at is None
 
 
-def test_cancel_queued_also_cancels_the_flow_run(
+def test_cancel_queued_settles_the_row_and_stops_the_job(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = install_fake_backend(monkeypatch, FakeComputeBackend())
@@ -133,10 +120,8 @@ def test_cancel_queued_also_cancels_the_flow_run(
     outcome = control.cancel_run(db, run)
 
     assert outcome is not None
-    assert outcome.prefect_cancel is True
-    control.stop_cancelled_run(run.id, prefect_cancel=outcome.prefect_cancel)
+    control.stop_cancelled_run(run.id)
     assert fake.cancelled == [str(run.id)]
-    assert _flow_run_state_type(run.id) == "CANCELLING"
     assert _load(run.id).status == RunStatus.CANCELLED
 
 
@@ -205,6 +190,20 @@ def test_delete_run_in_local_mode_fires_the_backend_delete(
     control.delete_run(db, run, registry)
 
     assert fake.deleted == [str(run_id)]
+
+
+def test_delete_run_settles_an_active_run_cancelled_and_closes_its_job(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_fake_backend(monkeypatch, FakeComputeBackend())
+    registry = app.state.backend_registry
+    run = _local_run(db, registry)
+    run_id = run.id
+
+    control.delete_run(db, run, registry)
+
+    assert db.get(Run, run_id) is None
+    assert jobs.open_job(db, "run", run_id) is None
 
 
 def test_stop_job_on_the_local_sentinel_in_server_mode_skips_the_backend_call(

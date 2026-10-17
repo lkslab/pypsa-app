@@ -77,11 +77,11 @@ def _start_auth() -> None:
 async def _sync_backend_registry(app: FastAPI) -> None:
     """Sync configured backends into the DB and load the live ones into the registry.
 
-    Only local mode starts a Prefect server here.
+    Only local mode configures the ephemeral Prefect environment here.
     """
     if settings.is_local:
         app.state.local_prefect.start()
-        logger.info("Local runs enabled, executing as Prefect flows")
+        logger.info("Local runs enabled, executing from the jobs table")
     elif settings.exec_runtime != "disabled":
         logger.info("Server-mode runs enabled, executing on the exec host")
 
@@ -136,7 +136,7 @@ def install_health_probes(app: FastAPI) -> None:
     """Pick the `/health` probes for this deployment shape, in report order.
 
     A dependency the shape does not use is a `SkippedProbe`, so the report
-    keeps every key. Needs `app.state.local_prefect` and `app.state.tick_health`.
+    keeps every key. Needs `app.state.tick_health`.
     """
     prefect: Probe = (
         SkippedProbe("prefect")
@@ -145,7 +145,7 @@ def install_health_probes(app: FastAPI) -> None:
     )
     worker: Probe
     if settings.prefect_embedded:
-        worker = LocalWorkerProbe(app.state.local_prefect)
+        worker = LocalWorkerProbe()
     elif settings.runs_enabled:
         worker = ServerWorkerProbe()
     else:

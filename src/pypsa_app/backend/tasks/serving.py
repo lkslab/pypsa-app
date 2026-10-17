@@ -1,24 +1,15 @@
-"""Publishing the run flows to a Prefect serve loop.
+"""The ephemeral local Prefect wiring and the worker health probes.
 
-Local mode serves them in-process against an ephemeral API. Server mode serves
-the same table from a separate worker process (see :mod:`pypsa_app.worker`). A
-workflow run occupies its slot for hours, so the serve loop carries runs only.
+No flows are served: runs and short tasks execute from ``jobs`` rows. What
+remains is the environment local mode still points Prefect at, and probes that
+report the worker as healthy with nothing to serve.
 """
 
 import logging
 import os
-import threading
-from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
-from typing import Any
 
 import httpx
-from prefect import serve
-from prefect.client.orchestration import get_client
-from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterName
 from prefect.context import refresh_global_settings_context
-from prefect.deployments.runner import RunnerDeployment
-from prefect.flows import Flow
 
 from pypsa_app.backend.observability.health import (
     CLIENT_TIMEOUT,
@@ -27,35 +18,8 @@ from pypsa_app.backend.observability.health import (
     unhealthy,
 )
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks.run_flow import adopt_run_flow, run_workflow_flow
 
 logger = logging.getLogger(__name__)
-
-RUN_DEPLOYMENT_NAME = "pypsa-app-runs"
-
-WORKER_STALE_AFTER = timedelta(seconds=60)
-
-
-def _as_utc(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
-
-
-RUN_SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (run_workflow_flow, adopt_run_flow)
-
-
-def _deployments(
-    flows: tuple[Flow[Any, Any], ...], name: str
-) -> list[RunnerDeployment]:
-    # Not Flow.to_deployment: that is async-dispatched, so with an event loop
-    # running (the FastAPI lifespan starts the local loops) it hands back a
-    # coroutine, which serve() cannot use. from_flow is what it delegates to
-    # for a non-storage flow, and it is plainly synchronous in every context.
-    return [RunnerDeployment.from_flow(flow=flow, name=name) for flow in flows]
-
-
-def run_deployments() -> list[RunnerDeployment]:
-    """The workflow-run flows, deployed under the runs deployment name."""
-    return _deployments(RUN_SERVED_FLOWS, RUN_DEPLOYMENT_NAME)
 
 
 def _configure_ephemeral_prefect() -> None:
@@ -77,55 +41,22 @@ def _configure_ephemeral_prefect() -> None:
     refresh_global_settings_context()
 
 
-def _start_serve_thread(
-    build: Callable[[], list[RunnerDeployment]], limit: int, name: str
-) -> threading.Thread:
-    """Run one serve loop on a daemon thread and hand the thread back.
-
-    The deployments are built inside the thread, which owns no event loop, so
-    nothing about this depends on where the caller was running.
-    """
-
-    def _serve() -> None:
-        # serve() owns the thread forever. It only returns on interpreter exit.
-        serve(*build(), limit=limit, print_starting_message=False)
-
-    thread = threading.Thread(target=_serve, name=name, daemon=True)
-    thread.start()
-    return thread
-
-
 class LocalPrefect:
-    """The local-mode run serve loop, owned by one instance per process.
+    """The local-mode ephemeral Prefect wiring, one instance per process.
 
-    Lives on ``app.state.local_prefect``, started once from the lifespan.
-    There is no graceful stop: the thread is a daemon and dies with the
-    process, which is what local mode wants from a desktop app being closed.
+    Lives on ``app.state.local_prefect``, started once from the lifespan. It
+    configures the environment and serves nothing.
     """
 
     def __init__(self) -> None:
-        self._run_serve_thread: threading.Thread | None = None
-
-    @property
-    def is_serving(self) -> bool:
-        """Whether the local run serve loop is up, the local worker health check."""
-        return bool(self._run_serve_thread and self._run_serve_thread.is_alive())
+        self._configured = False
 
     def start(self) -> None:
-        """Serve the run flows in this process, on a daemon thread.
-
-        Idempotent, a second call while already serving is a no-op.
-        """
-        if self._run_serve_thread is not None:
+        """Configure the ephemeral Prefect environment. Idempotent."""
+        if self._configured:
             return
-
         _configure_ephemeral_prefect()
-        run_limit = settings.run_concurrency
-
-        self._run_serve_thread = _start_serve_thread(
-            run_deployments, run_limit, "prefect-serve-runs"
-        )
-        logger.info("Local Prefect serve loop started, concurrency %d", run_limit)
+        self._configured = True
 
 
 class PrefectProbe:
@@ -147,40 +78,9 @@ class PrefectProbe:
 class LocalWorkerProbe:
     name = "worker"
 
-    def __init__(self, local_prefect: LocalPrefect) -> None:
-        self._local_prefect = local_prefect
-
     async def check(self) -> Check:
-        if self._local_prefect.is_serving:
-            return healthy()
-        return unhealthy("serve threads not running")
+        return healthy("no served flows")
 
 
-class ServerWorkerProbe:
-    """At least one fresh `last_polled` on the run deployment.
-
-    A server-mode run finishes in the worker process, so only Prefect knows it is alive.
-    """
-
-    name = "worker"
-
-    async def check(self) -> Check:
-        async with get_client() as client:
-            deployments = await client.read_deployments(
-                deployment_filter=DeploymentFilter(
-                    name=DeploymentFilterName(any_=[RUN_DEPLOYMENT_NAME])
-                )
-            )
-
-        now = datetime.now(UTC)
-        ages = [
-            now - _as_utc(d.last_polled)
-            for d in deployments
-            if d.last_polled is not None
-        ]
-        if not ages:
-            return unhealthy("no worker deployment found")
-
-        freshest = min(ages)
-        detail = f"last polled {int(freshest.total_seconds())}s ago"
-        return healthy(detail) if freshest <= WORKER_STALE_AFTER else unhealthy(detail)
+class ServerWorkerProbe(LocalWorkerProbe):
+    """The server-mode worker probe, identical until the worker liveness probe lands."""

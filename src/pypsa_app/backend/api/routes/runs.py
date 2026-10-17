@@ -76,8 +76,8 @@ async def create_run(
 
     Demands EDITOR on ``body.project_id``. A provisioned project runs its
     pinned workflow, a registered one the user's own checkout in place. One
-    creation path for every backend: every run is the same Prefect flow
-    (``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,
+    creation path for every backend: every run is the same job body
+    (``tasks/run_job.py``) over the ``ComputeBackend`` resolved for it,
     in-process for local, over SSH for slurm-ssh.
     """
     project = load_project(db, body.project_id)
@@ -139,8 +139,8 @@ def get_run(
 ) -> RunResponse:
     """Get run detail, read straight off the row.
 
-    Progress, job counts and status all come off the run's own flow
-    (``tasks/run_flow.py``, with the reconcile poller as crash net), so this
+    Progress, job counts and status all come off the run's own job body
+    (``tasks/run_job.py``, with the reconcile sweep as crash net), so this
     never refreshes anything live.
     """
     monitored = auth.model.id in armed_subject_ids(
@@ -193,9 +193,9 @@ async def stream_run_logs(
     """Stream the run's app-side console log via SSE, or plain text with
     ?format=text.
 
-    Reads only ``services/runs/logs.py``'s tail over the log file the flow
+    Reads only ``services/runs/logs.py``'s tail over the log file the run job
     itself appended to (``services/runs/storage.py``) plus the row's own
-    status; no backend and no Prefect involved. A run that has not launched
+    status; no backend involved. A run that has not launched
     yet streams an empty file until its row turns terminal or lines land.
     """
     run_id = auth.model.id

@@ -3,7 +3,7 @@
 Both ``console_sse`` and ``console_text`` share one polling loop
 (``_tail_chunks``): read ``stdout.log`` by byte offset, yield whatever is
 new, and — once a read comes back empty — check the row's own status rather
-than trusting the file alone, since the flow (``tasks/run_flow.py``) may
+than trusting the file alone, since the run job (``tasks/run_job.py``) may
 still be writing after the compute backend's job itself has finished. A run
 is done for these generators' purposes once the row reads terminal *and* one
 further read still comes back empty, which is what lets a line written in

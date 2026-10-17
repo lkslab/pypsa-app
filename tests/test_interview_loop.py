@@ -14,9 +14,9 @@ test_referee_network_asserts.py), so a bundle citing that card can only
 settle "pass" when the picked network is the prepared one.
 """
 
+import asyncio
 import os
 import subprocess
-import time
 import uuid
 from pathlib import Path
 
@@ -55,6 +55,7 @@ from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import capture_turn_specs
+from tests.helpers.jobs import drain_jobs
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -240,20 +241,16 @@ def _mint_turn_with_registered_project(
     )
 
 
-def _wait_for_terminal(run_id: uuid.UUID, timeout: float = 20.0) -> Run:
-    """Poll the run row until the eager flow's thread settles it, or fail."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        with new_session() as db:
-            row = db.get(Run, run_id)
-            if row is not None and row.status in TERMINAL_STATUSES:
-                return row
-        time.sleep(0.05)
-    msg = f"run {run_id} never reached a terminal status"
-    raise AssertionError(msg)
+async def _wait_for_terminal(run_id: uuid.UUID) -> Run:
+    """Execute the queued run job off the loop, then read the settled row."""
+    await asyncio.to_thread(drain_jobs, kinds=("run",))
+    with new_session() as db:
+        row = db.get(Run, run_id)
+    assert row is not None
+    assert row.status in TERMINAL_STATUSES, f"run {run_id} never settled"
+    return row
 
 
-@pytest.mark.prefect
 async def test_interview_loop_walks_policy_to_post_oracle(
     app: FastAPI,
     db: Session,
@@ -316,7 +313,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
 
         # 5. the eager flow runs the fake pixi shim, which drops the fixture
         # network at the run's prepared target.
-        settled = _wait_for_terminal(run_id)
+        settled = await _wait_for_terminal(run_id)
         assert settled.status is RunStatus.COMPLETED
 
         # 6. arming and evaluating a monitor for the run settles the bundle

@@ -87,7 +87,7 @@ holding the same slot rather than racing a fresh acquire against the dead flow's
 
 ## Execution flow
 
-Client → FastAPI → the run flow (`tasks/run_flow.py`) → `ComputeBackend`. Every run, local or HPC,
+Client → FastAPI → the run flow (`tasks/run_job.py`) → `ComputeBackend`. Every run, local or HPC,
 is one Prefect flow run. The flow-run id is the run id, so the flow loads its own row instead of
 being handed one, and executes the same four Prefect tasks (prepare, launch, monitor, finalize)
 over a synchronous `ComputeBackend` protocol (`services/runs/compute/`) whose vocabulary is

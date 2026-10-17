@@ -721,7 +721,6 @@ def test_build_run_spec_renders_invocation_extra_targets(
 # --- submit_bundle / route ----------------------------------------------------
 
 
-@pytest.mark.prefect
 async def test_submit_bundle_dispatches_a_run(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -762,7 +761,6 @@ async def test_submit_bundle_dispatches_a_run(
     assert second_run.id != run.id
 
 
-@pytest.mark.prefect
 async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -787,7 +785,6 @@ async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
     assert run.keep == ["/resources/"]
 
 
-@pytest.mark.prefect
 async def test_submit_bundle_without_a_layout_file_pulls_everything(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -826,7 +823,6 @@ async def test_submit_bundle_on_hpc_backend_raises(
         )
 
 
-@pytest.mark.prefect
 def test_route_submits_and_returns_manifest_path(
     client: TestClient, db: Session, tmp_path: Path, pixi: None
 ) -> None:
@@ -903,7 +899,6 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
     assert "local backend" in r.json()["detail"]
 
 
-@pytest.mark.prefect
 def test_route_beside_a_cluster_lands_on_local(
     client: TestClient, db: Session, tmp_path: Path, pixi: None
 ) -> None:

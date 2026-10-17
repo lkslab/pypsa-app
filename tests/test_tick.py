@@ -55,8 +55,6 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.runs.callback import PendingCallback
 
-pytestmark = pytest.mark.prefect
-
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
