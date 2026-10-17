@@ -1,8 +1,7 @@
 """Cases for the exec composition evals: data, truths and the grader.
 
-Each case asks for a number, bus or path set that analysis must answer in
-exec. No fixtures, so the default suite runs every `reference_script` against
-its `truth` without a model.
+No fixtures, so the default suite runs every `reference_script` against its
+`truth` without a model.
 """
 
 import re

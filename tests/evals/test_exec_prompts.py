@@ -1,9 +1,7 @@
 """Exec composition evals: does the model answer data questions with an exec read?
 
-Gated by `conftest.py` like the chart evals. Every tool is visible, so the
-`analysis-exec` guidance alone must make the first data read `run_python` or
-`run_shell`. Each turn's final `ANSWER:` line is graded against a truth from
-the fixture network. Set `EVAL_REPEATS` to sample a case several times.
+Gated by `conftest.py` like the chart evals. The final `ANSWER:` line is
+graded against a truth from the fixture network.
 """
 
 import os

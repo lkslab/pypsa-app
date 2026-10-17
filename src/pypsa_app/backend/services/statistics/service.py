@@ -1,10 +1,9 @@
-"""A statistics query as a JSON-ready table, shared by the public route and charts.
+"""A statistics query as a JSON-ready table, for the public route.
 
 `statistics_table` runs the engine over the resolved records and turns its
 frame into plain columns: timestamps (snapshots, steps) become ISO strings, and
-NaN or infinite values become `None`, since JSON cannot carry them. The public
-route and the chart sources share it, so the table is the same wherever it is
-asked for.
+NaN or infinite values become `None`, since JSON cannot carry them. The chart
+sources share only the `MAX_ROWS` cap and `StatisticsResultTooLargeError`.
 """
 
 from __future__ import annotations

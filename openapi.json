@@ -7342,7 +7342,7 @@
    },
    "StatisticsRequest": {
     "additionalProperties": false,
-    "description": "What the public route takes: the `project_id` whose workdir holds the\n`networks` record paths, and the query over them.",
+    "description": "The `networks` record paths in the project's workdir, and the query over them.",
     "properties": {
      "networks": {
       "items": {

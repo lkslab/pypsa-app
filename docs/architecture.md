@@ -416,7 +416,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 Record-backed statistics shared by the chart sources and the map lens.
 
-- `service.py`: A statistics query as a JSON-ready table, shared by the public route and charts.
+- `service.py`: A statistics query as a JSON-ready table, for the public route.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
 - `support.py`: What the map and plots can show of a record, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.

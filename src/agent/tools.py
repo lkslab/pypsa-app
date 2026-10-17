@@ -2,9 +2,8 @@
 
 Most tools call the pypsa-app API. The exec tools additionally run commands
 through the executor seam inside the session's project directory, and are hidden
-unless the turn carries both an exec config and a project. clone_workflow is
-the exception, since it only calls the app's own back channel, not unconfined
-exec, so it is hidden only for lack of a project.
+unless the turn carries both an exec config and a project. clone_workflow only
+calls the back channel, so it needs just a project.
 
 A model-facing tool must meet the typed-tool criterion in docs/agent.md;
 anything else is skill text plus exec.
@@ -258,16 +257,10 @@ def _backends_notice(backends: list[BackendInfo]) -> str:
 def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     """Tell the model about the session's project working tree.
 
-    The working-directory and clone guidance applies whenever a project
-    exists, exec on or off, since clone_workflow only queues an app-owned
-    clone, and the chart guide too, since the chart tools need no exec. The
-    exec-disabled fragment is the whole analysis guidance when exec is off. The
-    code-execution workflow lines (dispatch) only apply when
-    the turn also carries an exec config. The study skill's body
-    (`skills/study/SKILL.md`) carries the .pypsa-app/ artifact-tools clause
-    instead. The backends list shows
-    only when there is a choice, exec on or off, since `run_config` needs
-    no exec.
+    Directory, clone and chart guidance apply with or without exec. The
+    exec-disabled fragment is the only analysis guidance when exec is off, and
+    the workflow lines need an exec config. The backends list shows only when
+    there is a choice.
     """
     deps = ctx.deps
     if deps.project is None:

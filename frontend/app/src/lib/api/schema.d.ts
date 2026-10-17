@@ -4988,8 +4988,7 @@ export interface components {
         };
         /**
          * StatisticsRequest
-         * @description What the public route takes: the `project_id` whose workdir holds the
-         *     `networks` record paths, and the query over them.
+         * @description The `networks` record paths in the project's workdir, and the query over them.
          */
         StatisticsRequest: {
             /** Networks */
