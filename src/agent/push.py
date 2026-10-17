@@ -120,6 +120,11 @@ class Pusher:
         self.cancelled = asyncio.Event()
         self.gone = asyncio.Event()
 
+    @property
+    def deadline(self) -> float:
+        """The absolute `loop.time()` past which delivery gives up."""
+        return self._deadline
+
     def put(self, event: str, data: dict[str, Any]) -> None:
         """Queue the next numbered event, merging adjacent text deltas."""
         last = self._events[-1] if self._events else None

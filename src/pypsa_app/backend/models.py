@@ -530,6 +530,9 @@ class AgentMessage(Base):
     output_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     # The PydanticAI messages this turn produced, stored opaque and replayed as history.
     model_messages: Mapped[Any | None] = mapped_column(JSON, default=None)
+    # Set on the turn that compacted the history: later turns start from this
+    # summary plus that turn's own prompt and reply.
+    compact_summary: Mapped[str | None] = mapped_column(Text, default=None)
     cache_read_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     cache_write_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
 

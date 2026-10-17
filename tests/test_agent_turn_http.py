@@ -6,15 +6,17 @@ route. Everything shares one event loop through `StreamingASGITransport`.
 """
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from pydantic_ai.messages import ModelMessage
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import select
 
+from agent import compaction, jobs
 from agent.main import create_app as create_agent_app
 from agent.push import HttpPushSink
 from agent.tools import agent as agent_instance
@@ -341,3 +343,90 @@ async def test_the_real_agent_completes_a_turn_end_to_end(
         assert row is not None
         text = "".join(p["text"] for p in row.parts["parts"] if p["type"] == "text")
     assert text == "Hello world"
+
+
+class _RecordingTransport(StreamingASGITransport):
+    """Keeps the JSON body of every turn the api posts to the agent."""
+
+    def __init__(self, app: FastAPI, bodies: list[dict]) -> None:
+        super().__init__(app)
+        self._bodies = bodies
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/turns"):
+            self._bodies.append(json.loads(request.content))
+        return await super().handle_async_request(request)
+
+
+async def test_compaction_folds_history_into_summary_and_tail(
+    api: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs, "COMPACT_AT_TOKENS", 1)
+
+    def sink_factory(url, token):
+        return HttpPushSink(url, token, transport=StreamingASGITransport(api))
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str]:
+        yield "an answer"
+
+    async def summary(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[TextPart("SUMMARY OF THE CHAT")])
+
+    # The summarizer runs on its own model; the chat agent is overridden below.
+    monkeypatch.setattr(compaction, "build_model", lambda _: FunctionModel(summary))
+
+    bodies: list[dict] = []
+    agent_app = create_agent_app(runtime=ProcessRuntime(), sink_factory=sink_factory)
+    async with agent_app.router.lifespan_context(agent_app):
+        endpoint.configure(
+            "http://agent", lambda: _RecordingTransport(agent_app, bodies)
+        )
+        session_id = new_chat_session()
+        with agent_instance.override(model=FunctionModel(stream_function=stream)):
+            async with viewer(api) as client:
+                ids = []
+                frames = []
+                for text in ("q-one-xyz", "q-two-xyz", "q-three-xyz"):
+                    message_id = await post_message(client, session_id, text)
+                    frames.append(
+                        await read_events(
+                            client, session_id, message_id, last_event_id="0"
+                        )
+                    )
+                    ids.append(message_id)
+
+    assert len(bodies) == 3
+    assert all(status_of(i) == MessageStatus.COMPLETE for i in ids)
+    # Turn 1 had no history, so nothing to compact.
+    assert bodies[0]["history"] == []
+    assert "compaction" not in _names(frames[0])
+    assert "compaction" not in [p["type"] for p in _parts_of(ids[0])]
+
+    # Turn 2 compacted turn 1 away.
+    with new_session() as db:
+        turn1 = db.get(AgentMessage, ids[0])
+        turn2 = db.get(AgentMessage, ids[1])
+        assert turn1 is not None
+        assert turn2 is not None
+        assert turn2.status == MessageStatus.COMPLETE
+        assert turn2.compact_summary
+        assert {"type": "compaction"} in turn2.parts["parts"]
+        recorded = turn2.model_messages
+    assert "compaction" in _names(frames[1])
+
+    # Turn 3 sees the summary, then turn 2 as recorded.
+    history = bodies[2]["history"]
+    assert history == [
+        {"kind": "summary", "content": "SUMMARY OF THE CHAT"},
+        {"kind": "recorded", "messages": recorded},
+    ]
+    assert "q-one-xyz" not in json.dumps(history)
+
+
+def _parts_of(message_id) -> list[dict]:
+    with new_session() as db:
+        row = db.get(AgentMessage, message_id)
+        assert row is not None
+        return row.parts["parts"]

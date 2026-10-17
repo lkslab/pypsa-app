@@ -159,6 +159,20 @@ describe("useAgentTurn", () => {
     ])
   })
 
+  it("folds a compaction event into a compaction part", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("compaction", { type: "compaction" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([{ type: "compaction" }])
+  })
+
   it("invalidates the project's workdir when a change-card event carries a project ctx", () => {
     // A tool other than write_file/edit_file (run_shell, run_python, …) can
     // still touch the tree, and only shows up as a change-card event.

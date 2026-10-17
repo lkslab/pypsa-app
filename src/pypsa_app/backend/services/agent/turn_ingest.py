@@ -64,7 +64,9 @@ REF_KEYS = {
 }
 
 # Events that close the open text part, so persisting through one is safe.
-_BOUNDARY_EVENTS = frozenset({"tool-call", "tool-result", "change-card", *REF_PARTS})
+_BOUNDARY_EVENTS = frozenset(
+    {"tool-call", "tool-result", "change-card", "compaction", *REF_PARTS}
+)
 # Events no viewer reads, so they never enter the log.
 _UNLOGGED = frozenset({"history", "delegation-start", "delegation-end"})
 _FINALS = {
@@ -109,7 +111,8 @@ def fold_parts(
 
     Adjacent text deltas merge, a tool-result fills its tool-call's summary by
     id, a reference event appends (or replaces the part sharing its
-    ``directive``/``report_id``), and the change card appends.
+    ``directive``/``report_id``), the change card appends, and a compaction
+    appends a bare marker.
     """
     out = list(parts)
     for entry in entries:
@@ -130,6 +133,8 @@ def fold_parts(
             _fold_ref(out, entry)
         elif entry.event == "change-card":
             out.append(dict(data) | {"type": "change-card"})
+        elif entry.event == "compaction":
+            out.append({"type": "compaction"})
     return out
 
 
@@ -301,6 +306,8 @@ def _apply_event(
     """The row-side effect of one event that is not a part."""
     if entry.event == "history":
         row.model_messages = entry.data.get("messages")
+    elif entry.event == "compaction":
+        row.compact_summary = entry.data["summary"]
     elif entry.event == "usage":
         row.input_tokens = entry.data.get("input_tokens")
         row.output_tokens = entry.data.get("output_tokens")
@@ -440,6 +447,7 @@ def _finalize(
         cache_read_tokens=row.cache_read_tokens,
         cache_write_tokens=row.cache_write_tokens,
         model_messages=row.model_messages,
+        compact_summary=row.compact_summary,
     )
     if not won:
         return False

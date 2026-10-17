@@ -464,6 +464,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
 - `chart_tools.py`: Chart tools: source discovery and chart creation over the app's back channel. A chart is a definition the app renders live, so neither tool needs an exec config, only a project.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
+- `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `decide.py`: Structured decisions over a state: named questions in, typed answers out.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.

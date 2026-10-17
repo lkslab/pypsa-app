@@ -32,6 +32,7 @@ import { TurnFeedback } from "@/features/feedback"
 import { useAuth } from "@/stores/auth"
 import { RunChip } from "@/features/runs"
 import { ChatChart } from "./ChatChart"
+import { CompactionMarker } from "./CompactionMarker"
 import { TaskChip } from "./TaskChip"
 import { SKILLS } from "./skills"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
@@ -110,6 +111,7 @@ export const ChatMessage = memo(function ChatMessage({
             />
           )
         })}
+        {view.parts.some((p) => p.type === "compaction") && <CompactionMarker />}
         {view.status === "cancelled" && (
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <CircleStop className="size-3.5" />
@@ -353,6 +355,9 @@ function PartView({
       )
     case "chart":
       return <ChatChart part={part} />
+    case "compaction":
+      // Rendered once after all other parts, see ChatMessage.
+      return null
     case "skill":
       // Only a user row carries one, and its own branch renders it as a chip.
       return null

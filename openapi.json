@@ -610,6 +610,7 @@
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
          "chart": "#/components/schemas/ChartPart",
+         "compaction": "#/components/schemas/CompactionPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "skill": "#/components/schemas/SkillPart",
@@ -643,6 +644,9 @@
         },
         {
          "$ref": "#/components/schemas/ReportRefPart"
+        },
+        {
+         "$ref": "#/components/schemas/CompactionPart"
         }
        ]
       },
@@ -2775,6 +2779,21 @@
      "run_id"
     ],
     "title": "CloseStudyRequest",
+    "type": "object"
+   },
+   "CompactionPart": {
+    "description": "Marks the turn that compacted the history. The summary stays on the row.",
+    "properties": {
+     "type": {
+      "const": "compaction",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "title": "CompactionPart",
     "type": "object"
    },
    "ComponentDataResponse": {

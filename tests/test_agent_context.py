@@ -280,3 +280,11 @@ def test_study_skill_sections_stay_within_their_budgets() -> None:
 
 def test_study_skill_never_passes_a_stage_to_check_artifacts() -> None:
     assert 'check_artifacts("' not in TREE.skill("study").body
+
+
+def test_the_compaction_fragments_load_in_the_tree() -> None:
+    from agent.context import TREE
+
+    assert TREE.render("compaction")
+    assert "$" not in TREE.render("compacted-history", summary="S")
+    assert "S" in TREE.render("compacted-history", summary="S")

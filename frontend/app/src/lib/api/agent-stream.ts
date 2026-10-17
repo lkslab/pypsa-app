@@ -192,6 +192,10 @@ export function useAgentTurn(
       if (projectId) invalidateAll(qcRef.current, [keys.projectWorkdirRoot(projectId)])
       dirty = true
     })
+    source.addEventListener("compaction", () => {
+      partsRef.current = [...partsRef.current, { type: "compaction" }]
+      dirty = true
+    })
     source.addEventListener("report-ref", (e) => {
       const data = parse<{ report_id: string; name: string }>(e, "report-ref")
       if (!data) return

@@ -24,6 +24,7 @@ from pypsa_app.backend.models import (
     Project,
     TitleSource,
 )
+from pypsa_app.backend.schemas.agent import AgentMessageParts
 from pypsa_app.backend.services.agent import turn_ingest
 from pypsa_app.backend.services.agent.errors import TurnGoneError
 from pypsa_app.backend.services.agent.turn_ingest import (
@@ -466,6 +467,42 @@ async def test_fail_turn_leaves_a_settled_row_alone(
 
     assert turn.row().status == MessageStatus.COMPLETE
     assert await _events(log, turn) == logged
+
+
+async def test_a_compaction_event_sets_the_summary_and_a_bare_marker_part(
+    turn: _Turn, log: MemoryTurnLog
+) -> None:
+    await ingest_push(
+        log,
+        turn.id,
+        _batch(
+            _delta(1, "answer"),
+            (2, "history", {"messages": [{"k": 1}]}),
+            (3, "compaction", {"summary": "the gist"}),
+            final="complete",
+        ),
+    )
+
+    row = turn.row()
+    assert row.compact_summary == "the gist"
+    assert row.parts["parts"] == [
+        {"type": "text", "text": "answer"},
+        {"type": "compaction"},
+    ]
+    assert (3, "compaction") in await _events(log, turn)
+    AgentMessageParts.model_validate(row.parts)
+
+
+async def test_a_resent_compaction_batch_does_not_double_the_part(
+    turn: _Turn, log: MemoryTurnLog
+) -> None:
+    batch = _batch(_delta(1, "a"), (2, "compaction", {"summary": "s"}))
+
+    await ingest_push(log, turn.id, batch)
+    await ingest_push(log, turn.id, batch)
+
+    row = turn.row()
+    assert [p["type"] for p in row.parts["parts"]] == ["text", "compaction"]
 
 
 # The pure fold.

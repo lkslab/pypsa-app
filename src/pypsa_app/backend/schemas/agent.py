@@ -106,6 +106,12 @@ class ReportRefPart(BaseModel):
     name: str
 
 
+class CompactionPart(BaseModel):
+    """Marks the turn that compacted the history. The summary stays on the row."""
+
+    type: Literal["compaction"]
+
+
 MessagePart = Annotated[
     TextPart
     | SkillPart
@@ -114,7 +120,8 @@ MessagePart = Annotated[
     | TaskRefPart
     | ChangeCardPart
     | ChartPart
-    | ReportRefPart,
+    | ReportRefPart
+    | CompactionPart,
     Field(discriminator="type"),
 ]
 

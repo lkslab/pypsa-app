@@ -349,6 +349,7 @@ def upgrade() -> None:
         sa.Column("input_tokens", sa.Integer(), nullable=True),
         sa.Column("output_tokens", sa.Integer(), nullable=True),
         sa.Column("model_messages", sa.JSON(), nullable=True),
+        sa.Column("compact_summary", sa.Text(), nullable=True),
         sa.Column("cache_read_tokens", sa.Integer(), nullable=True),
         sa.Column("cache_write_tokens", sa.Integer(), nullable=True),
         sa.Column(

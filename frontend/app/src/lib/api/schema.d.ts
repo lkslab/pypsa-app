@@ -2561,7 +2561,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"])[];
             /**
              * Version
              * @default 1
@@ -3378,6 +3378,17 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
+        };
+        /**
+         * CompactionPart
+         * @description Marks the turn that compacted the history. The summary stays on the row.
+         */
+        CompactionPart: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "compaction";
         };
         /** ComponentDataResponse */
         ComponentDataResponse: {
