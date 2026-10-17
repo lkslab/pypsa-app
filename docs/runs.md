@@ -94,6 +94,11 @@ back under a heartbeat inside the held lease, then writes the flow's one termina
 the callback. A terminal row therefore means the hub workdir holds the outputs, and a failed pull
 settles FAILED.
 
+The event stream is mandatory. The run wrapper probes that the Snakemake logger plugin loads in the
+workflow environment before snakemake starts, and a run whose environment cannot load it fails with
+that reason instead of running blind. Snakemake 9 is the floor, and every `pixi run` in the wrapper
+is `--no-install`, so nothing after the install step mutates the environment.
+
 The reconciler and the cancel service are the only other terminal writers. The tick loop
 (`run_sync_interval`) is the crash net; it also enforces `RUN_MAX_QUEUE_AGE` and
 `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produces, and its health

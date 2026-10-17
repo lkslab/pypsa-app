@@ -2,10 +2,13 @@
 
 `build_wrapper_script` is the single place the snakemake command line is
 assembled. It captures the run's pid and exit code into the control
-directory, probes for the logger plugin (installed alongside the wrapper
-under `<control_dir>/plugin`) and only turns on `--logger` when the probe
-succeeds, so a Snakemake 8 environment or a broken `PYTHONPATH` degrades to a
-run without events rather than a failed run. `--rerun-incomplete` is always
+directory, then probes for the logger plugin (installed alongside the wrapper
+under `<control_dir>/plugin`) as a hard gate: the event stream is mandatory,
+so an environment that cannot load the plugin (Snakemake 9 is the floor)
+fails the run before snakemake starts, with `REASON_LOGGER_UNAVAILABLE` in
+the reason file and the probe's output in the console log. Every `pixi run`
+here is `--no-install`, so no call mutates the environment the install step
+validated. `--rerun-incomplete` is always
 appended after the caller's own `snakemake_args`, runner-owned the same way
 `--cache` is, so a cancelled run's `.snakemake/incomplete` markers never
 block the next one. With `cache_dir` set, the run gets its own
@@ -45,10 +48,16 @@ from runner.control import (
     HEARTBEAT_FILE,
     PID_FILE,
     PLUGIN_DIR,
+    REASON_FILE,
 )
 
 PLUGIN_NAME = "pypsa-app"
 PLUGIN_MODULE = "snakemake_logger_plugin_pypsa_app"
+
+REASON_LOGGER_UNAVAILABLE = (
+    "the pypsa-app Snakemake logger plugin could not be loaded in the workflow "
+    "environment; Snakemake 9 or newer is required (see the run log)"
+)
 
 
 def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
@@ -91,6 +100,11 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     failure it writes its reason to `$CTL/reason` and `return`s non-zero, so
     the wrapper still stops the heartbeat and writes the exit-code file. It
     must never call `exit`, which would skip both.
+
+    The plugin probe runs after the setup block and before the cache setup,
+    the unlock and the main call. When it fails the wrapper writes
+    `REASON_LOGGER_UNAVAILABLE` to `$CTL/reason`, stops the heartbeat, writes
+    exit code 1 and exits, so a run never starts without its event stream.
     """
     pixi = shlex.quote(pixi_path)
     ctl = shlex.quote(control_dir)
@@ -107,6 +121,14 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         )
         heartbeat_kill = 'kill "$HEARTBEAT_PID" 2>/dev/null || true\n'
 
+    def fail_and_exit(code: str) -> str:
+        return (
+            f"{textwrap.indent(heartbeat_kill, '    ')}"
+            f'    echo {code} > "$CTL/{EXIT_FILE}"\n'
+            f"    exit {code}\n"
+        )
+
+    setup_exit = '"$SETUP_EXIT"'
     setup_block = ""
     if setup_script is not None:
         setup_block = (
@@ -116,11 +138,22 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
             f'pypsa_app_setup >> "$CTL/{CONSOLE_LOG}" 2>&1\n'
             "SETUP_EXIT=$?\n"
             'if [ "$SETUP_EXIT" -ne 0 ]; then\n'
-            f"{textwrap.indent(heartbeat_kill, '    ')}"
-            f'    echo "$SETUP_EXIT" > "$CTL/{EXIT_FILE}"\n'
-            '    exit "$SETUP_EXIT"\n'
+            f"{fail_and_exit(setup_exit)}"
             "fi\n"
         )
+
+    probe_block = (
+        f'if ! {pixi} run --no-install python -c "import {PLUGIN_MODULE}" '
+        f'>> "$CTL/{CONSOLE_LOG}" 2>&1; then\n'
+        f"    printf '%s\\n' {shlex.quote(REASON_LOGGER_UNAVAILABLE)} "
+        f'> "$CTL/{REASON_FILE}"\n'
+        f"{fail_and_exit('1')}"
+        "fi\n"
+        "LOGGER_ARGS=(\n"
+        f"    --logger {PLUGIN_NAME} "
+        f'--logger-{PLUGIN_NAME}-events "$CTL/{EVENTS_LOG}"\n'
+        ")\n"
+    )
 
     cache_setup = ""
     cache_flags_part = ""
@@ -146,11 +179,11 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         exit_block = f'{cleanup_lines}echo "$SNAKEMAKE_EXIT" > "$CTL/{EXIT_FILE}"\n'
 
     unlock_line = (
-        f'{pixi} run snakemake --unlock{configfile_arg} >> "$CTL/{CONSOLE_LOG}" 2>&1'
-        " || true"
+        f"{pixi} run --no-install snakemake --unlock{configfile_arg}"
+        f' >> "$CTL/{CONSOLE_LOG}" 2>&1 || true'
     )
     snakemake_line = (
-        f'{pixi} run snakemake "${{LOGGER_ARGS[@]}}"'
+        f'{pixi} run --no-install snakemake "${{LOGGER_ARGS[@]}}"'
         f"{cache_flags_part}{configfile_arg} --rerun-incomplete{args_part}"
     )
     return f"""\
@@ -158,13 +191,7 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
 CTL={ctl}
 echo $$ > "$CTL/{PID_FILE}"
 {heartbeat_setup}export PYTHONPATH="$CTL/{PLUGIN_DIR}${{PYTHONPATH:+:$PYTHONPATH}}"
-{setup_block}{cache_setup}LOGGER_ARGS=()
-if {pixi} run python -c "import {PLUGIN_MODULE}" >/dev/null 2>&1; then
-    LOGGER_ARGS=(
-        --logger {PLUGIN_NAME} --logger-{PLUGIN_NAME}-events "$CTL/{EVENTS_LOG}"
-    )
-fi
-{unlock_line}
+{setup_block}{probe_block}{cache_setup}{unlock_line}
 {snakemake_line} \\
     >> "$CTL/{CONSOLE_LOG}" 2>&1
 {exit_block}"""
