@@ -2836,6 +2836,8 @@ export interface components {
             status: string;
             /** Status Reason */
             status_reason?: string | null;
+            /** Telemetry Missing */
+            telemetry_missing?: boolean | null;
             /** Total Job Count */
             total_job_count?: number | null;
         };
@@ -4832,6 +4834,8 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Status Reason */
             status_reason?: string | null;
+            /** Telemetry Missing */
+            telemetry_missing?: boolean | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** Workflow */
@@ -4904,6 +4908,8 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Status Reason */
             status_reason?: string | null;
+            /** Telemetry Missing */
+            telemetry_missing?: boolean | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** Workflow */

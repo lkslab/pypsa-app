@@ -391,6 +391,8 @@ class AgentRunStatusResponse(BaseModel):
     # Set only when a forced terminal fires, null for a run that ended
     # through its own natural report.
     status_reason: str | None = None
+    # True for a job-reported terminal run that emitted no events at all.
+    telemetry_missing: bool | None = None
     # The first failure's exception line, null unless the run's `error` event fired.
     error: str | None = None
     # The run's earliest failed job, null for a run with no FAILED job row.

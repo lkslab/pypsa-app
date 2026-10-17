@@ -890,6 +890,9 @@ class Run(Base):
     # alone (hub-wins). Null until a collect has run, empty once one has and
     # found nothing to skip.
     skipped_paths: Mapped[Any | None] = mapped_column(JSON)
+    # Null until the flow's finalize decides. True for a job-reported terminal
+    # that parsed no events, False for one that did.
+    telemetry_missing: Mapped[bool | None] = mapped_column(Boolean)
     # Lease the reconcile pass claims the row with: due once NULL or past.
     next_check_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, index=True)
 

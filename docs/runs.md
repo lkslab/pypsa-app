@@ -92,7 +92,7 @@ app-side log (`services/runs/storage.py`) and projecting events onto `run_jobs` 
 (`services/runs/record.py`). The flow computes its ending once, and `finalize` pulls the results
 back under a heartbeat inside the held lease, then writes the flow's one terminal status and fires
 the callback. A terminal row therefore means the hub workdir holds the outputs, and a failed pull
-settles FAILED.
+settles FAILED. `finalize` stamps `telemetry_missing` on a job-reported terminal that produced no events, the app-side backstop for a stream the wrapper contract could not guard.
 
 The event stream is mandatory. The run wrapper probes that the Snakemake logger plugin loads in the
 workflow environment before snakemake starts, and a run whose environment cannot load it fails with

@@ -1473,6 +1473,17 @@
       ],
       "title": "Status Reason"
      },
+     "telemetry_missing": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Telemetry Missing"
+     },
      "total_job_count": {
       "anyOf": [
        {
@@ -6689,6 +6700,17 @@
       ],
       "title": "Status Reason"
      },
+     "telemetry_missing": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Telemetry Missing"
+     },
      "total_job_count": {
       "anyOf": [
        {
@@ -6877,6 +6899,17 @@
        }
       ],
       "title": "Status Reason"
+     },
+     "telemetry_missing": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Telemetry Missing"
      },
      "total_job_count": {
       "anyOf": [

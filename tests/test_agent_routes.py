@@ -2515,6 +2515,33 @@ def test_agent_run_requires_a_token(agent_client: TestClient) -> None:
     assert r.status_code == 401
 
 
+def test_agent_run_status_carries_telemetry_missing(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    backend = _add_backend(agent_client.app, db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        project_id=project.id,
+        workflow="x",
+        status=RunStatus.COMPLETED,
+        telemetry_missing=True,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{run.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    assert r.json()["telemetry_missing"] is True
+
+
 def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
@@ -2548,6 +2575,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "total_job_count": 10,
         "completed_at": None,
         "status_reason": None,
+        "telemetry_missing": None,
         "error": None,
         "failed_job": None,
         "failed_jobs": [],

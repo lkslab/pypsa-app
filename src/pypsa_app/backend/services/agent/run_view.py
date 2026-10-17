@@ -69,6 +69,7 @@ def build_run_view(
         total_job_count=run.total_job_count,
         completed_at=run.completed_at,
         status_reason=run.status_reason,
+        telemetry_missing=run.telemetry_missing,
         error=run.error,
         failed_job=failed_jobs[0] if failed_jobs else None,
         failed_jobs=failed_jobs,

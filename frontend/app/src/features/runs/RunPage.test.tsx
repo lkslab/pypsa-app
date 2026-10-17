@@ -244,6 +244,18 @@ describe("RunPage", () => {
     expect(screen.getByText("exit 1")).toBeInTheDocument()
   })
 
+  it("shows the no-telemetry badge on Overview when telemetry_missing is true", async () => {
+    setup({ runOverrides: { status: "COMPLETED", telemetry_missing: true } })
+    await loaded()
+    expect(screen.getByText("no telemetry")).toBeInTheDocument()
+  })
+
+  it("hides the no-telemetry badge when telemetry_missing is null or false", async () => {
+    setup({ runOverrides: { status: "COMPLETED", telemetry_missing: false } })
+    await loaded()
+    expect(screen.queryByText("no telemetry")).not.toBeInTheDocument()
+  })
+
   it("shows no exit code badge for a zero or missing exit code", async () => {
     setup({ runOverrides: { status: "COMPLETED", exit_code: 0 } })
     await loaded()

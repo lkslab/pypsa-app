@@ -375,13 +375,21 @@ def _drain(
             return "".join(parts), offset
 
 
+@dataclass(frozen=True)
+class MonitorResult:
+    """What `monitor` hands back: the job's final status and its event count."""
+
+    status: JobStatusResponse
+    events_seen: int  # parsed events across every tick of this monitor
+
+
 @task(cache_policy=NO_CACHE)
 def monitor(
     spec: RunSpec,
     backend: ComputeBackend,
     console_offset: int = 0,
     events_offset: int = 0,
-) -> JobStatusResponse:
+) -> MonitorResult:
     """Poll the job to completion, tailing its console and events streams.
 
     Observes only, never writes a terminal. A row found terminal on a tick was
@@ -411,6 +419,7 @@ def monitor(
     offset) never re-fetches or loses it.
     """
     consecutive_errors = 0
+    events_seen = 0
     stop_deadline: float | None = None
     while True:
         try:
@@ -432,7 +441,7 @@ def monitor(
             if consecutive_errors >= _MAX_CONSECUTIVE_MONITOR_ERRORS:
                 raise _BackendUnreachableError from exc
             if stop_deadline is not None and time.monotonic() >= stop_deadline:
-                return status
+                return MonitorResult(status, events_seen)
             time.sleep(MONITOR_INTERVAL)
             continue
 
@@ -446,7 +455,9 @@ def monitor(
             # so a terminal row here was settled elsewhere.
             settled_elsewhere = run.status in TERMINAL_STATUSES
             if events_text:
-                failures = apply_events(db, run, parse_events(events_text))
+                events = parse_events(events_text)
+                events_seen += len(events)
+                failures = apply_events(db, run, events)
                 enrich_failed_jobs(backend, str(spec.workdir), failures)
             run.heartbeat_at = utcnow()
             apply_backend_status(db, run, status)
@@ -456,9 +467,9 @@ def monitor(
             _best_effort_cancel(spec, backend)
             stop_deadline = time.monotonic() + _SETTLED_EXIT_TIMEOUT
         if status.state == "exited":
-            return status
+            return MonitorResult(status, events_seen)
         if stop_deadline is not None and time.monotonic() >= stop_deadline:
-            return status
+            return MonitorResult(status, events_seen)
         time.sleep(MONITOR_INTERVAL)
 
 
@@ -640,12 +651,21 @@ class _Outcome:
     # have pushed, but without its lease another run may own the mirror, so
     # the pull is skipped and `REASON_PULL_SKIPPED` lands on the row.
     pull_skipped: bool = False
+    # Set only for a job-reported ending: True when monitor parsed no events.
+    telemetry_missing: bool | None = None
 
     @classmethod
-    def for_job(cls, status: JobStatusResponse) -> _Outcome:
+    def for_job(cls, result: MonitorResult) -> _Outcome:
         """The outcome for a job that has exited."""
+        status = result.status
+        missing = result.events_seen == 0
         if status.exit_code == 0:
-            return cls(RunStatus.COMPLETED, exit_code=0, from_job=True)
+            return cls(
+                RunStatus.COMPLETED,
+                exit_code=0,
+                from_job=True,
+                telemetry_missing=missing,
+            )
         if status.exit_code is not None:
             reason = status.reason or REASON_NONZERO_EXIT.format(code=status.exit_code)
             return cls(
@@ -653,8 +673,14 @@ class _Outcome:
                 exit_code=status.exit_code,
                 reason=reason,
                 from_job=True,
+                telemetry_missing=missing,
             )
-        return cls(RunStatus.FAILED, reason=REASON_PROCESS_DIED, from_job=True)
+        return cls(
+            RunStatus.FAILED,
+            reason=REASON_PROCESS_DIED,
+            from_job=True,
+            telemetry_missing=missing,
+        )
 
 
 def _outcome_for(exc: BaseException, *, phase: _Phase, adoption: bool) -> _Outcome:
@@ -801,6 +827,8 @@ def finalize(
         )
         if skipped_paths is not None:
             run.skipped_paths = skipped_paths
+        if outcome.telemetry_missing is not None:
+            run.telemetry_missing = outcome.telemetry_missing
         if outcome.pull_skipped:
             note = f"pull {REASON_PULL_SKIPPED}"
             run.status_reason = (
@@ -872,7 +900,7 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
             try:
                 if adoption:
                     phase = _Phase.MONITOR
-                    job_status = monitor(
+                    result = monitor(
                         spec,
                         backend,
                         console_offset=storage.console_size(spec.run_id),
@@ -884,8 +912,8 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
                     phase = _Phase.LAUNCH
                     launch(spec, backend)
                     phase = _Phase.MONITOR
-                    job_status = monitor(spec, backend)
-                outcome = _Outcome.for_job(job_status)
+                    result = monitor(spec, backend)
+                outcome = _Outcome.for_job(result)
             except BaseException as caught:  # noqa: BLE001 the ending is computed and re-raised below, after the epilogue
                 exc = caught
                 outcome = _outcome_for(caught, phase=phase, adoption=adoption)
@@ -982,6 +1010,7 @@ __all__ = [
     "MONITOR_INTERVAL",
     "RUN_FLOW_NAME",
     "TAIL_LIMIT",
+    "MonitorResult",
     "PreparationError",
     "RunNotFoundError",
     "RunSpec",
