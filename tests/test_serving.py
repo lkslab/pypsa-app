@@ -6,9 +6,19 @@ a flow missing from it is a job that never runs and a name drift is a
 `run_deployment` lookup that 404s.
 """
 
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
 import pytest
+import respx
 
 from pypsa_app.backend.tasks import serving
+from tests.helpers.settings import settings_override
 
 pytestmark = pytest.mark.prefect
 
@@ -98,3 +108,119 @@ def test_local_prefect_start_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> N
         ("prefect-serve-runs", serving.settings.run_concurrency),
     ]
     assert local_prefect.is_serving is True
+
+
+# --- health probes -----------------------------------------------------------
+
+PREFECT_URL = "http://prefect:4200/api"
+
+
+def _fake_get_client(deployments: list[object]) -> Any:
+    @asynccontextmanager
+    async def get_client() -> AsyncIterator[Any]:
+        async def read_deployments(**_kwargs: object) -> list[object]:
+            return deployments
+
+        yield SimpleNamespace(read_deployments=read_deployments)
+
+    return get_client
+
+
+def _deployment(last_polled: datetime | None) -> SimpleNamespace:
+    return SimpleNamespace(last_polled=last_polled)
+
+
+async def test_local_worker_probe_follows_the_serve_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    local_prefect = serving.LocalPrefect()
+    probe = serving.LocalWorkerProbe(local_prefect)
+
+    assert probe.name == "worker"
+    assert await probe.check() == {
+        "status": "unhealthy",
+        "detail": "serve threads not running",
+    }
+
+    monkeypatch.setattr(
+        serving.LocalPrefect, "is_serving", property(lambda _self: True)
+    )
+    assert await probe.check() == {"status": "healthy", "detail": ""}
+
+
+@pytest.mark.parametrize(
+    ("age", "status"), [(5, "healthy"), (600, "unhealthy")], ids=["fresh", "stale"]
+)
+async def test_server_worker_probe_ages_the_freshest_poll(
+    monkeypatch: pytest.MonkeyPatch, age: int, status: str
+) -> None:
+    polled = datetime.now(UTC) - timedelta(seconds=age)
+    monkeypatch.setattr(serving, "get_client", _fake_get_client([_deployment(polled)]))
+
+    check = await serving.ServerWorkerProbe().check()
+
+    assert serving.ServerWorkerProbe.name == "worker"
+    assert check["status"] == status
+    match = re.fullmatch(r"last polled (\d+)s ago", check["detail"])
+    assert match
+    assert int(match.group(1)) >= age
+
+
+async def test_server_worker_probe_without_a_deployment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(serving, "get_client", _fake_get_client([]))
+
+    assert await serving.ServerWorkerProbe().check() == {
+        "status": "unhealthy",
+        "detail": "no worker deployment found",
+    }
+
+
+async def test_server_worker_probe_never_polled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(serving, "get_client", _fake_get_client([_deployment(None)]))
+
+    check = await serving.ServerWorkerProbe().check()
+
+    assert check == {"status": "unhealthy", "detail": "no worker deployment found"}
+
+
+async def test_server_worker_probe_lets_a_client_failure_propagate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @asynccontextmanager
+    async def get_client() -> AsyncIterator[Any]:
+        raise RuntimeError("prefect is down")
+        yield
+
+    monkeypatch.setattr(serving, "get_client", get_client)
+
+    with pytest.raises(RuntimeError, match="prefect is down"):
+        await serving.ServerWorkerProbe().check()
+
+
+async def test_prefect_probe_reads_the_api_health() -> None:
+    settings_override(
+        mode="server",
+        database_url="postgresql://x/y",
+        redis_url="redis://localhost:6379/0",
+        prefect_api_url=PREFECT_URL,
+    )
+    probe = serving.PrefectProbe()
+
+    with respx.mock:
+        route = respx.get(f"{PREFECT_URL}/health")
+        route.mock(return_value=httpx.Response(200, json=True))
+        assert await probe.check() == {"status": "healthy", "detail": ""}
+
+        route.mock(side_effect=httpx.ConnectError("refused"))
+        unreachable = await probe.check()
+
+        route.mock(return_value=httpx.Response(500))
+        failing = await probe.check()
+
+    assert probe.name == "prefect"
+    assert unreachable["status"] == "unhealthy"
+    assert failing == {"status": "unhealthy", "detail": "HTTP 500"}

@@ -22,6 +22,7 @@ from pypsa_app.backend.services.runs.access import default_backend
 from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
+    RunsProbe,
     is_local_backend,
     load_configured_backends,
     sync_backends,
@@ -35,6 +36,7 @@ from pypsa_app.backend.services.runs.compute import ComputeError, compute_backen
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.settings import settings
+from tests.helpers.settings import settings_override
 
 
 @pytest.fixture
@@ -352,3 +354,33 @@ def test_load_on_an_unrelated_backend_id_is_a_noop() -> None:
     registry.load([])
 
     assert registry.get_backend(uuid.uuid4()) is None
+
+
+# --- RunsProbe ---------------------------------------------------------------
+
+SERVER = {
+    "mode": "server",
+    "database_url": "postgresql://x/y",
+    "redis_url": "redis://localhost:6379/0",
+}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "check"),
+    [
+        ({"mode": "local"}, {"status": "healthy", "detail": "unsafe-process"}),
+        (SERVER, {"status": "healthy", "detail": "disabled"}),
+        (
+            SERVER | {"run_runtime": "unsafe-process"},
+            {"status": "unconfined", "detail": "unsafe-process"},
+        ),
+    ],
+    ids=["local", "server-default", "server-unsafe-process"],
+)
+async def test_runs_probe_reports_the_resolved_runtime(
+    overrides: dict[str, object], check: dict[str, str]
+) -> None:
+    settings_override(**overrides)
+
+    assert RunsProbe.name == "runs"
+    assert await RunsProbe().check() == check

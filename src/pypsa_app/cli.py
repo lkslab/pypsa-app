@@ -183,6 +183,7 @@ def _register(target: Path) -> None:
         run_migrations,
         verify_schema,
     )
+    from pypsa_app.backend.observability.bootstrap import bootstrap  # noqa: PLC0415
     from pypsa_app.backend.services.projects import (  # noqa: PLC0415
         open_file,
     )
@@ -192,6 +193,7 @@ def _register(target: Path) -> None:
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
     from pypsa_app.backend.utils.validation import InvalidPathError  # noqa: PLC0415
 
+    bootstrap(settings)
     if not target.is_dir() and target.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
         msg = (
             f"TARGET must be a directory or one of {ACCEPTED_SOURCE_SUFFIXES}: {target}"
@@ -232,7 +234,10 @@ def _prepare_db() -> None:
         run_migrations,
         verify_schema,
     )
+    from pypsa_app.backend.observability.bootstrap import bootstrap  # noqa: PLC0415
+    from pypsa_app.backend.settings import settings  # noqa: PLC0415
 
+    bootstrap(settings)
     run_migrations()
     verify_schema(get_engine())
 

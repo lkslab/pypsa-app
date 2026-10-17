@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
+from pypsa_app.backend.observability.health import Check, healthy, unconfined
 from pypsa_app.backend.services.runs.backends_file import (
     BackendsFileError,
     BackendSpec,
@@ -204,6 +205,7 @@ def is_local_backend(backend: ComputeBackendRow | None) -> bool:
 __all__ = [
     "LOCAL_BACKEND_NAME",
     "BackendRegistry",
+    "RunsProbe",
     # Re-exported: the reconcile poller's adoption probe resolves backends
     # through this module attribute, so one test patch covers registry and probe.
     "compute_backend_for",
@@ -211,3 +213,20 @@ __all__ = [
     "load_configured_backends",
     "sync_backends",
 ]
+
+
+class RunsProbe:
+    """The resolved run runtime, read from this process's own config.
+
+    Server-mode `unsafe-process` is `unconfined`, any other runtime is healthy,
+    and `detail` is always the resolved runtime.
+    """
+
+    name = "runs"
+
+    async def check(self) -> Check:
+        runtime = settings.resolved_run_runtime
+        # The configured field is server-only, so local mode stays healthy.
+        if settings.run_runtime == "unsafe-process":
+            return unconfined(runtime)
+        return healthy(runtime)

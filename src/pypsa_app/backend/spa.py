@@ -37,7 +37,6 @@ SPA_EXCLUDED_PREFIXES = (
     "docs",
     "redoc",
     "health",
-    "metrics",
     "openapi.json",
     "assets/",
 )

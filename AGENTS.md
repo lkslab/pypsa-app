@@ -84,7 +84,8 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
 - **Replicas.** api replicas hold no per-process state; periodic work claims rows
   (`claims.claim`/`claim_due`) or takes an advisory xact lock; rows owned in
   flight carry an owner instance id the reaper fails on a stale heartbeat. Only `TickHealth` stays
-  per-process, by design. The agent is the one stateful tier.
+  per-process, by design: it feeds `/health`'s `reconcile` check. The agent is
+  the one stateful tier.
 - Every status change of an existing run row goes through `transition()` in
   `services/runs/status.py`.
 - Concurrency slots are explicit leases in `services/runs/limits.py`, never Prefect's
@@ -123,7 +124,7 @@ Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/test
 - `except Exception` logs at WARNING+ with `exc_info=True` and the subject id, or records the
   failure in the result the caller reads. Every `# noqa: BLE001` carries a trailing reason.
 - Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`).
-- Log context goes through `extra={...}`; correlation ids come from contextvars, never by hand.
+- Request, run and task ids come from the `observability/correlation.py` contextvars and are never passed in `extra`; a log line names its subject via `extra` only when that subject is not the bound context.
 - `backend/policy.py` is the only place a project role is computed: 404 with no role, 403 when the
   role ranks too low ([docs/authorization.md](docs/authorization.md)).
 - mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/runner`.
