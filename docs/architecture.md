@@ -11,7 +11,10 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   1. `pypsa_app.backend.api`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
   3. `pypsa_app.backend.kernel : pypsa_app.backend.schemas`
-  4. `pypsa_app.backend.process : pypsa_app.backend.utils`
+  4. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils`
+- Ignored imports:
+  - `pypsa_app.backend.observability.metrics -> pypsa_app.backend.tasks.tick`
+  - `pypsa_app.backend.observability.metrics -> pypsa_app.backend.services.runs.status`
 
 ### lower-layers-never-see-fastapi
 

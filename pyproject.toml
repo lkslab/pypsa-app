@@ -234,7 +234,12 @@ layers = [
     "pypsa_app.backend.api",
     "pypsa_app.backend.services : pypsa_app.backend.tasks",
     "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
-    "pypsa_app.backend.process : pypsa_app.backend.utils",
+    "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils",
+]
+# `/metrics` goes with metrics.py, and these two imports with it.
+ignore_imports = [
+    "pypsa_app.backend.observability.metrics -> pypsa_app.backend.tasks.tick",
+    "pypsa_app.backend.observability.metrics -> pypsa_app.backend.services.runs.status",
 ]
 
 [[tool.importlinter.contracts]]

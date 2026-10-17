@@ -11,17 +11,20 @@ the agent reports. An agent that simply isn't reachable yet only warns.
 """
 
 import logging
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import Literal, NamedTuple
 
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from pypsa_app.backend.observability.health import (
+    Check,
+    healthy,
+    unconfined,
+    unhealthy,
+)
 from pypsa_app.backend.services.agent.endpoint import agent_client
 from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.settings import Settings, settings
-
-if TYPE_CHECKING:
-    from pypsa_app.backend.observability.health import Check
 
 logger = logging.getLogger(__name__)
 
@@ -134,16 +137,7 @@ class AgentProbe:
 
     name = "agent"
 
-    async def check(self) -> "Check":  # noqa: PLR0911 -- one return per verdict
-        # Deferred: `health` still imports this module for the legacy
-        # `_check_agent`, so a top-level import back would be a cycle. It
-        # moves to the top with that legacy code.
-        from pypsa_app.backend.observability.health import (  # noqa: PLC0415 -- cycle through legacy health imports, hoisted in Task 2
-            healthy,
-            unconfined,
-            unhealthy,
-        )
-
+    async def check(self) -> Check:  # noqa: PLR0911 -- one return per verdict
         probe = await probe_agent()
         if not probe.reachable:
             return unhealthy("agent service unreachable")

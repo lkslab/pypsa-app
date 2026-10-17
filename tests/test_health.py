@@ -1,17 +1,13 @@
 """The deep health endpoint, one check per dependency rather than one blob.
 
-HTTP seam over the app builders, since what matters is what a caller
-actually receives, the JSON shape and the status code, not the internal
-report type. Prefect is never live, the worker check gets a fake
-`get_client`, the prefect check gets `respx`.
+`check_health` is driven with fake probes, no patching. `boot.install_health_probes`
+is checked through the app builders, and `/health` over `TestClient` with the
+probes swapped. Each concrete probe is tested beside its subject.
 """
 
 import asyncio
-import re
 import time
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -20,21 +16,39 @@ import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import OperationalError
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import boot
+from pypsa_app.backend.cache import CacheProbe
+from pypsa_app.backend.database import DatabaseProbe
 from pypsa_app.backend.observability import health as health_module
+from pypsa_app.backend.observability.health import (
+    Check,
+    SkippedProbe,
+    healthy,
+    unconfined,
+    unhealthy,
+)
 from pypsa_app.backend.services.agent import endpoint
+from pypsa_app.backend.services.runs.backend_registry import RunsProbe
+from pypsa_app.backend.services.runs.spawners import AgentProbe
+from pypsa_app.backend.tasks.serving import (
+    LocalWorkerProbe,
+    PrefectProbe,
+    ServerWorkerProbe,
+)
+from pypsa_app.backend.tasks.tick import ReconcileProbe
 from tests.test_app_wiring import build
 from tests.test_app_wiring import build_authenticated as _build_authenticated
 
 PREFECT_URL = "http://prefect:4200/api"
 AGENT_URL = "http://agent:9000"
+PROBE_NAMES = ["database", "cache", "prefect", "worker", "agent", "runs", "reconcile"]
 
 
 @pytest.fixture(autouse=True)
 def _isolated_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """The database check reads the process-global settings, same as the rest
+    """The database probe reads the process-global settings, same as the rest
     of the app. Point it at a private sqlite file so the test doesn't depend
     on whatever the real data directory holds."""
     monkeypatch.setattr(
@@ -77,37 +91,210 @@ def _with_backend(tmp_path: Path, **overrides: object) -> Any:
     )
 
 
-def _fake_get_client(deployments: list[object]) -> Any:
-    @asynccontextmanager
-    async def get_client() -> AsyncIterator[Any]:
-        async def read_deployments(**_kwargs: object) -> list[object]:
-            return deployments
-
-        yield SimpleNamespace(read_deployments=read_deployments)
-
-    return get_client
+def _with_agent(**overrides: object) -> Any:
+    return build_authenticated(
+        agent_service_url=AGENT_URL,
+        agent_service_secret="s",
+        agent_app_url="http://api:8000",
+        **overrides,
+    )
 
 
-def _deployment(last_polled: datetime | None) -> SimpleNamespace:
-    return SimpleNamespace(last_polled=last_polled)
+class _FakeProbe:
+    def __init__(
+        self,
+        name: str,
+        check: Check | None = None,
+        delay: float = 0.0,
+        error: Exception | None = None,
+    ) -> None:
+        self.name = name
+        self._check = check if check is not None else healthy()
+        self._delay = delay
+        self._error = error
+
+    async def check(self) -> Check:
+        await asyncio.sleep(self._delay)
+        if self._error is not None:
+            raise self._error
+        return self._check
 
 
-def _hanging_get_client() -> Any:
-    @asynccontextmanager
-    async def get_client() -> AsyncIterator[Any]:
-        async def read_deployments(**_kwargs: object) -> list[object]:
-            await asyncio.sleep(10)
-            return []
-
-        yield SimpleNamespace(read_deployments=read_deployments)
-
-    return get_client
+async def _report(*probes: _FakeProbe) -> health_module.HealthReport:
+    return await health_module.check_health(probes, version="1.2.3", mode="server")
 
 
-def test_local_health_checks() -> None:
+def _probe_names(app: Any) -> list[str]:
+    return [probe.name for probe in app.state.health_probes]
+
+
+# --- check_health ---------------------------------------------------------------
+
+
+async def test_check_health_lists_checks_in_probe_order_and_echoes_version_mode() -> (
+    None
+):
+    report = await _report(
+        _FakeProbe("zeta"), _FakeProbe("alpha"), _FakeProbe("middle")
+    )
+
+    assert list(report["checks"]) == ["zeta", "alpha", "middle"]
+    assert report["version"] == "1.2.3"
+    assert report["mode"] == "server"
+
+
+async def test_check_health_all_healthy_is_healthy() -> None:
+    report = await _report(_FakeProbe("database"), _FakeProbe("cache"))
+
+    assert report["status"] == "healthy"
+
+
+async def test_check_health_unhealthy_database_is_unhealthy() -> None:
+    report = await _report(
+        _FakeProbe("database", unhealthy("down")), _FakeProbe("cache")
+    )
+
+    assert report["status"] == "unhealthy"
+
+
+async def test_check_health_other_unhealthy_is_degraded() -> None:
+    report = await _report(
+        _FakeProbe("database"), _FakeProbe("cache", unhealthy("redis"))
+    )
+
+    assert report["status"] == "degraded"
+
+
+async def test_check_health_skipped_and_unconfined_do_not_degrade() -> None:
+    report = await _report(
+        _FakeProbe("database"),
+        SkippedProbe("prefect"),  # type: ignore[arg-type]
+        _FakeProbe("runs", unconfined("unsafe-process")),
+    )
+
+    assert report["status"] == "healthy"
+    assert report["checks"]["prefect"] == {"status": "skipped", "detail": ""}
+
+
+async def test_check_health_runs_probes_concurrently() -> None:
+    delay = 0.3
+
+    started = time.monotonic()
+    await _report(
+        _FakeProbe("a", delay=delay),
+        _FakeProbe("b", delay=delay),
+        _FakeProbe("c", delay=delay),
+    )
+    elapsed = time.monotonic() - started
+
+    assert elapsed < delay * 1.8, elapsed
+
+
+async def test_check_health_probe_over_budget_is_unhealthy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(health_module, "PROBE_TIMEOUT", 0.05)
+
+    report = await _report(_FakeProbe("slow", delay=1.0))
+
+    assert report["checks"]["slow"]["status"] == "unhealthy"
+    assert "no answer within" in report["checks"]["slow"]["detail"]
+
+
+async def test_check_health_raising_probe_is_unhealthy_with_its_message() -> None:
+    report = await _report(_FakeProbe("boom", error=RuntimeError("kaput")))
+
+    assert report["checks"]["boom"] == {"status": "unhealthy", "detail": "kaput"}
+    assert report["status"] == "degraded"
+
+
+# --- /health ------------------------------------------------------------------
+
+
+def test_health_route_answers_503_on_unhealthy_database() -> None:
+    app = build()
+    app.state.health_probes = [
+        _FakeProbe("database", unhealthy("connection refused")),
+        _FakeProbe("cache"),
+    ]
+
+    response = TestClient(app).get("/health")
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["status"] == "unhealthy"
+    assert body["checks"]["database"]["status"] == "unhealthy"
+
+
+def test_health_route_answers_200_degraded_otherwise() -> None:
+    app = build()
+    app.state.health_probes = [
+        _FakeProbe("database"),
+        _FakeProbe("cache", unhealthy("redis")),
+    ]
+
+    response = TestClient(app).get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "degraded"
+
+
+# --- install_health_probes ------------------------------------------------------
+
+
+def test_local_build_assembles_probes() -> None:
+    app = build()
+
+    probes = {probe.name: probe for probe in app.state.health_probes}
+    assert _probe_names(app) == PROBE_NAMES
+    assert isinstance(probes["database"], DatabaseProbe)
+    assert isinstance(probes["cache"], CacheProbe)
+    assert isinstance(probes["prefect"], SkippedProbe)
+    assert isinstance(probes["worker"], LocalWorkerProbe)
+    assert isinstance(probes["agent"], AgentProbe)
+    assert isinstance(probes["runs"], RunsProbe)
+    assert isinstance(probes["reconcile"], ReconcileProbe)
+
+
+def test_server_build_without_backends_skips_prefect_worker_and_agent() -> None:
+    app = build_authenticated()
+
+    probes = {probe.name: probe for probe in app.state.health_probes}
+    assert _probe_names(app) == PROBE_NAMES
+    for name in ("prefect", "worker", "agent"):
+        assert isinstance(probes[name], SkippedProbe)
+
+
+def test_server_build_with_backends_probes_prefect_and_worker(tmp_path: Path) -> None:
+    app = _with_backend(tmp_path)
+
+    probes = {probe.name: probe for probe in app.state.health_probes}
+    assert isinstance(probes["prefect"], PrefectProbe)
+    assert isinstance(probes["worker"], ServerWorkerProbe)
+
+
+def test_server_build_with_agent_probes_agent() -> None:
+    app = _with_agent()
+
+    probes = {probe.name: probe for probe in app.state.health_probes}
+    assert isinstance(probes["agent"], AgentProbe)
+
+
+# --- real probes, local smoke ---------------------------------------------------
+
+
+def test_local_health_over_real_probes() -> None:
     app = build()
     app.state.local_prefect = SimpleNamespace(is_serving=False)
-    response = TestClient(app).get("/health")
+    boot.install_health_probes(app)
+
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(
+                200, json={"status": "ok", "runtime": "unsafe-process"}
+            )
+        )
+        response = TestClient(app).get("/health")
 
     assert response.status_code == 200
     body = response.json()
@@ -116,11 +303,16 @@ def test_local_health_checks() -> None:
     assert checks["database"] == {"status": "healthy", "detail": ""}
     assert checks["cache"] == {"status": "healthy", "detail": "memory"}
     assert checks["prefect"] == {"status": "skipped", "detail": ""}
-    assert checks["worker"]["status"] == "unhealthy"
+    assert checks["worker"] == {
+        "status": "unhealthy",
+        "detail": "serve threads not running",
+    }
     assert checks["runs"] == {"status": "healthy", "detail": "unsafe-process"}
+    assert checks["reconcile"]["status"] == "healthy"
     assert body["status"] == "degraded"
 
     app.state.local_prefect = SimpleNamespace(is_serving=True)
+    boot.install_health_probes(app)
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(
             return_value=httpx.Response(
@@ -130,387 +322,3 @@ def test_local_health_checks() -> None:
         body = TestClient(app).get("/health").json()
     assert body["checks"]["worker"] == {"status": "healthy", "detail": ""}
     assert body["status"] == "healthy"
-
-
-def test_server_health_fresh_worker_is_healthy(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    fresh = datetime.now(UTC) - timedelta(seconds=5)
-    monkeypatch.setattr(
-        health_module, "get_client", _fake_get_client([_deployment(fresh)])
-    )
-    monkeypatch.setattr(
-        health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
-    )
-
-    with respx.mock:
-        respx.get(f"{PREFECT_URL}/health").mock(return_value=httpx.Response(200))
-        response = TestClient(_with_backend(tmp_path)).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["mode"] == "server"
-    assert body["status"] == "healthy"
-    assert body["checks"]["prefect"] == {"status": "healthy", "detail": ""}
-    assert body["checks"]["worker"]["status"] == "healthy"
-    # The detail reports how long ago the worker last polled; the deployment was
-    # marked 5s stale, so the age is at least 5s (a hair more on a slow runner).
-    detail = body["checks"]["worker"]["detail"]
-    match = re.fullmatch(r"last polled (\d+)s ago", detail)
-    assert match is not None, detail
-    assert int(match.group(1)) >= 5
-
-
-def test_server_health_prefect_unreachable_is_degraded(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(health_module, "get_client", _fake_get_client([]))
-
-    with respx.mock:
-        respx.get(f"{PREFECT_URL}/health").mock(
-            side_effect=httpx.ConnectError("refused")
-        )
-        response = TestClient(_with_backend(tmp_path)).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "degraded"
-    assert body["checks"]["prefect"]["status"] == "unhealthy"
-
-
-def test_server_health_stale_worker_is_degraded(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    stale = datetime.now(UTC) - timedelta(seconds=600)
-    monkeypatch.setattr(
-        health_module, "get_client", _fake_get_client([_deployment(stale)])
-    )
-
-    with respx.mock:
-        respx.get(f"{PREFECT_URL}/health").mock(return_value=httpx.Response(200))
-        response = TestClient(_with_backend(tmp_path)).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "degraded"
-    worker = body["checks"]["worker"]
-    assert worker["status"] == "unhealthy"
-    # The deployment was marked 600s stale; the reported age is at least that
-    # (a hair more on a slow runner, so match the number rather than substring).
-    match = re.fullmatch(r"last polled (\d+)s ago", worker["detail"])
-    assert match is not None, worker["detail"]
-    assert int(match.group(1)) >= 600
-
-
-def test_server_health_worker_probe_times_out_quickly(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A hung Prefect call must not stall /health past the compose healthcheck's
-    5s timeout. The probe gives up at 3s."""
-    monkeypatch.setattr(health_module, "get_client", _hanging_get_client())
-
-    with respx.mock:
-        respx.get(f"{PREFECT_URL}/health").mock(return_value=httpx.Response(200))
-        started = time.monotonic()
-        response = TestClient(_with_backend(tmp_path)).get("/health")
-        elapsed = time.monotonic() - started
-
-    assert elapsed < 5
-    assert response.status_code == 200
-    assert response.json()["checks"]["worker"]["status"] == "unhealthy"
-
-
-def test_database_failure_is_unhealthy_with_503(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def _raise_new_session() -> Any:
-        raise OperationalError("SELECT 1", {}, Exception("connection refused"))
-
-    monkeypatch.setattr(health_module, "new_session", _raise_new_session)
-
-    response = TestClient(build()).get("/health")
-
-    assert response.status_code == 503
-    body = response.json()
-    assert body["status"] == "unhealthy"
-    assert body["checks"]["database"]["status"] == "unhealthy"
-
-
-def test_server_health_no_backends_skips_prefect_and_worker() -> None:
-    response = TestClient(build_authenticated()).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["prefect"] == {"status": "skipped", "detail": ""}
-    assert body["checks"]["worker"] == {"status": "skipped", "detail": ""}
-
-
-# --- agent / runs -----------------------------------------------------
-
-
-def test_local_health_probes_agent_and_reports_unreachable() -> None:
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(side_effect=httpx.ConnectError("refused"))
-        body = TestClient(build()).get("/health").json()
-
-    assert body["checks"]["agent"] == {
-        "status": "unhealthy",
-        "detail": "agent service unreachable",
-    }
-    assert body["status"] == "degraded"
-
-
-def test_local_health_probes_agent_and_reports_runtime() -> None:
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200, json={"status": "ok", "runtime": "unsafe-process"}
-            )
-        )
-        body = TestClient(build()).get("/health").json()
-
-    assert body["checks"]["agent"] == {
-        "status": "unconfined",
-        "detail": "unsafe-process",
-    }
-
-
-def _with_agent(**overrides: object) -> Any:
-    # No backends_file/prefect_api_url, so runs stay disabled, the
-    # prefect/worker checks are skipped, and this test only has the agent
-    # probe to mock.
-    return build_authenticated(
-        agent_service_url=AGENT_URL,
-        agent_service_secret="s",
-        agent_app_url="http://api:8000",
-        **overrides,
-    )
-
-
-def test_agent_unsafe_process_is_unconfined_but_overall_healthy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
-    )
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200, json={"status": "ok", "runtime": "unsafe-process"}
-            )
-        )
-        app = _with_agent(agent_exec_runtime="unsafe-process")
-        response = TestClient(app).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["agent"] == {
-        "status": "unconfined",
-        "detail": "unsafe-process",
-    }
-    assert body["status"] == "healthy"
-
-
-def test_agent_runtime_mismatch_is_unhealthy_and_degrades_overall() -> None:
-    """Boot-time `verify_agent_runtime` only warns when the agent is not up
-    yet (the base compose stack does not order api after agent), so the
-    ongoing check has to be the place a mismatched pair surfaces."""
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200, json={"status": "ok", "runtime": "unsafe-process"}
-            )
-        )
-        app = _with_agent(agent_exec_runtime="microvm")
-        response = TestClient(app).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["agent"] == {
-        "status": "unhealthy",
-        "detail": "agent reports runtime unsafe-process, AGENT_EXEC_RUNTIME=microvm",
-    }
-    assert body["status"] == "degraded"
-
-
-def test_agent_microvm_with_digest_is_healthy() -> None:
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "status": "ok",
-                    "runtime": "microvm",
-                    "image_digest": "sha256:abc",
-                },
-            )
-        )
-        app = _with_agent(agent_exec_runtime="microvm")
-        response = TestClient(app).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["agent"]["status"] == "healthy"
-    assert "sha256:abc" in body["checks"]["agent"]["detail"]
-
-
-def test_agent_microvm_without_digest_is_unhealthy() -> None:
-    """`verify_agent_runtime` refuses to boot on this at startup; the ongoing
-    `/health` check must not quietly accept it once running."""
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200,
-                json={"status": "ok", "runtime": "microvm", "image_digest": None},
-            )
-        )
-        app = _with_agent(agent_exec_runtime="microvm")
-        response = TestClient(app).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["agent"]["status"] == "unhealthy"
-    assert "digest" in body["checks"]["agent"]["detail"]
-    assert body["status"] == "degraded"
-
-
-def test_agent_unreachable_is_unhealthy_and_degrades_overall() -> None:
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(side_effect=httpx.ConnectError("refused"))
-        response = TestClient(_with_agent()).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["agent"] == {
-        "status": "unhealthy",
-        "detail": "agent service unreachable",
-    }
-    assert body["status"] == "degraded"
-
-
-def test_agent_unparseable_payload_is_unhealthy_with_a_distinct_detail() -> None:
-    """Reachable-but-garbled must read differently from plain unreachable: the
-    first names a config/wiring problem with the agent's response, the second
-    is a plain connectivity fact."""
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(200, json={"nonsense": True})
-        )
-        response = TestClient(_with_agent()).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["agent"] == {
-        "status": "unhealthy",
-        "detail": "agent service health payload is not understood",
-    }
-
-
-# --- runs -------------------------------------------------------------------
-
-
-def test_server_health_runs_check_is_unconfined_for_unsafe_process(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Server-mode `unsafe-process` mirrors the agent check's `unconfined`
-    convention: an honestly reported unsafe runtime, not a failure, so it
-    must not degrade the aggregate status either (every other dependency
-    mocked healthy here, mirroring `test_server_health_fresh_worker_is_healthy`)."""
-    fresh = datetime.now(UTC) - timedelta(seconds=5)
-    monkeypatch.setattr(
-        health_module, "get_client", _fake_get_client([_deployment(fresh)])
-    )
-    monkeypatch.setattr(
-        health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
-    )
-
-    with respx.mock:
-        respx.get(f"{PREFECT_URL}/health").mock(return_value=httpx.Response(200))
-        response = TestClient(
-            _with_backend(tmp_path, run_runtime="unsafe-process")
-        ).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["runs"] == {
-        "status": "unconfined",
-        "detail": "unsafe-process",
-    }
-    assert body["status"] == "healthy"
-
-
-def test_server_health_runs_check_defaults_to_disabled() -> None:
-    body = TestClient(build_authenticated()).get("/health").json()
-
-    assert body["checks"]["runs"] == {"status": "healthy", "detail": "disabled"}
-
-
-def test_check_runs_disabled_is_healthy_and_never_degrades_overall() -> None:
-    """A `disabled` run runtime is a deliberate deployment choice, not a
-    failure, so it must never turn the aggregate status degraded on its own."""
-    settings = settings_module.Settings(
-        mode="server",
-        database_url="postgresql://x/y",
-        redis_url="redis://localhost:6379/0",
-    )
-
-    check = health_module._check_runs(settings)
-
-    assert check == {"status": "healthy", "detail": "disabled"}
-
-
-async def test_check_health_runs_prefect_worker_agent_concurrently(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Each of these checks carries its own ~3s outbound budget; summing them
-    (an unreachable agent stacked on a hanging worker probe, say) would
-    overrun the compose healthcheck's 5s client. `check_health` must run them
-    concurrently, and the published `checks` mapping must still list every
-    dependency in the same, deterministic order."""
-    delay = 0.3
-
-    async def _fast_check(*_args: object, **_kwargs: object) -> health_module.Check:
-        return {"status": "healthy", "detail": ""}
-
-    async def _slow_check(*_args: object, **_kwargs: object) -> health_module.Check:
-        await asyncio.sleep(delay)
-        return {"status": "healthy", "detail": ""}
-
-    monkeypatch.setattr(health_module, "_check_database", _fast_check)
-    monkeypatch.setattr(health_module, "_check_prefect", _slow_check)
-    monkeypatch.setattr(health_module, "_check_worker", _slow_check)
-    monkeypatch.setattr(health_module, "_check_agent", _slow_check)
-
-    # local mode: `_check_cache` and `_check_runs` resolve synchronously with
-    # no I/O either way.
-    settings = settings_module.Settings(mode="local")
-
-    started = time.monotonic()
-    report = await health_module.check_health(settings, local_prefect=None)
-    elapsed = time.monotonic() - started
-
-    assert elapsed < delay * 1.8, elapsed
-    assert list(report["checks"]) == [
-        "database",
-        "cache",
-        "prefect",
-        "worker",
-        "agent",
-        "runs",
-    ]
-
-
-def test_check_runs_unconfined_only_for_server_unsafe_process() -> None:
-    server = settings_module.Settings(
-        mode="server",
-        database_url="postgresql://x/y",
-        redis_url="redis://localhost:6379/0",
-        run_runtime="unsafe-process",
-    )
-    local = settings_module.Settings(mode="local")
-
-    assert health_module._check_runs(server)["status"] == "unconfined"
-    assert health_module._check_runs(local) == {
-        "status": "healthy",
-        "detail": "unsafe-process",
-    }

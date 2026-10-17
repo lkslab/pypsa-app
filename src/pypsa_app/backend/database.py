@@ -7,11 +7,11 @@ command or alembic can set the URL first and still get the real objects.
 
 import asyncio
 from functools import lru_cache
-from typing import TYPE_CHECKING
 
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+from pypsa_app.backend.observability.health import Check, healthy, unhealthy
 from pypsa_app.backend.settings import (
     DB_MAX_OVERFLOW,
     DB_POOL_RECYCLE,
@@ -19,13 +19,6 @@ from pypsa_app.backend.settings import (
     DB_POOL_TIMEOUT,
     settings,
 )
-
-if TYPE_CHECKING:
-    from pypsa_app.backend.observability.health import Check
-
-# The probe builders are imported inside the checks below: `health` still
-# imports this module for the legacy `_check_database`, and a top-level import
-# back would be a cycle. The imports move to the top with that legacy code.
 
 
 @lru_cache(maxsize=1)
@@ -60,13 +53,8 @@ class Base(DeclarativeBase):
     pass
 
 
-def check_database() -> "Check":
+def check_database() -> Check:
     """A `SELECT 1` through a fresh session, the database health verdict."""
-    from pypsa_app.backend.observability.health import (  # noqa: PLC0415 -- cycle through legacy health imports, hoisted in Task 2
-        healthy,
-        unhealthy,
-    )
-
     try:
         with new_session() as session:
             session.execute(text("SELECT 1"))
@@ -78,5 +66,5 @@ def check_database() -> "Check":
 class DatabaseProbe:
     name = "database"
 
-    async def check(self) -> "Check":
+    async def check(self) -> Check:
         return await asyncio.to_thread(check_database)

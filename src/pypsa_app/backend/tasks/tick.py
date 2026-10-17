@@ -259,4 +259,4 @@ async def run_tick_loop(
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-__all__ = ["TickHealth", "run_tick_loop", "tick_once"]
+__all__ = ["ReconcileProbe", "TickHealth", "run_tick_loop", "tick_once"]

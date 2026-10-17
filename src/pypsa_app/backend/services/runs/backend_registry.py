@@ -205,6 +205,7 @@ def is_local_backend(backend: ComputeBackendRow | None) -> bool:
 __all__ = [
     "LOCAL_BACKEND_NAME",
     "BackendRegistry",
+    "RunsProbe",
     # Re-exported: the reconcile poller's adoption probe resolves backends
     # through this module attribute, so one test patch covers registry and probe.
     "compute_backend_for",

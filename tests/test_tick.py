@@ -494,6 +494,15 @@ def test_lifespan_exposes_tick_health_on_app_state(app_factory) -> None:
     assert isinstance(real_app.state.tick_health, tick.TickHealth)
     assert isinstance(real_app.state.turn_log, MemoryTurnLog)
     assert isinstance(real_app.state.local_prefect, LocalPrefect)
+    assert [probe.name for probe in real_app.state.health_probes] == [
+        "database",
+        "cache",
+        "prefect",
+        "worker",
+        "agent",
+        "runs",
+        "reconcile",
+    ]
 
     registry = real_app.state.backend_registry
     assert isinstance(registry, BackendRegistry)

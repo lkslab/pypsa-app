@@ -6,12 +6,10 @@ import asyncio
 import json
 import logging
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from typing import Any, TypedDict, cast
 
+from pypsa_app.backend.observability.health import Check, healthy, unhealthy
 from pypsa_app.backend.settings import settings
-
-if TYPE_CHECKING:
-    from pypsa_app.backend.observability.health import Check
 
 try:
     import redis
@@ -172,12 +170,6 @@ class CacheProbe:
     name = "cache"
 
     async def check(self) -> Check:
-        # Deferred, see `database.check_database`.
-        from pypsa_app.backend.observability.health import (  # noqa: PLC0415 -- cycle through legacy health imports, hoisted in Task 2
-            healthy,
-            unhealthy,
-        )
-
         if not settings.redis_enabled:
             return healthy("memory")
         alive = await asyncio.to_thread(get_cache_service().ping)

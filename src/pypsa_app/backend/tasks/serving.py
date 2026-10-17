@@ -15,7 +15,7 @@ import os
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import httpx
 from prefect import serve
@@ -25,6 +25,12 @@ from prefect.context import refresh_global_settings_context
 from prefect.deployments.runner import RunnerDeployment
 from prefect.flows import Flow
 
+from pypsa_app.backend.observability.health import (
+    PROBE_TIMEOUT,
+    Check,
+    healthy,
+    unhealthy,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.dispatch import DEPLOYMENT_NAME, RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.flows import (
@@ -35,12 +41,14 @@ from pypsa_app.backend.tasks.flows import (
 )
 from pypsa_app.backend.tasks.run_flow import adopt_run_flow, run_workflow_flow
 
-if TYPE_CHECKING:
-    from pypsa_app.backend.observability.health import Check
-
 logger = logging.getLogger(__name__)
 
 WORKER_STALE_AFTER = timedelta(seconds=60)
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
 
 SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     clone_workflow_flow,
@@ -158,21 +166,10 @@ class LocalPrefect:
         )
 
 
-# The probes import the check builders inside `check`: `health` still imports
-# this module for the legacy `_check_worker`, and a top-level import back would
-# be a cycle. The imports move to the top with that legacy code.
-
-
 class PrefectProbe:
     name = "prefect"
 
-    async def check(self) -> "Check":
-        from pypsa_app.backend.observability.health import (  # noqa: PLC0415 -- cycle through legacy health imports, hoisted in Task 2
-            PROBE_TIMEOUT,
-            healthy,
-            unhealthy,
-        )
-
+    async def check(self) -> Check:
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.get(
@@ -191,12 +188,7 @@ class LocalWorkerProbe:
     def __init__(self, local_prefect: LocalPrefect) -> None:
         self._local_prefect = local_prefect
 
-    async def check(self) -> "Check":
-        from pypsa_app.backend.observability.health import (  # noqa: PLC0415 -- cycle through legacy health imports, hoisted in Task 2
-            healthy,
-            unhealthy,
-        )
-
+    async def check(self) -> Check:
         if self._local_prefect.is_serving:
             return healthy()
         return unhealthy("serve threads not running")
@@ -212,12 +204,7 @@ class ServerWorkerProbe:
 
     name = "worker"
 
-    async def check(self) -> "Check":
-        from pypsa_app.backend.observability.health import (  # noqa: PLC0415 -- cycle through legacy health imports, hoisted in Task 2
-            healthy,
-            unhealthy,
-        )
-
+    async def check(self) -> Check:
         try:
             async with get_client() as client:
                 deployments = await client.read_deployments(
@@ -231,12 +218,7 @@ class ServerWorkerProbe:
 
         now = datetime.now(UTC)
         ages = [
-            now
-            - (
-                d.last_polled
-                if d.last_polled.tzinfo
-                else d.last_polled.replace(tzinfo=UTC)
-            )
+            now - _as_utc(d.last_polled)
             for d in deployments
             if d.last_polled is not None
         ]

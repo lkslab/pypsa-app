@@ -38,6 +38,7 @@ from pypsa_app.backend.services.agent.turn_log import build_turn_log
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings, current, install
 from pypsa_app.backend.tasks.serving import LocalPrefect
+from pypsa_app.backend.tasks.tick import TickHealth
 
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
@@ -128,8 +129,9 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
     @app.get("/health")
     async def health_check(request: Request) -> Response:
         report = await check_health(
-            settings,
-            local_prefect=request.app.state.local_prefect,
+            request.app.state.health_probes,
+            version=__version__,
+            mode=settings.mode,
         )
         status_code = 503 if report["status"] == "unhealthy" else 200
         return JSONResponse(report, status_code=status_code)
@@ -165,7 +167,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # schema-only build, or a route test with its own lifespan) still has one.
     app.state.backend_registry = BackendRegistry()
     app.state.turn_log = build_turn_log(settings)
+    app.state.tick_health = TickHealth()
     app.state.local_prefect = LocalPrefect()
+    boot.install_health_probes(app)
 
     _add_middleware(app, settings)
     install_exception_handlers(app)
