@@ -950,17 +950,20 @@ def test_connection_test_probes_a_listed_default(
     assert body["probed_model"] == "beta"
 
 
-def test_connection_test_unlisted_default_falls_back_to_the_first_listed(
+def test_connection_test_probes_an_unlisted_default(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A provider may serve a model it does not list; the starred one is what a chat
+    # turn uses, so the test must probe it rather than the first listed model.
     with new_session() as db:
-        seed_agent_models(db, "gone", default="gone")
-    calls = stub_models_fetch(monkeypatch, TWO_MODELS)
+        seed_agent_models(db, "unlisted", default="unlisted")
+    calls = stub_models_fetch(monkeypatch, TWO_MODELS, probes={"alpha": "refused"})
 
     body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
 
-    assert calls["probes"] == ["alpha"]
-    assert body["probed_model"] == "alpha"
+    assert calls["probes"] == ["unlisted"]
+    assert body["outcome"] == "ok"
+    assert body["probed_model"] == "unlisted"
 
 
 def test_connection_test_has_no_side_effects(

@@ -314,6 +314,8 @@ def test_connection(
     """Check a connection without writing anything or touching the cache.
 
     Probes one model after listing, as a provider may list publicly yet reject the key.
+    The probed model is the starred default when there is one, listed or not, since
+    that is the model a chat turn uses; otherwise the first model listed.
     """
     url = base_url.strip() if base_url and base_url.strip() else None
     key = api_key.strip() if api_key and api_key.strip() else None
@@ -339,7 +341,7 @@ def test_connection(
 
     listed = [model_id for model_id, _ in fetched]
     default_id = db.scalar(select(AgentModel.id).where(AgentModel.is_default.is_(True)))
-    probed = default_id if default_id in listed else listed[0]
+    probed = default_id if default_id is not None else listed[0]
     result = probe_model(connection, probed)
     if result.ok:
         return ConnectionTest("ok", len(listed), probed, result.status_code, None)
