@@ -1,10 +1,10 @@
-"""Unit tests for the periodic tick: reconcile, evaluate monitors, resume.
+"""Unit tests for the periodic tick: reap, sweep, evaluate monitors, resume.
 
-``run_tick_loop`` wraps ``reconcile_runs`` plus the agent monitor-evaluation
-and resume-delivery sweep, three phases each isolated in its own try/except
-(the monitor phase in two). Driven directly rather than through the real
+``run_tick_loop`` wraps ``sweep_stuck_runs`` plus the agent monitor-evaluation
+and resume-delivery sweep, phases each isolated in its own try/except (the
+monitor phase in two). Driven directly rather than through the real
 ``while True`` by making its ``asyncio.sleep`` raise after a fixed number of
-iterations. The pure ``reconcile_runs`` behavior itself is covered by
+iterations. The pure ``sweep_stuck_runs`` behavior itself is covered by
 ``test_run_reconcile.py``; this file only covers the loop around it.
 """
 
@@ -13,16 +13,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
-from prefect import flow
-from prefect.client.orchestration import get_client
-from prefect.client.schemas.objects import StateType
-from prefect.states import State
 from sqlalchemy import select
 
+import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
@@ -37,10 +35,12 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
     UserStatus,
+    utcnow,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog, TurnLog
+from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
@@ -48,7 +48,6 @@ from pypsa_app.backend.services.runs.backend_registry import (
 from pypsa_app.backend.tasks import tick
 from pypsa_app.backend.tasks.serving import LocalPrefect
 from tests.helpers.agent import capture_turn_specs
-from tests.helpers.flows import new_flow_run
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -62,22 +61,6 @@ pytestmark = pytest.mark.prefect
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory()
-
-
-@flow(name="test-tick-noop")
-def _noop_flow() -> None:
-    """Never actually run; only its flow-run id and state matter here."""
-
-
-def _new_flow_run() -> uuid.UUID:
-    """Register a fresh flow run, so its id can be a Run's id."""
-    return new_flow_run(_noop_flow).id
-
-
-async def _set_state(flow_run_id: uuid.UUID, state_type: StateType) -> None:
-    """Force a flow run straight to ``state_type``, bypassing orchestration."""
-    async with get_client() as client:
-        await client.set_flow_run_state(flow_run_id, State(type=state_type), force=True)
 
 
 def add_user(db: Session) -> User:
@@ -141,10 +124,6 @@ async def test_tick_runs_phases_in_order(
 ) -> None:
     calls: list[str] = []
 
-    async def _reconcile() -> list[PendingCallback]:
-        calls.append("reconcile")
-        return []
-
     async def _sweep() -> list[PendingCallback]:
         calls.append("sweep")
         return []
@@ -157,7 +136,6 @@ async def test_tick_runs_phases_in_order(
         return []
 
     monkeypatch.setattr(tick, "reap", lambda: calls.append("reap"))
-    monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
     monkeypatch.setattr(tick, "sweep_stuck_runs", _sweep)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
@@ -168,7 +146,7 @@ async def test_tick_runs_phases_in_order(
             interval=0, health=tick.TickHealth(), log=MemoryTurnLog()
         )
 
-    assert calls == ["reap", "reconcile", "sweep", "evaluate", "claim"]
+    assert calls == ["reap", "sweep", "evaluate", "claim"]
 
 
 async def test_failed_reap_counts_once_and_later_phases_still_run(
@@ -181,18 +159,18 @@ async def test_failed_reap_counts_once_and_later_phases_still_run(
         raise RuntimeError(msg)
 
     async def _reconcile() -> list[PendingCallback]:
-        calls.append("reconcile")
+        calls.append("sweep")
         return []
 
     monkeypatch.setattr(tick, "reap", _reap)
-    monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
     health = tick.TickHealth()
 
     with pytest.raises(asyncio.CancelledError):
         await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
 
-    assert calls == ["reconcile"]
+    assert calls == ["sweep"]
     assert health.consecutive_failures == 1
 
 
@@ -202,7 +180,7 @@ async def test_tick_without_runs_still_evaluates_monitors(
     calls: list[str] = []
 
     async def _reconcile() -> list[PendingCallback]:
-        calls.append("reconcile")
+        calls.append("sweep")
         return []
 
     async def _evaluate() -> None:
@@ -212,7 +190,7 @@ async def test_tick_without_runs_still_evaluates_monitors(
         calls.append("claim")
         return []
 
-    monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
@@ -240,7 +218,7 @@ async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
     def _claim() -> list[Delivery]:
         return []
 
-    monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
@@ -275,7 +253,7 @@ async def test_tick_monitor_failure_does_not_skip_resume_delivery_for_claimed(
     async def _start_resume_turn(d: Delivery, _log: TurnLog) -> None:
         delivered.append(d)
 
-    monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
     monkeypatch.setattr(tick, "start_resume_turn", _start_resume_turn)
@@ -292,7 +270,7 @@ async def test_tick_monitor_failure_does_not_skip_resume_delivery_for_claimed(
 # --- failure escalation -------------------------------------------------
 #
 # TickHealth is a plain counter the loop mutates in place. Each test drives
-# run_tick_loop directly with reconcile_runs (and/or evaluate_monitors)
+# run_tick_loop directly with sweep_stuck_runs (and/or evaluate_monitors)
 # monkeypatched and asyncio.sleep raising CancelledError after a fixed
 # number of iterations.
 
@@ -316,7 +294,7 @@ async def test_tick_multiple_failed_phases_increment_health_once(
         msg = "boom-evaluate"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(tick, "reconcile_runs", _reconcile)
+    monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
     health = tick.TickHealth()
@@ -332,7 +310,7 @@ async def test_tick_logs_warning_below_escalation_threshold(
     db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     below_threshold = tick._ESCALATION_THRESHOLD - 1
-    monkeypatch.setattr(tick, "reconcile_runs", _always_fails)
+    monkeypatch.setattr(tick, "sweep_stuck_runs", _always_fails)
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(below_threshold))
     health = tick.TickHealth()
 
@@ -355,7 +333,7 @@ async def test_tick_escalates_at_threshold(
     db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     threshold = tick._ESCALATION_THRESHOLD
-    monkeypatch.setattr(tick, "reconcile_runs", _always_fails)
+    monkeypatch.setattr(tick, "sweep_stuck_runs", _always_fails)
     monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(threshold))
     health = tick.TickHealth()
 
@@ -390,7 +368,7 @@ async def test_tick_recovers_after_failures_resets_counter(
             raise RuntimeError(msg)
         return []
 
-    monkeypatch.setattr(tick, "reconcile_runs", _fails_then_recovers)
+    monkeypatch.setattr(tick, "sweep_stuck_runs", _fails_then_recovers)
     monkeypatch.setattr(
         tick.asyncio, "sleep", _sleep_after(failures_before_recovery + 1)
     )
@@ -417,7 +395,7 @@ async def test_tick_recovers_after_failures_resets_counter(
 async def test_tick_settles_and_delivers_a_run_monitor(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Once ``reconcile_runs`` settles a linked run, the same tick evaluates
+    """Once the sweep settles a linked run, the same tick evaluates
     its monitor, fires it, claims the delivery, and starts the resume turn."""
     user = add_user(db)
     project = Project(name="p")
@@ -428,16 +406,17 @@ async def test_tick_settles_and_delivers_a_run_monitor(
     db.add(session)
     db.commit()
 
-    flow_run_id = _new_flow_run()
-    await _set_state(flow_run_id, StateType.COMPLETED)
     run = Run(
-        id=flow_run_id,
+        id=uuid.uuid4(),
         project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.RUNNING,
+        started_at=utcnow() - timedelta(hours=2),
     )
     db.add(run)
     db.commit()
+    monkeypatch.setattr(settings_module.settings, "run_max_duration", 60)
+    monkeypatch.setattr(reconcile, "stop_job", lambda _run_id: None)
     monitor = monitors_module.arm_monitor(
         db,
         session=session,
@@ -470,7 +449,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         assert fresh_monitor.delivered_at is not None
         assert fresh_monitor.delivered_message_id is not None
         row = fresh.get(Run, run.id)
-        assert row.status == RunStatus.COMPLETED
+        assert row.status == RunStatus.FAILED
         assert monitors_module.active_monitors(fresh, [session.id]) == {}
 
 

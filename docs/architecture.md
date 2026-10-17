@@ -431,7 +431,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `limits.py`: The Prefect global concurrency limits that queue runs.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
-- `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
+- `reconcile.py`: The stuck-run sweep: the net for runs no worker will settle.
 - `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
 - `status.py`: Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
@@ -465,13 +465,13 @@ Short background tasks (clone, upload, convert) as `tasks` rows.
 Background work: the short task bodies, their job body and the run flows.
 
 - `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
-- `reaper.py`: The reaper: settle rows whose owner stopped heartbeating.
+- `reaper.py`: The reaper: settle rows whose owner stopped heartbeating, prune finished jobs.
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
 - `serving.py`: Publishing the run flows to a Prefect serve loop.
 - `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.
 - `task_job.py`: The body of a claimed ``task`` job: run the task, write its outcome.
-- `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
+- `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
 
 ### src/pypsa_app/backend/utils
 

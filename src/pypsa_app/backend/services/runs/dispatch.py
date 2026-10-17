@@ -36,7 +36,7 @@ from pypsa_app.backend.services.runs.access import (
 )
 from pypsa_app.backend.services.runs.callback import check_callback_domain
 from pypsa_app.backend.services.runs.config_snapshot import run_config_snapshot
-from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
+from pypsa_app.backend.tasks.run_flow import RUN_FLOW_NAME
 from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args
 
@@ -205,28 +205,8 @@ async def dispatch_run(
     return run
 
 
-async def dispatch_adoption(run_id: uuid.UUID) -> None:
-    """Submit the adoption flow for a RUNNING row whose own flow died.
-
-    Parameterized on the run id (the run's own flow-run id is taken, Prefect
-    will not mint it twice). Raises ``TaskBackendUnavailableError`` on the
-    same two startup windows as ``dispatch_run``, so the reconcile poller
-    leaves the row for its next pass instead of crashing it.
-    """
-    try:
-        await arun_deployment(
-            f"{ADOPT_FLOW_NAME}/{RUN_DEPLOYMENT_NAME}",
-            parameters={"run_id": run_id},
-            timeout=0,
-        )
-    except (ObjectNotFound, httpx.ConnectError) as e:
-        msg = "Run backend is starting up"
-        raise TaskBackendUnavailableError(msg) from e
-
-
 __all__ = [
     "RunCreateParams",
-    "dispatch_adoption",
     "dispatch_run",
     "resolve_run_target",
 ]

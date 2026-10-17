@@ -61,7 +61,6 @@ TERMINAL_STATUSES = frozenset(
 REASON_NO_WORKER = "No worker picked up the run within the allowed queue time"
 REASON_TIMED_OUT = "The run exceeded the maximum allowed duration and was stopped"
 REASON_WORKER_LOST = "The worker executing the run stopped responding"
-REASON_RECORD_LOST = "The run's execution record was lost before it reported a result"
 REASON_PREPARATION_FAILED = "The workflow directory could not be prepared"
 REASON_NONZERO_EXIT = "snakemake exited with code {code}"
 REASON_PROCESS_DIED = "The snakemake process ended without reporting an exit code"
@@ -215,7 +214,6 @@ __all__ = [
     "REASON_NO_WORKER",
     "REASON_PREPARATION_FAILED",
     "REASON_PROCESS_DIED",
-    "REASON_RECORD_LOST",
     "REASON_SUBMIT_FAILED",
     "REASON_TIMED_OUT",
     "REASON_WORKER_LOST",

@@ -1,11 +1,11 @@
-"""The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
+"""The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
 
 One loop, one process-wide instance, always started by the lifespan in both
 app modes (``main.py``), runs enabled or not. Each tick runs four phases in
 order, each isolated in its own try/except so a failure in one never skips
 the next. Phase 0 runs the reaper, settling rows owned by stopped instances.
-Phase 1 runs ``reconcile_runs`` then ``sweep_stuck_runs`` and fires their
-callbacks, skipped when runs are disabled. Phase 2 runs
+Phase 1 runs ``sweep_stuck_runs`` and fires its callbacks, skipped when runs
+are disabled. Phase 2 runs
 ``evaluate_monitors`` then ``claim_deliveries``, isolated from each other
 too, so an evaluation failure still lets this tick claim and deliver
 whatever was already settled and undelivered, this tick's or an earlier
@@ -18,7 +18,7 @@ This module, not ``services/runs/reconcile.py``, imports the agent services
 (``evaluate_monitors``, ``claim_deliveries``, ``start_resume_turn``,
 ``TurnLog``) the monitor-delivery phases need. The tasks layer may
 import services, so the eager import here is unremarkable, and it keeps
-``reconcile.py``'s own ``reconcile_runs`` ignorant of the agent package,
+``reconcile.py``'s ``sweep_stuck_runs`` ignorant of the agent package,
 breaking the reconcile-imports-agent cycle this split exists for.
 """
 
@@ -39,7 +39,7 @@ from pypsa_app.backend.services.agent.monitors import (
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.runs.callback import send_async
-from pypsa_app.backend.services.runs.reconcile import reconcile_runs, sweep_stuck_runs
+from pypsa_app.backend.services.runs.reconcile import sweep_stuck_runs
 from pypsa_app.backend.tasks.reaper import reap
 
 if TYPE_CHECKING:
@@ -114,10 +114,9 @@ async def _reap_phase() -> Exception | None:
 
 
 async def _reconcile_phase(track: _Track) -> Exception | None:
-    """Phase 1: reconcile non-terminal runs, then sweep, fire their callbacks."""
+    """Phase 1: sweep stuck runs, fire their callbacks."""
     try:
-        callbacks = await reconcile_runs()
-        callbacks += await sweep_stuck_runs()
+        callbacks = await sweep_stuck_runs()
         for cb in callbacks:
             track(asyncio.create_task(send_async(cb)))
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
@@ -226,7 +225,7 @@ async def run_tick_loop(
     log: TurnLog,
     reconcile: bool = True,
 ) -> None:
-    """Periodically reconcile non-terminal runs and deliver settled monitors.
+    """Periodically sweep stuck runs and deliver settled monitors.
 
     ``reconcile=False`` (runs disabled) skips phase 1 and keeps monitor
     delivery, which a workflow clone monitor needs without any backend.

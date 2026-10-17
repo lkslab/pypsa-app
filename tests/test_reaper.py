@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend import liveness
+from pypsa_app.backend import jobs, liveness
 from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
@@ -21,6 +21,7 @@ from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
     Instance,
+    Job,
     MessageStatus,
     MonitorKind,
     Project,
@@ -396,3 +397,23 @@ def test_failed_boot_deregisters_its_instance(
 
     with new_session() as db:
         assert set(db.scalars(select(Instance.id))) == before
+
+
+def test_the_pass_prunes_jobs_and_tasks_past_retention(engine_db: Session) -> None:
+    old = db_now(-jobs.JOB_RETENTION - timedelta(hours=1))
+    done_old, done_new, open_job = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    engine_db.add_all(
+        [
+            Job(kind="run", ref_id=done_old, done_at=old),
+            Job(kind="run", ref_id=done_new, done_at=db_now()),
+            Job(kind="run", ref_id=open_job),
+        ]
+    )
+    engine_db.commit()
+
+    assert reaper.reap().pruned == 1
+
+    engine_db.expire_all()
+    left = set(engine_db.scalars(select(Job.ref_id)))
+    assert left == {done_new, open_job}
+    assert reaper.reap().pruned == 0
