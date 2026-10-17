@@ -3,8 +3,8 @@ comment: false
 codecov:
   notify:
     # A PR uploads coverage twice: the sqlite pytest leg and the frontend job.
-    # A main push adds the postgres leg, whose third upload re-notifies
-    # (harmless with `comment: false`). Test-results uploads are not builds.
+    # A main push adds the postgres leg, whose third upload re-notifies and
+    # updates main's statuses. Test-results uploads are not builds.
     after_n_builds: 2
 
 # Ratchet, not a fixed bar. `auto` compares against the base commit, so a PR
