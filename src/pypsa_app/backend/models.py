@@ -830,10 +830,6 @@ class Instance(Base):
     )
 
 
-JobKind = Literal["run", "task"]
-JOB_KINDS: tuple[JobKind, ...] = ("run", "task")
-
-
 class Job(Base):
     """One unit of work for the worker, claimed through a lease.
 

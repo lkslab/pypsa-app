@@ -450,9 +450,7 @@ def _prefect_harness() -> Iterator[None]:
     settings through the context. Result storage is pinned to one session
     directory on top, because Prefect's default resolves to
     ``~/.prefect/storage`` regardless of PREFECT_HOME. Deliberately not
-    exported to the environment, because PREFECT_API_URL in the env would read
-    into the app's server-only `prefect_api_url` setting and break every
-    local-mode `Settings()` a test builds. The one test that spawns real
+    exported to the environment. The one test that spawns real
     subprocesses (`prefect_serve`) exports what it needs itself.
     """
     import prefect.settings

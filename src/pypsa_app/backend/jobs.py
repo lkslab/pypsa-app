@@ -14,7 +14,8 @@ from sqlalchemy import and_, delete, select, update
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.claims import JOB_LEASE, db_now
-from pypsa_app.backend.models import Job, JobKind, Task
+from pypsa_app.backend.models import Job, Task
+from pypsa_app.backend.settings import JobKind
 
 JOB_RETENTION = timedelta(days=1)
 RUN_ATTEMPTS_CAP = 5

@@ -6,7 +6,8 @@ from collections.abc import Callable, Sequence
 
 from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import JobKind, Run, RunStatus
+from pypsa_app.backend.models import Run, RunStatus
+from pypsa_app.backend.settings import JobKind
 from pypsa_app.backend.tasks.run_job import execute_run
 from pypsa_app.backend.tasks.task_job import execute_task
 

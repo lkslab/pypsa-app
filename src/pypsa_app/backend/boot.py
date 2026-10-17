@@ -29,11 +29,7 @@ from pypsa_app.backend.services.runs.exec_host import (
     verify_exec_host_runtime,
 )
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks.serving import (
-    LocalWorkerProbe,
-    PrefectProbe,
-    ServerWorkerProbe,
-)
+from pypsa_app.backend.tasks.serving import LocalWorkerProbe, ServerWorkerProbe
 from pypsa_app.backend.tasks.tick import ReconcileProbe, run_tick_loop
 
 logger = logging.getLogger(__name__)
@@ -138,13 +134,8 @@ def install_health_probes(app: FastAPI) -> None:
     A dependency the shape does not use is a `SkippedProbe`, so the report
     keeps every key. Needs `app.state.tick_health`.
     """
-    prefect: Probe = (
-        SkippedProbe("prefect")
-        if settings.prefect_embedded or not settings.runs_enabled
-        else PrefectProbe()
-    )
     worker: Probe
-    if settings.prefect_embedded:
+    if settings.is_local:
         worker = LocalWorkerProbe()
     elif settings.runs_enabled:
         worker = ServerWorkerProbe()
@@ -159,7 +150,7 @@ def install_health_probes(app: FastAPI) -> None:
     app.state.health_probes = [
         DatabaseProbe(),
         CacheProbe(),
-        prefect,
+        SkippedProbe("prefect"),
         worker,
         agent,
         exec_host,

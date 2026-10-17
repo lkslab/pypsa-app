@@ -8,15 +8,9 @@ report the worker as healthy with nothing to serve.
 import logging
 import os
 
-import httpx
 from prefect.context import refresh_global_settings_context
 
-from pypsa_app.backend.observability.health import (
-    CLIENT_TIMEOUT,
-    Check,
-    healthy,
-    unhealthy,
-)
+from pypsa_app.backend.observability.health import Check, healthy
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -57,22 +51,6 @@ class LocalPrefect:
             return
         _configure_ephemeral_prefect()
         self._configured = True
-
-
-class PrefectProbe:
-    name = "prefect"
-
-    async def check(self) -> Check:
-        try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get(
-                    f"{settings.prefect_api_url}/health", timeout=CLIENT_TIMEOUT
-                )
-        except httpx.HTTPError as exc:
-            return unhealthy(str(exc))
-        if response.is_success:
-            return healthy()
-        return unhealthy(f"HTTP {response.status_code}")
 
 
 class LocalWorkerProbe:

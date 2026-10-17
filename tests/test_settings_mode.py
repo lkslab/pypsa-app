@@ -34,7 +34,6 @@ EXPECTED_SERVER_ONLY = {
     "exec_host_url",
     "exec_host_secret",
     "callback_url_allowed_domains",
-    "prefect_api_url",
     "agent_service_url",
     "agent_service_secret",
     "agent_app_url",
@@ -195,15 +194,6 @@ def test_local_mode_with_only_data_dir_resolves_db_path_under_it(
     assert s.mode == "local"
 
 
-def test_prefect_api_url_is_server_only() -> None:
-    """Local mode runs ephemeral Prefect, which a configured API URL would bypass."""
-    with pytest.raises(ValueError, match=r"PREFECT_API_URL.*MODE=local"):
-        Settings(prefect_api_url="http://prefect-server:4200/api")
-
-    s = Settings(**server_kwargs(prefect_api_url="http://prefect-server:4200/api"))
-    assert s.prefect_api_url == "http://prefect-server:4200/api"
-
-
 def test_auth_enabled_tracks_mode() -> None:
     assert Settings().auth_enabled is False
     assert Settings(**server_kwargs()).auth_enabled is True
@@ -317,7 +307,6 @@ def test_runs_enabled_is_fixed_at_construction(tmp_path: Path) -> None:
 def test_capability_properties_local() -> None:
     s = Settings(mode="local")
     assert s.redis_enabled is False
-    assert s.prefect_embedded is True
     assert s.backends_editable is True
     assert s.data_dir_confined is False
     assert s.agent_enabled is True
@@ -326,7 +315,6 @@ def test_capability_properties_local() -> None:
 def test_capability_properties_server() -> None:
     s = _server()
     assert s.redis_enabled is True
-    assert s.prefect_embedded is False
     assert s.backends_editable is False
     assert s.data_dir_confined is True
     assert s.agent_enabled is False
@@ -352,3 +340,12 @@ def test_resolved_agent_app_url_server_reads_setting(
     )
     assert s.resolved_agent_app_url == "http://api:8000"
     assert _server().resolved_agent_app_url is None
+
+
+def test_worker_settings_are_both_modes() -> None:
+    for name in ("worker_kinds", "worker_runs", "worker_tasks"):
+        assert name not in SERVER_ONLY_FIELDS
+    s = Settings(worker_kinds="task", worker_runs=0, worker_tasks=3)
+    assert s.mode == "local"
+    assert s.worker_kind_set == {"task"}
+    assert s.worker_caps == {"run": 0, "task": 3}

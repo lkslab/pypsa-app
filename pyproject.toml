@@ -378,6 +378,21 @@ source_modules = ["pypsa_app"]
 forbidden_modules = ["agent"]
 
 [[tool.importlinter.contracts]]
+name = "worker-above-backend"
+type = "forbidden"
+source_modules = ["pypsa_app.worker"]
+forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
+
+[[tool.importlinter.contracts]]
+name = "backend-never-imports-worker"
+type = "forbidden"
+source_modules = ["pypsa_app.backend"]
+forbidden_modules = ["pypsa_app.worker"]
+# The api lifespan hosts the worker loop in local mode.
+ignore_imports = ["pypsa_app.backend.boot -> pypsa_app.worker.loop"]
+unmatched_ignore_imports_alerting = "none"
+
+[[tool.importlinter.contracts]]
 name = "contract-standalone"
 type = "forbidden"
 source_modules = ["agent_contract"]

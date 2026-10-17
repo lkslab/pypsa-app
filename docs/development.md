@@ -33,7 +33,7 @@ bumped id makes an old one refuse to boot). Staging data is disposable.
 - Server mode needs `EXEC_HOST_SECRET` (shared by `api`, `prefect-worker`, `agent` and `exec-host`) with
   `EXEC_HOST_URL` whenever `EXEC_RUNTIME` is not `disabled`; `compose/.env.local` sets a dev value.
 - Local mode's env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the
-  both-mode concurrency knobs (`WORKER_CONCURRENCY`, `RUN_CONCURRENCY`); every other setting is
+  both-mode concurrency knobs (`WORKER_KINDS`, `WORKER_RUNS`, `WORKER_TASKS`); every other setting is
   server-only and rejected with "is a server-mode setting".
 
 Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per model: the repo pin

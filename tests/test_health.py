@@ -31,16 +31,11 @@ from pypsa_app.backend.observability.health import (
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.agent.endpoint import AgentProbe
 from pypsa_app.backend.services.runs.exec_host import ExecHostHealthProbe
-from pypsa_app.backend.tasks.serving import (
-    LocalWorkerProbe,
-    PrefectProbe,
-    ServerWorkerProbe,
-)
+from pypsa_app.backend.tasks.serving import LocalWorkerProbe, ServerWorkerProbe
 from pypsa_app.backend.tasks.tick import ReconcileProbe
 from tests.test_app_wiring import build
 from tests.test_app_wiring import build_authenticated as _build_authenticated
 
-PREFECT_URL = "http://prefect:4200/api"
 AGENT_URL = "http://agent:9000"
 EXEC_HOST_URL = "http://exec-host:8000"
 PROBE_NAMES = [
@@ -92,7 +87,6 @@ def _with_backend(tmp_path: Path, **overrides: object) -> Any:
     )
     return build_authenticated(
         backends_file=str(backends_path),
-        prefect_api_url=PREFECT_URL,
         **overrides,
     )
 
@@ -271,11 +265,11 @@ def test_server_build_without_backends_skips_prefect_worker_agent_exec_host() ->
         assert isinstance(probes[name], SkippedProbe)
 
 
-def test_server_build_with_backends_probes_prefect_and_worker(tmp_path: Path) -> None:
+def test_server_build_with_backends_probes_worker(tmp_path: Path) -> None:
     app = _with_backend(tmp_path)
 
     probes = {probe.name: probe for probe in app.state.health_probes}
-    assert isinstance(probes["prefect"], PrefectProbe)
+    assert isinstance(probes["prefect"], SkippedProbe)
     assert isinstance(probes["worker"], ServerWorkerProbe)
 
 

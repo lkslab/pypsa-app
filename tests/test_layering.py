@@ -252,3 +252,25 @@ def test_plugin_module_is_standalone() -> None:
         if module.split(".")[0] not in allowed_top_level
     }
     assert not offenders, offenders
+
+
+def _import_contracts() -> dict[str, dict[str, object]]:
+    import tomllib
+
+    config = tomllib.loads((SRC_ROOT.parent / "pyproject.toml").read_text())
+    return {c["name"]: c for c in config["tool"]["importlinter"]["contracts"]}
+
+
+def test_worker_import_contracts_are_declared() -> None:
+    contracts = _import_contracts()
+
+    above = contracts["worker-above-backend"]
+    assert above["source_modules"] == ["pypsa_app.worker"]
+    assert set(above["forbidden_modules"]) == {"fastapi", "pypsa_app.backend.api"}
+
+    below = contracts["backend-never-imports-worker"]
+    assert below["source_modules"] == ["pypsa_app.backend"]
+    assert below["forbidden_modules"] == ["pypsa_app.worker"]
+    assert below["ignore_imports"] == [
+        "pypsa_app.backend.boot -> pypsa_app.worker.loop"
+    ]

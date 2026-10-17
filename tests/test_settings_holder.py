@@ -49,11 +49,11 @@ def test_setattr_lands_on_the_installed_instance(tmp_path: Path) -> None:
 def test_override_keeps_patched_explicit_fields(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(settings, "worker_concurrency", 7)
+    monkeypatch.setattr(settings, "worker_runs", 7)
     instance = settings_override(data_dir=str(tmp_path / "d"))
 
     assert current() is instance
-    assert instance.worker_concurrency == 7
+    assert instance.worker_runs == 7
     assert instance.data_dir == str(tmp_path / "d")
 
 

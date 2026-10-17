@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend import jobs
 from pypsa_app.backend.claims import claim_job, db_now
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Job, JobKind, Task, TaskStatus
+from pypsa_app.backend.models import Job, Task, TaskStatus
+from pypsa_app.backend.settings import JobKind
 
 WORKER = uuid.uuid4()
 OTHER = uuid.uuid4()

@@ -246,6 +246,21 @@ def settle_cancelled(db: Session, task_id: uuid.UUID) -> bool:
     return True
 
 
+def settle_failed(db: Session, task_id: uuid.UUID, error: str) -> bool:
+    """Settle a non-terminal task FAILED with ``error`` and close its job.
+
+    The caller commits. Returns False for a task already terminal or gone.
+    """
+    task = db.get(Task, task_id)
+    if task is None or task.status in TERMINAL:
+        return False
+    task.status = TaskStatus.FAILED
+    task.error = error
+    task.finished_at = utcnow()
+    jobs.mark_done(db, "task", task_id)
+    return True
+
+
 def cancel_task(db: Session, task_id: uuid.UUID) -> MessageResponse:
     """Cancel a task and drop any armed monitor on it.
 

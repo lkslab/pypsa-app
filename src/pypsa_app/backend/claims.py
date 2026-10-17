@@ -27,7 +27,8 @@ from sqlalchemy.sql.expression import FunctionElement
 from sqlalchemy.sql.type_api import TypeEngine
 from sqlalchemy.sql.visitors import InternalTraversal
 
-from pypsa_app.backend.models import Job, JobKind
+from pypsa_app.backend.models import Job
+from pypsa_app.backend.settings import JobKind
 
 JOB_LEASE = timedelta(seconds=60)
 

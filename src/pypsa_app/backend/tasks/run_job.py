@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid  # noqa: TC003 RunSpec is a dataclass, its hints resolve at runtime
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from typing import TYPE_CHECKING
@@ -69,6 +70,7 @@ from runner.events import parse_events
 from runner.models import JobCreate
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from pypsa_app.backend.services.runs.compute import ComputeBackend
@@ -116,8 +118,46 @@ class WorkflowFailedError(RuntimeError):
 class WorkerStopping(BaseException):
     """The worker is shutting down; raised by the child's SIGTERM handler.
 
-    The run is left as it is, job live, so the adopting worker resumes it.
+    The run is left as it is, job live, so the adopting worker resumes it. Not
+    raised inside ``stop_deferred``.
     """
+
+
+class _StopGate:
+    """Whether a stop may raise now, and whether one arrived while it may not."""
+
+    deferred = False
+    pending = False
+
+
+_gate = _StopGate()
+
+
+@contextmanager
+def stop_deferred() -> Iterator[None]:
+    """Hold off ``WorkerStopping`` across a write that must reach its callback.
+
+    A stop arriving inside is recorded on the gate and the body finishes; the
+    process then exits on its own.
+    """
+    _gate.deferred = True
+    _gate.pending = False
+    try:
+        yield
+    finally:
+        _gate.deferred = False
+
+
+def deliver_stop() -> None:
+    """The child's SIGTERM handler body: raise ``WorkerStopping`` unless deferred."""
+    if _gate.deferred:
+        _gate.pending = True
+        return
+    raise WorkerStopping
+
+
+def stop_arrived_while_deferred() -> bool:
+    return _gate.pending
 
 
 class PreparationError(RuntimeError):
@@ -642,33 +682,34 @@ def finalize(
     if outcome.pull:
         _convert_outputs(spec)
 
-    with new_session() as db:
-        run = db.get(Run, spec.run_id)
-        if run is None:
-            return None
-        won = transition(
-            db,
-            spec.run_id,
-            outcome.status,
-            reason=outcome.reason,
-            exit_code=outcome.exit_code,
-            backfill_started=outcome.from_job,
-        )
-        if skipped_paths is not None:
-            run.skipped_paths = skipped_paths
-        if (
-            outcome.telemetry_missing is not None
-            and run.status is not RunStatus.CANCELLED
-        ):
-            run.telemetry_missing = outcome.telemetry_missing
-        db.commit()
-        settled = run.status
-        pending = won.callback if won else None
-    if pull_failure is not None and won is None:
-        logger.warning(
-            "Run %s was settled elsewhere; its %s", spec.run_id, pull_failure
-        )
-    send_pending(pending)
+    with stop_deferred():
+        with new_session() as db:
+            run = db.get(Run, spec.run_id)
+            if run is None:
+                return None
+            won = transition(
+                db,
+                spec.run_id,
+                outcome.status,
+                reason=outcome.reason,
+                exit_code=outcome.exit_code,
+                backfill_started=outcome.from_job,
+            )
+            if skipped_paths is not None:
+                run.skipped_paths = skipped_paths
+            if (
+                outcome.telemetry_missing is not None
+                and run.status is not RunStatus.CANCELLED
+            ):
+                run.telemetry_missing = outcome.telemetry_missing
+            db.commit()
+            settled = run.status
+            pending = won.callback if won else None
+        if pull_failure is not None and won is None:
+            logger.warning(
+                "Run %s was settled elsewhere; its %s", spec.run_id, pull_failure
+            )
+        send_pending(pending)
     return settled
 
 
@@ -777,9 +818,12 @@ __all__ = [
     "RunSpec",
     "WorkerStopping",
     "WorkflowFailedError",
+    "deliver_stop",
     "execute_run",
     "finalize",
     "launch",
     "monitor",
     "prepare",
+    "stop_arrived_while_deferred",
+    "stop_deferred",
 ]
