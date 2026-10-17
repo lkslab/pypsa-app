@@ -5,6 +5,7 @@ import {
   axisTicks,
   barGeometry,
   buildJobsView,
+  causeClassBadge,
   filterLanes,
   formatWildcards,
   jobDuration,
@@ -293,5 +294,22 @@ describe("axisTicks", () => {
     const ticks = axisTicks({ start: 0, end: 40_000, span: 40_000 })
     expect(ticks[0]?.label).toBe("0 s")
     expect(ticks[1]?.label).toBe("5 s")
+  })
+})
+
+describe("causeClassBadge", () => {
+  it("maps every taxonomy value", () => {
+    expect(causeClassBadge("config")).toEqual({ label: "config", variant: "warning" })
+    expect(causeClassBadge("input-data")).toEqual({ label: "input data", variant: "warning" })
+    expect(causeClassBadge("solver")).toEqual({ label: "solver", variant: "destructive" })
+    expect(causeClassBadge("resource-kill")).toEqual({ label: "resource kill", variant: "destructive" })
+    expect(causeClassBadge("external-transient")).toEqual({ label: "external outage", variant: "info" })
+    expect(causeClassBadge("scheduler-infra")).toEqual({ label: "scheduler", variant: "muted" })
+  })
+
+  it("has no badge for unknown, null or absent", () => {
+    expect(causeClassBadge("unknown")).toBeNull()
+    expect(causeClassBadge(null)).toBeNull()
+    expect(causeClassBadge(undefined)).toBeNull()
   })
 })
