@@ -59,8 +59,8 @@ from pypsa_app.backend.services.agent.versions import (
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from agent_contract.skills import SkillName
     from pypsa_app.backend.models import AgentSession
-    from pypsa_app.backend.schemas.agent import SkillName
     from pypsa_app.backend.services.agent.turn_log import TurnLog
 
 
