@@ -51,7 +51,6 @@ from runner.backend import (
 from runner.config import RunnerConfig
 from runner.models import JobCreate
 from runner.settings import VmSettings
-from runner.vmlifecycle import VmCap
 from tests.helpers.git import git
 from tests.helpers.vm_env import NO_NESTED_EGRESS
 from tests.runner.fakes import write_fake_pixi
@@ -112,6 +111,8 @@ def _backend(
     max_vms: int | None = None,
     **vm_overrides: object,
 ) -> ShellBackend:
+    from runner.vmlifecycle import VmCap
+
     vm_overrides.setdefault("run_cpus", 1)
     vm_overrides.setdefault("run_memory_mib", 1024)
     # The pixi cache is an operator-warmed host mount in a real deployment (a

@@ -51,6 +51,28 @@ def _files_under(root: Path) -> list[Path]:
     return [p for p in root.rglob("*") if p.is_file()]
 
 
+class _OneSlotCap:
+    """`VmCap`'s slot contract over one slot, importable without the microvm extra."""
+
+    def __init__(self, busy_wait: float) -> None:
+        self.busy_wait = busy_wait
+        self._lock = asyncio.Lock()
+        self._reserved: dict[str, int] = {}
+
+    @contextlib.asynccontextmanager
+    async def slot(self, name: str, *, wait: float) -> AsyncIterator[None]:
+        try:
+            await asyncio.wait_for(self._lock.acquire(), wait)
+        except TimeoutError:
+            raise VmBusyError("All VM slots are busy") from None
+        self._reserved[name] = 1
+        try:
+            yield
+        finally:
+            del self._reserved[name]
+            self._lock.release()
+
+
 class _SlotExecutor:
     """Holds one `VmCap` slot per call, like a VM-backed executor does."""
 
@@ -266,19 +288,12 @@ async def test_full_cap_answers_busy_within_busy_wait(
     monkeypatch: pytest.MonkeyPatch,
     microvm_runtime_for_kind: Any,
 ) -> None:
-    from runner import vmlifecycle
-
     busy_wait = 0.5
     other = tmp_path / "other"
     other.mkdir()
     async with contextlib.AsyncExitStack() as stack:
         if kind == "http":
-
-            async def _no_vms() -> set[str]:
-                return set()
-
-            monkeypatch.setattr(vmlifecycle, "live_vm_names", _no_vms)
-            cap = vmlifecycle.VmCap(1, busy_wait)
+            cap: Any = _OneSlotCap(busy_wait)
             held = _SlotExecutor(cap, hold=3.0)
             executor: Executor = await stack.enter_async_context(
                 exec_host_over_asgi(
@@ -291,7 +306,7 @@ async def test_full_cap_answers_busy_within_busy_wait(
             sleeper = ["/bin/true"]
         else:
             runtime = microvm_runtime_for_kind
-            cap = vmlifecycle.VmCap(1, busy_wait)
+            cap = type(runtime.cap)(1, busy_wait)
             monkeypatch.setattr(runtime, "cap", cap)
             executor = runtime.executor()
             sleeper = ["/bin/sh", "-c", "sleep 3"]

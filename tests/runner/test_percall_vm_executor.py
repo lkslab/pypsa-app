@@ -31,7 +31,6 @@ from runner.percall.executor import (
     stage_path,
 )
 from runner.percall.policy import MountPolicy
-from runner.vmlifecycle import VmCap
 from tests.helpers.vm_env import NO_NESTED_EGRESS
 from tests.helpers.waiting import async_wait_for
 
@@ -388,11 +387,7 @@ async def test_canary_env_var_and_stray_fds_are_not_inherited(
 async def test_full_cap_raises_busy_across_different_workdirs(
     microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        microvm_runtime,
-        "cap",
-        VmCap(1, 0.5),
-    )
+    monkeypatch.setattr(microvm_runtime, "cap", type(microvm_runtime.cap)(1, 0.5))
     cwd_a = tmp_path / "a"
     cwd_b = tmp_path / "b"
     cwd_a.mkdir()
@@ -403,7 +398,7 @@ async def test_full_cap_raises_busy_across_different_workdirs(
         executor.run(["/bin/sh", "-c", "sleep 3"], cwd_a, timeout=10, output_cap=1024)
     )
     await async_wait_for(
-        lambda: len(microvm_runtime.cap._reserved_names) == 1 or None,
+        lambda: len(microvm_runtime.cap._reserved) == 1 or None,
         timeout=10,
         interval=0.05,
         message="task_a never claimed the slot",
@@ -446,11 +441,7 @@ async def test_queued_same_cwd_call_holds_no_slot_while_waiting(
     """With one slot in total, a second call on the same workdir must queue
     on the workdir lock and take the slot only once the first is done, not
     hold the slot while waiting (which would make it busy out instead)."""
-    monkeypatch.setattr(
-        microvm_runtime,
-        "cap",
-        VmCap(1, 0.5),
-    )
+    monkeypatch.setattr(microvm_runtime, "cap", type(microvm_runtime.cap)(1, 0.5))
     executor = microvm_runtime.executor()
 
     results = await asyncio.gather(
@@ -772,14 +763,14 @@ async def test_stream_aclose_mid_stream_returns_promptly(
     )
     first = await anext(gen)
     assert first == "line1"
-    assert len(microvm_runtime.cap._reserved_names) == 1
+    assert len(microvm_runtime.cap._reserved) == 1
 
     start = time.monotonic()
     await gen.aclose()
     elapsed = time.monotonic() - start
     assert elapsed < 15
     # aclosing runs the stream's finally, which destroys the VM and releases the cap slot.
-    assert not microvm_runtime.cap._reserved_names
+    assert not microvm_runtime.cap._reserved
 
 
 async def test_staged_file_is_visible_to_the_command_and_never_on_the_host(
