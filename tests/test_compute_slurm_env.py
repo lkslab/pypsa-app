@@ -17,9 +17,11 @@ import pytest
 from pypsa_app.backend.services.runs.compute.slurm_env import (
     MSG_ENV_INSTALL,
     MSG_ENV_READY,
+    MSG_ENV_READY_CHECK,
     MSG_PIXI_INSTALL,
     MSG_PIXI_READY,
     REASON_ENV_INSTALL_FAILED,
+    REASON_ENV_NOT_READY,
     REASON_NO_LOCKFILE,
     REASON_PIXI_BOOTSTRAP_FAILED,
     ProfileParseError,
@@ -86,8 +88,17 @@ class Env:
             tar.add(pixi, arcname="pixi")
 
     def run(
-        self, *, pixi_cache_dir: str | None = None
+        self,
+        *,
+        pixi_cache_dir: str | None = None,
+        ready_timeout: int | None = None,
+        ready_interval: int | None = None,
     ) -> subprocess.CompletedProcess[str]:
+        knobs: dict[str, int] = {}
+        if ready_timeout is not None:
+            knobs["ready_timeout"] = ready_timeout
+        if ready_interval is not None:
+            knobs["ready_interval"] = ready_interval
         setup = build_env_setup(
             pixi_path=self.pixi_path,
             pixi_version=VERSION,
@@ -95,6 +106,7 @@ class Env:
             marker_path=env_marker_path(str(self.mirror)),
             srun_args=SRUN_ARGS,
             pixi_cache_dir=pixi_cache_dir,
+            **knobs,
         )
         script = build_wrapper_script(
             pixi_path=self.pixi_path,
@@ -121,6 +133,12 @@ class Env:
     @property
     def reason(self) -> str:
         return (self.ctl / "reason").read_text().strip()
+
+    @property
+    def validating_calls(self) -> list[int]:
+        """Argv-log indexes of the barrier's validating calls (`-c pass`)."""
+        lines = self.argv_log.read_text().splitlines() if self.argv_log.exists() else []
+        return [i for i, line in enumerate(lines) if line == "pass"]
 
     @property
     def srun_calls(self) -> list[str]:
@@ -245,12 +263,65 @@ def test_failed_install_reports_code_and_writes_no_marker(env: Env) -> None:
     assert not (env.mirror / ".pypsa-app" / "env-lock.sha256").exists()
 
 
+def test_fresh_install_runs_one_validating_call_then_marks(env: Env) -> None:
+    env.place_pixi()
+    env.write_lock()
+    env.run()
+    lines = env.argv_log.read_text().splitlines()
+    (call,) = env.validating_calls
+    assert call > lines.index("install --locked")
+    assert MSG_ENV_READY_CHECK in env.console
+    assert (env.mirror / ".pypsa-app" / "env-lock.sha256").exists()
+
+
+def test_warm_start_makes_no_validating_call(env: Env) -> None:
+    env.place_pixi()
+    env.write_lock()
+    env.run()
+    (env.mirror / ".pixi" / "envs").mkdir(parents=True)
+    env.run()
+    assert len(env.validating_calls) == 1
+    assert env.console.count(MSG_ENV_READY_CHECK) == 1
+
+
+def test_barrier_retries_until_the_env_is_usable(env: Env) -> None:
+    env.place_pixi(ready_after=2)
+    env.write_lock()
+    result = env.run(ready_timeout=3, ready_interval=0)
+    assert result.returncode == 0
+    assert len(env.validating_calls) == 3
+    assert (env.mirror / ".pypsa-app" / "env-lock.sha256").exists()
+
+
+def test_exhausted_barrier_fails_with_reason_and_no_marker(env: Env) -> None:
+    env.place_pixi(ready_after=99)
+    env.write_lock()
+    result = env.run(ready_timeout=2, ready_interval=1)
+    assert result.returncode != 0
+    assert env.reason == REASON_ENV_NOT_READY.format(seconds=2)
+    assert not (env.mirror / ".pypsa-app" / "env-lock.sha256").exists()
+
+
+def test_wrapper_probe_after_the_barrier_skips_install(env: Env) -> None:
+    env.place_pixi()
+    env.write_lock()
+    env.run()
+    lines = env.argv_log.read_text().splitlines()
+    probes = [x for x in lines if x.startswith("import ")]
+    assert probes
+    assert lines.index(probes[0]) > env.validating_calls[0]
+
+
 def test_message_constants_carry_stable_substrings() -> None:
     assert "ready at" in MSG_PIXI_READY
     assert MSG_PIXI_READY.startswith("[pypsa-app] ")
     assert MSG_PIXI_INSTALL.startswith("[pypsa-app] ")
     assert "skipping install" in MSG_ENV_READY
     assert "as a Slurm job" in MSG_ENV_INSTALL
+    assert MSG_ENV_READY_CHECK.startswith("[pypsa-app] ")
+    assert "login node" in MSG_ENV_READY_CHECK
+    assert "not usable from the login node" in REASON_ENV_NOT_READY
+    assert "{seconds}" in REASON_ENV_NOT_READY
 
 
 def test_parse_list_form() -> None:

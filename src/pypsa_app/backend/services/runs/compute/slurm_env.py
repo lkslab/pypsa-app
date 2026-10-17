@@ -9,6 +9,7 @@ constants the integration suite asserts on.
 
 from __future__ import annotations
 
+import math
 import re
 import shlex
 from dataclasses import dataclass
@@ -19,6 +20,8 @@ import yaml
 from runner.control import APP_DIR, REASON_FILE
 
 ENV_MARKER_FILE = "env-lock.sha256"
+ENV_READY_TIMEOUT_SECONDS = 90
+ENV_READY_INTERVAL_SECONDS = 5
 # Left unquoted in the script so `$USER` expands on the compute node.
 DEFAULT_PIXI_CACHE_DIR = "/tmp/pypsa-app-pixi-cache-$USER"  # noqa: S108
 
@@ -27,6 +30,9 @@ MSG_PIXI_INSTALL = "[pypsa-app] installing pixi {version} to {path}"
 MSG_ENV_READY = "[pypsa-app] environment matches the lockfile, skipping install"
 MSG_ENV_INSTALL = (
     "[pypsa-app] installing the environment from the lockfile as a Slurm job"
+)
+MSG_ENV_READY_CHECK = (
+    "[pypsa-app] checking the installed environment is usable from the login node"
 )
 
 REASON_PIXI_BOOTSTRAP_FAILED = (
@@ -39,6 +45,10 @@ REASON_NO_LOCKFILE = (
 REASON_ENV_INSTALL_FAILED = (
     "pixi install --locked exited with code {code} in the environment install job"
     " (see the run log)"
+)
+REASON_ENV_NOT_READY = (
+    "the freshly installed environment was not usable from the login node within"
+    " {seconds} seconds after the install job (see the run log)"
 )
 
 _RESOURCE_KEYS = {"slurm_partition": "partition", "slurm_account": "account"}
@@ -125,7 +135,7 @@ def _fail(reason: str) -> str:
     return f"printf '%s\\n' {shlex.quote(reason)} > \"$CTL/{REASON_FILE}\"; return 1"
 
 
-def build_env_setup(
+def build_env_setup(  # noqa: PLR0913
     *,
     pixi_path: str,
     pixi_version: str,
@@ -133,12 +143,17 @@ def build_env_setup(
     marker_path: str,
     srun_args: list[str],
     pixi_cache_dir: str | None = None,
+    ready_timeout: int = ENV_READY_TIMEOUT_SECONDS,
+    ready_interval: int = ENV_READY_INTERVAL_SECONDS,
 ) -> str:
     """Return the bash setup fragment for `build_wrapper_script(setup_script=...)`.
 
     Each failure writes its reason to `$CTL/reason` and `return`s non-zero,
     never `exit`. `pixi_cache_dir` moves the install job's package cache off
     node-local `/tmp` onto a shared path the cluster's filesystem can lock.
+    After a fresh install the fragment retries `pixi run python -c pass` on the
+    login node every `ready_interval` seconds for up to `ready_timeout`, so a
+    shared filesystem has propagated the environment before the marker is written.
     """
     pixi = shlex.quote(pixi_path)
     version = shlex.quote(pixi_version)
@@ -156,6 +171,8 @@ def build_env_setup(
         f'printf \'%s\\n\' "$(printf {reason_format} "$INSTALL_EXIT")"'
         f' > "$CTL/{REASON_FILE}"; return 1'
     )
+    attempts = max(1, math.ceil(ready_timeout / max(ready_interval, 1)))
+    not_ready = _fail(REASON_ENV_NOT_READY.format(seconds=ready_timeout))
     srun = " ".join(shlex.quote(a) for a in srun_args)
     if pixi_cache_dir is None:
         cache = f'"{DEFAULT_PIXI_CACHE_DIR}"'
@@ -215,6 +232,20 @@ echo {shlex.quote(MSG_ENV_INSTALL)}
 INSTALL_EXIT=$?
 if [ "$INSTALL_EXIT" -ne 0 ]; then
     {install_failed}
+fi
+echo {shlex.quote(MSG_ENV_READY_CHECK)}
+ENV_USABLE=0
+for ATTEMPT in $(seq 1 {attempts}); do
+    if "$PIXI" run python -c pass; then
+        ENV_USABLE=1
+        break
+    fi
+    if [ "$ATTEMPT" -lt {attempts} ]; then
+        sleep {int(ready_interval)}
+    fi
+done
+if [ "$ENV_USABLE" -ne 1 ]; then
+    {not_ready}
 fi
 mkdir -p {marker_dir}
 echo "$WANT" > {marker}
