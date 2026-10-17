@@ -11,14 +11,17 @@ the agent reports. An agent that simply isn't reachable yet only warns.
 """
 
 import logging
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 import httpx
 from pydantic import BaseModel, ConfigDict
 
 from pypsa_app.backend.services.agent.endpoint import agent_client
 from pypsa_app.backend.services.agent.errors import AgentServiceError
-from pypsa_app.backend.settings import Settings
+from pypsa_app.backend.settings import Settings, settings
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.observability.health import Check
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +29,7 @@ logger = logging.getLogger(__name__)
 Runtime = Literal["microvm", "disabled", "unsafe-process", "slurm"]
 
 __all__ = [
+    "AgentProbe",
     "SpawnerHealth",
     "SpawnerMismatchError",
     "SpawnerProbe",
@@ -118,3 +122,44 @@ async def verify_agent_runtime(settings: Settings) -> None:
     if reported == "microvm" and probe.health.image_digest is None:
         msg = "AGENT_EXEC_RUNTIME=microvm but the agent service reports no image digest"
         raise SpawnerMismatchError(msg)
+
+
+class AgentProbe:
+    """The assistant's exec spawner: `unconfined` (not unhealthy) when it
+    honestly reports running unsafely, `unhealthy` when its runtime disagrees
+    with this process's setting. The boot-time `verify_agent_runtime` skips
+    that comparison while the agent is still coming up, so this is where a
+    misconfigured pair surfaces afterwards.
+    """
+
+    name = "agent"
+
+    async def check(self) -> "Check":  # noqa: PLR0911 -- one return per verdict
+        # Deferred: `health` still imports this module for the legacy
+        # `_check_agent`, so a top-level import back would be a cycle. It
+        # moves to the top with that legacy code.
+        from pypsa_app.backend.observability.health import (  # noqa: PLC0415 -- cycle through legacy health imports, hoisted in Task 2
+            healthy,
+            unconfined,
+            unhealthy,
+        )
+
+        probe = await probe_agent()
+        if not probe.reachable:
+            return unhealthy("agent service unreachable")
+        if probe.health is None:
+            return unhealthy("agent service health payload is not understood")
+        reported = probe.health.runtime
+        expected = settings.resolved_agent_exec_runtime
+        if reported != expected:
+            return unhealthy(
+                f"agent reports runtime {reported}, AGENT_EXEC_RUNTIME={expected}"
+            )
+        if reported == "unsafe-process":
+            return unconfined("unsafe-process")
+        if reported == "microvm":
+            digest = probe.health.image_digest
+            if digest is None:
+                return unhealthy("microvm runtime reports no image digest")
+            return healthy(f"microvm {digest}")
+        return healthy("disabled")

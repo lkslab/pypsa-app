@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.models import utcnow
+from pypsa_app.backend.observability.health import Check, healthy, unhealthy
 from pypsa_app.backend.services.agent.monitors import (
     Delivery,
     claim_deliveries,
@@ -58,6 +59,10 @@ logger = logging.getLogger(__name__)
 # minute at the default 10s run_sync_interval.
 _ESCALATION_THRESHOLD = 6
 
+# Consecutive failed passes before `/health` reports the reconcile loop unhealthy,
+# earlier than the log escalation above so the probe flips before the loud log.
+RECONCILE_UNHEALTHY_AFTER = 3
+
 
 def _jittered(interval: float) -> float:
     """``interval`` scaled by 0.8 to 1.2, so replicas do not tick in lockstep."""
@@ -68,7 +73,8 @@ def _jittered(interval: float) -> float:
 class TickHealth:
     """The tick loop's consecutive-failure counter, owned by the lifespan.
 
-    Per process by design: it reports this process's own loop, not the fleet's.
+    Per process by design: it reports this process's own loop, not the fleet's,
+    which is what the reconcile probe publishes through `/health`.
     One instance per process, constructed by ``boot.make_lifespan`` and stashed
     on ``app.state.tick_health`` as well as passed into the loop.
     """
@@ -81,6 +87,23 @@ class TickHealth:
     @property
     def escalated(self) -> bool:
         return self.consecutive_failures >= _ESCALATION_THRESHOLD
+
+
+class ReconcileProbe:
+    name = "reconcile"
+
+    def __init__(self, health: TickHealth) -> None:
+        self._health = health
+
+    async def check(self) -> Check:
+        health = self._health
+        detail = (
+            f"passes={health.passes} failures={health.total_failures} "
+            f"consecutive={health.consecutive_failures}"
+        )
+        if health.consecutive_failures >= RECONCILE_UNHEALTHY_AFTER:
+            return unhealthy(detail)
+        return healthy(detail)
 
 
 async def _reap_phase() -> Exception | None:

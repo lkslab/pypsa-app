@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import BackendType, ComputeBackendRow
+from pypsa_app.backend.observability.health import Check, healthy, unconfined
 from pypsa_app.backend.services.runs.backends_file import (
     BackendsFileError,
     BackendSpec,
@@ -211,3 +212,25 @@ __all__ = [
     "load_configured_backends",
     "sync_backends",
 ]
+
+
+class RunsProbe:
+    """The resolved run runtime, not a probe of anything remote. It is this
+    process's own config, so `disabled` and `microvm` always report healthy
+    since a lying config fails the real confined run tests instead.
+    A server-mode `unsafe-process` mirrors the agent probe's `unconfined`
+    convention (an honestly reported unsafe runtime, not a failure); local
+    mode always resolves to `unsafe-process` too but stays plain healthy,
+    since single-user local mode has no other runtime to choose. `detail`
+    stays the resolved runtime verbatim either way, `checks["runs"]` is the
+    integration suite's own signal for which shape the stack came up in.
+    """
+
+    name = "runs"
+
+    async def check(self) -> Check:
+        runtime = settings.resolved_run_runtime
+        # The configured field is server-only, local mode's resolved one stays healthy.
+        if settings.run_runtime == "unsafe-process":
+            return unconfined(runtime)
+        return healthy(runtime)

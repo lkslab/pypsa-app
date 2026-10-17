@@ -8,7 +8,7 @@ ask Prefect, not to count something the API process itself tracked.
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Literal, TypedDict
+from typing import Literal, Protocol, TypedDict
 
 import httpx
 from prefect.client.orchestration import get_client
@@ -21,7 +21,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.services.runs.spawners import probe_agent
 from pypsa_app.backend.settings import Settings
 from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
-from pypsa_app.backend.tasks.serving import LocalPrefect
+from pypsa_app.backend.tasks.serving import WORKER_STALE_AFTER, LocalPrefect
 
 logger = logging.getLogger(__name__)
 
@@ -31,9 +31,9 @@ logger = logging.getLogger(__name__)
 # `unhealthy` does.
 CheckStatus = Literal["healthy", "unhealthy", "skipped", "unconfined"]
 
-WORKER_STALE_AFTER = timedelta(seconds=60)
+PROBE_TIMEOUT = 3.0
 
-_SKIPPED: "Check" = {"status": "skipped", "detail": ""}
+SKIPPED: "Check" = {"status": "skipped", "detail": ""}
 
 
 class Check(TypedDict):
@@ -48,15 +48,36 @@ class HealthReport(TypedDict):
     checks: dict[str, Check]
 
 
-def _healthy(detail: str = "") -> Check:
+class Probe(Protocol):
+    """One dependency's health check, named for its key in the report.
+
+    `check` never raises for a dependency failure, it returns a `Check`.
+    """
+
+    name: str
+
+    async def check(self) -> Check: ...
+
+
+class SkippedProbe:
+    """A probe slot the deployment shape does not use, so the report keeps its key."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def check(self) -> Check:
+        return SKIPPED
+
+
+def healthy(detail: str = "") -> Check:
     return {"status": "healthy", "detail": detail}
 
 
-def _unhealthy(detail: str) -> Check:
+def unhealthy(detail: str) -> Check:
     return {"status": "unhealthy", "detail": detail}
 
 
-def _unconfined(detail: str) -> Check:
+def unconfined(detail: str) -> Check:
     return {"status": "unconfined", "detail": detail}
 
 
@@ -65,8 +86,8 @@ def _check_database_sync() -> Check:
         with new_session() as session:
             session.execute(text("SELECT 1"))
     except Exception as exc:  # noqa: BLE001 -- reported in the check, not re-raised
-        return _unhealthy(str(exc))
-    return _healthy()
+        return unhealthy(str(exc))
+    return healthy()
 
 
 async def _check_database() -> Check:
@@ -75,23 +96,23 @@ async def _check_database() -> Check:
 
 def _check_cache(settings: Settings) -> Check:
     if not settings.redis_enabled:
-        return _healthy("memory")
-    return _healthy("redis") if get_cache_service().ping() else _unhealthy("redis")
+        return healthy("memory")
+    return healthy("redis") if get_cache_service().ping() else unhealthy("redis")
 
 
 async def _check_prefect(settings: Settings) -> Check:
     if settings.prefect_embedded or not settings.runs_enabled:
-        return _SKIPPED
+        return SKIPPED
     try:
         async with httpx.AsyncClient() as client:
             response = await client.get(
                 f"{settings.prefect_api_url}/health", timeout=3.0
             )
     except httpx.HTTPError as exc:
-        return _unhealthy(str(exc))
+        return unhealthy(str(exc))
     if response.is_success:
-        return _healthy()
-    return _unhealthy(f"HTTP {response.status_code}")
+        return healthy()
+    return unhealthy(f"HTTP {response.status_code}")
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -105,7 +126,7 @@ def _age_detail(age: timedelta) -> str:
 async def _check_worker_deployments(settings: Settings) -> Check:
     """The server-mode worker check, at least one fresh `last_polled`."""
     if not settings.runs_enabled:
-        return _SKIPPED
+        return SKIPPED
     try:
         async with get_client() as client:
             deployments = await asyncio.wait_for(
@@ -118,7 +139,7 @@ async def _check_worker_deployments(settings: Settings) -> Check:
             )
     except Exception as exc:
         logger.debug("Worker health probe failed", exc_info=True)
-        return _unhealthy(str(exc))
+        return unhealthy(str(exc))
 
     ages = [
         datetime.now(UTC) - _as_utc(d.last_polled)
@@ -126,11 +147,11 @@ async def _check_worker_deployments(settings: Settings) -> Check:
         if d.last_polled is not None
     ]
     if not ages:
-        return _unhealthy("no worker deployment found")
+        return unhealthy("no worker deployment found")
 
     freshest = min(ages)
     detail = _age_detail(freshest)
-    return _healthy(detail) if freshest <= WORKER_STALE_AFTER else _unhealthy(detail)
+    return healthy(detail) if freshest <= WORKER_STALE_AFTER else unhealthy(detail)
 
 
 async def _check_worker(
@@ -138,7 +159,7 @@ async def _check_worker(
 ) -> Check:
     if settings.prefect_embedded:
         serving = local_prefect is not None and local_prefect.is_serving
-        return _healthy() if serving else _unhealthy("serve threads not running")
+        return healthy() if serving else unhealthy("serve threads not running")
     return await _check_worker_deployments(settings)
 
 
@@ -146,12 +167,12 @@ def _agent_runtime_check(runtime: str, image_digest: str | None) -> Check:
     """The reported-runtime half of `_check_agent`, split out to keep the
     return-statement count in either function low."""
     if runtime == "unsafe-process":
-        return _unconfined("unsafe-process")
+        return unconfined("unsafe-process")
     if runtime == "microvm":
         if image_digest is None:
-            return _unhealthy("microvm runtime reports no image digest")
-        return _healthy(f"microvm {image_digest}")
-    return _healthy("disabled")
+            return unhealthy("microvm runtime reports no image digest")
+        return healthy(f"microvm {image_digest}")
+    return healthy("disabled")
 
 
 async def _check_agent(settings: Settings) -> Check:
@@ -163,16 +184,16 @@ async def _check_agent(settings: Settings) -> Check:
     misconfigured pair surfaces afterwards.
     """
     if not settings.agent_enabled:
-        return _SKIPPED
+        return SKIPPED
 
     probe = await probe_agent()
     if not probe.reachable:
-        return _unhealthy("agent service unreachable")
+        return unhealthy("agent service unreachable")
     if probe.health is None:
-        return _unhealthy("agent service health payload is not understood")
+        return unhealthy("agent service health payload is not understood")
     expected = settings.resolved_agent_exec_runtime
     if probe.health.runtime != expected:
-        return _unhealthy(
+        return unhealthy(
             f"agent reports runtime {probe.health.runtime}, "
             f"AGENT_EXEC_RUNTIME={expected}"
         )
@@ -194,8 +215,8 @@ def _check_runs(settings: Settings) -> Check:
     runtime = settings.resolved_run_runtime
     # The configured field is server-only, local mode's resolved one stays healthy.
     if settings.run_runtime == "unsafe-process":
-        return _unconfined(runtime)
-    return _healthy(runtime)
+        return unconfined(runtime)
+    return healthy(runtime)
 
 
 async def check_health(
