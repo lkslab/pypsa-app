@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import logging
 import uuid
+from typing import TYPE_CHECKING
 
 import pytest
 
 from pypsa_app.backend.models import RunJob, RunJobCauseClass, RunJobStatus
+from pypsa_app.backend.observability.correlation import bound
+from pypsa_app.backend.observability.logging import ContextFilter
 from pypsa_app.backend.services.runs import job_logs
 from pypsa_app.backend.services.runs.cause import cause_line, classify
 from pypsa_app.backend.services.runs.compute import ComputeError
@@ -23,6 +26,9 @@ from pypsa_app.backend.services.runs.job_logs import (
 )
 from pypsa_app.backend.services.runs.record import FailedJobLogs
 from tests.helpers import evidence
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 WORKDIR = "/data/projects/p1"
 GENERIC = "Error in rule solve:"
@@ -49,6 +55,15 @@ class _Files:
         if isinstance(entry, Exception):
             raise entry
         return entry
+
+
+@pytest.fixture(autouse=True)
+def _correlated_records(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
+    """Stamp captured records with the bound ids, as the app's handlers do."""
+    context_filter = ContextFilter()
+    caplog.handler.addFilter(context_filter)
+    yield
+    caplog.handler.removeFilter(context_filter)
 
 
 def _failure(*paths: str, traceback: str | None = None) -> FailedJobLogs:
@@ -167,7 +182,7 @@ def test_compute_error_logs_a_warning_and_stops_the_batch(
     files = _Files({"logs/a.log": ComputeError(503, "ssh down"), "logs/b.log": "x"})
     first, second = _failure("logs/a.log"), _failure("logs/b.log")
 
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.WARNING), bound(run_id=first.job.run_id):
         enrich_failed_jobs(files, WORKDIR, [first, second])  # type: ignore[arg-type]
 
     assert first.job.traceback is None
@@ -210,7 +225,7 @@ def test_budget_exceeded_stops_the_batch_and_warns(
     clock = iter([0.0, 1.0, 2.0, job_logs.ENRICH_BUDGET_SECONDS + 1, 1000.0, 1000.0])
 
     monkeypatch.setattr(job_logs.time, "monotonic", lambda: next(clock))
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.WARNING), bound(run_id=failures[1].job.run_id):
         enrich_failed_jobs(files, WORKDIR, failures)  # type: ignore[arg-type]
 
     assert failures[0].job.traceback is not None
@@ -263,7 +278,7 @@ def test_os_error_logs_a_warning_and_stops_the_batch(
     files = _Files({"logs/a.log": PermissionError("denied"), "logs/b.log": "x"})
     first, second = _failure("logs/a.log"), _failure("logs/b.log")
 
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.WARNING), bound(run_id=first.job.run_id):
         enrich_failed_jobs(files, WORKDIR, [first, second])  # type: ignore[arg-type]
 
     assert first.job.traceback is None
@@ -285,7 +300,7 @@ def test_budget_exceeded_mid_job_stops_before_the_next_file(
     clock = iter([0.0, 1.0, 2.0, job_logs.ENRICH_BUDGET_SECONDS + 1, 1000.0])
 
     monkeypatch.setattr(job_logs.time, "monotonic", lambda: next(clock))
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.WARNING), bound(run_id=failure.job.run_id):
         enrich_failed_jobs(files, WORKDIR, [failure, _failure("logs/b.log")])  # type: ignore[arg-type]
 
     assert [c[1] for c in files.calls] == ["logs/a.log"]

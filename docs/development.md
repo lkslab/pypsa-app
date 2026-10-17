@@ -136,8 +136,9 @@ concern separate from project roles. Membership writes go through `services/proj
 events are audited through `backend/audit.py`, and which compute backends a user may run against
 is decided by `runs.access.get_user_backends`. See [authorization.md](authorization.md).
 
-**Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come
-from `observability/correlation.py` contextvars.
+**Logging.** Request, run and task ids come from the `observability/correlation.py` contextvars and
+are never passed in `extra`; a log line names its subject via `extra` only when that subject is not
+the bound context.
 
 **Tests.** `tests/` is ruff-clean, with `SLF001` (private-member access) exempted under the shared
 `{test,tests,examples,doc,docs}/**` per-file-ignore block, since tests legitimately reach into

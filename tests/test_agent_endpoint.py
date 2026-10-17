@@ -7,8 +7,10 @@ from collections.abc import Iterator
 
 import httpx
 import pytest
+import respx
 
 from agent.main import watch_parent
+from pypsa_app.backend.observability.health import PROBE_TIMEOUT, Check
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.settings import settings
@@ -118,3 +120,65 @@ async def test_watch_parent_keeps_polling_while_the_parent_lives() -> None:
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await task
+
+
+# --- AgentProbe ------------------------------------------------------------------
+
+AGENT_URL = "http://agent:9000"
+
+
+@pytest.mark.parametrize(
+    ("reply", "check"),
+    [
+        (
+            httpx.Response(200, json={"status": "ok"}),
+            {"status": "healthy", "detail": ""},
+        ),
+        (
+            httpx.Response(200, json={"nonsense": True}),
+            {
+                "status": "unhealthy",
+                "detail": "agent service health payload is not understood",
+            },
+        ),
+        (
+            httpx.Response(503),
+            {"status": "unhealthy", "detail": "agent service unreachable"},
+        ),
+        (
+            httpx.ConnectError("refused"),
+            {"status": "unhealthy", "detail": "agent service unreachable"},
+        ),
+    ],
+    ids=["ok", "garbled", "http-error", "unreachable"],
+)
+async def test_agent_probe_outcomes(
+    reply: httpx.Response | Exception, check: Check
+) -> None:
+    endpoint.configure(AGENT_URL)
+    with respx.mock:
+        route = respx.get(f"{AGENT_URL}/health")
+        if isinstance(reply, Exception):
+            route.mock(side_effect=reply)
+        else:
+            route.mock(return_value=reply)
+        result = await endpoint.AgentProbe().check()
+
+    assert endpoint.AgentProbe.name == "agent"
+    assert result == check
+
+
+async def test_agent_probe_times_out_inside_the_probe_budget() -> None:
+    """The client gives up before `_guarded` does, so its own error is reported."""
+    endpoint.configure(AGENT_URL)
+    seen: list[dict[str, float | None]] = []
+
+    def stall(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"])
+        raise httpx.ReadTimeout("stalled", request=request)
+
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(side_effect=stall)
+        await endpoint.AgentProbe().check()
+
+    assert all(t < PROBE_TIMEOUT for t in seen[0].values() if t is not None)

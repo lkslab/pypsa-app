@@ -28,16 +28,15 @@ from pypsa_app.backend.api.routes import (
     version,
 )
 from pypsa_app.backend.api.routes import settings as settings_routes
+from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.observability.correlation import RequestIdMiddleware
 from pypsa_app.backend.observability.health import check_health
-from pypsa_app.backend.observability.logging import configure_logging
-from pypsa_app.backend.observability.metrics import render
-from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings, current, install
 from pypsa_app.backend.tasks.serving import LocalPrefect
+from pypsa_app.backend.tasks.tick import TickHealth
 
 
 def _add_middleware(app: FastAPI, settings: Settings) -> None:
@@ -123,21 +122,17 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
 
 
 def _add_service_routes(app: FastAPI, settings: Settings) -> None:
-    """Health and metrics, which belong to the app rather than a domain."""
+    """Health, which belongs to the app rather than a domain."""
 
     @app.get("/health")
     async def health_check(request: Request) -> Response:
         report = await check_health(
-            settings,
-            local_prefect=request.app.state.local_prefect,
+            request.app.state.health_probes,
+            version=__version__,
+            mode=settings.mode,
         )
         status_code = 503 if report["status"] == "unhealthy" else 200
         return JSONResponse(report, status_code=status_code)
-
-    @app.get("/metrics", include_in_schema=False)
-    def metrics(request: Request) -> Response:
-        payload, content_type = render(request.app.state.metrics_registry)
-        return Response(content=payload, media_type=content_type)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -145,8 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings is not None:
         install(settings)
     settings = current()
-    configure_logging(settings.resolved_log_format)
-    init_error_tracking(settings)
+    bootstrap(settings)
 
     app = FastAPI(
         title="PyPSA App",
@@ -165,7 +159,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # schema-only build, or a route test with its own lifespan) still has one.
     app.state.backend_registry = BackendRegistry()
     app.state.turn_log = build_turn_log(settings)
+    app.state.tick_health = TickHealth()
     app.state.local_prefect = LocalPrefect()
+    boot.install_health_probes(app)
 
     _add_middleware(app, settings)
     install_exception_handlers(app)

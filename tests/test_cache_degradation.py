@@ -8,12 +8,15 @@ raising, so a caller like the plot render cache stays uncached rather than
 500ing.
 """
 
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 import redis
 
-from pypsa_app.backend.cache import CacheService, DummyCacheService
+from pypsa_app.backend import cache as cache_module
+from pypsa_app.backend.cache import CacheProbe, CacheService, DummyCacheService
+from tests.helpers.settings import settings_override
 
 
 @pytest.fixture
@@ -47,3 +50,29 @@ def test_the_two_cache_implementations_agree_on_ping(
     """One contract: False means do not rely on me."""
     assert DummyCacheService.__new__(DummyCacheService).ping() is False
     assert broken_cache.ping() is False
+
+
+async def test_cache_probe_reports_memory_in_local_mode() -> None:
+    settings_override(mode="local")
+
+    assert CacheProbe.name == "cache"
+    assert await CacheProbe().check() == {"status": "healthy", "detail": "memory"}
+
+
+@pytest.mark.parametrize(
+    ("ping", "expected"),
+    [(True, "healthy"), (False, "unhealthy")],
+)
+async def test_cache_probe_reports_redis_ping(
+    monkeypatch: pytest.MonkeyPatch, *, ping: bool, expected: str
+) -> None:
+    settings_override(
+        mode="server",
+        database_url="postgresql://x/y",
+        redis_url="redis://localhost:6379/0",
+    )
+    monkeypatch.setattr(
+        cache_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: ping)
+    )
+
+    assert await CacheProbe().check() == {"status": expected, "detail": "redis"}

@@ -9,13 +9,21 @@ from typing import NamedTuple
 
 from pydantic import ValidationError
 
-from pypsa_app.backend.settings import Settings
+from pypsa_app.backend.observability.health import (
+    CLIENT_TIMEOUT,
+    Check,
+    healthy,
+    unconfined,
+    unhealthy,
+)
+from pypsa_app.backend.settings import Settings, current
 from runner.exechost.client import ExecHostClient
 from runner.models import HealthResponse
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "ExecHostHealthProbe",
     "ExecHostMismatchError",
     "ExecHostProbe",
     "probe_exec_host",
@@ -84,3 +92,40 @@ async def verify_exec_host_runtime(settings: Settings) -> None:
     if reported == "microvm" and probe.health.image_digest is None:
         msg = "EXEC_RUNTIME=microvm but the exec host reports no image digest"
         raise ExecHostMismatchError(msg)
+
+
+def _exec_runtime_check(runtime: str, image_digest: str | None) -> Check:
+    """The reported-runtime half of `ExecHostHealthProbe`."""
+    if runtime == "unsafe-process":
+        return unconfined("unsafe-process")
+    if runtime == "microvm":
+        if image_digest is None:
+            return unhealthy("microvm runtime reports no image digest")
+        return healthy(f"microvm {image_digest}")
+    return healthy("disabled")
+
+
+class ExecHostHealthProbe:
+    """The exec host that runs jobs and tool calls.
+
+    A healthy microvm `detail` must start with `microvm `, which tests read.
+    """
+
+    name = "exec_host"
+
+    async def check(self) -> Check:
+        settings = current()
+        if not settings.exec_host_url:
+            return healthy("unsafe-process")
+        probe = await probe_exec_host(settings, timeout=CLIENT_TIMEOUT)
+        if not probe.reachable:
+            return unhealthy("exec host unreachable")
+        if probe.health is None:
+            return unhealthy("exec host health payload is not understood")
+        expected = settings.resolved_exec_runtime
+        reported = probe.health.runtime
+        if reported != expected:
+            return unhealthy(
+                f"exec host reports runtime {reported}, EXEC_RUNTIME={expected}"
+            )
+        return _exec_runtime_check(reported, probe.health.image_digest)

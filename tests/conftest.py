@@ -482,7 +482,9 @@ def _prefect_harness() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _keep_caplog_handler(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep caplog working: `create_app` reconfigures logging with `force=True`."""
-    monkeypatch.setattr("pypsa_app.backend.main.configure_logging", lambda *_: None)
+    monkeypatch.setattr(
+        "pypsa_app.backend.observability.bootstrap.configure_logging", lambda *_: None
+    )
 
 
 @pytest.fixture(autouse=True)

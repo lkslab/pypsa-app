@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from functools import lru_cache
 from typing import Any, TypedDict, cast
 
+from pypsa_app.backend.observability.health import Check, healthy, unhealthy
 from pypsa_app.backend.settings import settings
 
 try:
@@ -162,3 +164,13 @@ def get_cache_service() -> CacheService | DummyCacheService:
             settings.redis_url,
         )
         return DummyCacheService()
+
+
+class CacheProbe:
+    name = "cache"
+
+    async def check(self) -> Check:
+        if not settings.redis_enabled:
+            return healthy("memory")
+        alive = await asyncio.to_thread(get_cache_service().ping)
+        return healthy("redis") if alive else unhealthy("redis")

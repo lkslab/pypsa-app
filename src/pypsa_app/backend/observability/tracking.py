@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.observability.correlation import request_id_var
-from pypsa_app.backend.settings import Settings
+from pypsa_app.backend.settings import Settings, settings
 
 if TYPE_CHECKING:
     from sentry_sdk._types import Event
@@ -22,9 +22,9 @@ def _before_send(event: "Event", _hint: dict[str, Any]) -> "Event":
     return event
 
 
-def init_error_tracking(settings: Settings) -> bool:
+def init_error_tracking(config: Settings) -> bool:
     """Initialise Sentry when a DSN is configured. Returns whether it was."""
-    if not settings.sentry_dsn:
+    if not config.sentry_dsn:
         return False
 
     try:
@@ -43,8 +43,8 @@ def init_error_tracking(settings: Settings) -> bool:
         raise RuntimeError(msg) from exc
 
     sentry_sdk.init(
-        dsn=settings.sentry_dsn,
-        environment=settings.sentry_environment,
+        dsn=config.sentry_dsn,
+        environment=config.sentry_environment,
         release=__version__,
         send_default_pii=False,
         traces_sample_rate=0.0,
@@ -52,3 +52,12 @@ def init_error_tracking(settings: Settings) -> bool:
         before_send=_before_send,
     )
     return True
+
+
+def capture_exception(exc: BaseException) -> None:
+    """Report ``exc`` to Sentry when a DSN is configured."""
+    if not settings.sentry_dsn:
+        return
+    import sentry_sdk  # noqa: PLC0415 -- only with a DSN
+
+    sentry_sdk.capture_exception(exc)

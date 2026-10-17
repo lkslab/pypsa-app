@@ -4,13 +4,16 @@ import httpx
 import pytest
 import respx
 
+from pypsa_app.backend.observability.health import Check
 from pypsa_app.backend.services.runs.exec_host import (
+    ExecHostHealthProbe,
     ExecHostMismatchError,
     probe_exec_host,
     verify_exec_host_runtime,
 )
 from pypsa_app.backend.settings import Settings
 from runner.models import HealthResponse
+from tests.helpers.settings import settings_override
 
 EXEC_HOST_URL = "http://exec-host:8000"
 
@@ -178,3 +181,96 @@ async def test_verify_passes_on_a_matching_report() -> None:
             return_value=_health(runtime="microvm", image_digest="sha256:abc")
         )
         await verify_exec_host_runtime(settings)
+
+
+# --- ExecHostHealthProbe ---------------------------------------------------------
+
+
+def _probe_settings(runtime: str) -> None:
+    settings_override(
+        mode="server",
+        database_url="postgresql://x/y",
+        redis_url="redis://localhost:6379/0",
+        exec_host_url=EXEC_HOST_URL,
+        exec_host_secret="s" * 16,
+        exec_runtime=runtime,
+    )
+
+
+@pytest.mark.parametrize(
+    ("expected", "reply", "check"),
+    [
+        (
+            "unsafe-process",
+            _health(runtime="unsafe-process"),
+            {"status": "unconfined", "detail": "unsafe-process"},
+        ),
+        (
+            "microvm",
+            _health(runtime="unsafe-process"),
+            {
+                "status": "unhealthy",
+                "detail": (
+                    "exec host reports runtime unsafe-process, EXEC_RUNTIME=microvm"
+                ),
+            },
+        ),
+        (
+            "microvm",
+            _health(runtime="microvm", image_digest="sha256:abc"),
+            {"status": "healthy", "detail": "microvm sha256:abc"},
+        ),
+        (
+            "microvm",
+            _health(runtime="microvm", image_digest=None),
+            {
+                "status": "unhealthy",
+                "detail": "microvm runtime reports no image digest",
+            },
+        ),
+        (
+            "unsafe-process",
+            httpx.Response(200, json={"nonsense": True}),
+            {
+                "status": "unhealthy",
+                "detail": "exec host health payload is not understood",
+            },
+        ),
+        (
+            "unsafe-process",
+            httpx.ConnectError("refused"),
+            {"status": "unhealthy", "detail": "exec host unreachable"},
+        ),
+    ],
+    ids=[
+        "unsafe-process",
+        "mismatch",
+        "microvm-digest",
+        "microvm-no-digest",
+        "garbled",
+        "unreachable",
+    ],
+)
+async def test_health_probe_outcomes(
+    expected: str, reply: httpx.Response | Exception, check: Check
+) -> None:
+    _probe_settings(expected)
+    with respx.mock:
+        route = respx.get(f"{EXEC_HOST_URL}/health")
+        if isinstance(reply, Exception):
+            route.mock(side_effect=reply)
+        else:
+            route.mock(return_value=reply)
+        result = await ExecHostHealthProbe().check()
+
+    assert ExecHostHealthProbe.name == "exec_host"
+    assert result == check
+
+
+async def test_health_probe_without_exec_host_url_is_unsafe_process() -> None:
+    settings_override(mode="local")
+
+    assert await ExecHostHealthProbe().check() == {
+        "status": "healthy",
+        "detail": "unsafe-process",
+    }

@@ -11,7 +11,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   1. `pypsa_app.backend.api`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
   3. `pypsa_app.backend.kernel : pypsa_app.backend.schemas`
-  4. `pypsa_app.backend.process : pypsa_app.backend.utils`
+  4. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils`
 
 ### lower-layers-never-see-fastapi
 
@@ -236,10 +236,10 @@ The kernel layer below the service domains: workdir paths, layout, record.
 
 ### src/pypsa_app/backend/observability
 
+- `bootstrap.py`: Process setup: logging and error tracking, once per process.
 - `correlation.py`: Correlation ids threaded through a request, a Prefect flow, or a task.
 - `health.py`: Deep health checks, one verdict per dependency, computed at request time.
 - `logging.py`: Log formatting for the `extra={...}` context, in text or one-JSON-line form.
-- `metrics.py`: Prometheus /metrics, everything computed from the DB and TickHealth per scrape, mirroring health.py's stance that nothing here is in-process state. A server-mode run finishes in the worker process, so counting runs in the API process would just be wrong.
 - `tracking.py`: Sentry init, opt-in and off unless a DSN is configured.
 
 ### src/pypsa_app/backend/process
@@ -464,6 +464,7 @@ Background flows, their serving layer, and dispatch helpers.
 - `flows.py`: Prefect flows for long-running PyPSA operations
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating.
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
+- `scope.py`: The scope every flow entry point runs inside.
 - `serving.py`: Publishing the background flows to a Prefect serve loop.
 - `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
 

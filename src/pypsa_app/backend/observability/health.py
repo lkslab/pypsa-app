@@ -1,43 +1,31 @@
 """Deep health checks, one verdict per dependency, computed at request time.
 
-Nothing here is in-process state. A server-mode run finishes in the worker
-process, so the only honest way to know whether the worker is alive is to
-ask Prefect, not to count something the API process itself tracked.
+Aggregates injected probes, each defined beside what it probes.
+`boot.install_health_probes` picks the set for the deployment shape.
 """
 
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
-from typing import Literal, TypedDict
-
-import httpx
-from prefect.client.orchestration import get_client
-from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterName
-from sqlalchemy import text
-
-from pypsa_app.backend.__version__ import __version__
-from pypsa_app.backend.cache import get_cache_service
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.services.agent.endpoint import agent_client
-from pypsa_app.backend.services.agent.errors import AgentServiceError
-from pypsa_app.backend.services.runs.exec_host import probe_exec_host
-from pypsa_app.backend.settings import Settings
-from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
-from pypsa_app.backend.tasks.serving import LocalPrefect
+from collections.abc import Sequence
+from typing import Literal, Protocol, TypedDict
 
 logger = logging.getLogger(__name__)
 
 # "unconfined" never degrades the aggregate status, unlike "unhealthy".
 CheckStatus = Literal["healthy", "unhealthy", "skipped", "unconfined"]
 
-WORKER_STALE_AFTER = timedelta(seconds=60)
-
-_SKIPPED: "Check" = {"status": "skipped", "detail": ""}
+PROBE_TIMEOUT = 3.0
+# Probes that talk over httpx time out inside `PROBE_TIMEOUT`, so their own
+# error reaches the report instead of the generic "no answer" one.
+CLIENT_TIMEOUT = PROBE_TIMEOUT - 0.5
 
 
 class Check(TypedDict):
     status: CheckStatus
     detail: str  # "" when healthy, unless the detail is the point (e.g. cache type)
+
+
+SKIPPED: Check = {"status": "skipped", "detail": ""}
 
 
 class HealthReport(TypedDict):
@@ -47,204 +35,76 @@ class HealthReport(TypedDict):
     checks: dict[str, Check]
 
 
-def _healthy(detail: str = "") -> Check:
+class Probe(Protocol):
+    """One dependency's health check, named for its key in the report.
+
+    `check` never raises for a dependency failure, it returns a `Check`.
+    """
+
+    name: str
+
+    async def check(self) -> Check: ...
+
+
+class SkippedProbe:
+    """A probe slot this deployment shape does not use."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def check(self) -> Check:
+        return SKIPPED
+
+
+def healthy(detail: str = "") -> Check:
     return {"status": "healthy", "detail": detail}
 
 
-def _unhealthy(detail: str) -> Check:
+def unhealthy(detail: str) -> Check:
     return {"status": "unhealthy", "detail": detail}
 
 
-def _unconfined(detail: str) -> Check:
+def unconfined(detail: str) -> Check:
     return {"status": "unconfined", "detail": detail}
 
 
-def _check_database_sync() -> Check:
+async def _guarded(probe: Probe) -> Check:
+    """Run one probe within `PROBE_TIMEOUT`, a timeout or raise is `unhealthy`."""
     try:
-        with new_session() as session:
-            session.execute(text("SELECT 1"))
-    except Exception as exc:  # noqa: BLE001 -- reported in the check, not re-raised
-        return _unhealthy(str(exc))
-    return _healthy()
-
-
-async def _check_database() -> Check:
-    return await asyncio.to_thread(_check_database_sync)
-
-
-def _check_cache(settings: Settings) -> Check:
-    if not settings.redis_enabled:
-        return _healthy("memory")
-    return _healthy("redis") if get_cache_service().ping() else _unhealthy("redis")
-
-
-async def _check_prefect(settings: Settings) -> Check:
-    if settings.prefect_embedded or not settings.runs_enabled:
-        return _SKIPPED
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"{settings.prefect_api_url}/health", timeout=3.0
-            )
-    except httpx.HTTPError as exc:
-        return _unhealthy(str(exc))
-    if response.is_success:
-        return _healthy()
-    return _unhealthy(f"HTTP {response.status_code}")
-
-
-def _as_utc(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
-
-
-def _age_detail(age: timedelta) -> str:
-    return f"last polled {int(age.total_seconds())}s ago"
-
-
-async def _check_worker_deployments(settings: Settings) -> Check:
-    """The server-mode worker check, at least one fresh `last_polled`."""
-    if not settings.runs_enabled:
-        return _SKIPPED
-    try:
-        async with get_client() as client:
-            deployments = await asyncio.wait_for(
-                client.read_deployments(
-                    deployment_filter=DeploymentFilter(
-                        name=DeploymentFilterName(any_=[RUN_DEPLOYMENT_NAME])
-                    )
-                ),
-                timeout=3.0,
-            )
+        return await asyncio.wait_for(probe.check(), PROBE_TIMEOUT)
+    except TimeoutError:
+        return unhealthy(f"no answer within {PROBE_TIMEOUT:.0f}s")
     except Exception as exc:
-        logger.debug("Worker health probe failed", exc_info=True)
-        return _unhealthy(str(exc))
-
-    ages = [
-        datetime.now(UTC) - _as_utc(d.last_polled)
-        for d in deployments
-        if d.last_polled is not None
-    ]
-    if not ages:
-        return _unhealthy("no worker deployment found")
-
-    freshest = min(ages)
-    detail = _age_detail(freshest)
-    return _healthy(detail) if freshest <= WORKER_STALE_AFTER else _unhealthy(detail)
-
-
-async def _check_worker(
-    settings: Settings, local_prefect: LocalPrefect | None
-) -> Check:
-    if settings.prefect_embedded:
-        serving = local_prefect is not None and local_prefect.is_serving
-        return _healthy() if serving else _unhealthy("serve threads not running")
-    return await _check_worker_deployments(settings)
-
-
-async def _check_agent(settings: Settings) -> Check:
-    """The assistant service, healthy once its `/health` reports ok."""
-    if not settings.agent_enabled:
-        return _SKIPPED
-
-    try:
-        async with agent_client(httpx.Timeout(3.0)) as client:
-            response = await client.get("/health")
-    except (httpx.HTTPError, AgentServiceError):
-        return _unhealthy("agent service unreachable")
-    if not response.is_success:
-        return _unhealthy("agent service unreachable")
-    try:
-        ok = response.json().get("status") == "ok"
-    except (ValueError, AttributeError):
-        ok = False
-    if not ok:
-        return _unhealthy("agent service health payload is not understood")
-    return _healthy()
-
-
-def _exec_runtime_check(runtime: str, image_digest: str | None) -> Check:
-    """The reported-runtime half of `_check_exec_host`."""
-    if runtime == "unsafe-process":
-        return _unconfined("unsafe-process")
-    if runtime == "microvm":
-        if image_digest is None:
-            return _unhealthy("microvm runtime reports no image digest")
-        return _healthy(f"microvm {image_digest}")
-    return _healthy("disabled")
-
-
-async def _check_exec_host(settings: Settings) -> Check:
-    """The exec host that runs jobs and tool calls.
-
-    A healthy microvm `detail` must start with `microvm `, which tests read.
-    """
-    if not (settings.exec_active or settings.agent_enabled):
-        return _SKIPPED
-    if not settings.exec_host_url:
-        return _healthy("unsafe-process")
-
-    probe = await probe_exec_host(settings)
-    if not probe.reachable:
-        return _unhealthy("exec host unreachable")
-    if probe.health is None:
-        return _unhealthy("exec host health payload is not understood")
-    expected = settings.resolved_exec_runtime
-    reported = probe.health.runtime
-    if reported != expected:
-        return _unhealthy(
-            f"exec host reports runtime {reported}, EXEC_RUNTIME={expected}"
-        )
-    return _exec_runtime_check(reported, probe.health.image_digest)
+        logger.debug("Health probe %s failed", probe.name, exc_info=True)
+        return unhealthy(str(exc))
 
 
 async def check_health(
-    settings: Settings,
+    probes: Sequence[Probe],
     *,
-    local_prefect: LocalPrefect | None,
+    version: str,
+    mode: Literal["local", "server"],
 ) -> HealthReport:
-    """The report `/health` publishes, one status per dependency plus an overall status.
+    """The report `/health` publishes, one status per probe plus an overall status.
 
     `unhealthy` when the database is down, `degraded` when only some other
     check failed, `healthy` otherwise. `unconfined` is informational (an
     honestly reported unsafe runtime, not a failure) and never degrades the
     aggregate. `checks` never disagrees with `status` about whether the app
     can serve requests.
-    """
-    database_check = await _check_database()
-    cache_check = _check_cache(settings)
-    # Each of these carries its own ~3s outbound budget; run them concurrently
-    # so an unreachable agent and a hanging prefect API don't sum past the
-    # compose healthcheck's own 5s client timeout.
-    (
-        prefect_check,
-        worker_check,
-        agent_check,
-        exec_host_check,
-    ) = await asyncio.gather(
-        _check_prefect(settings),
-        _check_worker(settings, local_prefect),
-        _check_agent(settings),
-        _check_exec_host(settings),
-    )
-    checks: dict[str, Check] = {
-        "database": database_check,
-        "cache": cache_check,
-        "prefect": prefect_check,
-        "worker": worker_check,
-        "agent": agent_check,
-        "exec_host": exec_host_check,
-    }
 
-    if checks["database"]["status"] == "unhealthy":
+    The probes run concurrently, so an unreachable agent and a hanging prefect
+    API don't sum past the compose healthcheck's own 5s client timeout.
+    """
+    results = await asyncio.gather(*(_guarded(probe) for probe in probes))
+    checks = {probe.name: result for probe, result in zip(probes, results, strict=True)}
+
+    database = checks.get("database")
+    if database is not None and database["status"] == "unhealthy":
         status: Literal["healthy", "degraded", "unhealthy"] = "unhealthy"
     elif any(check["status"] == "unhealthy" for check in checks.values()):
         status = "degraded"
     else:
         status = "healthy"
 
-    return {
-        "status": status,
-        "version": __version__,
-        "mode": settings.mode,
-        "checks": checks,
-    }
+    return {"status": status, "version": version, "mode": mode, "checks": checks}

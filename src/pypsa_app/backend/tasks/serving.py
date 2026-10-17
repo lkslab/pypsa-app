@@ -14,13 +14,23 @@ import logging
 import os
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 from prefect import serve
+from prefect.client.orchestration import get_client
+from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterName
 from prefect.context import refresh_global_settings_context
 from prefect.deployments.runner import RunnerDeployment
 from prefect.flows import Flow
 
+from pypsa_app.backend.observability.health import (
+    CLIENT_TIMEOUT,
+    Check,
+    healthy,
+    unhealthy,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.dispatch import DEPLOYMENT_NAME, RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.flows import (
@@ -32,6 +42,13 @@ from pypsa_app.backend.tasks.flows import (
 from pypsa_app.backend.tasks.run_flow import adopt_run_flow, run_workflow_flow
 
 logger = logging.getLogger(__name__)
+
+WORKER_STALE_AFTER = timedelta(seconds=60)
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
 
 SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     clone_workflow_flow,
@@ -147,3 +164,61 @@ class LocalPrefect:
             limit,
             run_limit,
         )
+
+
+class PrefectProbe:
+    name = "prefect"
+
+    async def check(self) -> Check:
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.get(
+                    f"{settings.prefect_api_url}/health", timeout=CLIENT_TIMEOUT
+                )
+        except httpx.HTTPError as exc:
+            return unhealthy(str(exc))
+        if response.is_success:
+            return healthy()
+        return unhealthy(f"HTTP {response.status_code}")
+
+
+class LocalWorkerProbe:
+    name = "worker"
+
+    def __init__(self, local_prefect: LocalPrefect) -> None:
+        self._local_prefect = local_prefect
+
+    async def check(self) -> Check:
+        if self._local_prefect.is_serving:
+            return healthy()
+        return unhealthy("serve threads not running")
+
+
+class ServerWorkerProbe:
+    """At least one fresh `last_polled` on the run deployment.
+
+    A server-mode run finishes in the worker process, so only Prefect knows it is alive.
+    """
+
+    name = "worker"
+
+    async def check(self) -> Check:
+        async with get_client() as client:
+            deployments = await client.read_deployments(
+                deployment_filter=DeploymentFilter(
+                    name=DeploymentFilterName(any_=[RUN_DEPLOYMENT_NAME])
+                )
+            )
+
+        now = datetime.now(UTC)
+        ages = [
+            now - _as_utc(d.last_polled)
+            for d in deployments
+            if d.last_polled is not None
+        ]
+        if not ages:
+            return unhealthy("no worker deployment found")
+
+        freshest = min(ages)
+        detail = f"last polled {int(freshest.total_seconds())}s ago"
+        return healthy(detail) if freshest <= WORKER_STALE_AFTER else unhealthy(detail)

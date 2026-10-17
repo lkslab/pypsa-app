@@ -13,19 +13,28 @@ from pypsa_app.backend import liveness, spa
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.auth import session
 from pypsa_app.backend.auth.authenticate import ensure_system_user
-from pypsa_app.backend.cache import get_cache_service
-from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.cache import CacheProbe, get_cache_service
+from pypsa_app.backend.database import DatabaseProbe, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations, verify_schema
-from pypsa_app.backend.observability.metrics import build_registry
+from pypsa_app.backend.observability.health import Probe, SkippedProbe
 from pypsa_app.backend.services.agent import endpoint
+from pypsa_app.backend.services.agent.endpoint import AgentProbe
 from pypsa_app.backend.services.agent.local_process import (
     start_local_agent,
     stop_local_agent,
 )
 from pypsa_app.backend.services.runs.backend_registry import load_configured_backends
-from pypsa_app.backend.services.runs.exec_host import verify_exec_host_runtime
+from pypsa_app.backend.services.runs.exec_host import (
+    ExecHostHealthProbe,
+    verify_exec_host_runtime,
+)
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.tasks.tick import TickHealth, run_tick_loop
+from pypsa_app.backend.tasks.serving import (
+    LocalWorkerProbe,
+    PrefectProbe,
+    ServerWorkerProbe,
+)
+from pypsa_app.backend.tasks.tick import ReconcileProbe, run_tick_loop
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +132,41 @@ async def _abort_boot(app: FastAPI, heartbeat_task: asyncio.Task[None]) -> None:
         await stop_local_agent(app)
 
 
+def install_health_probes(app: FastAPI) -> None:
+    """Pick the `/health` probes for this deployment shape, in report order.
+
+    A dependency the shape does not use is a `SkippedProbe`, so the report
+    keeps every key. Needs `app.state.local_prefect` and `app.state.tick_health`.
+    """
+    prefect: Probe = (
+        SkippedProbe("prefect")
+        if settings.prefect_embedded or not settings.runs_enabled
+        else PrefectProbe()
+    )
+    worker: Probe
+    if settings.prefect_embedded:
+        worker = LocalWorkerProbe(app.state.local_prefect)
+    elif settings.runs_enabled:
+        worker = ServerWorkerProbe()
+    else:
+        worker = SkippedProbe("worker")
+    agent: Probe = AgentProbe() if settings.agent_enabled else SkippedProbe("agent")
+    exec_host: Probe = (
+        ExecHostHealthProbe()
+        if settings.exec_active or settings.agent_enabled
+        else SkippedProbe("exec_host")
+    )
+    app.state.health_probes = [
+        DatabaseProbe(),
+        CacheProbe(),
+        prefect,
+        worker,
+        agent,
+        exec_host,
+        ReconcileProbe(app.state.tick_health),
+    ]
+
+
 def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     """Build the lifespan for the installed settings."""
 
@@ -159,9 +203,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
             await verify_exec_host_runtime(settings)
 
             # Assistant monitors settle through this loop, so it runs without runs too.
-            tick_health = TickHealth()
-            app.state.tick_health = tick_health
-            app.state.metrics_registry = build_registry(tick_health)
+            tick_health = app.state.tick_health
             app.state.tick_task = asyncio.create_task(
                 run_tick_loop(
                     interval=settings.run_sync_interval,

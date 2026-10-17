@@ -48,8 +48,6 @@ from pypsa_app.backend.models import (
     RunStatus,
     utcnow,
 )
-from pypsa_app.backend.observability.correlation import bound
-from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.callback import send_pending
@@ -84,6 +82,7 @@ from pypsa_app.backend.services.runs.status import (
     transition,
 )
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.tasks.scope import flow_scope
 from runner.events import parse_events
 from runner.models import JobCreate
 
@@ -765,7 +764,6 @@ def _convert_outputs(spec: RunSpec) -> None:
         logger.warning(
             "Converting networks for run %s failed",
             spec.run_id,
-            extra={"run_id": str(spec.run_id)},
             exc_info=True,
         )
 
@@ -935,7 +933,6 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
             "run %s ending swallowed after settling",
             spec.run_id,
             exc_info=exc,
-            extra={"run_id": str(spec.run_id)},
         )
     if settled is RunStatus.COMPLETED and exc is None:
         logger.info(
@@ -955,10 +952,7 @@ def run_workflow_flow() -> None:
     the row's status tell the same story.
     """
     run_id = _flow_run_id()
-    with bound(run_id=run_id):
-        # A fresh subprocess per flow run never ran configure_logging, so
-        # nothing app-side would otherwise be correlated or formatted.
-        configure_logging(settings.resolved_log_format)
+    with flow_scope(run_id=run_id):
         spec = _load_spec(run_id)
         logger.info(
             "Run flow started",
@@ -992,8 +986,7 @@ def adopt_run_flow(run_id: uuid.UUID) -> None:
     Raises when the run ends FAILED or CRASHED, so the flow run's state and
     the row's status tell the same story.
     """
-    with bound(run_id=run_id):
-        configure_logging(settings.resolved_log_format)
+    with flow_scope(run_id=run_id):
         spec = _load_spec(run_id)
         logger.info(
             "Run adoption flow started",

@@ -5,11 +5,13 @@ whatever `settings.database_url` happened to say at import time. A test, a CLI
 command or alembic can set the URL first and still get the real objects.
 """
 
+import asyncio
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+from pypsa_app.backend.observability.health import Check, healthy, unhealthy
 from pypsa_app.backend.settings import (
     DB_MAX_OVERFLOW,
     DB_POOL_RECYCLE,
@@ -49,3 +51,20 @@ def new_session() -> Session:
 
 class Base(DeclarativeBase):
     pass
+
+
+def check_database() -> Check:
+    """Health verdict from a `SELECT 1` through a fresh session."""
+    try:
+        with new_session() as session:
+            session.execute(text("SELECT 1"))
+    except Exception as exc:  # noqa: BLE001 -- reported in the check, not re-raised
+        return unhealthy(str(exc))
+    return healthy()
+
+
+class DatabaseProbe:
+    name = "database"
+
+    async def check(self) -> Check:
+        return await asyncio.to_thread(check_database)
