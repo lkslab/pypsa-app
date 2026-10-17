@@ -314,6 +314,23 @@ def test_get_run_status_reason_is_null_for_a_fresh_run(
     assert res.json()["status_reason"] is None
 
 
+def test_get_run_and_list_row_carry_telemetry_missing(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    fresh = add_run(db, project)
+    flagged = add_run(db, project)
+    flagged.telemetry_missing = True
+    db.commit()
+    client = TestClient(app)
+
+    assert client.get(f"/runs/{fresh.id}").json()["telemetry_missing"] is None
+    assert client.get(f"/runs/{flagged.id}").json()["telemetry_missing"] is True
+    rows = {r["id"]: r for r in client.get("/runs/").json()["data"]}
+    assert rows[str(fresh.id)]["telemetry_missing"] is None
+    assert rows[str(flagged.id)]["telemetry_missing"] is True
+
+
 def test_get_run_carries_stored_status_reason(app: FastAPI, db: Session) -> None:
     project = add_project(db, admin_user(db))
     run = add_run(db, project)

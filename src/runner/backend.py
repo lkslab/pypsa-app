@@ -305,6 +305,13 @@ class ShellBackend:
             # process, real work for a VM).
             await self._transport.release(job_id, workdir)
 
+        reason: str | None = None
+        if state == "exited":
+            reason_text = await self._read_text(
+                str(control.control_file(workdir, job_id, control.REASON_FILE))
+            )
+            reason = (reason_text or "").strip() or None
+
         git_sha: str | None = None
         git_dirty: bool | None = None
         git_text = await self._read_text(
@@ -319,6 +326,7 @@ class ShellBackend:
             job_id=job_id,
             state=state,
             exit_code=exit_code,
+            reason=reason,
             git_sha=git_sha,
             git_dirty=git_dirty,
         )

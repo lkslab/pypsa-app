@@ -288,3 +288,10 @@ def test_the_compaction_fragments_load_in_the_tree() -> None:
     assert TREE.render("compaction")
     assert "$" not in TREE.render("compacted-history", summary="S")
     assert "S" in TREE.render("compacted-history", summary="S")
+
+
+def test_the_analysis_fragments_load_in_the_tree() -> None:
+    from agent.context import TREE
+
+    assert "run_python" in TREE.render("analysis-exec")
+    assert "query_network" in TREE.render("analysis-typed")

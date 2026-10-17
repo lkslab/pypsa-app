@@ -7,6 +7,9 @@ list_workflow_configs are the exceptions, since they only call the app's own
 back channel, not unconfined exec, so they are hidden only for lack of a
 project.
 
+A model-facing tool must meet the typed-tool criterion in docs/agent.md;
+anything else is skill text plus exec.
+
 `TOOLSETS` maps every `TOOLSET_NAMES` entry to its toolset object. `_visible`
 is the one gate every toolset is wrapped in, folding the halt check and the
 toolsets in effect (the primary's own plus those of every loaded skill) into a
@@ -248,9 +251,14 @@ async def query_network(
     Use it for raw attributes and topology: component tables, time series,
     which bus a unit sits on. For anything the `statistics` tool covers --
     capacities, costs, energy, curtailment, prices, revenue -- call that
-    instead of aggregating by hand. Call one of the two before quoting any
-    number from a network in prose: both read the same record the report
-    page draws from. path is the network's record path from list_networks.
+    instead of aggregating by hand. path is the network's record path from
+    list_networks. The SQL runs over the static_<component>, conn_<component>,
+    input_<attribute>, output_<attribute>, dim_snapshot, snapshot_weightings,
+    period_weightings, scenario_weightings, network_meta and network_metadata
+    views (the response lists which exist). network_metadata holds the
+    network's n.meta, one row per top-level key with the value as JSON; filter
+    by key and drill in with json_extract rather than selecting every row,
+    since one value can run to tens of KB.
     """
     return await back_channel(
         ctx.deps, "POST", "/agent/networks/query", json={"path": path, "sql": sql}
@@ -339,6 +347,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     The working-directory and clone guidance applies whenever a project
     exists, exec on or off, since clone_workflow only queues an app-owned
     clone, and the chart guide too, since the chart tools need no exec. The
+    analysis guidance picks exec or the typed reads on the same branch. The
     code-execution workflow lines (dispatch) only apply when
     the turn also carries an exec config. The study skill's body
     (`skills/study/SKILL.md`) carries the .pypsa-app/ artifact-tools clause
@@ -366,10 +375,11 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         text = f"{text}\n\n{TREE.render('study-stage', stage=deps.project.stage)}"
     if len(deps.backends) > 1:
         text = f"{text}\n\n{_backends_notice(deps.backends)}"
-    workflow_notice = TREE.render(
-        "exec-disabled" if deps.exec_config is None else "exec-workflow"
-    )
-    return f"{text}\n\n{workflow_notice}\n\n{TREE.render('chart-guide')}"
+    exec_off = deps.exec_config is None
+    analysis_notice = TREE.render("analysis-typed" if exec_off else "analysis-exec")
+    workflow_notice = TREE.render("exec-disabled" if exec_off else "exec-workflow")
+    chart_guide = TREE.render("chart-guide")
+    return f"{text}\n\n{analysis_notice}\n\n{workflow_notice}\n\n{chart_guide}"
 
 
 @agent.instructions

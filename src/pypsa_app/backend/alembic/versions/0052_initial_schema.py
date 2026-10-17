@@ -495,6 +495,7 @@ def upgrade() -> None:
         sa.Column("rulegraph", sa.JSON(), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
         sa.Column("skipped_paths", sa.JSON(), nullable=True),
+        sa.Column("telemetry_missing", sa.Boolean(), nullable=True),
         sa.Column("next_check_at", sa.TIMESTAMP(), nullable=True),
         sa.ForeignKeyConstraint(
             ["agent_session_id"], ["agent_sessions.id"], ondelete="SET NULL"

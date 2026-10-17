@@ -23,6 +23,7 @@ from runner.events import parse_events
 from runner.models import JobCreate
 from runner.plugin import DEPLOYED_PLUGIN_PATH
 from runner.transports.process import ProcessTransport
+from runner.wrapper import REASON_LOGGER_UNAVAILABLE
 from tests.helpers.git import git
 from tests.runner.fakes import write_fake_pixi
 
@@ -334,21 +335,52 @@ class TestStatusAndTail:
         events = parse_events(tail.data)
         assert [e["event"] for e in events] == ["workflow_started", "job_started"]
 
-    async def test_missing_plugin_runs_without_events(
+    async def test_missing_plugin_fails_with_the_logger_reason(
         self, workdir: Path, pixi_dir: Path
     ) -> None:
         pixi = write_fake_pixi(
-            pixi_dir, has_plugin=False, lines=["ran anyway"], sleep=0.1
+            pixi_dir,
+            has_plugin=False,
+            python_stderr="pixi panicked: dist-info missing",
+            sleep=0.1,
         )
         backend = _backend(pixi)
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
 
         final = await _wait_for_exit(backend, JOB_ID, str(workdir))
 
+        assert final.exit_code == 1
+        assert final.reason == REASON_LOGGER_UNAVAILABLE
+        console = await backend.tail(JOB_ID, str(workdir), "console", 0, 65536)
+        assert "pixi panicked: dist-info missing" in console.data
+        events = await backend.tail(JOB_ID, str(workdir), "events", 0, 65536)
+        assert events.data == ""
+
+    async def test_run_with_the_plugin_reports_no_reason(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir)
+        backend = _backend(pixi)
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+
         assert final.exit_code == 0
-        assert not (_control_dir(workdir) / control.EVENTS_LOG).exists()
-        tail = await backend.tail(JOB_ID, str(workdir), "events", 0, 65536)
-        assert tail.data == ""
+        assert final.reason is None
+
+    async def test_status_surfaces_a_reason_file_beside_a_zero_exit(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir)
+        backend = _backend(pixi)
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        assert final.exit_code == 0
+        (_control_dir(workdir) / control.REASON_FILE).write_text("  because\n")
+
+        again = await backend.status(JOB_ID, str(workdir))
+
+        assert again.reason == "because"
 
     async def test_tail_cuts_at_last_newline_while_running(
         self, workdir: Path, pixi_dir: Path
@@ -478,6 +510,11 @@ class TestCreateWithCache:
         backend = _backend(pixi, cache_dir=str(cache_dir))
         await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
         storage_dir = cache_dir / "storage" / JOB_ID
+        # The wrapper makes the storage dir only once the plugin probe passed.
+        for _ in range(100):
+            if storage_dir.is_dir():
+                break
+            await asyncio.sleep(0.05)
         assert storage_dir.is_dir()
 
         await backend.cancel(JOB_ID, str(workdir))
