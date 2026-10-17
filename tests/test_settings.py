@@ -67,123 +67,76 @@ def test_run_concurrency_rejects_non_integer() -> None:
         Settings(run_concurrency="many")
 
 
-# --- Run runtime ----------------------------------------------------------
+# --- Exec runtime ---------------------------------------------------------
+
+EXEC_HOST = {"exec_host_url": "http://exec-host:8000", "exec_host_secret": "s" * 16}
 
 
-def test_run_runtime_defaults_to_disabled() -> None:
+def test_exec_runtime_defaults_to_disabled() -> None:
     s = Settings()
-    assert s.run_runtime == "disabled"
+    assert s.exec_runtime == "disabled"
+    assert s.exec_active is True  # local mode pins unsafe-process
 
 
-def test_run_runtime_rejects_unknown_literal() -> None:
+def test_exec_runtime_rejects_unknown_literal() -> None:
     with pytest.raises(ValidationError):
-        Settings(**_auth_kwargs(run_runtime="gvisor"))
+        Settings(**_auth_kwargs(exec_runtime="gvisor", **EXEC_HOST))
 
 
-def test_resolved_run_runtime_pins_local_mode_to_unsafe_process() -> None:
+def test_resolved_exec_runtime_pins_local_mode_to_unsafe_process() -> None:
     s = Settings()
     assert s.is_local is True
-    assert s.run_runtime == "disabled"
-    assert s.resolved_run_runtime == "unsafe-process"
+    assert s.exec_runtime == "disabled"
+    assert s.resolved_exec_runtime == "unsafe-process"
 
 
-def test_resolved_run_runtime_uses_run_runtime_in_server_mode(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
-    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
-    s = Settings(**_auth_kwargs(run_runtime="microvm"))
-    assert s.resolved_run_runtime == "microvm"
+def test_resolved_exec_runtime_uses_exec_runtime_in_server_mode() -> None:
+    s = Settings(**_auth_kwargs(exec_runtime="microvm", **EXEC_HOST))
+    assert s.resolved_exec_runtime == "microvm"
+    assert s.exec_active is True
 
 
-def test_resolved_run_runtime_server_mode_defaults_to_disabled() -> None:
+def test_resolved_exec_runtime_server_mode_defaults_to_disabled() -> None:
     s = Settings(**_auth_kwargs())
-    assert s.resolved_run_runtime == "disabled"
+    assert s.resolved_exec_runtime == "disabled"
+    assert s.exec_active is False
 
 
-def test_microvm_run_runtime_without_vm_image_raises(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
-    with pytest.raises(ValueError, match="VM_IMAGE"):
-        Settings(**_auth_kwargs(run_runtime="microvm"))
+@pytest.mark.parametrize("runtime", ["unsafe-process", "microvm"])
+def test_server_exec_runtime_without_exec_host_url_raises(runtime: str) -> None:
+    with pytest.raises(ValueError, match="EXEC_HOST_URL"):
+        Settings(**_auth_kwargs(exec_runtime=runtime))
 
 
-def test_microvm_run_runtime_without_pixi_cache_dir_raises(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
-    with pytest.raises(ValueError, match="VM_PIXI_CACHE_DIR"):
-        Settings(**_auth_kwargs(run_runtime="microvm"))
+def test_server_exec_runtime_without_exec_host_secret_raises() -> None:
+    with pytest.raises(ValueError, match="EXEC_HOST_SECRET"):
+        Settings(
+            **_auth_kwargs(
+                exec_runtime="unsafe-process", exec_host_url="http://exec-host:8000"
+            )
+        )
 
 
-def test_microvm_run_runtime_with_required_fields_is_accepted(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
-    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
-    s = Settings(**_auth_kwargs(run_runtime="microvm"))
-    assert s.run_runtime == "microvm"
+def test_server_agent_service_url_requires_exec_host() -> None:
+    with pytest.raises(ValueError, match="EXEC_HOST_URL"):
+        Settings(
+            **_auth_kwargs(
+                agent_service_url="http://agent:9000",
+                agent_service_secret="s",
+                agent_app_url="http://api:8000",
+            )
+        )
 
 
-def test_non_microvm_run_runtime_does_not_require_vm_image_or_pixi_cache_dir() -> None:
-    s = Settings(**_auth_kwargs(run_runtime="unsafe-process"))
-    assert s.run_runtime == "unsafe-process"
+def test_server_exec_runtime_with_exec_host_is_accepted() -> None:
+    s = Settings(**_auth_kwargs(exec_runtime="unsafe-process", **EXEC_HOST))
+    assert s.exec_runtime == "unsafe-process"
+    assert s.exec_host_url == "http://exec-host:8000"
 
 
-def test_server_mode_validates_vm_settings_even_off_microvm(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`VM_*` is read once in `build_vm` at construction, so a malformed value
-    fails there regardless of `run_runtime` instead of surfacing later as a
-    raw pydantic error on the worker's first run dispatch."""
-    monkeypatch.setenv("VM_CACHE_DIR", "relative/cache")
-    with pytest.raises(ValueError, match="VM_CACHE_DIR must be an absolute path"):
-        Settings(**_auth_kwargs(run_runtime="unsafe-process"))
-
-
-def test_relative_vm_pixi_cache_dir_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
-    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "relative/pixi-cache")
-    with pytest.raises(ValueError, match="VM_PIXI_CACHE_DIR must be an absolute path"):
-        Settings(**_auth_kwargs(run_runtime="microvm"))
-
-
-def test_relative_vm_download_cache_dir_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
-    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
-    monkeypatch.setenv("VM_DOWNLOAD_CACHE_DIR", "relative/download-cache")
-    with pytest.raises(
-        ValueError, match="VM_DOWNLOAD_CACHE_DIR must be an absolute path"
-    ):
-        Settings(**_auth_kwargs(run_runtime="microvm"))
-
-
-def test_absolute_vm_cache_dirs_are_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
-    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
-    monkeypatch.setenv("VM_DOWNLOAD_CACHE_DIR", "/data/download-cache")
-    s = Settings(**_auth_kwargs(run_runtime="microvm"))
-    assert s.run_runtime == "microvm"
-
-
-# --- VM_* in local mode ----------------------------------------------------
-
-
-def test_local_mode_rejects_an_explicitly_set_vm_image(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`VM_*` has no Settings field of its own, so the server-only matrix
-    (`SERVER_ONLY_FIELDS`) can't see it; `build_vm` reads it at construction
-    and rejects any field it reports explicitly set."""
-    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
-    with pytest.raises(ValueError, match=r"VM_IMAGE.*MODE=local"):
-        Settings()
-
-
-def test_local_mode_is_fine_with_no_vm_env_set() -> None:
-    s = Settings()
-    assert s.mode == "local"
+def test_local_mode_rejects_an_explicit_exec_runtime() -> None:
+    with pytest.raises(ValueError, match=r"EXEC_RUNTIME.*MODE=local"):
+        Settings(exec_runtime="unsafe-process")
 
 
 # --- OIDC ---------------------------------------------------------------

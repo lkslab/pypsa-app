@@ -46,6 +46,8 @@ def server_app() -> Iterator[FastAPI]:
             agent_service_url="http://agent:8000",
             agent_app_url="http://api:8000",
             agent_service_secret="dummy-inventory-secret",
+            exec_host_url="http://exec-host:8000",
+            exec_host_secret="dummy-inventory-secret",
             session_secret_key="dummy-inventory-secret",
         )
         previous = current()

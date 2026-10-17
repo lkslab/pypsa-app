@@ -15,6 +15,7 @@ import pytest
 
 from agent.settings import AgentSettings
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
+from runner.exechost.settings import ExecHostSettings
 from runner.settings import VmSettings
 from scripts.generate_settings_docs import generate_docs, generate_env
 
@@ -24,14 +25,18 @@ _ENV_VAR_RE = re.compile(r"^(?:# )?([A-Z_][A-Z0-9_]*)=", re.MULTILINE)
 
 
 def _expected_env_keys() -> set[str]:
-    """Every env var name the three settings classes are expected to render.
+    """Every env var name the settings classes are expected to render.
 
-    AGENT_EXEC_RUNTIME is deliberately in both the app's Settings and
-    AgentSettings (as exec_runtime), and the union just holds it once,
-    matching the generator rendering it a single time.
+    EXEC_RUNTIME and EXEC_HOST_SECRET are in both the app's Settings and
+    ExecHostSettings, and the union just holds each once, matching the
+    generator rendering it a single time.
     """
     keys = {name.upper() for name in Settings.model_fields}
     keys |= {f"AGENT_{name.upper()}" for name in AgentSettings.model_fields}
+    keys |= {
+        "EXEC_RUNTIME" if name == "runtime" else f"EXEC_HOST_{name.upper()}"
+        for name in ExecHostSettings.model_fields
+    }
     keys |= {f"VM_{name.upper()}" for name in VmSettings.model_fields}
     return keys
 
@@ -56,8 +61,8 @@ def test_generated_env_boots_the_server_mode_it_declares(
 
 
 def test_every_settings_field_appears_exactly_once_in_generate_env() -> None:
-    """Covers both settings classes: the app's Settings and AgentSettings
-    (agent service, AGENT_ prefix)."""
+    """Covers every settings class: the app's Settings, ExecHostSettings
+    (EXEC_HOST_ prefix), VmSettings and AgentSettings (AGENT_ prefix)."""
     env_text = generate_env()
     matches = _ENV_VAR_RE.findall(env_text)
     counts = {name: matches.count(name) for name in set(matches)}

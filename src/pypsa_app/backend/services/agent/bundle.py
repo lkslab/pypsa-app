@@ -214,7 +214,7 @@ def _gate(session: AgentSession) -> tuple[Bundle, WorkflowProfile | None]:
                 "config changes only",
             )
 
-    if _extraction_declared(bundle) and not settings.agent_exec_active:
+    if _extraction_declared(bundle) and not settings.exec_active:
         verdict.fail(
             "extraction-disabled",
             "extraction scripts cannot run in this deployment, drop the "
@@ -472,7 +472,7 @@ def _settle_completed(
             )
         )
         if _extraction_declared(bundle):
-            if settings.agent_exec_active:
+            if settings.exec_active:
                 outdir = bundle_run_dir(project, session.id, index) / "extraction"
                 checks.merge(run_extraction(bundle, workdir, network_path, outdir))
             else:

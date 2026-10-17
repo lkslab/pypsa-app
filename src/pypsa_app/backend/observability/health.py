@@ -18,7 +18,9 @@ from sqlalchemy import text
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.services.runs.spawners import probe_agent
+from pypsa_app.backend.services.agent.endpoint import agent_client
+from pypsa_app.backend.services.agent.errors import AgentServiceError
+from pypsa_app.backend.services.runs.exec_host import probe_exec_host
 from pypsa_app.backend.settings import Settings
 from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.serving import LocalPrefect
@@ -26,7 +28,7 @@ from pypsa_app.backend.tasks.serving import LocalPrefect
 logger = logging.getLogger(__name__)
 
 # "unconfined" is informational, not a failure: `unsafe-process` is a
-# deliberate, honestly-reported deployment choice (see `agent_exec_runtime`'s
+# deliberate, honestly-reported deployment choice (see `exec_runtime`'s
 # own description), so it never degrades the aggregate `status` the way
 # `unhealthy` does.
 CheckStatus = Literal["healthy", "unhealthy", "skipped", "unconfined"]
@@ -142,9 +144,31 @@ async def _check_worker(
     return await _check_worker_deployments(settings)
 
 
-def _agent_runtime_check(runtime: str, image_digest: str | None) -> Check:
-    """The reported-runtime half of `_check_agent`, split out to keep the
-    return-statement count in either function low."""
+async def _check_agent(settings: Settings) -> Check:
+    """The assistant service: skipped on a server without it configured,
+    healthy once `/health` answers `{"status": "ok"}`. Its runtime is the exec
+    host's business, checked by `_check_exec_host`."""
+    if not settings.agent_enabled:
+        return _SKIPPED
+
+    try:
+        async with agent_client(httpx.Timeout(3.0)) as client:
+            response = await client.get("/health")
+    except (httpx.HTTPError, AgentServiceError):
+        return _unhealthy("agent service unreachable")
+    if not response.is_success:
+        return _unhealthy("agent service unreachable")
+    try:
+        ok = response.json().get("status") == "ok"
+    except (ValueError, AttributeError):
+        ok = False
+    if not ok:
+        return _unhealthy("agent service health payload is not understood")
+    return _healthy()
+
+
+def _exec_runtime_check(runtime: str, image_digest: str | None) -> Check:
+    """The reported-runtime half of `_check_exec_host`."""
     if runtime == "unsafe-process":
         return _unconfined("unsafe-process")
     if runtime == "microvm":
@@ -154,48 +178,35 @@ def _agent_runtime_check(runtime: str, image_digest: str | None) -> Check:
     return _healthy("disabled")
 
 
-async def _check_agent(settings: Settings) -> Check:
-    """The assistant's exec spawner: skipped on a server without the
-    assistant configured, `unconfined` (not unhealthy) when it honestly
-    reports running unsafely, `unhealthy` when its runtime disagrees with
-    this process's setting. The boot-time `verify_agent_runtime` skips that
-    comparison while the agent is still coming up, so this is where a
-    misconfigured pair surfaces afterwards.
+async def _check_exec_host(settings: Settings) -> Check:
+    """The exec host that runs jobs and tool calls.
+
+    Skipped on a server with runs and the assistant both off. Local mode runs
+    in process, so it reports `unsafe-process` without a probe. Otherwise the
+    host is probed: `unhealthy` when unreachable or when its runtime disagrees
+    with `EXEC_RUNTIME`, `unconfined` (informational, an honestly reported
+    unsafe runtime) for `unsafe-process`, healthy with the image digest for
+    `microvm`. `detail` of a microvm report starts with
+    `microvm `, the integration suite's own signal for the confined shape.
     """
-    if not settings.agent_enabled:
+    if not (settings.exec_active or settings.agent_enabled):
         return _SKIPPED
+    if not settings.exec_host_url:
+        # Local mode: no exec host process, jobs run in this one, unconfined.
+        return _healthy("unsafe-process")
 
-    probe = await probe_agent()
+    probe = await probe_exec_host(settings)
     if not probe.reachable:
-        return _unhealthy("agent service unreachable")
+        return _unhealthy("exec host unreachable")
     if probe.health is None:
-        return _unhealthy("agent service health payload is not understood")
-    expected = settings.resolved_agent_exec_runtime
-    if probe.health.runtime != expected:
+        return _unhealthy("exec host health payload is not understood")
+    expected = settings.resolved_exec_runtime
+    reported = probe.health.runtime
+    if reported != expected:
         return _unhealthy(
-            f"agent reports runtime {probe.health.runtime}, "
-            f"AGENT_EXEC_RUNTIME={expected}"
+            f"exec host reports runtime {reported}, EXEC_RUNTIME={expected}"
         )
-
-    return _agent_runtime_check(probe.health.runtime, probe.health.image_digest)
-
-
-def _check_runs(settings: Settings) -> Check:
-    """The resolved run runtime, not a probe. It is this process's own config,
-    not a remote spawner to ask, so `disabled` and `microvm` always report
-    healthy since a lying config fails the real confined run tests instead.
-    A server-mode `unsafe-process` mirrors the agent check's `unconfined`
-    convention (an honestly reported unsafe runtime, not a failure); local
-    mode always resolves to `unsafe-process` too but stays plain healthy,
-    since single-user local mode has no other runtime to choose. `detail`
-    stays the resolved runtime verbatim either way, `checks["runs"]` is the
-    integration suite's own signal for which shape the stack came up in.
-    """
-    runtime = settings.resolved_run_runtime
-    # The configured field is server-only, local mode's resolved one stays healthy.
-    if settings.run_runtime == "unsafe-process":
-        return _unconfined(runtime)
-    return _healthy(runtime)
+    return _exec_runtime_check(reported, probe.health.image_digest)
 
 
 async def check_health(
@@ -213,7 +224,6 @@ async def check_health(
     """
     database_check = await _check_database()
     cache_check = _check_cache(settings)
-    runs_check = _check_runs(settings)
     # Each of these carries its own ~3s outbound budget; run them concurrently
     # so an unreachable agent and a hanging prefect API don't sum past the
     # compose healthcheck's own 5s client timeout.
@@ -221,10 +231,12 @@ async def check_health(
         prefect_check,
         worker_check,
         agent_check,
+        exec_host_check,
     ) = await asyncio.gather(
         _check_prefect(settings),
         _check_worker(settings, local_prefect),
         _check_agent(settings),
+        _check_exec_host(settings),
     )
     checks: dict[str, Check] = {
         "database": database_check,
@@ -232,7 +244,7 @@ async def check_health(
         "prefect": prefect_check,
         "worker": worker_check,
         "agent": agent_check,
-        "runs": runs_check,
+        "exec_host": exec_host_check,
     }
 
     if checks["database"]["status"] == "unhealthy":

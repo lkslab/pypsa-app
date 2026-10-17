@@ -12,12 +12,17 @@ POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
 
 
+EXEC_HOST = {"exec_host_url": "http://exec-host:8000", "exec_host_secret": "s" * 16}
+
+
 def server(**overrides: object) -> Settings:
+    # A configured agent service needs the exec host it runs tool calls on.
+    exec_host = EXEC_HOST if "agent_service_url" in overrides else {}
     return Settings(
         mode="server",
         database_url=POSTGRES_URL,
         redis_url=REDIS_URL,
-        **overrides,
+        **(exec_host | overrides),
     )
 
 
@@ -41,6 +46,17 @@ def test_agent_enabled_requires_url_and_secret() -> None:
     assert s.agent_enabled is True
     assert s.agent_llm_base_url == "https://openrouter.ai/api/v1"
     assert s.agent_turn_timeout == 600
+
+
+def test_exec_host_required_when_agent_service_url_set() -> None:
+    with pytest.raises(ValueError, match="EXEC_HOST_URL"):
+        Settings(
+            mode="server",
+            database_url=POSTGRES_URL,
+            redis_url=REDIS_URL,
+            agent_service_url="http://agent:8000",
+            agent_app_url="http://api:8000",
+        )
 
 
 def test_agent_app_url_required_when_agent_service_url_set() -> None:

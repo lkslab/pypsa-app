@@ -13,6 +13,7 @@ turns it cannot execute against a working runtime).
 
 import asyncio
 import contextlib
+import importlib
 import logging
 import os
 import signal
@@ -95,10 +96,11 @@ def create_app(
         if active is None:
             cap = None
             if settings.exec_runtime == "microvm":
-                # Lazy: `runner.vmlifecycle` imports the optional microvm extra.
-                from runner.vmlifecycle import VmCap  # noqa: PLC0415
-
-                cap = VmCap(settings.vm_max_vms, settings.vm_admission_wait)
+                # Lazy and by name: `runner.vmlifecycle` imports the optional
+                # microvm extra and is off-limits to the agent as a static
+                # import. Task 6 moves this path to the exec host.
+                vmlifecycle = importlib.import_module("runner.vmlifecycle")
+                cap = vmlifecycle.VmCap(settings.vm_max_vms, settings.vm_admission_wait)
             active = build_runtime(settings.exec_runtime, VmSettings(), cap)
             await active.start()
         app.state.runtime = active

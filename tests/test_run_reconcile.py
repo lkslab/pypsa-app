@@ -44,14 +44,14 @@ from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_NAME
 from pypsa_app.backend.services.runs.backends_file import BackendsFileError
 from pypsa_app.backend.services.runs.callback import PendingCallback
 from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
-from pypsa_app.backend.services.runs.spawners import SpawnerMismatchError
+from pypsa_app.backend.services.runs.exec_host import ExecHostMismatchError
 from pypsa_app.backend.services.runs.status import (
     REASON_NO_WORKER,
     REASON_RECORD_LOST,
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
-from runner.models import HealthResponse, JobStatusResponse
+from runner.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 from tests.helpers.settings import repatch_runs_enabled
@@ -1564,83 +1564,23 @@ async def test_reconcile_stop_failure_for_one_id_does_not_drop_the_others(
 # --- lifespan wiring ---------------------------------------------------------
 
 
-def test_lifespan_refuses_to_boot_on_a_spawner_mismatch(
+def test_lifespan_refuses_to_boot_on_an_exec_host_mismatch(
     app_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`verify_agent_runtime` raising during the lifespan (right after the
+    """`verify_exec_host_runtime` raising during the lifespan (right after the
     backend-registry sync) must stop the app from ever serving, the same
     `RuntimeError` idiom the rate-limit storage check already uses."""
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
     async def _raise(_settings: object) -> None:
-        msg = (
-            "AGENT_EXEC_RUNTIME=microvm but the agent service reports runtime disabled"
-        )
-        raise SpawnerMismatchError(msg)
+        msg = "EXEC_RUNTIME=microvm but the exec host reports runtime disabled"
+        raise ExecHostMismatchError(msg)
 
-    monkeypatch.setattr(boot, "verify_agent_runtime", _raise)
+    monkeypatch.setattr(boot, "verify_exec_host_runtime", _raise)
 
     app = create_app()
     with (
-        pytest.raises(RuntimeError, match="AGENT_EXEC_RUNTIME"),
-        TestClient(app),
-    ):
-        pass
-
-
-def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
-    app_factory,
-    monkeypatch: pytest.MonkeyPatch,
-    fake_session_store,
-    tmp_path: Path,
-) -> None:
-    """`ensure_run_limits` raising during the lifespan (server mode, a
-    configured backend) must stop the app from ever serving, the same
-    `RuntimeError` idiom the rate-limit storage and spawner-mismatch checks
-    already use. Server mode's own boot dependencies (Redis for sessions,
-    real backend HTTP health) are faked out, since only the run-VM-limits
-    gate is under test here.
-    """
-    backends_path = tmp_path / "backends.yaml"
-    backends_path.write_text(
-        "backends:\n"
-        "  - name: fake\n"
-        "    type: slurm-ssh\n"
-        "    host: cluster.invalid\n"
-        "    user: runner\n"
-        "    key_path: /keys/id_ed25519\n"
-        "    known_hosts: /keys/known_hosts\n"
-        "    remote_root: /scratch/pypsa-app\n"
-    )
-    app_factory(
-        mode="server",
-        redis_url="redis://localhost:6379/0",
-        ratelimit_enabled=False,
-        backends_file=str(backends_path),
-    )
-    monkeypatch.setattr(
-        boot,
-        "get_cache_service",
-        lambda: SimpleNamespace(ping=lambda: True),
-    )
-    install_fake_backend(
-        monkeypatch,
-        FakeComputeBackend(
-            health_response=HealthResponse(
-                status="ok", transport=True, runtime="disabled"
-            )
-        ),
-    )
-
-    async def _raise(**_kwargs: object) -> None:
-        msg = "boom"
-        raise RuntimeError(msg)
-
-    monkeypatch.setattr(boot, "ensure_run_limits", _raise)
-
-    app = create_app()
-    with (
-        pytest.raises(RuntimeError, match="Prefect API unreachable"),
+        pytest.raises(RuntimeError, match="EXEC_RUNTIME"),
         TestClient(app),
     ):
         pass
@@ -1677,11 +1617,6 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_slurm_ssh_backe
         lambda: SimpleNamespace(ping=lambda: True),
     )
     install_fake_backend(monkeypatch, FakeComputeBackend())
-
-    async def _noop_run_limits(**_kwargs: object) -> None:
-        return None
-
-    monkeypatch.setattr(boot, "ensure_run_limits", _noop_run_limits)
 
     app = create_app()
     with TestClient(app):
@@ -1762,12 +1697,12 @@ def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_slurm_s
     assert names == {"local", "cluster"}
 
 
-def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
+def test_lifespan_server_boot_with_exec_runtime_registers_the_local_sentinel(
     app_factory,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
 ) -> None:
-    """A configured RUN_RUNTIME (not a backends file) is enough to register
+    """A configured EXEC_RUNTIME (not a backends file) is enough to register
     the `local` sentinel in server mode too, mirroring local mode: the
     worker executes those runs directly on its own host, no separate
     run container needed."""
@@ -1775,18 +1710,13 @@ def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
         mode="server",
         redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
-        run_runtime="unsafe-process",
+        exec_runtime="unsafe-process",
     )
     monkeypatch.setattr(
         boot,
         "get_cache_service",
         lambda: SimpleNamespace(ping=lambda: True),
     )
-
-    async def _noop_run_limits(**_kwargs: object) -> None:
-        return None
-
-    monkeypatch.setattr(boot, "ensure_run_limits", _noop_run_limits)
 
     app = create_app()
     with TestClient(app):
@@ -1806,18 +1736,18 @@ def test_lifespan_server_boot_with_run_runtime_registers_the_local_sentinel(
         assert row.is_active is True
 
 
-def test_lifespan_server_boot_deactivates_the_local_sentinel_once_run_runtime_disabled(
+def test_lifespan_server_boot_deactivates_the_local_sentinel_once_exec_runtime_disabled(
     app_factory,
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
 ) -> None:
-    """Turning RUN_RUNTIME off retires the sentinel row through the same
+    """Turning EXEC_RUNTIME off retires the sentinel row through the same
     absent-name deactivation a removed backends-file entry gets."""
     app_factory(
         mode="server",
         redis_url="redis://localhost:6379/0",
         ratelimit_enabled=False,
-        run_runtime="unsafe-process",
+        exec_runtime="unsafe-process",
     )
     monkeypatch.setattr(
         boot,
@@ -1825,15 +1755,10 @@ def test_lifespan_server_boot_deactivates_the_local_sentinel_once_run_runtime_di
         lambda: SimpleNamespace(ping=lambda: True),
     )
 
-    async def _noop_run_limits(**_kwargs: object) -> None:
-        return None
-
-    monkeypatch.setattr(boot, "ensure_run_limits", _noop_run_limits)
-
     with TestClient(create_app()):
         pass
 
-    monkeypatch.setattr(settings_module.settings, "run_runtime", "disabled")
+    monkeypatch.setattr(settings_module.settings, "exec_runtime", "disabled")
     repatch_runs_enabled(monkeypatch, settings_module.current())
     assert settings_module.settings.runs_enabled is False
 

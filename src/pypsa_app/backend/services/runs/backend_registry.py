@@ -181,7 +181,7 @@ def load_configured_backends(
         msg = f"BACKENDS_FILE={settings.backends_file} does not exist"
         raise BackendsFileError(msg)
     specs: list[BackendSpec] = list(load_backends_file(settings.backends_file_path))
-    if settings.resolved_run_runtime != "disabled":
+    if settings.resolved_exec_runtime != "disabled":
         specs.insert(0, LocalBackendSpec())
     rows = sync_backends(db, specs)
     registry.load(rows)

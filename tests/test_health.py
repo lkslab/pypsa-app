@@ -30,6 +30,7 @@ from tests.test_app_wiring import build_authenticated as _build_authenticated
 
 PREFECT_URL = "http://prefect:4200/api"
 AGENT_URL = "http://agent:9000"
+EXEC_HOST_URL = "http://exec-host:8000"
 
 
 @pytest.fixture(autouse=True)
@@ -117,15 +118,13 @@ def test_local_health_checks() -> None:
     assert checks["cache"] == {"status": "healthy", "detail": "memory"}
     assert checks["prefect"] == {"status": "skipped", "detail": ""}
     assert checks["worker"]["status"] == "unhealthy"
-    assert checks["runs"] == {"status": "healthy", "detail": "unsafe-process"}
+    assert checks["exec_host"] == {"status": "healthy", "detail": "unsafe-process"}
     assert body["status"] == "degraded"
 
     app.state.local_prefect = SimpleNamespace(is_serving=True)
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200, json={"status": "ok", "runtime": "unsafe-process"}
-            )
+            return_value=httpx.Response(200, json={"status": "ok"})
         )
         body = TestClient(app).get("/health").json()
     assert body["checks"]["worker"] == {"status": "healthy", "detail": ""}
@@ -260,34 +259,48 @@ def test_local_health_probes_agent_and_reports_unreachable() -> None:
     assert body["status"] == "degraded"
 
 
-def test_local_health_probes_agent_and_reports_runtime() -> None:
+def test_local_health_agent_is_healthy_on_a_reachable_ok() -> None:
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200, json={"status": "ok", "runtime": "unsafe-process"}
-            )
+            return_value=httpx.Response(200, json={"status": "ok"})
         )
         body = TestClient(build()).get("/health").json()
 
-    assert body["checks"]["agent"] == {
-        "status": "unconfined",
-        "detail": "unsafe-process",
-    }
+    assert body["checks"]["agent"] == {"status": "healthy", "detail": ""}
+
+
+@pytest.fixture
+def prefect_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Runs enabled by `EXEC_RUNTIME` turn the prefect and worker checks on;
+    these tests are about the exec host only."""
+
+    async def _skipped(*_args: object, **_kwargs: object) -> health_module.Check:
+        return {"status": "skipped", "detail": ""}
+
+    monkeypatch.setattr(health_module, "_check_prefect", _skipped)
+    monkeypatch.setattr(health_module, "_check_worker", _skipped)
 
 
 def _with_agent(**overrides: object) -> Any:
     # No backends_file/prefect_api_url, so runs stay disabled, the
     # prefect/worker checks are skipped, and this test only has the agent
-    # probe to mock.
+    # and exec-host probes to mock.
     return build_authenticated(
         agent_service_url=AGENT_URL,
         agent_service_secret="s",
         agent_app_url="http://api:8000",
+        exec_host_url=EXEC_HOST_URL,
+        exec_host_secret="s" * 16,
         **overrides,
     )
 
 
-def test_agent_unsafe_process_is_unconfined_but_overall_healthy(
+def _exec_host_health(**fields: object) -> httpx.Response:
+    return httpx.Response(200, json={"status": "ok", "transport": True} | fields)
+
+
+@pytest.mark.usefixtures("prefect_skipped")
+def test_agent_ok_payload_is_healthy_overall(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
@@ -295,88 +308,30 @@ def test_agent_unsafe_process_is_unconfined_but_overall_healthy(
     )
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200, json={"status": "ok", "runtime": "unsafe-process"}
-            )
+            return_value=httpx.Response(200, json={"status": "ok"})
         )
-        app = _with_agent(agent_exec_runtime="unsafe-process")
+        respx.get(f"{EXEC_HOST_URL}/health").mock(
+            return_value=_exec_host_health(runtime="unsafe-process")
+        )
+        app = _with_agent(exec_runtime="unsafe-process")
         response = TestClient(app).get("/health")
 
     assert response.status_code == 200
     body = response.json()
-    assert body["checks"]["agent"] == {
+    assert body["checks"]["agent"] == {"status": "healthy", "detail": ""}
+    assert body["checks"]["exec_host"] == {
         "status": "unconfined",
         "detail": "unsafe-process",
     }
     assert body["status"] == "healthy"
 
 
-def test_agent_runtime_mismatch_is_unhealthy_and_degrades_overall() -> None:
-    """Boot-time `verify_agent_runtime` only warns when the agent is not up
-    yet (the base compose stack does not order api after agent), so the
-    ongoing check has to be the place a mismatched pair surfaces."""
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200, json={"status": "ok", "runtime": "unsafe-process"}
-            )
-        )
-        app = _with_agent(agent_exec_runtime="microvm")
-        response = TestClient(app).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["agent"] == {
-        "status": "unhealthy",
-        "detail": "agent reports runtime unsafe-process, AGENT_EXEC_RUNTIME=microvm",
-    }
-    assert body["status"] == "degraded"
-
-
-def test_agent_microvm_with_digest_is_healthy() -> None:
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200,
-                json={
-                    "status": "ok",
-                    "runtime": "microvm",
-                    "image_digest": "sha256:abc",
-                },
-            )
-        )
-        app = _with_agent(agent_exec_runtime="microvm")
-        response = TestClient(app).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["agent"]["status"] == "healthy"
-    assert "sha256:abc" in body["checks"]["agent"]["detail"]
-
-
-def test_agent_microvm_without_digest_is_unhealthy() -> None:
-    """`verify_agent_runtime` refuses to boot on this at startup; the ongoing
-    `/health` check must not quietly accept it once running."""
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200,
-                json={"status": "ok", "runtime": "microvm", "image_digest": None},
-            )
-        )
-        app = _with_agent(agent_exec_runtime="microvm")
-        response = TestClient(app).get("/health")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["checks"]["agent"]["status"] == "unhealthy"
-    assert "digest" in body["checks"]["agent"]["detail"]
-    assert body["status"] == "degraded"
-
-
 def test_agent_unreachable_is_unhealthy_and_degrades_overall() -> None:
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(side_effect=httpx.ConnectError("refused"))
+        respx.get(f"{EXEC_HOST_URL}/health").mock(
+            return_value=_exec_host_health(runtime="disabled")
+        )
         response = TestClient(_with_agent()).get("/health")
 
     assert response.status_code == 200
@@ -396,6 +351,9 @@ def test_agent_unparseable_payload_is_unhealthy_with_a_distinct_detail() -> None
         respx.get(f"{AGENT_URL}/health").mock(
             return_value=httpx.Response(200, json={"nonsense": True})
         )
+        respx.get(f"{EXEC_HOST_URL}/health").mock(
+            return_value=_exec_host_health(runtime="disabled")
+        )
         response = TestClient(_with_agent()).get("/health")
 
     assert response.status_code == 200
@@ -406,16 +364,114 @@ def test_agent_unparseable_payload_is_unhealthy_with_a_distinct_detail() -> None
     }
 
 
-# --- runs -------------------------------------------------------------------
+# --- exec host --------------------------------------------------------------
 
 
-def test_server_health_runs_check_is_unconfined_for_unsafe_process(
+def _exec_check(**overrides: object) -> Any:
+    """`checks["exec_host"]` of a server app with only the exec host mocked."""
+    app = build_authenticated(
+        exec_host_url=EXEC_HOST_URL, exec_host_secret="s" * 16, **overrides
+    )
+    return TestClient(app).get("/health").json()
+
+
+def test_exec_host_check_is_skipped_with_runs_and_agent_off() -> None:
+    body = TestClient(build_authenticated()).get("/health").json()
+
+    assert body["checks"]["exec_host"] == {"status": "skipped", "detail": ""}
+
+
+@pytest.mark.usefixtures("prefect_skipped")
+def test_exec_host_unreachable_is_unhealthy_and_degrades_overall() -> None:
+    with respx.mock:
+        respx.get(f"{EXEC_HOST_URL}/health").mock(
+            side_effect=httpx.ConnectError("refused")
+        )
+        body = _exec_check(exec_runtime="unsafe-process")
+
+    assert body["checks"]["exec_host"] == {
+        "status": "unhealthy",
+        "detail": "exec host unreachable",
+    }
+    assert body["status"] == "degraded"
+
+
+@pytest.mark.usefixtures("prefect_skipped")
+def test_exec_host_runtime_mismatch_is_unhealthy() -> None:
+    with respx.mock:
+        respx.get(f"{EXEC_HOST_URL}/health").mock(
+            return_value=_exec_host_health(runtime="unsafe-process")
+        )
+        body = _exec_check(exec_runtime="microvm")
+
+    assert body["checks"]["exec_host"] == {
+        "status": "unhealthy",
+        "detail": "exec host reports runtime unsafe-process, EXEC_RUNTIME=microvm",
+    }
+    assert body["status"] == "degraded"
+
+
+@pytest.mark.usefixtures("prefect_skipped")
+def test_exec_host_unsafe_process_is_unconfined_and_never_degrades() -> None:
+    with respx.mock:
+        respx.get(f"{EXEC_HOST_URL}/health").mock(
+            return_value=_exec_host_health(runtime="unsafe-process")
+        )
+        body = _exec_check(exec_runtime="unsafe-process")
+
+    assert body["checks"]["exec_host"] == {
+        "status": "unconfined",
+        "detail": "unsafe-process",
+    }
+
+
+@pytest.mark.usefixtures("prefect_skipped")
+def test_exec_host_microvm_with_digest_is_healthy() -> None:
+    with respx.mock:
+        respx.get(f"{EXEC_HOST_URL}/health").mock(
+            return_value=_exec_host_health(runtime="microvm", image_digest="sha256:abc")
+        )
+        body = _exec_check(exec_runtime="microvm")
+
+    assert body["checks"]["exec_host"] == {
+        "status": "healthy",
+        "detail": "microvm sha256:abc",
+    }
+
+
+@pytest.mark.usefixtures("prefect_skipped")
+def test_exec_host_microvm_without_digest_is_unhealthy() -> None:
+    """`verify_exec_host_runtime` refuses to boot on this at startup; the
+    ongoing `/health` check must not quietly accept it once running."""
+    with respx.mock:
+        respx.get(f"{EXEC_HOST_URL}/health").mock(
+            return_value=_exec_host_health(runtime="microvm", image_digest=None)
+        )
+        body = _exec_check(exec_runtime="microvm")
+
+    check = body["checks"]["exec_host"]
+    assert check["status"] == "unhealthy"
+    assert "digest" in check["detail"]
+    assert body["status"] == "degraded"
+
+
+@pytest.mark.usefixtures("prefect_skipped")
+def test_exec_host_unparseable_payload_is_unhealthy() -> None:
+    with respx.mock:
+        respx.get(f"{EXEC_HOST_URL}/health").mock(
+            return_value=httpx.Response(200, json={"nonsense": True})
+        )
+        body = _exec_check(exec_runtime="unsafe-process")
+
+    assert body["checks"]["exec_host"] == {
+        "status": "unhealthy",
+        "detail": "exec host health payload is not understood",
+    }
+
+
+def test_server_health_exec_host_check_does_not_degrade_a_healthy_stack(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Server-mode `unsafe-process` mirrors the agent check's `unconfined`
-    convention: an honestly reported unsafe runtime, not a failure, so it
-    must not degrade the aggregate status either (every other dependency
-    mocked healthy here, mirroring `test_server_health_fresh_worker_is_healthy`)."""
     fresh = datetime.now(UTC) - timedelta(seconds=5)
     monkeypatch.setattr(
         health_module, "get_client", _fake_get_client([_deployment(fresh)])
@@ -426,37 +482,21 @@ def test_server_health_runs_check_is_unconfined_for_unsafe_process(
 
     with respx.mock:
         respx.get(f"{PREFECT_URL}/health").mock(return_value=httpx.Response(200))
+        respx.get(f"{EXEC_HOST_URL}/health").mock(
+            return_value=_exec_host_health(runtime="unsafe-process")
+        )
         response = TestClient(
-            _with_backend(tmp_path, run_runtime="unsafe-process")
+            _with_backend(
+                tmp_path,
+                exec_runtime="unsafe-process",
+                exec_host_url=EXEC_HOST_URL,
+                exec_host_secret="s" * 16,
+            )
         ).get("/health")
 
-    assert response.status_code == 200
     body = response.json()
-    assert body["checks"]["runs"] == {
-        "status": "unconfined",
-        "detail": "unsafe-process",
-    }
+    assert body["checks"]["exec_host"]["status"] == "unconfined"
     assert body["status"] == "healthy"
-
-
-def test_server_health_runs_check_defaults_to_disabled() -> None:
-    body = TestClient(build_authenticated()).get("/health").json()
-
-    assert body["checks"]["runs"] == {"status": "healthy", "detail": "disabled"}
-
-
-def test_check_runs_disabled_is_healthy_and_never_degrades_overall() -> None:
-    """A `disabled` run runtime is a deliberate deployment choice, not a
-    failure, so it must never turn the aggregate status degraded on its own."""
-    settings = settings_module.Settings(
-        mode="server",
-        database_url="postgresql://x/y",
-        redis_url="redis://localhost:6379/0",
-    )
-
-    check = health_module._check_runs(settings)
-
-    assert check == {"status": "healthy", "detail": "disabled"}
 
 
 async def test_check_health_runs_prefect_worker_agent_concurrently(
@@ -480,8 +520,9 @@ async def test_check_health_runs_prefect_worker_agent_concurrently(
     monkeypatch.setattr(health_module, "_check_prefect", _slow_check)
     monkeypatch.setattr(health_module, "_check_worker", _slow_check)
     monkeypatch.setattr(health_module, "_check_agent", _slow_check)
+    monkeypatch.setattr(health_module, "_check_exec_host", _slow_check)
 
-    # local mode: `_check_cache` and `_check_runs` resolve synchronously with
+    # local mode: `_check_cache` resolves synchronously with
     # no I/O either way.
     settings = settings_module.Settings(mode="local")
 
@@ -496,21 +537,5 @@ async def test_check_health_runs_prefect_worker_agent_concurrently(
         "prefect",
         "worker",
         "agent",
-        "runs",
+        "exec_host",
     ]
-
-
-def test_check_runs_unconfined_only_for_server_unsafe_process() -> None:
-    server = settings_module.Settings(
-        mode="server",
-        database_url="postgresql://x/y",
-        redis_url="redis://localhost:6379/0",
-        run_runtime="unsafe-process",
-    )
-    local = settings_module.Settings(mode="local")
-
-    assert health_module._check_runs(server)["status"] == "unconfined"
-    assert health_module._check_runs(local) == {
-        "status": "healthy",
-        "detail": "unsafe-process",
-    }

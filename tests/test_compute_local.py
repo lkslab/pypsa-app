@@ -11,9 +11,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import httpx
 import pytest
 
 from pypsa_app.backend.services.runs.compute import TRANSIENT_STATUSES, ComputeError
+from pypsa_app.backend.services.runs.compute import local as local_module
 from pypsa_app.backend.services.runs.compute.local import (
     LocalComputeBackend,
     runner_config_from_settings,
@@ -21,7 +23,9 @@ from pypsa_app.backend.services.runs.compute.local import (
 from pypsa_app.backend.settings import Settings
 from runner import control
 from runner.backend import RunnerBusyError, ShellBackend
-from runner.config import RunnerConfig
+from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
+from runner.exechost.client import ExecHostClient
+from runner.exechost.wire import ErrorBody
 from runner.models import JobCreate
 from runner.transport import CommandResult
 from runner.vmhost import VmHostError, VmImageError
@@ -100,33 +104,6 @@ def _backend(
     return LocalComputeBackend(ShellBackend(transport, config))
 
 
-def _set_microvm_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`Settings` reads `VM_*` once in `build_vm` at construction, from the
-    process env, so the microvm fields it maps have to land there, not on a
-    `Settings(...)` kwarg."""
-    monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
-    monkeypatch.setenv("VM_RUN_CPUS", "4")
-    monkeypatch.setenv("VM_RUN_MEMORY_MIB", "8192")
-    monkeypatch.setenv("VM_RUN_ROOTFS_MIB", "16384")
-    monkeypatch.setenv("VM_WORKDIR_QUOTA_MIB", "102400")
-    monkeypatch.setenv("VM_CACHE_QUOTA_MIB", "256000")
-    monkeypatch.setenv("VM_PIXI_CACHE_DIR", "/data/pixi-cache")
-    monkeypatch.setenv("VM_DOWNLOAD_CACHE_DIR", "/data/download-cache")
-
-
-def _microvm_settings(**overrides: object) -> Settings:
-    base: dict[str, object] = {
-        "mode": "server",
-        "database_url": POSTGRES_URL,
-        "redis_url": REDIS_URL,
-        "pixi_path": "/usr/bin/pixi",
-        "run_runtime": "microvm",
-        "run_vm_slots": 3,
-    }
-    base.update(overrides)
-    return Settings(**base)
-
-
 def test_first_create_starts_shell_once_later_calls_never_restart() -> None:
     transport = _RecordingTransport()
     backend = _backend(transport)
@@ -141,59 +118,79 @@ def test_first_create_starts_shell_once_later_calls_never_restart() -> None:
     assert transport.start_calls == 1
 
 
-def test_runner_config_from_settings_maps_every_run_field(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _set_microvm_env(monkeypatch)
-    settings = _microvm_settings()
+def test_runner_config_from_settings_maps_the_local_fields() -> None:
+    settings = Settings(pixi_path="/usr/bin/pixi")
 
     config = runner_config_from_settings(settings)
 
-    assert config.local_runtime == "microvm"
-    assert config.pixi_path == "/usr/bin/pixi"
-    assert config.vm is not None
-    assert config.vm.image == "ghcr.io/example/runner:latest"
-    assert config.vm.run_cpus == 4
-    assert config.vm.run_memory_mib == 8192
-    assert config.vm.run_rootfs_mib == 16384
-    assert config.vm.workdir_quota_mib == 102400
-    assert config.vm.cache_quota_mib == 256000
-    assert config.max_vms == settings.run_vm_slots == 3
-    assert config.vm.pixi_cache_dir == "/data/pixi-cache"
-    assert config.vm.download_cache_dir == "/data/download-cache"
-    assert config.cache_dir is not None
-    assert config.default_snakemake_args == ["--cores", "all", "--keep-going"]
-
-
-def test_runner_config_from_settings_cache_dir_falls_back_when_vm_cache_dir_unset() -> (
-    None
-):
-    settings = Settings()
-
-    config = runner_config_from_settings(settings)
-
-    assert config.cache_dir is not None
-
-
-def test_runner_config_from_settings_cache_dir_prefers_vm_cache_dir(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("VM_CACHE_DIR", "/data/shared-cache")
-    settings = Settings(mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL)
-
-    config = runner_config_from_settings(settings)
-
-    assert config.cache_dir == "/data/shared-cache"
-
-
-def test_runner_config_from_settings_pins_local_mode_to_unsafe_process() -> None:
-    settings = Settings()
-
-    config = runner_config_from_settings(settings)
-
-    assert settings.is_local is True
     assert config.local_runtime == "unsafe-process"
-    assert config.default_snakemake_args == ["--cores", "all", "--keep-going"]
+    assert config.pixi_path == "/usr/bin/pixi"
+    assert config.vm is None
+    assert config.cache_dir is not None
+    assert config.default_snakemake_args == DEFAULT_SNAKEMAKE_ARGS
+
+
+def test_from_settings_builds_in_process_without_an_exec_host_url() -> None:
+    backend = LocalComputeBackend.from_settings()
+
+    assert isinstance(backend._shell, ShellBackend)
+
+
+def test_from_settings_picks_the_client_when_the_exec_host_url_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(
+        mode="server",
+        database_url=POSTGRES_URL,
+        redis_url=REDIS_URL,
+        exec_runtime="unsafe-process",
+        exec_host_url="http://exec-host:8000",
+        exec_host_secret="s" * 16,
+    )
+    monkeypatch.setattr(local_module, "settings", settings)
+
+    backend = LocalComputeBackend.from_settings()
+
+    assert isinstance(backend._shell, ExecHostClient)
+
+
+def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error() -> None:
+    """A full exec host answers 503 `RunnerBusyError`, which the client turns
+    back into the runner exception `_map_errors` already maps."""
+
+    def _busy(_request: httpx.Request) -> httpx.Response:
+        body = ErrorBody(error="RunnerBusyError", detail="no free slot")
+        return httpx.Response(503, content=body.model_dump_json())
+
+    client = ExecHostClient(
+        "http://exec-host:8000",
+        "s" * 16,
+        transport=httpx.MockTransport(_busy),
+    )
+    backend = LocalComputeBackend(client)
+    backend._started = True  # skip the /health probe, the 503 is what matters
+
+    with pytest.raises(ComputeError) as exc:
+        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+
+    assert exc.value.status_code == 503
+
+
+def test_unreachable_exec_host_surfaces_as_a_503_and_health_as_none() -> None:
+    def _down(_request: httpx.Request) -> httpx.Response:
+        msg = "refused"
+        raise httpx.ConnectError(msg)
+
+    client = ExecHostClient(
+        "http://exec-host:8000", "s" * 16, transport=httpx.MockTransport(_down)
+    )
+    backend = LocalComputeBackend(client)
+
+    with pytest.raises(ComputeError) as exc:
+        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+
+    assert exc.value.status_code == 503
+    assert backend.health() is None
 
 
 def test_runner_busy_error_surfaces_as_a_503_compute_error() -> None:

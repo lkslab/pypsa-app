@@ -86,8 +86,8 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
     checkout already there. Raises GitError on a clone failure, propagated
     to the caller (the flow's own `_execute` records it in the task result).
     """
-    ensure_run_limits_sync(project_id=project_id)
-    lease_id = acquire_run_slots(project_id, vm=False, on_wait=lambda: None)
+    ensure_run_limits_sync(project_id)
+    lease_id = acquire_run_slots(project_id, on_wait=lambda: None)
     with hold_lease(lease_id):
         with new_session() as db:
             project = db.get(Project, project_id)

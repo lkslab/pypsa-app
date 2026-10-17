@@ -1,7 +1,7 @@
-"""`LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
+"""`LocalComputeBackend`: `ComputeBackend` over runner's `JobSurface`.
 
-`ShellBackend` runs over runner's own runtime here (an unconfined
-process, or a microVM when the worker's host has `/dev/kvm`). Its methods are
+The surface is an in-process `ShellBackend` in local mode (an unconfined
+process) and an `ExecHostClient` in server mode. Its methods are
 async, and the run flow is a synchronous Prefect flow polling in a loop, so
 this hides that async surface behind one private event loop rather than an
 `asyncio.run` per call, which would tear down and rebuild the loop (and,
@@ -38,11 +38,11 @@ from runner.backend import (
     LaunchError,
     LocalRunsDisabledError,
     RunnerBusyError,
-    ShellBackend,
     WorkdirBusyError,
     build_backend,
 )
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
+from runner.exechost.client import ExecHostClient
 from runner.transport import TransportError
 from runner.vmhost import VmHostError, VmImageError
 
@@ -57,6 +57,7 @@ if TYPE_CHECKING:
         JobStatusResponse,
         TailResponse,
     )
+    from runner.protocols import JobSurface
 
 __all__ = ["LocalComputeBackend", "runner_config_from_settings"]
 
@@ -64,25 +65,19 @@ logger = logging.getLogger(__name__)
 
 
 def runner_config_from_settings(settings: Settings) -> RunnerConfig:
-    """Build runner's own config from the app's `RUN_*` and `VM_*` settings.
+    """Build runner's own config for local mode, which only runs `unsafe-process`.
 
-    Pure and side-effect free: builds a plain pydantic model, so it is
-    unit-testable without the microvm extra installed (`build_backend` is the
-    one that lazily imports the microVM transport). `cache_dir` is
+    Pure and side-effect free: builds a plain pydantic model. `cache_dir` is
     runner-wide, so every run, a registered directory's included, shares
-    the app-wide between-workflow cache; it resolves from `vm.cache_dir`
-    (`VM_CACHE_DIR`) when set, the app's own default otherwise.
+    the app-wide between-workflow cache.
     """
-    vm = settings.vm
     return RunnerConfig(
-        local_runtime=settings.resolved_run_runtime,
+        local_runtime="unsafe-process",
         pixi_path=settings.pixi_path,
         # Client args are appended after these, so an explicit --cores N from
         # a client still wins.
         default_snakemake_args=DEFAULT_SNAKEMAKE_ARGS,
-        cache_dir=vm.cache_dir or str(snakemake_cache_dir()),
-        max_vms=settings.run_vm_slots,
-        vm=vm,
+        cache_dir=str(snakemake_cache_dir()),
     )
 
 
@@ -97,19 +92,17 @@ def _map_errors() -> Iterator[None]:
     or `pid`, or a truncated `git.json`. `WorkdirBusyError` -> 409 reports a
     live sibling run's client-facing reason instead of escaping as an
     unmapped `RuntimeError`. `RunnerBusyError` -> 503 is transient since
-    every run VM slot is already held, so the flow's own retry policy
-    applies. The `run-vm-slots` Prefect limit makes it near-unreachable in
-    practice. `LocalRunsDisabledError` (`RUN_RUNTIME=disabled`) and
-    `VmHostError` (the worker's host fails the microvm preflight, no
+    every VM slot of the exec host is held; the run flow's `launch` polls
+    `create` on it. `LocalRunsDisabledError` (`EXEC_RUNTIME=disabled`) and
+    `VmHostError` (the exec host fails the microvm preflight, no
     `/dev/kvm` say) are config refusals, not something a retry fixes, so they
     map to 500 like `LaunchError`. `VmImageError` (the configured guest image
     will not load or boot) maps to 503 instead: when `VM_IMAGE` names a
     registry reference the per-run boot probe pulls it, and a network flake
-    there is transient, so the flow's own retry policy applies the same as
-    `RunnerBusyError`. `VmHostError` and `VmImageError` carry runner's
-    own diagnostic message, which can name a filesystem path, so both are
-    logged at WARNING with the original exception before raising a fixed,
-    client-facing detail in its place.
+    there is transient, so the flow's own retry policy applies. `VmHostError`
+    and `VmImageError` carry runner's own diagnostic message, which can name a
+    filesystem path, so both are logged at WARNING with the original exception before
+    raising a fixed, client-facing detail in its place.
     """
     try:
         yield
@@ -134,10 +127,10 @@ def _map_errors() -> Iterator[None]:
 
 
 class LocalComputeBackend:
-    """`ComputeBackend` over a `ShellBackend` running in this process.
+    """`ComputeBackend` over a `JobSurface`.
 
     Owns one private `asyncio` event loop for the lifetime of the instance,
-    running every `ShellBackend` coroutine on it with `run_until_complete`.
+    running every surface coroutine on it with `run_until_complete`.
     One instance is shared across every request in the API process (the
     registry hands out the same object) and one instance is built fresh per
     flow run in the worker process. `run_until_complete` raises if called
@@ -146,7 +139,7 @@ class LocalComputeBackend:
     letting two overlapping callers crash.
     """
 
-    def __init__(self, shell: ShellBackend) -> None:
+    def __init__(self, shell: JobSurface) -> None:
         self._shell = shell
         self._loop = asyncio.new_event_loop()
         self._lock = threading.Lock()
@@ -154,22 +147,16 @@ class LocalComputeBackend:
 
     @classmethod
     def from_settings(cls) -> LocalComputeBackend:
-        """Build over runner's own runtime, configured from the app's settings.
+        """Build over the exec host when `EXEC_HOST_URL` is set, else in process.
 
-        `build_backend` picks the transport `resolved_run_runtime` names
-        (an unconfined process, or a microVM one when the host offers
-        `/dev/kvm`), so the API process, which only ever constructs the
-        adapter, never boot-probes an image, while the worker's own instance
-        runs that probe lazily on its first `create` (see `create`).
+        In local mode no exec host runs and `build_backend` yields the
+        unconfined in-process `ShellBackend`.
         """
-        config = runner_config_from_settings(settings)
-        cap = None
-        if config.local_runtime == "microvm":
-            # Lazy: `runner.vmlifecycle` imports the optional microvm extra.
-            from runner.vmlifecycle import VmCap  # noqa: PLC0415
-
-            cap = VmCap(config.max_vms, 0.0)
-        return cls(build_backend(config, cap))
+        if settings.exec_host_url:
+            return cls(
+                ExecHostClient(settings.exec_host_url, settings.exec_host_secret or "")
+            )
+        return cls(build_backend(runner_config_from_settings(settings)))
 
     def create(
         self,
@@ -180,11 +167,7 @@ class LocalComputeBackend:
         """Launch `job_id`, starting the shell first if this is its first call.
 
         A fresh `LocalComputeBackend` is built per flow run in the worker
-        (see `from_settings`), so under the microvm runtime this lazy start
-        pays a guest-image boot probe plus a host-wide VM sweep on
-        every run, not once per worker. That costs a few seconds per run,
-        by design rather than an oversight, and no caching across runs is
-        planned.
+        (see `from_settings`); the start probes the exec host's `/health`.
         """
         require_valid_job_id(job_id)
         with self._lock, _map_errors():
@@ -247,9 +230,13 @@ class LocalComputeBackend:
             self._loop.run_until_complete(self._shell.delete(job_id, workdir))
 
     def health(self) -> HealthResponse | None:
-        """runner's own health payload, always reachable in-process."""
+        """The surface's health payload, `None` when the exec host is unreachable."""
         with self._lock:
-            return self._loop.run_until_complete(self._shell.health())
+            try:
+                return self._loop.run_until_complete(self._shell.health())
+            except (TransportError, ValueError):
+                logger.warning("Exec host health probe failed", exc_info=True)
+                return None
 
     def collect(
         self,

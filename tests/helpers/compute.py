@@ -100,7 +100,7 @@ class FakeComputeBackend:
         # test can assert an offset actually carried forward across ticks.
         self.tail_calls: list[tuple[Stream, int]] = []
         # How many times `health()` was called, so a test can prove the flow
-        # probes the backend's runtime only once per supervised run.
+        # never probes the backend's runtime.
         self.health_calls = 0
         # Workdir-relative path -> file text, what `read_workdir_tail` serves.
         self.workdir_files: dict[str, str] = {}
@@ -227,7 +227,7 @@ def wait_for_create_calls(
     """Block until the flow's background ``create`` call has run ``count`` times.
 
     The deadline matches the suite's other flow waits: before ``create`` the
-    flow acquires its slots through the shared Prefect server, which under
+    flow acquires its project lease through the shared Prefect server, which under
     xdist load has taken over 5s.
     """
     deadline = time.monotonic() + timeout

@@ -96,7 +96,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.runs.compute import ComputeBackend
     from runner.control import Stream
-    from runner.models import JobStatusResponse, Runtime
+    from runner.models import JobStatusResponse
 
 logger = logging.getLogger(__name__)
 
@@ -241,12 +241,6 @@ def _job_create(spec: RunSpec) -> JobCreate:
     )
 
 
-def _backend_runtime(backend: ComputeBackend) -> Runtime | None:
-    """The backend's reported runtime, or `None` off an unreachable/no-op health."""
-    health = backend.health()
-    return health.runtime if health is not None else None
-
-
 def _retryable_launch_error(
     _task: Task[..., object], _task_run: TaskRun, state: State[object]
 ) -> bool:
@@ -291,15 +285,30 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     Raises `_SettledElsewhereError` for a row already terminal when `create()`
     returns, so the flow's epilogue cancels the job just created. Observes
     only: a terminal is written by `finalize`, never here.
+
+    A 503 from `create` means the exec host has no free slot: the run stays
+    QUEUED and polls, heartbeating, until it is admitted or the row settles.
+    502/504 leave the poll to the task's own retry.
     """
-    status = _with_heartbeat(
-        spec.run_id,
-        LAUNCH_HEARTBEAT_INTERVAL,
-        backend.create,
-        str(spec.run_id),
-        _job_create(spec),
-        spec.keep,
-    )
+    while True:
+        try:
+            status = _with_heartbeat(
+                spec.run_id,
+                LAUNCH_HEARTBEAT_INTERVAL,
+                backend.create,
+                str(spec.run_id),
+                _job_create(spec),
+                spec.keep,
+            )
+        except ComputeError as exc:
+            if exc.status_code != _BUSY_STATUS:
+                raise
+            bump_heartbeat(spec.run_id)
+            if _row_settled(spec.run_id):
+                raise _SettledElsewhereError from exc
+            time.sleep(BUSY_POLL_SECONDS)
+            continue
+        break
     with new_session() as db:
         run = db.get(Run, spec.run_id)
         if run is None:
@@ -311,6 +320,10 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
         db.commit()
     return status
 
+
+# Seconds `launch` sleeps between `create` attempts while the exec host is busy.
+BUSY_POLL_SECONDS = 10.0
+_BUSY_STATUS = 503
 
 # Seconds between heartbeat bumps while `create` or the pull runs, well inside
 # the reconciler's stale window.
@@ -487,11 +500,11 @@ def _row_settled(run_id: uuid.UUID) -> bool:
     return status is None or status in TERMINAL_STATUSES
 
 
-def _acquire_or_take_over(spec: RunSpec, *, vm: bool, adoption: bool) -> uuid.UUID:
+def _acquire_or_take_over(spec: RunSpec, *, adoption: bool) -> uuid.UUID:
     """The lease id `_held_slots` should hold.
 
     A fresh run always acquires new slots, heartbeating on every wait so a
-    run stuck behind its project's active run, or with no free VM slot,
+    run stuck behind its project's active run
     stays QUEUED and alive (`RUN_MAX_QUEUE_AGE` only punishes that once no
     worker is left, see `services/runs/reconcile.py`). A row settled meanwhile
     raises `_SettledElsewhereError`.
@@ -520,10 +533,8 @@ def _acquire_or_take_over(spec: RunSpec, *, vm: bool, adoption: bool) -> uuid.UU
             "Run %s has no live stored lease to adopt, acquiring fresh slots",
             spec.run_id,
         )
-        ensure_run_limits_sync(
-            slots=settings.run_vm_slots if vm else None, project_id=spec.project_id
-        )
-    return acquire_run_slots(spec.project_id, vm=vm, on_wait=_on_wait)
+        ensure_run_limits_sync(spec.project_id)
+    return acquire_run_slots(spec.project_id, on_wait=_on_wait)
 
 
 def _write_lease_id(run_id: uuid.UUID, lease_id: uuid.UUID) -> None:
@@ -558,14 +569,9 @@ def _clear_lease_id(run_id: uuid.UUID) -> None:
 
 
 @contextmanager
-def _held_slots(spec: RunSpec, *, adoption: bool, vm: bool) -> Iterator[None]:
+def _held_slots(spec: RunSpec, *, adoption: bool) -> Iterator[None]:
     """Acquire (or take over) the run's slots, persisting the lease id on the
     row for as long as they are held, then release them.
-
-    `vm` is the caller's own, already-resolved reading of the backend's
-    runtime (`_supervise` computes it once from `_backend_runtime`) rather
-    than a second health probe here: two probes can disagree on a transport
-    blip, which would launch a VM without ever holding a `run-vm-slots` slot.
 
     The lease id is committed to the row right after it is acquired or taken
     over, before the caller does anything with the slots, so a flow that
@@ -583,7 +589,7 @@ def _held_slots(spec: RunSpec, *, adoption: bool, vm: bool) -> Iterator[None]:
     `finally` still releases the lease then, so the row is left clearing a
     lease that is already gone rather than one still held.
     """
-    lease_id = _acquire_or_take_over(spec, vm=vm, adoption=adoption)
+    lease_id = _acquire_or_take_over(spec, adoption=adoption)
     try:
         _write_lease_id(spec.run_id, lease_id)
     except BaseException:
@@ -628,7 +634,7 @@ class _Phase(Enum):
     """How far the flow got, which decides what an exception means."""
 
     PREPARE = auto()  # health probe, prepare
-    ACQUIRE = auto()  # limits, slots, lease write, the pre-launch settled check
+    ACQUIRE = auto()  # limits, lease, lease write, the pre-launch settled check
     LAUNCH = auto()  # from just before `launch`: a job may exist and be live
     MONITOR = auto()
 
@@ -888,18 +894,12 @@ def _supervise(spec: RunSpec, backend: ComputeBackend, *, adoption: bool) -> Non
     outcome: _Outcome | None = None
 
     try:
-        # Resolved once, up front, so `_held_slots` reuses this exact reading
-        # instead of probing again.
-        vm = _backend_runtime(backend) == "microvm"
         if not adoption:
             prepare(spec)
         phase = _Phase.ACQUIRE
         if not adoption:
-            ensure_run_limits_sync(
-                slots=settings.run_vm_slots if vm else None,
-                project_id=spec.project_id,
-            )
-        with _held_slots(spec, adoption=adoption, vm=vm):
+            ensure_run_limits_sync(spec.project_id)
+        with _held_slots(spec, adoption=adoption):
             try:
                 if adoption:
                     phase = _Phase.MONITOR

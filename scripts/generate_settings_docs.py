@@ -1,14 +1,16 @@
 """Generate .env.example and markdown docs from Pydantic settings.
 
-Renders three settings classes: the app's own `Settings` (grouped by its
+Renders four settings classes: the app's own `Settings` (grouped by its
 per-field `category`), `runner.settings.VmSettings` under one `VM host`
-heading with `VM_<FIELD>` names, and `agent.settings.AgentSettings` under one
-`Agent service` heading with `AGENT_<FIELD>` names. The latter two sections
-render every line commented, since each configures a separate process (or, for
-`VmSettings`, a surface shared across three containers via compose's own
-`environment:` blocks rather than a dotenv file), not the app's own env file,
-except `AGENT_EXEC_RUNTIME`, which the app section already renders once (it
-must equal the agent service's own setting).
+heading with `VM_<FIELD>` names, `runner.exechost.settings.ExecHostSettings`
+under one `Exec host` heading with `EXEC_HOST_<FIELD>` names (`EXEC_RUNTIME`
+for `runtime`), and `agent.settings.AgentSettings` under one `Agent service`
+heading with `AGENT_<FIELD>` names. The last three sections render every line
+commented, since each configures a separate process (or, for `VmSettings`, a
+surface set through compose's own `environment:` blocks rather than a dotenv
+file), not the app's own env file. An exec-host variable the app section
+already renders (`EXEC_RUNTIME`, `EXEC_HOST_SECRET`, which must match the exec
+host's own) is not repeated.
 """
 
 import logging
@@ -21,17 +23,15 @@ from pydantic_core import PydanticUndefined
 
 from agent.settings import AgentSettings
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
+from runner.exechost.settings import ExecHostSettings
 from runner.settings import VmSettings
 
 ROOT = Path(__file__).parent.parent
 logger = logging.getLogger(__name__)
 
 VM_HEADING = "VM host"
+EXEC_HOST_HEADING = "Exec host"
 AGENT_SERVICE_HEADING = "Agent service"
-
-# exec_runtime is rendered once already, as the app's own AGENT_EXEC_RUNTIME
-# (Settings.agent_exec_runtime), which must equal this value.
-_AGENT_FIELDS_SHARED_WITH_APP = frozenset({"exec_runtime"})
 
 # Fields rendered uncommented with this fixed value instead of the code
 # default, so the generated env example actually boots server mode.
@@ -87,16 +87,26 @@ def grouped_fields() -> dict[str, list[tuple[str, FieldInfo]]]:
 
 
 def agent_service_fields() -> list[tuple[str, FieldInfo]]:
-    """AgentSettings fields as (env name, field), AGENT_-prefixed.
-
-    Excludes exec_runtime, rendered once already as the app's own
-    AGENT_EXEC_RUNTIME.
-    """
+    """AgentSettings fields as (env name, field), AGENT_-prefixed."""
     return [
         (f"AGENT_{name.upper()}", field)
         for name, field in AgentSettings.model_fields.items()
-        if name not in _AGENT_FIELDS_SHARED_WITH_APP
     ]
+
+
+def exec_host_fields() -> list[tuple[str, FieldInfo]]:
+    """ExecHostSettings fields as (env name, field), EXEC_HOST_-prefixed.
+
+    `runtime` is `EXEC_RUNTIME`. Names the app's `Settings` already renders
+    (it shares `EXEC_RUNTIME` and `EXEC_HOST_SECRET` with the exec host) are
+    left out, so each variable appears once.
+    """
+    fields = []
+    for name, field in ExecHostSettings.model_fields.items():
+        env_name = "EXEC_RUNTIME" if name == "runtime" else f"EXEC_HOST_{name.upper()}"
+        if env_name.lower() not in Settings.model_fields:
+            fields.append((env_name, field))
+    return fields
 
 
 def vm_fields() -> list[tuple[str, FieldInfo]]:
@@ -156,6 +166,7 @@ def generate_env() -> str:
 
     for heading, fields in (
         (VM_HEADING, vm_fields()),
+        (EXEC_HOST_HEADING, exec_host_fields()),
         (AGENT_SERVICE_HEADING, agent_service_fields()),
     ):
         lines += [f"# {heading}", "# " + "-" * len(heading), ""]
@@ -175,9 +186,12 @@ def generate_docs() -> str:
             "The Mode column reads `both` or `server` for the app's own settings "
             "(read from the app's own env file); `vm` marks a variable read "
             "directly by `runner.settings.VmSettings` (`VM_` prefix), shared by "
-            "the api, prefect-worker and agent containers; `agent` marks a "
-            "variable read by the separate agent service (`AGENT_` prefix). "
-            "Neither is set through the app's own env file."
+            "the exec host and the agent; `exec-host` "
+            "marks a variable read by the separate exec host process "
+            "(`EXEC_HOST_` prefix), which alone runs jobs and tool calls; "
+            "`agent` marks a variable read by the separate agent service "
+            "(`AGENT_` prefix). None of these is set through the app's own "
+            "env file."
         ),
         "",
     ]
@@ -195,6 +209,10 @@ def generate_docs() -> str:
     lines += render_doc_section(
         VM_HEADING,
         [(env_name, field, "vm") for env_name, field in vm_fields()],
+    )
+    lines += render_doc_section(
+        EXEC_HOST_HEADING,
+        [(env_name, field, "exec-host") for env_name, field in exec_host_fields()],
     )
     lines += render_doc_section(
         AGENT_SERVICE_HEADING,

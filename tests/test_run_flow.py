@@ -58,7 +58,7 @@ from pypsa_app.backend.services.runs.status import (
     REASON_TIMED_OUT,
 )
 from pypsa_app.backend.tasks import run_flow
-from runner.models import HealthResponse, JobCreate, JobStatusResponse, TailResponse
+from runner.models import JobCreate, JobStatusResponse, TailResponse
 from tests.helpers import evidence
 from tests.helpers.compute import (
     BlockingCollectBackend,
@@ -750,8 +750,8 @@ def test_lease_wait_ends_when_the_row_is_cancelled_mid_wait(
     )
     install_fake_backend(monkeypatch, fake)
 
-    asyncio.run(limits_module.ensure_run_limits(project_id=project.id))
-    holder = limits_module.acquire_run_slots(project.id, vm=False, on_wait=lambda: None)
+    asyncio.run(limits_module.ensure_run_limits(project.id))
+    holder = limits_module.acquire_run_slots(project.id, on_wait=lambda: None)
 
     real_bump = run_flow.bump_heartbeat
     bumps: list[uuid.UUID] = []
@@ -826,8 +826,8 @@ def test_adoption_settled_while_waiting_for_slots_records_the_skipped_pull(
     )
     install_fake_backend(monkeypatch, fake)
 
-    asyncio.run(limits_module.ensure_run_limits(project_id=project.id))
-    holder = limits_module.acquire_run_slots(project.id, vm=False, on_wait=lambda: None)
+    asyncio.run(limits_module.ensure_run_limits(project.id))
+    holder = limits_module.acquire_run_slots(project.id, on_wait=lambda: None)
 
     real_bump = run_flow.bump_heartbeat
     bumps: list[uuid.UUID] = []
@@ -2259,12 +2259,12 @@ def test_fresh_run_blocked_in_acquisition_bumps_heartbeat_and_stays_queued(
     real_acquire = run_flow.acquire_run_slots
     statuses_during_wait: list[RunStatus] = []
 
-    def _fake_acquire(project_id: uuid.UUID, *, vm: bool, on_wait: object) -> uuid.UUID:
+    def _fake_acquire(project_id: uuid.UUID, *, on_wait: object) -> uuid.UUID:
         for _ in range(2):
             with new_session() as peek:
                 statuses_during_wait.append(peek.get(Run, run.id).status)
             on_wait()  # type: ignore[operator]
-        return real_acquire(project_id, vm=vm, on_wait=on_wait)  # type: ignore[arg-type]
+        return real_acquire(project_id, on_wait=on_wait)  # type: ignore[arg-type]
 
     monkeypatch.setattr(run_flow, "acquire_run_slots", _fake_acquire)
 
@@ -2296,10 +2296,8 @@ def test_adoption_with_a_live_stored_lease_renews_and_holds_it(
     backend_row = _backend(db)
     run = _running_run(db, project, backend_row)
 
-    asyncio.run(limits_module.ensure_run_limits(project_id=project.id))
-    lease_id = limits_module.acquire_run_slots(
-        project.id, vm=False, on_wait=lambda: None
-    )
+    asyncio.run(limits_module.ensure_run_limits(project.id))
+    lease_id = limits_module.acquire_run_slots(project.id, on_wait=lambda: None)
     run.concurrency_lease_id = lease_id
     db.commit()
 
@@ -2335,7 +2333,7 @@ def test_adoption_with_an_expired_lease_falls_back_and_logs(
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _running_run(db, project, backend_row)
-    asyncio.run(limits_module.ensure_run_limits(project_id=project.id))
+    asyncio.run(limits_module.ensure_run_limits(project.id))
     # Never actually acquired, so Prefect has no record of it: renew_lease
     # reports it gone, forcing the fallback.
     run.concurrency_lease_id = uuid.uuid4()
@@ -2377,78 +2375,27 @@ def test_adoption_with_an_expired_lease_falls_back_and_logs(
     assert row.concurrency_lease_id is None
 
 
-def test_adoption_with_a_microvm_backend_falls_back_holding_a_vm_slot(
+def test_flow_wires_ensure_run_limits_and_held_slots(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project = _project(db)
-    _make_clone_dir(project)
-    backend_row = _backend(db)
-    run = _running_run(db, project, backend_row)
-    asyncio.run(limits_module.ensure_run_limits(slots=1, project_id=project.id))
-    # No stored lease at all: forces the fallback path, this time vm=True.
-
-    acquire_kwargs: list[dict[str, object]] = []
-    real_acquire = run_flow.acquire_run_slots
-
-    def _spy_acquire(project_id: uuid.UUID, *, vm: bool, on_wait: object) -> uuid.UUID:
-        acquire_kwargs.append({"project_id": project_id, "vm": vm})
-        return real_acquire(project_id, vm=vm, on_wait=on_wait)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(run_flow, "acquire_run_slots", _spy_acquire)
-
-    fake = FakeComputeBackend(
-        [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
-        health_response=HealthResponse(status="ok", transport=True, runtime="microvm"),
-    )
-    install_fake_backend(monkeypatch, fake)
-
-    _adopt(run)
-
-    assert acquire_kwargs == [{"project_id": project.id, "vm": True}]
-    db.expire_all()
-    row = db.get(Run, run.id)
-    assert row.status is RunStatus.COMPLETED
-
-
-@pytest.mark.parametrize(
-    ("health", "slots"),
-    [
-        (HealthResponse(status="ok", transport=True, runtime="microvm"), 3),
-        (
-            HealthResponse(status="ok", transport=True, runtime="unsafe-process"),
-            None,
-        ),
-    ],
-    ids=["microvm", "unsafe-process"],
-)
-def test_flow_wires_ensure_run_limits_and_held_slots(
-    db: Session,
-    monkeypatch: pytest.MonkeyPatch,
-    health: HealthResponse,
-    slots: int | None,
-) -> None:
     """`_supervise` wires a fresh run to the real `limits` seam through
-    `_held_slots`: `ensure_run_limits_sync` upserts with a VM slot count only
-    when the backend reports `microvm`, and `_held_slots` is entered exactly
-    once for this run's own project, not in adoption mode. The backend's
-    `health()` is probed exactly once — `_supervise` resolves `vm` a single
-    time and hands it to `_held_slots` rather than each computing its own.
-    """
-    monkeypatch.setattr(run_flow.settings, "run_vm_slots", 3)
-    ensure_calls: list[dict[str, object]] = []
+    `_held_slots`: `ensure_run_limits_sync` upserts this run's project limit
+    only, and `_held_slots` is entered exactly once for this run's own
+    project, not in adoption mode. The backend's `health()` is never probed."""
+    ensure_calls: list[uuid.UUID] = []
     real_ensure = run_flow.ensure_run_limits_sync
 
-    def _spy_ensure(**kwargs: object) -> None:
-        ensure_calls.append(kwargs)
-        real_ensure(**kwargs)
+    def _spy_ensure(project_id: uuid.UUID) -> None:
+        ensure_calls.append(project_id)
+        real_ensure(project_id)
 
-    held_calls: list[tuple[uuid.UUID, bool, bool]] = []
+    held_calls: list[tuple[uuid.UUID, bool]] = []
     real_held = run_flow._held_slots
 
     @contextmanager
-    def _spy_held(spec: object, *, adoption: bool, vm: bool):
-        held_calls.append((spec.project_id, adoption, vm))  # type: ignore[attr-defined]
-        with real_held(spec, adoption=adoption, vm=vm):  # type: ignore[arg-type]
+    def _spy_held(spec: object, *, adoption: bool):
+        held_calls.append((spec.project_id, adoption))  # type: ignore[attr-defined]
+        with real_held(spec, adoption=adoption):  # type: ignore[arg-type]
             yield
 
     monkeypatch.setattr(run_flow, "ensure_run_limits_sync", _spy_ensure)
@@ -2458,17 +2405,109 @@ def test_flow_wires_ensure_run_limits_and_held_slots(
     _make_clone_dir(project)
     backend_row = _backend(db)
     fake = FakeComputeBackend(
-        [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
-        health_response=health,
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
     install_fake_backend(monkeypatch, fake)
     run = _queued_run(db, project, backend_row)
 
     _execute(run)
 
-    assert ensure_calls == [{"slots": slots, "project_id": project.id}]
-    assert held_calls == [(project.id, False, slots is not None)]
-    assert fake.health_calls == 1
+    assert ensure_calls == [project.id]
+    assert held_calls == [(project.id, False)]
+    assert fake.health_calls == 0
+
+
+# --- a busy exec host: launch polls create under its heartbeat ----------------
+
+
+def test_launch_polls_through_busy_503s_then_launches_bumping_the_heartbeat(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    busy = ComputeError(503, "the exec host has no free slot")
+    fake = FakeComputeBackend(
+        [busy, busy, JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+    monkeypatch.setattr(run_flow, "BUSY_POLL_SECONDS", 0.01)
+
+    bump_calls: list[uuid.UUID] = []
+    real_bump = run_flow.bump_heartbeat
+
+    def _spy_bump(run_id: uuid.UUID) -> None:
+        bump_calls.append(run_id)
+        real_bump(run_id)
+
+    monkeypatch.setattr(run_flow, "bump_heartbeat", _spy_bump)
+
+    _execute(run)
+
+    assert len(fake.created) == 3
+    # One bump at flow start, plus one per busy answer.
+    assert bump_calls.count(run.id) >= 3
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.COMPLETED
+
+
+def test_launch_busy_poll_aborts_when_the_row_settles(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+
+    class _SettlingBusyBackend(FakeComputeBackend):
+        def create(self, job_id, spec, keep):  # type: ignore[no-untyped-def]
+            with new_session() as session:
+                row = session.get(Run, run.id)
+                row.status = RunStatus.CANCELLED
+                session.commit()
+            return super().create(job_id, spec, keep)
+
+    fake = _SettlingBusyBackend([ComputeError(503, "the exec host has no free slot")])
+    install_fake_backend(monkeypatch, fake)
+    monkeypatch.setattr(run_flow, "BUSY_POLL_SECONDS", 0.01)
+
+    _execute(run)
+
+    # One attempt, then the settled row ends the poll instead of a retry.
+    assert len(fake.created) == 1
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
+
+
+@pytest.mark.parametrize("status_code", [502, 504])
+def test_launch_does_not_poll_on_a_bad_gateway(
+    db: Session, monkeypatch: pytest.MonkeyPatch, status_code: int
+) -> None:
+    """502/504 keep the task's own Prefect retry path rather than the busy poll."""
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _queued_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [
+            ComputeError(status_code, "gateway"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ]
+    )
+    install_fake_backend(monkeypatch, fake)
+    slept: list[float] = []
+    monkeypatch.setattr(run_flow, "BUSY_POLL_SECONDS", 1234.0)
+    real_sleep = time.sleep
+    monkeypatch.setattr(
+        run_flow.time,
+        "sleep",
+        lambda seconds: slept.append(seconds) or real_sleep(0),
+    )
+
+    _execute(run)
+
+    assert 1234.0 not in slept
 
 
 def test_evidence_events_skip_the_hub_log_read_and_carry_the_cause(

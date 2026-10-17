@@ -104,6 +104,9 @@ _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/settings.py",
         "pypsa_app/backend/kernel/workdir.py",
+        # The exec host serves its own projects root, set by its own env.
+        "runner/exechost/settings.py",
+        "runner/exechost/app.py",
     }
 )
 

@@ -12,7 +12,6 @@ from pydantic import Field, PrivateAttr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from pypsa_app.backend.workflows.profile import get_profile
-from runner.settings import VmSettings
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +42,6 @@ class Settings(BaseSettings):
     Mode becomes policy only here, as derived values and properties on this class.
     """
 
-    _vm: VmSettings = PrivateAttr()
     _runs_enabled: bool = PrivateAttr()
 
     model_config = SettingsConfigDict(
@@ -336,11 +334,6 @@ class Settings(BaseSettings):
         )
 
     @property
-    def vm(self) -> VmSettings:
-        """The `VM_*` settings, read from the environment once at construction."""
-        return self._vm
-
-    @property
     def runs_enabled(self) -> bool:
         """Whether runs are on, decided once at construction (`decide_runs_enabled`)."""
         return self._runs_enabled
@@ -429,35 +422,6 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
-    run_vm_slots: int = Field(
-        default=1,
-        ge=1,
-        description=(
-            "Size of the 'run-vm-slots' Prefect global concurrency limit: how "
-            "many run VMs may exist on the worker's host at once. Applies "
-            "only to backends reporting the microvm runtime."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-    run_runtime: Literal["disabled", "unsafe-process", "microvm"] = Field(
-        default="disabled",
-        description=(
-            "The confinement a run executes under on the worker: 'disabled' "
-            "refuses to launch runs at all, 'unsafe-process' runs them "
-            "unconfined on the worker's host, 'microvm' runs them in an "
-            "ephemeral microVM. Local mode always resolves to "
-            "'unsafe-process' (see resolved_run_runtime)."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
-
-    @property
-    def resolved_run_runtime(self) -> Literal["disabled", "unsafe-process", "microvm"]:
-        """`run_runtime`, pinned to 'unsafe-process' in local mode."""
-        if self.is_local:
-            return "unsafe-process"
-        return self.run_runtime
-
     callback_url_allowed_domains: str = Field(
         default="",
         description=(
@@ -493,6 +457,45 @@ class Settings(BaseSettings):
         if self.backends_file:
             return Path(self.backends_file)
         return self.data_dir_path / "backends.yaml"
+
+    # Execution
+    exec_runtime: Literal["disabled", "unsafe-process", "microvm"] = Field(
+        default="disabled",
+        description=(
+            "The runtime the exec host runs jobs and tool calls under, which "
+            "this app expects it to report: 'disabled' refuses runs and tool "
+            "calls, 'unsafe-process' runs them unconfined on the exec host, "
+            "'microvm' runs each in an ephemeral microVM. Local mode always "
+            "resolves to 'unsafe-process' (see resolved_exec_runtime)."
+        ),
+        json_schema_extra={"server_only": True, "category": "Execution"},
+    )
+    exec_host_url: str | None = Field(
+        default=None,
+        description=(
+            "Base URL of the exec host that runs jobs and tool calls. "
+            "Required in server mode when EXEC_RUNTIME is not 'disabled' or "
+            "the assistant is configured."
+        ),
+        json_schema_extra={"server_only": True, "category": "Execution"},
+    )
+    exec_host_secret: str | None = Field(
+        default=None,
+        description="Bearer secret the exec host requires; shared with it.",
+        json_schema_extra={"server_only": True, "category": "Execution"},
+    )
+
+    @property
+    def resolved_exec_runtime(self) -> Literal["disabled", "unsafe-process", "microvm"]:
+        """`exec_runtime`, pinned to 'unsafe-process' in local mode."""
+        if self.is_local:
+            return "unsafe-process"
+        return self.exec_runtime
+
+    @property
+    def exec_active(self) -> bool:
+        """Whether job and tool-call execution is available at all."""
+        return self.resolved_exec_runtime != "disabled"
 
     # Agent
     agent_service_url: str | None = Field(
@@ -552,23 +555,6 @@ class Settings(BaseSettings):
     agent_turn_timeout: int = Field(
         default=600,
         description="Wall clock limit in seconds for one agent turn.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
-    )
-    agent_exec_runtime: Literal["microvm", "disabled", "unsafe-process"] = Field(
-        default="disabled",
-        description=(
-            "Runtime the assistant's tool calls execute under. Must equal "
-            "the agent service's own AGENT_EXEC_RUNTIME setting. "
-            "unsafe-process runs model code unconfined on the host, keep "
-            "off shared or public deployments; disabled refuses every tool "
-            "call. While a run is live on the project, microvm mounts the "
-            "workdir read-only; unsafe-process refuses code execution "
-            "outright and checks file-tool write paths itself."
-        ),
         json_schema_extra={
             "server_only": True,
             "category": "Agent",
@@ -642,20 +628,6 @@ class Settings(BaseSettings):
         return self.is_local or bool(
             self.agent_service_url and self.agent_service_secret
         )
-
-    @property
-    def resolved_agent_exec_runtime(
-        self,
-    ) -> Literal["microvm", "disabled", "unsafe-process"]:
-        """Local mode always runs unconfined; server mode honours the setting."""
-        if self.is_local:
-            return "unsafe-process"
-        return self.agent_exec_runtime
-
-    @property
-    def agent_exec_active(self) -> bool:
-        """Whether the assistant's tool-call exec is available at all."""
-        return self.resolved_agent_exec_runtime != "disabled"
 
     # Redis
     redis_url: str | None = Field(
@@ -787,12 +759,6 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def build_vm(self) -> Self:
-        # Runs first so a malformed VM_* config fails construction in every mode.
-        self._vm = VmSettings()
-        return self
-
-    @model_validator(mode="after")
     def validate_knowledge_dir(self) -> Self:
         if self.knowledge_dir and not (self.knowledge_path / "topics").is_dir():
             msg = (
@@ -811,17 +777,10 @@ class Settings(BaseSettings):
                 if field in self.model_fields_set:
                     msg = f"{field.upper()} is a server-mode setting and MODE=local"
                     raise ValueError(msg)
-            # VM_* lives on its own settings class (runner.settings.VmSettings),
-            # not a Settings field, so the server-only matrix above can't see
-            # it; reject any explicitly-set VM_* the same way.
-            for name in self.vm.model_fields_set:
-                msg = f"VM_{name.upper()} is a server-mode setting and MODE=local"
-                raise ValueError(msg)
             return self
 
         # Server mode requires the full stack. Auth is always on and the first-run
         # setup page provisions the initial admin, so no auth method is set in env.
-        # Microvm additionally requires VM_IMAGE and VM_PIXI_CACHE_DIR.
         if not self.database_url.startswith("postgresql"):
             msg = "DATABASE_URL must be a postgresql URL for MODE=server"
             raise ValueError(msg)
@@ -832,6 +791,14 @@ class Settings(BaseSettings):
         # without the assistant configured at all needs no app URL either.
         if self.agent_service_url and not self.agent_app_url:
             msg = "AGENT_APP_URL is required when AGENT_SERVICE_URL is set"
+            raise ValueError(msg)
+        if (self.exec_runtime != "disabled" or self.agent_service_url) and not (
+            self.exec_host_url and self.exec_host_secret
+        ):
+            msg = (
+                "EXEC_HOST_URL and EXEC_HOST_SECRET are required when "
+                "EXEC_RUNTIME is not 'disabled' or AGENT_SERVICE_URL is set"
+            )
             raise ValueError(msg)
         return self
 
@@ -857,22 +824,6 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def validate_microvm_run_runtime(self) -> Self:
-        # Mirrors RunnerConfig's own microvm requirement (runner/config.py),
-        # so a bad VM_* config fails at boot instead of on the worker's first
-        # flow run. VmSettings' own absolute-path validator already covers a
-        # relative VM_PIXI_CACHE_DIR/VM_DOWNLOAD_CACHE_DIR.
-        if self.run_runtime == "microvm":
-            vm = self.vm
-            if vm.image is None:
-                msg = "VM_IMAGE is required when RUN_RUNTIME is 'microvm'"
-                raise ValueError(msg)
-            if vm.pixi_cache_dir is None:
-                msg = "VM_PIXI_CACHE_DIR is required when RUN_RUNTIME is 'microvm'"
-                raise ValueError(msg)
-        return self
-
-    @model_validator(mode="after")
     def resolve_database_url(self) -> Self:
         if self.database_url == DERIVED_DATABASE_URL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
@@ -882,12 +833,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def decide_runs_enabled(self) -> Self:
-        """Local mode always runs, server needs a run runtime or a backends file.
+        """Local mode always runs, server needs an exec runtime or a backends file.
 
         Only existence is checked, so `Settings` stays free of the `services` layer.
         """
         self._runs_enabled = self.is_local or (
-            self.run_runtime != "disabled" or self.backends_file_path.exists()
+            self.exec_runtime != "disabled" or self.backends_file_path.exists()
         )
         return self
 

@@ -216,7 +216,7 @@ def app(app_factory) -> FastAPI:
         agent_service_secret="test-secret",
         agent_app_url="http://api",
         agent_exec_python=sys.executable,
-        agent_exec_runtime="unsafe-process",
+        exec_runtime="unsafe-process",
     )
     with new_session() as s:
         cookie_or_bearer_as(app, admin_user(s))

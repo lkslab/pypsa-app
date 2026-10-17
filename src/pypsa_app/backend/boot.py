@@ -23,8 +23,7 @@ from pypsa_app.backend.services.agent.local_process import (
     stop_local_agent,
 )
 from pypsa_app.backend.services.runs.backend_registry import load_configured_backends
-from pypsa_app.backend.services.runs.limits import ensure_run_limits
-from pypsa_app.backend.services.runs.spawners import verify_agent_runtime
+from pypsa_app.backend.services.runs.exec_host import verify_exec_host_runtime
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.tick import TickHealth, run_tick_loop
 
@@ -74,8 +73,8 @@ async def _sync_backend_registry(app: FastAPI) -> None:
     if settings.is_local:
         app.state.local_prefect.start()
         logger.info("Local runs enabled, executing as Prefect flows")
-    elif settings.run_runtime != "disabled":
-        logger.info("Server-mode local runs enabled, executing on the worker's host")
+    elif settings.exec_runtime != "disabled":
+        logger.info("Server-mode runs enabled, executing on the exec host")
 
     db = new_session()
     try:
@@ -157,19 +156,8 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
             await _start_agent_endpoint(app)
             await _sync_backend_registry(app)
 
-            # An unreachable Prefect API must fail boot, or microvm runs go uncounted.
-            if not settings.is_local and settings.runs_enabled:
-                try:
-                    await ensure_run_limits(slots=settings.run_vm_slots)
-                except Exception as exc:
-                    msg = (
-                        "Prefect API unreachable, cannot create the run VM "
-                        "concurrency limits"
-                    )
-                    raise RuntimeError(msg) from exc
-
-            # Refuse to boot when the agent reports another runtime than configured.
-            await verify_agent_runtime(settings)
+            # Refuse to boot when the exec host reports another runtime than configured.
+            await verify_exec_host_runtime(settings)
 
             # Assistant monitors settle through this loop, so it runs without runs too.
             tick_health = TickHealth()

@@ -4,8 +4,8 @@ Every run holds its project's `project_run_limit` (size 1) for the whole
 launch, monitor and pull window (`tasks/run_flow.py`), since a project's workdir is one
 git checkout and runner refuses a second live run in it. A same-project
 run therefore waits QUEUED on the limit instead of failing runner's busy
-check. A `microvm` run also holds one slot of `RUN_VM_SLOTS_LIMIT`, capping
-how many run VMs exist on runner's host at once. Limits are upserted
+check. The exec host's own VM cap bounds how many run VMs exist at once, so no
+host-wide lease is held here. Limits are upserted
 (never appended to) so a settings change takes effect on the next boot or run
 without hand-editing Prefect's own state, and held `strict=True` so a limit
 Prefect has no record of blocks the run rather than letting it through
@@ -60,7 +60,6 @@ if TYPE_CHECKING:
 __all__ = [
     "ACQUIRE_ATTEMPT_SECONDS",
     "LEASE_SECONDS",
-    "RUN_VM_SLOTS_LIMIT",
     "acquire_run_slots",
     "ensure_run_limits",
     "ensure_run_limits_sync",
@@ -71,9 +70,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
-
-# The host-wide cap on concurrent run VMs, sized by `Settings.run_vm_slots`.
-RUN_VM_SLOTS_LIMIT = "run-vm-slots"
 
 # How long a lease stays valid without a renewal before Prefect reclaims its
 # slots. Must stay above the reconciler's own idea of "dead": `_HEARTBEAT_STALE`
@@ -125,28 +121,13 @@ async def _upsert_limit(client: PrefectClient, name: str, limit: int) -> None:
         )
 
 
-async def ensure_run_limits(
-    *,
-    slots: int | None = None,
-    project_id: uuid.UUID | None = None,
-) -> None:
-    """Upsert the host-wide VM limit and/or one project's run lock.
-
-    The lifespan passes only `slots`. A run flow passes its `project_id`,
-    plus `slots` when it is about to hold a run VM.
-    """
+async def ensure_run_limits(project_id: uuid.UUID) -> None:
+    """Upsert one project's run lock."""
     async with get_client() as client:
-        if slots is not None:
-            await _upsert_limit(client, RUN_VM_SLOTS_LIMIT, slots)
-        if project_id is not None:
-            await _upsert_limit(client, project_run_limit(project_id), 1)
+        await _upsert_limit(client, project_run_limit(project_id), 1)
 
 
-def ensure_run_limits_sync(
-    *,
-    slots: int | None = None,
-    project_id: uuid.UUID | None = None,
-) -> None:
+def ensure_run_limits_sync(project_id: uuid.UUID) -> None:
     """Bridge into `ensure_run_limits` from the run flow's sync tasks.
 
     The flow engine runs `prepare`/`launch`/`monitor` on a plain worker
@@ -154,7 +135,7 @@ def ensure_run_limits_sync(
     path. The thread fallback covers a caller that somehow already has one
     running, mirroring `control._cancel_prefect_run_blocking`.
     """
-    coro = ensure_run_limits(slots=slots, project_id=project_id)
+    coro = ensure_run_limits(project_id)
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -180,14 +161,12 @@ def _still_locked(exc: ConcurrencySlotAcquisitionError) -> bool:
 
 
 def acquire_run_slots(
-    project_id: uuid.UUID, *, vm: bool, on_wait: Callable[[], None]
+    project_id: uuid.UUID, *, on_wait: Callable[[], None]
 ) -> uuid.UUID:
-    """Block until the project lock, plus a run VM slot when `vm`, are held.
+    """Block until the project lock is held.
 
-    Every attempt requests all names in one all-or-nothing call, so a caller
-    blocked behind another holder of the same project lock never sits on a
-    run VM slot meanwhile. Each attempt is a single non-blocking request
-    (`max_retries=0`, no `timeout_seconds`) rather than Prefect's own
+    Each attempt is a single non-blocking request (`max_retries=0`, no
+    `timeout_seconds`) rather than Prefect's own
     blocking retry: a per-attempt `timeout_seconds` wraps Prefect's *whole*
     retry loop in a cancellation scope, and that scope can fire after the
     server has already granted the lease but before the response reaches
@@ -200,8 +179,6 @@ def acquire_run_slots(
     of waiting fixes that.
     """
     names = [project_run_limit(project_id)]
-    if vm:
-        names.append(RUN_VM_SLOTS_LIMIT)
     while True:
         try:
             response = acquire_concurrency_slots_with_lease(

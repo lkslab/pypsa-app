@@ -10,11 +10,6 @@ import pytest
 
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.agent.local_process import LocalAgentProcess
-from pypsa_app.backend.services.runs.spawners import (
-    SpawnerMismatchError,
-    verify_agent_runtime,
-)
-from pypsa_app.backend.settings import Settings
 
 pytestmark = pytest.mark.xdist_group("agent-subprocess")
 
@@ -57,8 +52,6 @@ async def test_lifecycle_spawn_respawn_stop() -> None:
     await agent.start()
     try:
         assert (await _health())["runtime"] == "unsafe-process"
-        # Local mode's own boot check passes against the real child.
-        await verify_agent_runtime(Settings(mode="local"))
 
         assert agent._proc is not None
         first_pid = agent._proc.pid
@@ -83,17 +76,3 @@ async def test_lifecycle_spawn_respawn_stop() -> None:
     assert not _alive(second_pid)
     assert not sock_dir.exists()
     assert not endpoint.is_configured()
-
-
-async def test_verify_agent_runtime_local_raises_on_mismatch(
-    agent_asgi: None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = Settings(mode="local")
-    await verify_agent_runtime(settings)
-
-    monkeypatch.setattr(
-        Settings, "resolved_agent_exec_runtime", property(lambda _self: "disabled")
-    )
-    with pytest.raises(SpawnerMismatchError, match="disabled"):
-        await verify_agent_runtime(settings)
