@@ -36,7 +36,7 @@ def _check_absolute(paths: list[str]) -> list[str]:
 class MountPolicy(BaseModel):
     """Which host paths a call may see and whether the workdir is writable."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     # Absolute host paths, bound read-only.
     readonly_paths: list[str] = []
@@ -59,13 +59,21 @@ def _refuse(detail: str) -> None:
     raise WriteRefusedError(detail)
 
 
+def _check_relative(rel: str, what: str) -> tuple[str, ...]:
+    """The segments of a workdir-relative path, refusing absolute and `..` ones."""
+    path = PurePosixPath(rel)
+    if path.is_absolute() or ".." in path.parts:
+        _refuse(f"{what} {rel!r} was refused: the path must stay inside the project.")
+    return path.parts
+
+
 def check_write_path(policy: MountPolicy, rel: str) -> None:
     """Refuse a workdir-relative write the policy forbids.
 
     `.git` and the app dir are never writable. Under `workdir_readonly`
     only `LIVE_WRITABLE_DIRS` are.
     """
-    parts = PurePosixPath(rel).parts
+    parts = _check_relative(rel, "The write to")
     first = parts[0] if parts else ""
     if first in {GIT_DIR, APP_DIR}:
         _refuse(f"The write to {rel!r} was refused: {first} is read-only.")
@@ -79,7 +87,7 @@ def check_write_path(policy: MountPolicy, rel: str) -> None:
 def check_stage(stage: Mapping[str, str] | None) -> None:
     """Refuse staged inputs outside the app dir, the one place staging may write."""
     for rel in stage or ():
-        parts = PurePosixPath(rel).parts
+        parts = _check_relative(rel, "Staging")
         if not parts or parts[0] != APP_DIR:
             _refuse(
                 f"Staging {rel!r} was refused: staged inputs belong under {APP_DIR}."

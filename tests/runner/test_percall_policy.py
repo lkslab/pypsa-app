@@ -1,5 +1,7 @@
 """MountPolicy validation and the unsafe-process path checks."""
 
+import re
+
 import pytest
 from pydantic import ValidationError
 
@@ -52,3 +54,24 @@ def test_check_stage_refuses_paths_outside_the_app_dir() -> None:
 def test_check_stage_allows_app_dir_and_none() -> None:
     check_stage({".pypsa-app/.stage-1.py": "x"})
     check_stage(None)
+
+
+@pytest.mark.parametrize(
+    "rel", ["/etc/x", "src/../.git/hooks/pre-commit", "../x", ".snakemake/../notes.md"]
+)
+def test_check_write_path_refuses_absolute_and_dotdot(rel: str) -> None:
+    with pytest.raises(WriteRefusedError, match=re.escape(rel)):
+        check_write_path(MountPolicy(), rel)
+    with pytest.raises(WriteRefusedError):
+        check_write_path(MountPolicy(workdir_readonly=True), rel)
+
+
+@pytest.mark.parametrize("rel", ["/etc/x", ".pypsa-app/../src/x"])
+def test_check_stage_refuses_absolute_and_dotdot(rel: str) -> None:
+    with pytest.raises(WriteRefusedError):
+        check_stage({rel: "x"})
+
+
+def test_policy_is_frozen() -> None:
+    with pytest.raises(ValidationError):
+        MountPolicy().workdir_readonly = True  # type: ignore[misc]

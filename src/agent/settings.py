@@ -29,8 +29,8 @@ class AgentSettings(BaseSettings):
             "a libkrun microVM, unsafe-process runs it unconfined on the "
             "host, disabled refuses every tool call. While a run is live on the "
             "project, microvm mounts the workdir read-only; unsafe-process "
-            "cannot (the shell is unconfined), so there only the file tools "
-            "and routes refuse writes."
+            "refuses code execution outright and checks file-tool write "
+            "paths itself."
         ),
         json_schema_extra={"category": _CATEGORY},
     )

@@ -20,7 +20,6 @@ from agent.project_dir import safe_write_path as _safe_write_path
 from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
 from runner.percall.files import open_verified as _open_verified
 from runner.percall.models import ExecConfig
-from runner.percall.policy import MountPolicy
 from runner.snakemake_args import SnakemakeArgsError, parse_client_args, render
 
 
@@ -46,12 +45,8 @@ async def _run_exec(
     live = await live_run_or_error(deps)
     if isinstance(live, dict):
         return live
-    workdir_readonly = live is not None
-    policy = (
-        deps.project.policy(workdir_readonly=workdir_readonly)
-        if deps.project is not None
-        else MountPolicy(workdir_readonly=workdir_readonly)
-    )
+    assert deps.project is not None  # noqa: S101 _require_project_dir guarantees it
+    policy = deps.project.policy(workdir_readonly=live is not None)
     try:
         result = await deps.executor.run(
             argv,
@@ -281,8 +276,13 @@ async def _write_through_executor(
     A refusal comes back as a `ModelRetry` so the model picks a different path.
     """
     rel = target.relative_to(root.resolve()).as_posix()  # noqa: ASYNC240 single cheap local-FS resolve
+    live = await live_run_or_error(deps)
+    if isinstance(live, dict):
+        raise ModelRetry(live["error"])
+    assert deps.project is not None  # noqa: S101 _require_project_dir guarantees it
+    policy = deps.project.policy(workdir_readonly=live is not None)
     try:
-        await deps.executor.write_text(rel, content, root)
+        await deps.executor.write_text(rel, content, root, policy=policy)
     except ExecutorError as e:
         raise ModelRetry(e.detail) from e
 

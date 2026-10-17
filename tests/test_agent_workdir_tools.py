@@ -1512,15 +1512,21 @@ class WriteRecordingExecutor:
 
     def __init__(self) -> None:
         self.writes: list[tuple[str, str, Path]] = []
+        self.policies: list[MountPolicy] = []
 
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+    async def write_text(
+        self, path: str, content: str, cwd: Path, *, policy: MountPolicy = MountPolicy()
+    ) -> None:
         self.writes.append((path, content, cwd))
+        self.policies.append(policy)
 
 
 class RefusingWriteExecutor:
     """Refuses every write, the shape a read-only VM mount produces."""
 
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+    async def write_text(
+        self, path: str, content: str, cwd: Path, *, policy: MountPolicy = MountPolicy()
+    ) -> None:
         msg = f"The write to {path!r} was refused inside the VM"
         raise WriteRefusedError(msg)
 
@@ -1701,3 +1707,16 @@ async def test_clone_workflow_forwards_an_arbitrary_model_id(deps: TurnDeps) -> 
 
     body = json.loads(route.calls[0].request.content)
     assert body == {"workflow": "pypsa-brand-new", "ref": None}
+
+
+async def test_write_through_executor_passes_the_live_run_policy(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+    recorder = WriteRecordingExecutor()
+    deps.executor = recorder
+    root = _project_path(deps)
+
+    await exec_tools._write_through_executor(deps, root, root / "a.txt", "x")
+
+    assert [p.workdir_readonly for p in recorder.policies] == [True]

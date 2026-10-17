@@ -566,9 +566,8 @@ class Settings(BaseSettings):
             "unsafe-process runs model code unconfined on the host, keep "
             "off shared or public deployments; disabled refuses every tool "
             "call. While a run is live on the project, microvm mounts the "
-            "workdir read-only; unsafe-process cannot (the shell is "
-            "unconfined), so there only the file tools and routes refuse "
-            "writes."
+            "workdir read-only; unsafe-process refuses code execution "
+            "outright and checks file-tool write paths itself."
         ),
         json_schema_extra={
             "server_only": True,
