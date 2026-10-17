@@ -117,6 +117,16 @@ def test_server_exec_runtime_without_exec_host_secret_raises() -> None:
         )
 
 
+def test_server_exec_host_url_alone_requires_the_secret() -> None:
+    """A set URL needs its secret even when runs and the assistant are off."""
+    with pytest.raises(ValueError, match="EXEC_HOST_SECRET"):
+        Settings(
+            **_auth_kwargs(
+                exec_runtime="disabled", exec_host_url="http://exec-host:8000"
+            )
+        )
+
+
 def test_server_agent_service_url_requires_exec_host() -> None:
     with pytest.raises(ValueError, match="EXEC_HOST_URL"):
         Settings(

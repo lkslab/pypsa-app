@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 from pypsa_app.backend.kernel.workdir import snakemake_cache_dir
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
+    ComputeBusyError,
     ComputeError,
     JobNotFoundError,
     contained_path,
@@ -43,6 +44,7 @@ from runner.backend import (
 )
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.exechost.client import ExecHostClient
+from runner.percall.executor import ExecutorError, VmBusyError
 from runner.transport import TransportError
 from runner.vmhost import VmHostError, VmImageError
 
@@ -91,18 +93,21 @@ def _map_errors() -> Iterator[None]:
     failure, a corrupt control file such as a partially written `exitcode`
     or `pid`, or a truncated `git.json`. `WorkdirBusyError` -> 409 reports a
     live sibling run's client-facing reason instead of escaping as an
-    unmapped `RuntimeError`. `RunnerBusyError` -> 503 is transient since
-    every VM slot of the exec host is held; the run flow's `launch` polls
-    `create` on it. `LocalRunsDisabledError` (`EXEC_RUNTIME=disabled`) and
+    unmapped `RuntimeError`. `RunnerBusyError` and `VmBusyError` raise
+    `ComputeBusyError` (503) since every VM slot of the exec host is held;
+    the run flow's `launch` polls `create` on that alone. Any other
+    `ExecutorError` (a workdir outside `EXEC_HOST_PROJECTS_ROOT`, say) is a
+    500. `LocalRunsDisabledError` (`EXEC_RUNTIME=disabled`) and
     `VmHostError` (the exec host fails the microvm preflight, no
     `/dev/kvm` say) are config refusals, not something a retry fixes, so they
     map to 500 like `LaunchError`. `VmImageError` (the configured guest image
     will not load or boot) maps to 503 instead: when `VM_IMAGE` names a
     registry reference the per-run boot probe pulls it, and a network flake
-    there is transient, so the flow's own retry policy applies. `VmHostError`
-    and `VmImageError` carry runner's own diagnostic message, which can name a
-    filesystem path, so both are logged at WARNING with the original exception before
-    raising a fixed, client-facing detail in its place.
+    there is transient, so the task's retry policy applies, not the busy poll.
+    `VmHostError` and `VmImageError` carry runner's own diagnostic message,
+    which can name a filesystem path, so both are logged at WARNING with the
+    original exception before raising a fixed, client-facing detail in its
+    place.
     """
     try:
         yield
@@ -118,11 +123,11 @@ def _map_errors() -> Iterator[None]:
         raise ComputeError(503, "the run VM guest image failed to load") from exc
     except WorkdirBusyError as exc:
         raise ComputeError(409, str(exc)) from exc
-    except RunnerBusyError as exc:
-        raise ComputeError(503, str(exc)) from exc
+    except (RunnerBusyError, VmBusyError) as exc:
+        raise ComputeBusyError(str(exc)) from exc
     except TransportError as exc:
         raise ComputeError(503, str(exc)) from exc
-    except ValueError as exc:
+    except (ValueError, ExecutorError) as exc:
         raise ComputeError(500, str(exc)) from exc
 
 
@@ -153,9 +158,11 @@ class LocalComputeBackend:
         unconfined in-process `ShellBackend`.
         """
         if settings.exec_host_url:
-            return cls(
-                ExecHostClient(settings.exec_host_url, settings.exec_host_secret or "")
-            )
+            secret = settings.exec_host_secret
+            if secret is None:
+                msg = "EXEC_HOST_SECRET is required when EXEC_HOST_URL is set"
+                raise ComputeError(500, msg)
+            return cls(ExecHostClient(settings.exec_host_url, secret))
         return cls(build_backend(runner_config_from_settings(settings)))
 
     def create(

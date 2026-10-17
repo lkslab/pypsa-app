@@ -142,10 +142,12 @@ def _code_list(items: list[str]) -> str:
 def _open_surface(root: Path, forbidden: list[str]) -> list[str] | None:
     """Direct children of the forbidden modules' shared parent, minus those modules.
 
-    None unless every forbidden module is `<parent>.<child>` with one common
-    internal parent package found under `src/`. A forbidden module deeper in
-    that package (`runner.percall.vm`) is a private submodule of an otherwise
-    open child, so it does not change the parent.
+    The parent is the shallowest forbidden module's parent package. None
+    unless every other forbidden module sits at or below it, that package is
+    internal and found under `src/`. A forbidden module deeper in that package
+    (`runner.percall.vm`) is a private submodule of an otherwise open child:
+    the child stays in the surface, only the shared-parent children that are
+    themselves forbidden drop out.
     """
     parents = {mod.rpartition(".")[0] for mod in forbidden}
     if "" in parents:

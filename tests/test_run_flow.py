@@ -43,6 +43,7 @@ from pypsa_app.backend.services.runs import control, storage
 from pypsa_app.backend.services.runs import limits as limits_module
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
+    ComputeBusyError,
     ComputeError,
     JobNotFoundError,
 )
@@ -2427,7 +2428,7 @@ def test_launch_polls_through_busy_503s_then_launches_bumping_the_heartbeat(
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
-    busy = ComputeError(503, "the exec host has no free slot")
+    busy = ComputeBusyError("the exec host has no free slot")
     fake = FakeComputeBackend(
         [busy, busy, JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
@@ -2468,7 +2469,7 @@ def test_launch_busy_poll_aborts_when_the_row_settles(
                 session.commit()
             return super().create(job_id, spec, keep)
 
-    fake = _SettlingBusyBackend([ComputeError(503, "the exec host has no free slot")])
+    fake = _SettlingBusyBackend([ComputeBusyError("the exec host has no free slot")])
     install_fake_backend(monkeypatch, fake)
     monkeypatch.setattr(run_flow, "BUSY_POLL_SECONDS", 0.01)
 
@@ -2480,11 +2481,11 @@ def test_launch_busy_poll_aborts_when_the_row_settles(
     assert db.get(Run, run.id).status is RunStatus.CANCELLED
 
 
-@pytest.mark.parametrize("status_code", [502, 504])
-def test_launch_does_not_poll_on_a_bad_gateway(
+@pytest.mark.parametrize("status_code", [502, 503, 504])
+def test_launch_does_not_poll_on_a_plain_transient_error(
     db: Session, monkeypatch: pytest.MonkeyPatch, status_code: int
 ) -> None:
-    """502/504 keep the task's own Prefect retry path rather than the busy poll."""
+    """Only `ComputeBusyError` polls; any other 502/503/504 takes the task retry."""
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)

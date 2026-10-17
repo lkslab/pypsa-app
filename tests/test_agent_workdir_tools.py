@@ -1691,7 +1691,9 @@ class RecordingWriteExecutor:
     def __init__(self) -> None:
         self.writes: list[tuple[str, str]] = []
 
-    async def write_text(self, rel: str, content: str, root: Path) -> None:
+    async def write_text(
+        self, rel: str, content: str, root: Path, *, policy: MountPolicy = MountPolicy()
+    ) -> None:
         self.writes.append((rel, content))
 
 

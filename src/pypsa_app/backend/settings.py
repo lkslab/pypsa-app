@@ -481,7 +481,10 @@ class Settings(BaseSettings):
     )
     exec_host_secret: str | None = Field(
         default=None,
-        description="Bearer secret the exec host requires; shared with it.",
+        description=(
+            "Bearer secret the exec host requires; shared with it. "
+            "Required whenever EXEC_HOST_URL is set."
+        ),
         json_schema_extra={"server_only": True, "category": "Execution"},
     )
 
@@ -792,12 +795,14 @@ class Settings(BaseSettings):
         if self.agent_service_url and not self.agent_app_url:
             msg = "AGENT_APP_URL is required when AGENT_SERVICE_URL is set"
             raise ValueError(msg)
-        if (self.exec_runtime != "disabled" or self.agent_service_url) and not (
+        needs_exec_host = self.exec_runtime != "disabled" or self.agent_service_url
+        if (needs_exec_host or self.exec_host_url) and not (
             self.exec_host_url and self.exec_host_secret
         ):
             msg = (
                 "EXEC_HOST_URL and EXEC_HOST_SECRET are required when "
-                "EXEC_RUNTIME is not 'disabled' or AGENT_SERVICE_URL is set"
+                "EXEC_RUNTIME is not 'disabled' or AGENT_SERVICE_URL is set, "
+                "and EXEC_HOST_SECRET whenever EXEC_HOST_URL is set"
             )
             raise ValueError(msg)
         return self

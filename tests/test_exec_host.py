@@ -111,6 +111,21 @@ async def test_verify_noop_without_an_exec_host() -> None:
     await verify_exec_host_runtime(settings)
 
 
+async def test_verify_noop_when_runs_and_assistant_are_off() -> None:
+    """The health check skips here, so the boot guard must not probe either."""
+    settings = _server_settings(exec_runtime="disabled")
+    assert not settings.exec_active
+    assert not settings.agent_enabled
+
+    with respx.mock(assert_all_called=False) as mock:
+        route = mock.get(f"{EXEC_HOST_URL}/health").mock(
+            return_value=_health(runtime="microvm", image_digest="sha256:x")
+        )
+        await verify_exec_host_runtime(settings)
+
+    assert not route.called
+
+
 async def test_verify_noop_in_local_mode() -> None:
     await verify_exec_host_runtime(Settings(mode="local"))
 

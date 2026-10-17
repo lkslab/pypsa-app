@@ -74,7 +74,9 @@ async def verify_exec_host_runtime(settings: Settings) -> None:
     that hasn't started yet is a deployment fact this process cannot
     diagnose, not a misconfiguration.
     """
-    if not settings.exec_host_url:
+    if not settings.exec_host_url or not (
+        settings.exec_active or settings.agent_enabled
+    ):
         return
 
     probe = await probe_exec_host(settings)

@@ -14,7 +14,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pypsa_app.backend.services.runs.compute import TRANSIENT_STATUSES, ComputeError
+from pypsa_app.backend.services.runs.compute import (
+    TRANSIENT_STATUSES,
+    ComputeBusyError,
+    ComputeError,
+)
 from pypsa_app.backend.services.runs.compute import local as local_module
 from pypsa_app.backend.services.runs.compute.local import (
     LocalComputeBackend,
@@ -170,10 +174,27 @@ def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error() -> No
     backend = LocalComputeBackend(client)
     backend._started = True  # skip the /health probe, the 503 is what matters
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(ComputeBusyError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
     assert exc.value.status_code == 503
+
+
+def test_path_outside_root_surfaces_as_a_500_compute_error() -> None:
+    def _refused(_request: httpx.Request) -> httpx.Response:
+        body = ErrorBody(error="PathOutsideRootError", detail="outside the root")
+        return httpx.Response(403, content=body.model_dump_json())
+
+    client = ExecHostClient(
+        "http://exec-host:8000", "s" * 16, transport=httpx.MockTransport(_refused)
+    )
+    backend = LocalComputeBackend(client)
+    backend._started = True
+
+    with pytest.raises(ComputeError) as exc:
+        backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
+
+    assert exc.value.status_code == 500
 
 
 def test_unreachable_exec_host_surfaces_as_a_503_and_health_as_none() -> None:
@@ -190,6 +211,7 @@ def test_unreachable_exec_host_surfaces_as_a_503_and_health_as_none() -> None:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
     assert exc.value.status_code == 503
+    assert not isinstance(exc.value, ComputeBusyError)
     assert backend.health() is None
 
 
@@ -199,7 +221,7 @@ def test_runner_busy_error_surfaces_as_a_503_compute_error() -> None:
     transport.responses["status --porcelain"] = CommandResult(0, "", "")
     backend = _backend(transport)
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(ComputeBusyError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
     assert exc.value.status_code == 503
@@ -238,6 +260,7 @@ def test_vm_image_error_on_lazy_start_surfaces_as_a_transient_503() -> None:
 
     assert exc.value.status_code in TRANSIENT_STATUSES
     assert exc.value.status_code == 503
+    assert not isinstance(exc.value, ComputeBusyError)
     assert exc.value.detail == "the run VM guest image failed to load"
 
 

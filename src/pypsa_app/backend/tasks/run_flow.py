@@ -55,6 +55,7 @@ from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import (
     TRANSIENT_STATUSES,
+    ComputeBusyError,
     ComputeError,
     JobNotFoundError,
     compute_backend_for,
@@ -286,9 +287,10 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     returns, so the flow's epilogue cancels the job just created. Observes
     only: a terminal is written by `finalize`, never here.
 
-    A 503 from `create` means the exec host has no free slot: the run stays
-    QUEUED and polls, heartbeating, until it is admitted or the row settles.
-    502/504 leave the poll to the task's own retry.
+    A `ComputeBusyError` from `create` means the exec host has no free slot:
+    the run stays QUEUED and polls, heartbeating, until it is admitted or the
+    row settles. Any other `ComputeError`, 503 included, goes to the task's
+    own retry policy.
     """
     while True:
         try:
@@ -300,9 +302,7 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
                 _job_create(spec),
                 spec.keep,
             )
-        except ComputeError as exc:
-            if exc.status_code != _BUSY_STATUS:
-                raise
+        except ComputeBusyError as exc:
             bump_heartbeat(spec.run_id)
             if _row_settled(spec.run_id):
                 raise _SettledElsewhereError from exc
@@ -323,7 +323,6 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
 
 # Seconds `launch` sleeps between `create` attempts while the exec host is busy.
 BUSY_POLL_SECONDS = 10.0
-_BUSY_STATUS = 503
 
 # Seconds between heartbeat bumps while `create` or the pull runs, well inside
 # the reconciler's stale window.
