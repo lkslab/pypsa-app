@@ -19,9 +19,9 @@ logger = logging.getLogger(__name__)
 
 REQUEST_ID_HEADER = "X-Request-ID"
 
-# Healthcheck/scrape traffic: excluded from the per-request access line so it
+# Healthcheck traffic: excluded from the per-request access line so it
 # doesn't drown out everything else.
-_ACCESS_LOG_EXCLUDED_PATHS = frozenset({"/health", "/metrics"})
+_ACCESS_LOG_EXCLUDED_PATHS = frozenset({"/health"})
 
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 run_id_var: ContextVar[str | None] = ContextVar("run_id", default=None)

@@ -2,9 +2,9 @@
 
 This module aggregates injected probes. Each dependency's check lives beside
 what it probes, and `boot.install_health_probes` picks the set for the
-deployment shape. Nothing here is in-process state. A server-mode run finishes
-in the worker process, so the only honest way to know whether the worker is
-alive is to ask Prefect, not to count something the API process itself tracked.
+deployment shape. A server-mode run finishes in the worker process, so the
+only honest way to know whether the worker is alive is to ask Prefect, not to
+count something the API process itself tracked.
 """
 
 import asyncio

@@ -17,7 +17,6 @@ from pypsa_app.backend.cache import CacheProbe, get_cache_service
 from pypsa_app.backend.database import DatabaseProbe, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.observability.health import Probe, SkippedProbe
-from pypsa_app.backend.observability.metrics import build_registry
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.agent.local_process import (
     start_local_agent,
@@ -212,7 +211,6 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
 
             # Assistant monitors settle through this loop, so it runs without runs too.
             tick_health = app.state.tick_health
-            app.state.metrics_registry = build_registry(tick_health)
             app.state.tick_task = asyncio.create_task(
                 run_tick_loop(
                     interval=settings.run_sync_interval,

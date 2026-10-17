@@ -62,9 +62,6 @@ dependencies = [
     "limits>=5.8,<6",
     "argon2-cffi>=25.1,<26",
     "prefect>=3.4,<4",
-    # Already installed transitively via Prefect, declared directly since
-    # observability/metrics.py imports it.
-    "prometheus-client>=0.21,<1",
     # referee parses tracker/bundle YAML in backend core.
     "pyyaml>=6,<7",
     "pydantic-ai-slim[anthropic,openai]>=2,<3",
@@ -235,11 +232,6 @@ layers = [
     "pypsa_app.backend.services : pypsa_app.backend.tasks",
     "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
     "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils",
-]
-# `/metrics` goes with metrics.py, and these two imports with it.
-ignore_imports = [
-    "pypsa_app.backend.observability.metrics -> pypsa_app.backend.tasks.tick",
-    "pypsa_app.backend.observability.metrics -> pypsa_app.backend.services.runs.status",
 ]
 
 [[tool.importlinter.contracts]]

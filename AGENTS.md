@@ -84,7 +84,8 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
 - **Replicas.** api replicas hold no per-process state; periodic work claims rows
   (`claims.claim`/`claim_due`) or takes an advisory xact lock; rows owned in
   flight carry an owner instance id the reaper fails on a stale heartbeat. Only `TickHealth` stays
-  per-process, by design. The agent is the one stateful tier.
+  per-process, by design: it feeds `/health`'s `reconcile` check. The agent is
+  the one stateful tier.
 - Every status change of an existing run row goes through `transition()` in
   `services/runs/status.py`.
 - Concurrency slots are explicit leases in `services/runs/limits.py`, never Prefect's
