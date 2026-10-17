@@ -8,6 +8,7 @@ converting until its task is final.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from pathlib import PurePosixPath
@@ -46,6 +47,11 @@ logger = logging.getLogger(__name__)
 STAGED_GRACE = 3600.0
 
 
+def _convert_key(composite: str) -> str:
+    """A fixed-length idempotency key, within `Task.idempotency_key`'s column."""
+    return f"network-convert:{hashlib.sha256(composite.encode()).hexdigest()}"
+
+
 def _enqueue_convert(
     project: Project, source: ScannedSource, key: str
 ) -> tuple[UUID, TaskStatus]:
@@ -72,10 +78,10 @@ async def _queue(project: Project, sources: list[ScannedSource]) -> None:
             else 0
         )
         # The attempt count keeps a retry from deduplicating against the failed task.
-        key = (
-            f"network-convert:{project.id}:{source.path}"
-            f":{source.size}:{source.mtime_ns}:{attempts}"
+        composite = (
+            f"{project.id}:{source.path}:{source.size}:{source.mtime_ns}:{attempts}"
         )
+        key = _convert_key(composite)
         while True:
             task_id, status = await run_in_threadpool(
                 _enqueue_convert, project, source, key
@@ -87,7 +93,8 @@ async def _queue(project: Project, sources: list[ScannedSource]) -> None:
                 await run_in_threadpool(mark_interrupted, project, source)
                 break
             # The finished task left a record or verdict, so the record is gone since.
-            key = f"{key}:{task_id}"
+            composite = f"{composite}:{task_id}"
+            key = _convert_key(composite)
 
 
 async def list_networks(db: Session, project: Project) -> ProjectNetworkListResponse:

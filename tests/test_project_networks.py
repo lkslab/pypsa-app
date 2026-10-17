@@ -488,8 +488,35 @@ def test_the_queue_key_changes_per_attempt(
     asyncio.run(conversions._queue(project, [source]))
 
     assert keys[0] != keys[1]
-    assert keys[0].endswith(":0")
-    assert keys[1].endswith(":1")
+
+
+def test_the_queue_key_of_a_long_path_fits_the_column(
+    env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from pypsa_app.backend.kernel.workdir import ScannedSource
+
+    _app, project, _root = env
+    source = ScannedSource(
+        path="d/" * 200 + "study.nc",
+        size=1,
+        mtime_ns=2**62,
+        record="d/" * 200 + "study.record",
+    )
+    keys: list[str] = []
+    statuses = iter([TaskStatus.SUCCEEDED, TaskStatus.SUCCEEDED, TaskStatus.QUEUED])
+
+    def fake(_project, _source, key):
+        keys.append(key)
+        return uuid.uuid4(), next(statuses)
+
+    monkeypatch.setattr(conversions, "_enqueue_convert", fake)
+    asyncio.run(conversions._queue(project, [source]))
+
+    assert len(keys) == 3
+    assert len(set(keys)) == 3
+    assert all(k.startswith("network-convert:") and len(k) <= 255 for k in keys)
 
 
 def test_losing_the_aside_step_of_a_publish_race_keeps_the_winners_record(
