@@ -83,7 +83,7 @@ export function JobDrawer({
             )}
             {shown.scheduler_job_id && (
               <Row label="Scheduler job">
-                <span className="font-mono">{shown.scheduler_job_id}</span>
+                <span className="font-mono text-xs">{shown.scheduler_job_id}</span>
               </Row>
             )}
             <Row label="Cache">

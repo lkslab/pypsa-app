@@ -96,7 +96,7 @@ describe("FailureBanner", () => {
         onShowJob={vi.fn()}
       />,
     )
-    expect(screen.getByText("external outage")).toBeInTheDocument()
+    expect(screen.getByText("External outage")).toBeInTheDocument()
   })
 
   it.each(["unknown", null])("shows no cause badge for %s", (cause_class) => {
@@ -111,7 +111,7 @@ describe("FailureBanner", () => {
         onShowJob={vi.fn()}
       />,
     )
-    expect(screen.queryByText("external outage")).not.toBeInTheDocument()
+    expect(screen.queryByText("External outage")).not.toBeInTheDocument()
     expect(screen.queryByText("unknown")).not.toBeInTheDocument()
   })
 })

@@ -299,12 +299,12 @@ describe("axisTicks", () => {
 
 describe("causeClassBadge", () => {
   it("maps every taxonomy value", () => {
-    expect(causeClassBadge("config")).toEqual({ label: "config", variant: "warning" })
-    expect(causeClassBadge("input-data")).toEqual({ label: "input data", variant: "warning" })
-    expect(causeClassBadge("solver")).toEqual({ label: "solver", variant: "destructive" })
-    expect(causeClassBadge("resource-kill")).toEqual({ label: "resource kill", variant: "destructive" })
-    expect(causeClassBadge("external-transient")).toEqual({ label: "external outage", variant: "info" })
-    expect(causeClassBadge("scheduler-infra")).toEqual({ label: "scheduler", variant: "muted" })
+    expect(causeClassBadge("config")).toEqual({ label: "Config", variant: "warning" })
+    expect(causeClassBadge("input-data")).toEqual({ label: "Input data", variant: "warning" })
+    expect(causeClassBadge("solver")).toEqual({ label: "Solver", variant: "destructive" })
+    expect(causeClassBadge("resource-kill")).toEqual({ label: "Resource kill", variant: "destructive" })
+    expect(causeClassBadge("external-transient")).toEqual({ label: "External outage", variant: "info" })
+    expect(causeClassBadge("scheduler-infra")).toEqual({ label: "Scheduler", variant: "muted" })
   })
 
   it("has no badge for unknown, null or absent", () => {
