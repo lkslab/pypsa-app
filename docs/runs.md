@@ -102,6 +102,10 @@ that reason instead of running blind. Snakemake 9 is the floor. The local backen
 reason), slurm-ssh installs through its setup fragment, and every `pixi run` in the wrapper is
 `--no-install`, so nothing after the install step mutates the environment.
 
+The logger plugin attaches failure evidence and the scheduler job id to `job_error`, and the hub
+classifies it into the cause taxonomy and stores the class on the job row. A `job_error` without
+evidence falls back to hub-side tail scraping.
+
 The reconciler and the cancel service are the only other terminal writers. The tick loop
 (`run_sync_interval`) is the crash net; it also enforces `RUN_MAX_QUEUE_AGE` and
 `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produces, and its health

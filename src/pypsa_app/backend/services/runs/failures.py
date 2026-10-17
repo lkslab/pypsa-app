@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import resolve_workdir_file
+from pypsa_app.backend.models import RunJobCauseClass
 from pypsa_app.backend.schemas.run import RunJobFailure
-from pypsa_app.backend.services.runs.job_logs import cause_line
+from pypsa_app.backend.services.runs.cause import VERDICT_HEADER, cause_line
 from pypsa_app.backend.services.runs.record import (
     TAIL_HEADER,
     exception_line,
@@ -36,7 +37,9 @@ LOG_TAIL_MAX_CHARS = 1500
 # Read at most this much from the end of a job log, enough for the tail.
 _LOG_READ_WINDOW = LOG_TAIL_MAX_CHARS * 8
 STATUS_MAX_JOBS = 20
-STATUS_TRACEBACK_MAX_CHARS = 16000
+# Above the largest evidence traceback: python traceback, 4 tails of 4096 bytes
+# with headers, and the scheduler verdict.
+STATUS_TRACEBACK_MAX_CHARS = 24000
 
 # Matches traceback frames and `format_error`'s ` in file "F", line N` header,
 # so a Snakefile error without frames still points at its line.
@@ -54,6 +57,8 @@ def innermost_frame(traceback: str) -> str | None:
 
 def failure_line(job: RunJob) -> str | None:
     """The line naming why ``job`` failed, None when nothing explains it."""
+    if job.cause:
+        return job.cause
     traceback = job.traceback
     if traceback is None:
         return None
@@ -82,12 +87,22 @@ def _log_tail(project: Project, job: RunJob) -> str | None:
     except (DomainError, OSError):
         logger.debug("No log tail for job %s", job.id, exc_info=True)
         return None
+    return _last_lines(text)
+
+
+def _last_lines(text: str) -> str | None:
     tail = "\n".join(text.splitlines()[-LOG_TAIL_LINES:])[-LOG_TAIL_MAX_CHARS:]
     return tail.strip() or None
 
 
 def _unexplained_entry(project: Project, job: RunJob) -> str:
     text = f"{_job_label(job)}: no exception captured"
+    traceback = job.traceback or ""
+    if traceback.startswith((TAIL_HEADER, VERDICT_HEADER)):
+        stored = _last_lines(traceback)
+        if stored is not None:
+            rows = "\n".join(f"    {row}" for row in stored.splitlines())
+            return f"{text}\n  stored evidence:\n{rows}"
     tail = _log_tail(project, job)
     if tail is not None:
         rows = "\n".join(f"    {row}" for row in tail.splitlines())
@@ -98,7 +113,13 @@ def _unexplained_entry(project: Project, job: RunJob) -> str:
 def _group_entry(jobs: list[RunJob]) -> str:
     head = jobs[0]
     traceback = head.traceback or ""
-    text = f"{_job_label(head)}: {failure_line(head)}"
+    cause_class = head.cause_class
+    tag = (
+        f" [{cause_class}]"
+        if cause_class is not None and cause_class != RunJobCauseClass.UNKNOWN
+        else ""
+    )
+    text = f"{_job_label(head)}{tag}: {failure_line(head)}"
     frame = innermost_frame(traceback)
     if frame is not None:
         text += f" @ {frame}"

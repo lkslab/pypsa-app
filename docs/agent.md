@@ -60,17 +60,18 @@ stay typed. Each current family stands on at least one leg:
 - `load_skill`: reliability-critical structured op. It loads a skill by name and widens the toolsets
   its `allowed-tools` name.
 - Exec primitives (`run_python`, `run_shell`, `read_file`, `write_file`, `edit_file`): the
-  skill-plus-exec side, not a typed leg. Analysis is composed here from the project's records.
+  skill-plus-exec side, where the assistant composes analysis from the project's records.
+  `read_file`, `write_file` and `edit_file` stay as exec primitives for structured behaviour exec
+  alone would not give: the host-side verified read, and the write refusals while a run is live.
 - Report (`read_report`, `edit_report`, `save_report`): reliability-critical structured ops, with an
   `updated_at` token guarding concurrent edits, and a ref the UI renders.
 - Charts (`list_chart_sources`, `create_chart`): UI-rendered ref events.
 - `list_networks`: auth boundary and ref event, since it returns the ref strings the UI renders.
 - Knowledge (`list_topics`, `get_topic_card`, `get_data_quality`, ...) and policy
-  (`get_policy_coverage`, `query_policy`): auth boundary, since the model reads curated content
-  only through scoped routes.
+  (`get_policy_coverage`, `query_policy`): reliability-critical structured ops. Each is the
+  per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does
+  not mount into the guest.
 - Artifact, bundle and check tools: reliability-critical structured ops over `.pypsa-app/` state.
-- `statistics`, `query_network`, `list_workflow_configs`: reads that exec can also do. They are under
-  review for phase 5, on the evidence of the exec evals.
 
 ## Knowledge base
 

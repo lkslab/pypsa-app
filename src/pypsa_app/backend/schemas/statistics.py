@@ -20,23 +20,11 @@ class StatisticsResponse(BaseModel):
     columns: dict[str, list[str | float | int | None]]
 
 
-class AgentStatisticsResponse(StatisticsResponse):
-    """The statistics response for the agent: the first rows and the full count."""
-
-    total_rows: int
-
-
-class AgentStatisticsRequest(BaseModel):
-    """The agent's statistics body: the turn's project is the credential's."""
+class StatisticsRequest(BaseModel):
+    """The `networks` record paths in the project's workdir, and the query over them."""
 
     model_config = ConfigDict(extra="forbid")
 
+    project_id: UUID
     networks: list[str] = Field(min_length=1, max_length=MAX_NETWORKS)
     query: StatisticsParams
-
-
-class StatisticsRequest(AgentStatisticsRequest):
-    """What the public route takes: the agent's body plus the `project_id` whose
-    workdir holds the `networks` record paths."""
-
-    project_id: UUID

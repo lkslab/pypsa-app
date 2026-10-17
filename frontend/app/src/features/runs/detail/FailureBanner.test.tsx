@@ -83,4 +83,35 @@ describe("FailureBanner", () => {
     await userEvent.click(screen.getByRole("button", { name: /show job/i }))
     expect(onShowJob).toHaveBeenCalledWith(3)
   })
+
+  it("shows the cause class badge next to the rule name", () => {
+    render(
+      <FailureBanner
+        run={{
+          ...RUN,
+          failed_job: { ...FAILED_JOB_BASE, cause_class: "external-transient" },
+        }}
+        job={undefined}
+        onOpenLogs={vi.fn()}
+        onShowJob={vi.fn()}
+      />,
+    )
+    expect(screen.getByText("External outage")).toBeInTheDocument()
+  })
+
+  it.each(["unknown", null])("shows no cause badge for %s", (cause_class) => {
+    render(
+      <FailureBanner
+        run={{
+          ...RUN,
+          failed_job: { ...FAILED_JOB_BASE, cause_class: cause_class as "unknown" | null },
+        }}
+        job={undefined}
+        onOpenLogs={vi.fn()}
+        onShowJob={vi.fn()}
+      />,
+    )
+    expect(screen.queryByText("External outage")).not.toBeInTheDocument()
+    expect(screen.queryByText("unknown")).not.toBeInTheDocument()
+  })
 })

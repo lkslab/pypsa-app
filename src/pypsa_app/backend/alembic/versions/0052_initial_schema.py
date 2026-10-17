@@ -2,7 +2,7 @@
 
 Revision ID: 0052
 Revises:
-Create Date: 2026-10-17 06:38:04.250959
+Create Date: 2026-10-17 07:13:58.044501
 
 """
 
@@ -609,6 +609,22 @@ def upgrade() -> None:
             "cache", sa.Enum("HIT", "STORED", name="run_job_cache"), nullable=True
         ),
         sa.Column("reason", sa.Text(), nullable=True),
+        sa.Column("scheduler_job_id", sa.String(length=64), nullable=True),
+        sa.Column(
+            "cause_class",
+            sa.Enum(
+                "config",
+                "input-data",
+                "solver",
+                "resource-kill",
+                "external-transient",
+                "scheduler-infra",
+                "unknown",
+                name="run_job_cause_class",
+            ),
+            nullable=True,
+        ),
+        sa.Column("cause", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(["run_id"], ["runs.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(

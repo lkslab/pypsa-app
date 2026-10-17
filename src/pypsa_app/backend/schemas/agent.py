@@ -21,9 +21,6 @@ from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.utils.refs import report_ref, run_ref
 
-# Keeps the schema and the sql guard in agreement.
-QUERY_SQL_MAX_CHARS = 4000
-
 
 class TextPart(BaseModel):
     type: Literal["text"]
@@ -420,19 +417,6 @@ class AgentRunStatusResponse(BaseModel):
         return run_ref(self.run_id)
 
 
-class AgentNetworkQuery(BaseModel):
-    path: str
-    sql: str = Field(min_length=1, max_length=QUERY_SQL_MAX_CHARS)
-
-
-class AgentNetworkQueryResponse(BaseModel):
-    columns: list[str]
-    rows: list[list[Any]]
-    row_count: int
-    truncated: bool
-    views: list[str]
-
-
 class AgentWorkflowClone(BaseModel):
     """Clone ``workflow`` at ``ref`` into the session project's workdir.
 
@@ -458,12 +442,6 @@ class AgentLiveRunResponse(BaseModel):
     status: str | None
     name: str | None
     cancellable: bool
-
-
-class AgentWorkflowConfigsResponse(BaseModel):
-    """The workflow clone's own config files, workdir-relative POSIX paths."""
-
-    configs: list[str]
 
 
 class AgentBackendCreate(BaseModel):

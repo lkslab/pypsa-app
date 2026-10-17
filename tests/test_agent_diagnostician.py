@@ -8,10 +8,12 @@ from typing import Any
 import httpx
 import pytest
 import respx
+from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from agent.context import TREE
+from agent.diagnostician import Diagnosis
 from agent.loop import turn_events
 from agent.subagents import REGISTRY, SALVAGE_PROMPT
 from agent.tools import TurnDeps, agent
@@ -160,6 +162,7 @@ async def _model(
                 "fix": {"file": "c.yaml", "key": "t", "new_value": "1", "why": "w"},
                 "dry_run_ok": True,
                 "dry_run_tail": "all fine",
+                "cause_class": "resource-kill",
                 "plain_summary": "The solver ran out of time.",
             }
             yield {
@@ -253,7 +256,7 @@ async def test_parent_result_summary_carries_the_diagnosis(workdir: Path) -> Non
 
     (result,) = [d for d in _results(events, "delegate") if "agent" not in d]
     assert CAUSE in result["summary"]
-    assert "dry_run_ok" in result["summary"]
+    assert "resource-kill" in result["summary"]
     (end,) = [d for n, d in events if n == "delegation-end"]
     assert end["status"] == "succeeded"
     assert end["partial"] is False
@@ -424,3 +427,12 @@ async def test_delegate_gate(
 def test_the_packaged_tree_lists_exactly_the_diagnostician() -> None:
     assert [spec.name for spec in TREE.subagents()] == ["diagnostician"]
     assert set(REGISTRY) == {"diagnostician"}
+
+
+def test_diagnosis_rejects_a_cause_class_outside_the_taxonomy() -> None:
+    base = {"run_id": RUN_ID, "cause": "c", "plain_summary": "s"}
+
+    assert Diagnosis(**base).cause_class is None
+    assert Diagnosis(**base, cause_class="solver").cause_class == "solver"
+    with pytest.raises(ValidationError):
+        Diagnosis(**base, cause_class="cosmic-rays")

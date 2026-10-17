@@ -37,7 +37,7 @@ dependencies = [
     # the PyPSA writer needs); drop once it lands upstream in datarecord.
     "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",
     # Already installed transitively via datarecord; declared directly since
-    # services/networks/sql.py's `SET allowed_directories` lockdown needs
+    # recordstats.views builds its SQL views on it, which needs
     # >=1.2.
     "duckdb>=1.2,<2",
     # datarecord collects non-DuckDB frames through narwhals' pyarrow backend
@@ -306,9 +306,9 @@ ignore_imports = ["pypsa_app.backend.kernel.record -> datarecord"]
 [[tool.importlinter.contracts]]
 name = "agent-stays-light"
 type = "forbidden"
-# Indirect imports count, so the agent reaches only recordstats.vocabulary.
+# Indirect imports count, so the agent imports nothing from recordstats.
 source_modules = ["agent", "agent_contract"]
-forbidden_modules = ["pypsa", "pandas", "duckdb", "datarecord"]
+forbidden_modules = ["pypsa", "pandas", "duckdb", "datarecord", "recordstats"]
 
 [[tool.importlinter.contracts]]
 name = "recordstats-standalone"

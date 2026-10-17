@@ -12,16 +12,17 @@ import uuid
 
 import pytest
 
-from pypsa_app.backend.models import RunJob, RunJobStatus
+from pypsa_app.backend.models import RunJob, RunJobCauseClass, RunJobStatus
 from pypsa_app.backend.services.runs import job_logs
+from pypsa_app.backend.services.runs.cause import cause_line, classify
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.job_logs import (
     MAX_LOG_FILES,
     TAIL_BYTES,
-    cause_line,
     enrich_failed_jobs,
 )
 from pypsa_app.backend.services.runs.record import FailedJobLogs
+from tests.helpers import evidence
 
 WORKDIR = "/data/projects/p1"
 GENERIC = "Error in rule solve:"
@@ -295,3 +296,73 @@ def test_budget_exceeded_mid_job_stops_before_the_next_file(
         and getattr(r, "run_id", None) == str(failure.job.run_id)
         for r in caplog.records
     )
+
+
+def test_cause_line_finds_the_frameless_block() -> None:
+    assert cause_line(evidence.SCHEDULER_LOG_ZENODO_504) == evidence.ZENODO_CAUSE
+
+
+def test_cause_line_returns_an_inline_frameless_error() -> None:
+    text = "start\nMissingInputException: no such file\n"
+    assert cause_line(text) == "MissingInputException: no such file"
+
+
+def test_cause_line_traceback_wins_over_earlier_frameless_block() -> None:
+    text = (
+        "WorkflowError:\nearly problem\n"
+        "Traceback (most recent call last):\n"
+        '  File "x.py", line 1\n'
+        "ValueError: later\n"
+    )
+    assert cause_line(text) == "ValueError: later"
+
+
+def test_recovered_retry_line_does_not_hide_a_solver_failure() -> None:
+    tail = (
+        "WARNING urllib3: Retrying (github.com) after 'Read timed out'\n"
+        "Downloading https://zenodo.org/records/512 done\n"
+        + evidence.RULE_LOG_SOLVER_INFEASIBLE
+    )
+    result = classify(exception=None, traceback=None, tails=[tail], verdict=None)
+
+    assert result.cause_class == RunJobCauseClass.SOLVER
+
+
+def test_transient_rule_tests_only_the_cause_line_when_there_is_one() -> None:
+    tail = "Read timed out: github.com 503\n" + evidence.RULE_LOG_SOLVER_INFEASIBLE
+    result = classify(
+        exception="ValueError: Optimization failed: infeasible",
+        traceback=None,
+        tails=[tail],
+        verdict=None,
+    )
+
+    assert result.cause_class == RunJobCauseClass.SOLVER
+
+
+def test_zenodo_cause_line_is_external_transient() -> None:
+    result = classify(
+        exception=None,
+        traceback=None,
+        tails=[evidence.SCHEDULER_LOG_ZENODO_504],
+        verdict=None,
+    )
+
+    assert result.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+
+
+def test_scraped_oom_tail_sets_the_cause_class() -> None:
+    files = _Files({"logs/slurm.out": evidence.RULE_LOG_OOM})
+    failure = _failure("logs/slurm.out")
+
+    enrich_failed_jobs(files, WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert failure.job.cause_class == RunJobCauseClass.RESOURCE_KILL
+
+
+def test_nothing_readable_leaves_cause_class_unset() -> None:
+    failure = _failure("logs/missing.log")
+
+    enrich_failed_jobs(_Files({}), WORKDIR, [failure])  # type: ignore[arg-type]
+
+    assert failure.job.cause_class is None

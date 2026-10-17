@@ -37,6 +37,10 @@ export function toolEffectKeys(name: string, ctx: ToolEffectContext): QueryKeys 
     case "write_file":
     case "edit_file":
       return projectId ? [keys.projectWorkdirRoot(projectId)] : []
+    case "run_python":
+    case "run_shell":
+      // A script can write anywhere in the workdir, network exports included.
+      return projectId ? [keys.projectWorkdirRoot(projectId), keys.projectNetworks(projectId)] : []
     case "edit_report":
     case "save_report":
       return [

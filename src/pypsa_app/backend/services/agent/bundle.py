@@ -18,7 +18,7 @@ import re
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 import yaml
 
@@ -38,7 +38,13 @@ from pypsa_app.backend.kernel.workdir import (
     record_rel_for,
     session_dir,
 )
-from pypsa_app.backend.models import AgentSession, Project, Run, RunStatus
+from pypsa_app.backend.models import (
+    AgentSession,
+    Project,
+    Run,
+    RunJobCauseClass,
+    RunStatus,
+)
 from pypsa_app.backend.referee.bundle import Bundle, ConfigChange, check_bundle, fold
 from pypsa_app.backend.referee.citations import CARRIER_BOOKS
 from pypsa_app.backend.referee.config_static import check_config_static
@@ -62,6 +68,7 @@ from pypsa_app.backend.services.agent.model_profile import (
 )
 from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.runs.record import failed_job_of
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workflows.profile import (
     GENERIC_CONFIG,
@@ -82,15 +89,32 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MANIFEST_NAME = "manifest.json"
-BundleVerdict = Literal["pass", "fail", "infra-error"]
+BundleVerdict = Literal["pass", "fail", "infra-error", "transient"]
 
-# Terminal statuses that settle without post-run checks. The run never
-# produced artifacts to check, and the resume's existing log tail already
-# carries the failure detail.
-_NO_CHECKS_VERDICT: dict[RunStatus, BundleVerdict] = {
-    RunStatus.FAILED: "fail",
-    RunStatus.CRASHED: "infra-error",
-}
+
+def _failed_run_verdict(
+    run: Run,
+) -> tuple[BundleVerdict, str | None, str | None]:
+    """Verdict of a run settling without post-run checks, plus the deciding
+    job's cause class value and cause text (always set together)."""
+    if run.status == RunStatus.CRASHED:
+        return "infra-error", None, None
+    job = failed_job_of(run)
+    if job is None or job.cause_class not in (
+        RunJobCauseClass.EXTERNAL_TRANSIENT,
+        RunJobCauseClass.SCHEDULER_INFRA,
+    ):
+        return "fail", None, None
+    verdict: BundleVerdict = (
+        "transient"
+        if job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+        else "infra-error"
+    )
+    cause = job.cause or f"{job.rule} failed: {job.cause_class.value}"
+    return verdict, job.cause_class.value, cause
+
+
+_NO_CHECKS_STATUSES = frozenset({RunStatus.FAILED, RunStatus.CRASHED})
 
 _BUNDLE_CONFIGFILE_RE = re.compile(
     rf"{re.escape(APP_DIR)}/sessions/[^/]+/{re.escape(SESSION_RUNS_DIR)}"
@@ -334,11 +358,28 @@ def _one_fail(code: str, msg: str) -> Verdict:
     return verdict
 
 
-def _verdict_block(
-    verdict: BundleVerdict, checks: Verdict | None, manifest_relpath: str | None
+_VERDICT_PREFIX = "Bundle verdict: "
+
+
+def bundle_verdict(text: str) -> BundleVerdict | None:
+    """The verdict named by the header line of a `verdict_block`, else None."""
+    first = text.split("\n", 1)[0]
+    value = first.removeprefix(_VERDICT_PREFIX)
+    if value != first and value in get_args(BundleVerdict):
+        return cast("BundleVerdict", value)
+    return None
+
+
+def verdict_block(
+    verdict: BundleVerdict,
+    checks: Verdict | None,
+    manifest_relpath: str | None,
+    cause: str | None = None,
 ) -> str:
-    lines = [f"Bundle verdict: {verdict}"]
-    if verdict != "pass" and checks is not None and checks.findings:
+    lines = [f"{_VERDICT_PREFIX}{verdict}"]
+    if cause:
+        lines.append(f"Cause: {cause}")
+    elif verdict != "pass" and checks is not None and checks.findings:
         lines.append(checks.fail_lines())
     if manifest_relpath is not None:
         lines.append(f"Manifest: {manifest_relpath} (session artifact)")
@@ -499,10 +540,13 @@ def _settle_resolved(
 ) -> str:
     """Determine the verdict, rewrite the manifest, and render the text
     block, once the run's project/session/manifest are all in hand."""
+    cause: str | None = None
     try:
-        if run.status in _NO_CHECKS_VERDICT:
-            verdict: BundleVerdict = _NO_CHECKS_VERDICT[run.status]
+        if run.status in _NO_CHECKS_STATUSES:
+            verdict, code, cause = _failed_run_verdict(run)
             checks = Verdict(checker="bundle-settlement")
+            if code is not None and cause is not None:
+                checks.warn(code, cause)
         else:
             verdict, checks = _settle_completed(project, session, index, manifest)
     except Exception:  # a checker bug must not break the resume
@@ -510,6 +554,7 @@ def _settle_resolved(
             "Bundle settlement checks failed for run %s", run.id, exc_info=True
         )
         verdict = "infra-error"
+        cause = None
         checks = _one_fail(
             "settlement-error", "internal error while running post-run checks"
         )
@@ -519,7 +564,7 @@ def _settle_resolved(
     except Exception:  # the verdict still reaches the chat
         logger.warning("Manifest rewrite failed for run %s", run.id, exc_info=True)
 
-    return _verdict_block(verdict, checks, _manifest_relpath(index))
+    return verdict_block(verdict, checks, _manifest_relpath(index), cause)
 
 
 def settle_bundle_run(db: Session, run: Run) -> str:
@@ -534,7 +579,7 @@ def settle_bundle_run(db: Session, run: Run) -> str:
     manifest_relpath = _manifest_relpath(index) if index is not None else None
     try:
         if index is None:
-            return _verdict_block(
+            return verdict_block(
                 "infra-error",
                 _one_fail(
                     "bundle-run-unlinked", "run's configfile is not a bundle run"
@@ -544,13 +589,13 @@ def settle_bundle_run(db: Session, run: Run) -> str:
 
         resolved = _resolve_manifest(db, run, index)
         if isinstance(resolved, Verdict):
-            return _verdict_block("infra-error", resolved, manifest_relpath)
+            return verdict_block("infra-error", resolved, manifest_relpath)
         project, session, manifest = resolved
 
         return _settle_resolved(run, project, session, index, manifest)
     except Exception:  # the whole settlement body is guarded
         logger.warning("Bundle settlement crashed for run %s", run.id, exc_info=True)
-        return _verdict_block(
+        return verdict_block(
             "infra-error",
             _one_fail(
                 "settlement-error", "internal error while settling the bundle run"
@@ -566,8 +611,10 @@ __all__ = [
     "BundleVerdict",
     "build_run_spec",
     "bundle_run_index_from_configfile",
+    "bundle_verdict",
     "gate_bundle",
     "read_manifest",
     "settle_bundle_run",
     "submit_bundle",
+    "verdict_block",
 ]
