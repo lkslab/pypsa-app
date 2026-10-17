@@ -92,7 +92,7 @@ async def verify_agent_runtime(settings: Settings) -> None:
     deliberately not wired here, it depends on a profile that does not exist
     yet.
     """
-    if not settings.is_local and not settings.agent_enabled:
+    if not settings.agent_enabled:
         return
 
     probe = await probe_agent()

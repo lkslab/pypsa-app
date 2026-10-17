@@ -74,13 +74,13 @@ async def _check_database() -> Check:
 
 
 def _check_cache(settings: Settings) -> Check:
-    if settings.is_local:
+    if not settings.redis_enabled:
         return _healthy("memory")
     return _healthy("redis") if get_cache_service().ping() else _unhealthy("redis")
 
 
 async def _check_prefect(settings: Settings) -> Check:
-    if settings.is_local or not settings.runs_enabled:
+    if settings.prefect_embedded or not settings.runs_enabled:
         return _SKIPPED
     try:
         async with httpx.AsyncClient() as client:
@@ -136,7 +136,7 @@ async def _check_worker_deployments(settings: Settings) -> Check:
 async def _check_worker(
     settings: Settings, local_prefect: LocalPrefect | None
 ) -> Check:
-    if settings.is_local:
+    if settings.prefect_embedded:
         serving = local_prefect is not None and local_prefect.is_serving
         return _healthy() if serving else _unhealthy("serve threads not running")
     return await _check_worker_deployments(settings)
@@ -162,7 +162,7 @@ async def _check_agent(settings: Settings) -> Check:
     comparison while the agent is still coming up, so this is where a
     misconfigured pair surfaces afterwards.
     """
-    if not settings.is_local and not settings.agent_enabled:
+    if not settings.agent_enabled:
         return _SKIPPED
 
     probe = await probe_agent()
@@ -192,7 +192,8 @@ def _check_runs(settings: Settings) -> Check:
     integration suite's own signal for which shape the stack came up in.
     """
     runtime = settings.resolved_run_runtime
-    if not settings.is_local and runtime == "unsafe-process":
+    # The configured field is server-only, local mode's resolved one stays healthy.
+    if settings.run_runtime == "unsafe-process":
         return _unconfined(runtime)
     return _healthy(runtime)
 

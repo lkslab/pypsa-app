@@ -13,7 +13,6 @@ from agent.context import TREE
 from agent.deps import TurnDeps
 from agent.tools import project_instructions
 from agent_contract.schemas import TurnRequest
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
@@ -28,6 +27,7 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import artifacts, llm, turn_spec
 from pypsa_app.backend.services.agent.stage import (
     SETTLED,

@@ -27,7 +27,7 @@ def agent_capability(db: Session) -> AgentCapability:
     local always spawns its own). `unconfigured` means the service
     exists but no usable model does. `ready` means a turn can start.
     """
-    if not settings.is_local and not settings.agent_enabled:
+    if not settings.agent_enabled:
         return AgentCapability(state="unavailable", models=[])
     models = allowed_models(db)
     state: AgentState = "ready" if models else "unconfigured"

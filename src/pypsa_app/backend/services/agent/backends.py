@@ -65,7 +65,7 @@ def add_backend(
     taken name, a malformed file or a file the entry cannot be appended to,
     400 a failed probe.
     """
-    if not settings.is_local:
+    if not settings.backends_editable:
         msg = (
             "Backends are operator-owned in server mode; "
             "edit the mounted backends file instead."

@@ -52,6 +52,11 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
   the backend supervises. Non-local settings are rejected with "is a server-mode setting".
 - **server**: multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth.
 
+Mode is resolved in `Settings` once. Code reads capability properties (`redis_enabled`,
+`prefect_embedded`, `backends_editable`, `data_dir_confined`, `agent_enabled`, ...), never
+`is_local`, outside `settings.py`, `boot.py` and `main.py`. `mode` may be read only to report it.
+`scripts/check_mode_reads.py` enforces this.
+
 ## Placement rules
 
 - New agent-facing services go in `services/agent/`.

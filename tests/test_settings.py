@@ -134,8 +134,8 @@ def test_non_microvm_run_runtime_does_not_require_vm_image_or_pixi_cache_dir() -
 def test_server_mode_validates_vm_settings_even_off_microvm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Server mode builds `VmSettings()` at boot regardless of `run_runtime`,
-    so a malformed `VM_*` value fails there instead of surfacing later as a
+    """`VM_*` is read once in `build_vm` at construction, so a malformed value
+    fails there regardless of `run_runtime` instead of surfacing later as a
     raw pydantic error on the worker's first run dispatch."""
     monkeypatch.setenv("VM_CACHE_DIR", "relative/cache")
     with pytest.raises(ValueError, match="VM_CACHE_DIR must be an absolute path"):
@@ -174,8 +174,8 @@ def test_local_mode_rejects_an_explicitly_set_vm_image(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`VM_*` has no Settings field of its own, so the server-only matrix
-    (`SERVER_ONLY_FIELDS`) can't see it; `validate_mode_matrix` builds a
-    `VmSettings()` itself and rejects any field it reports explicitly set."""
+    (`SERVER_ONLY_FIELDS`) can't see it; `build_vm` reads it at construction
+    and rejects any field it reports explicitly set."""
     monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")
     with pytest.raises(ValueError, match=r"VM_IMAGE.*MODE=local"):
         Settings()

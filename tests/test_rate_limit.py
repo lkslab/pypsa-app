@@ -11,8 +11,8 @@ from limits.aio.storage import MemoryStorage
 from limits.errors import StorageError
 
 import pypsa_app.backend.auth.authenticate as authenticate_module
-import pypsa_app.backend.main as main_module
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import boot
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.statistics import router as statistics_router
 from pypsa_app.backend.database import new_session
@@ -27,6 +27,7 @@ from pypsa_app.backend.ratelimit import (
     rate_limit_login,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
+from tests.helpers.settings import repatch_runs_enabled
 from tests.helpers.users import add_project, add_user, credential_headers
 
 _SERVER_ENV = {
@@ -307,9 +308,10 @@ def real_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(settings_module.settings, "ratelimit_enabled", False)
         for name, value in overrides.items():
             monkeypatch.setattr(settings_module.settings, name, value)
+        repatch_runs_enabled(monkeypatch, settings_module.current())
         run_migrations()
         monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
-        return create_app(settings_module.settings)
+        return create_app()
 
     return _make
 
@@ -372,7 +374,7 @@ def test_startup_refuses_an_unreachable_storage(
 
     # Server-mode lifespan checks the session store's Redis before the limiter.
     monkeypatch.setattr(
-        main_module,
+        boot,
         "get_cache_service",
         lambda: SimpleNamespace(ping=lambda: True),
     )

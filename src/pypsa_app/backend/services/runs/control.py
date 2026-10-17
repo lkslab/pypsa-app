@@ -101,7 +101,7 @@ def _skip_local_backend_in_server_mode(run: Run) -> bool:
     deleted run, growing without bound. Accepted by design since the leftover
     directories are dot-hidden and small.
     """
-    return not settings.is_local and is_local_backend(run.backend)
+    return not settings.prefect_embedded and is_local_backend(run.backend)
 
 
 def stop_job(run_id: uuid.UUID) -> None:

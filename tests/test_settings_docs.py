@@ -6,6 +6,7 @@ No subprocess, so a red assertion points at the generator, not a script exit
 code.
 """
 
+import ast
 import os
 import re
 from pathlib import Path
@@ -76,3 +77,41 @@ def test_regenerated_files_match_committed_output() -> None:
 
     assert env_path.read_text() == generate_env()
     assert docs_path.read_text() == generate_docs()
+
+
+def test_every_field_sits_under_its_category_heading() -> None:
+    """The class's `# Heading` comments follow the per-field `category` extra."""
+    import pypsa_app.backend.settings as settings_module
+
+    source_path = Path(settings_module.__file__)
+    source = source_path.read_text()
+    tree = ast.parse(source)
+    class_node = next(
+        n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Settings"
+    )
+    field_lines = {
+        n.target.id: n.lineno
+        for n in class_node.body
+        if isinstance(n, ast.AnnAssign)
+        and isinstance(n.target, ast.Name)
+        and n.target.id in Settings.model_fields
+    }
+    categories = {
+        (f.json_schema_extra or {}).get("category")
+        for f in Settings.model_fields.values()
+    }
+    categories.discard(None)
+
+    headings: list[tuple[int, str]] = []
+    for lineno, line in enumerate(source.splitlines(), start=1):
+        match = re.fullmatch(r"    # (.+)", line)
+        if match and match.group(1) in categories:
+            headings.append((lineno, match.group(1)))
+
+    assert {h for _, h in headings} == categories, "every category needs a heading"
+
+    for name, lineno in field_lines.items():
+        category = (Settings.model_fields[name].json_schema_extra or {}).get("category")
+        above = [h for ln, h in headings if ln < lineno]
+        assert above, f"{name} has no heading above it"
+        assert above[-1] == category, f"{name}: under {above[-1]!r}, not {category!r}"

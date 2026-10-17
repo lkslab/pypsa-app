@@ -4,7 +4,7 @@ import pypsa
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.__version__ import __version__
-from pypsa_app.backend.runtime_settings import password_login_enabled
+from pypsa_app.backend.auth.password_login import password_login_enabled
 from pypsa_app.backend.schemas.version import (
     AuthCapabilities,
     SharingCapabilities,
@@ -44,7 +44,7 @@ def _auth_capabilities(db: Session) -> AuthCapabilities:
 
 def _sharing_capabilities() -> SharingCapabilities:
     """Both false in local mode, the two settings in server mode."""
-    if settings.is_local:
+    if not settings.auth_enabled:
         return SharingCapabilities(instance_visible=False, member_lookup=False)
     return SharingCapabilities(
         instance_visible=settings.sharing_instance_visible_enabled,

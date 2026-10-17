@@ -1,12 +1,14 @@
 """Application configuration using environment variables"""
 
 import logging
+import os
+import secrets
 import urllib.parse
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self, cast
 
 from platformdirs import user_data_dir
-from pydantic import Field, model_validator
+from pydantic import Field, PrivateAttr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from pypsa_app.backend.workflows.profile import get_profile
@@ -17,6 +19,9 @@ logger = logging.getLogger(__name__)
 # The assistant's knowledge base, the zygon-knowledge submodule shipped as
 # package data. Tests point at a fixture tree by monkeypatching this constant.
 KNOWLEDGE_ROOT = Path(__file__).resolve().parents[1] / "knowledge"
+
+# Set by the CLI before `uvicorn.run`, never through Settings.
+LOCAL_APP_URL_ENV = "PYPSA_APP_LOCAL_APP_URL"
 
 API_V1_PREFIX = "/api/v1"
 SESSION_COOKIE_NAME = "pypsa_session"
@@ -33,6 +38,14 @@ DB_POOL_RECYCLE = 3600
 
 
 class Settings(BaseSettings):
+    """Process configuration.
+
+    Mode becomes policy only here, as derived values and properties on this class.
+    """
+
+    _vm: VmSettings = PrivateAttr()
+    _runs_enabled: bool = PrivateAttr()
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -106,6 +119,13 @@ class Settings(BaseSettings):
             "cards are re-read on every call."
         ),
         json_schema_extra={"category": "Application"},
+    )
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://localhost:5174",
+        description=(
+            "Comma-separated list of allowed CORS origins for the separate frontend"
+        ),
+        json_schema_extra={"server_only": True, "category": "Application"},
     )
 
     @property
@@ -277,6 +297,33 @@ class Settings(BaseSettings):
         return self.mode == "local"
 
     @property
+    def redis_enabled(self) -> bool:
+        """Redis backs the cache, sessions and the turn log when a URL is set."""
+        return self.redis_url is not None
+
+    @property
+    def prefect_embedded(self) -> bool:
+        """Prefect and the flows run inside this process, not in a server and worker."""
+        return self.mode == "local"
+
+    @property
+    def backends_editable(self) -> bool:
+        """The app may edit its own backends file, server mode leaves it to ops."""
+        return self.mode == "local"
+
+    @property
+    def data_dir_confined(self) -> bool:
+        """File paths must stay under `data_dir`, except in local mode."""
+        return self.mode == "server"
+
+    @property
+    def resolved_agent_app_url(self) -> str | None:
+        """The URL the agent reaches this app on, the CLI-pinned one locally."""
+        if self.is_local:
+            return os.environ.get(LOCAL_APP_URL_ENV)
+        return self.agent_app_url
+
+    @property
     def auth_enabled(self) -> bool:
         """Auth is on in server mode, off in local mode."""
         return self.mode == "server"
@@ -289,20 +336,14 @@ class Settings(BaseSettings):
         )
 
     @property
-    def runs_enabled(self) -> bool:
-        """Local mode always runs on the vendored deps, server needs a backend.
+    def vm(self) -> VmSettings:
+        """The `VM_*` settings, read from the environment once at construction."""
+        return self._vm
 
-        Server mode counts either a configured `run_runtime` (the worker
-        executes runs directly on its own host, no backends file needed) or
-        a backends file's mere existence, not a full parse, so `Settings`
-        stays free of the `services` layer (`load_backends_file` lives there
-        and does the real parse and validation). This only gates router
-        mounting and the boot-time checks below it, both of which tolerate a
-        backends file that declares zero live backends.
-        """
-        if self.is_local:
-            return True
-        return self.run_runtime != "disabled" or self.backends_file_path.exists()
+    @property
+    def runs_enabled(self) -> bool:
+        """Whether runs are on, decided once at construction (`decide_runs_enabled`)."""
+        return self._runs_enabled
 
     @property
     def ratelimit_active(self) -> bool:
@@ -598,8 +639,10 @@ class Settings(BaseSettings):
 
     @property
     def agent_enabled(self) -> bool:
-        """The assistant needs both a service to call and a secret to sign with."""
-        return bool(self.agent_service_url and self.agent_service_secret)
+        """Local always spawns an agent, server needs a service URL and a secret."""
+        return self.is_local or bool(
+            self.agent_service_url and self.agent_service_secret
+        )
 
     @property
     def resolved_agent_exec_runtime(
@@ -615,7 +658,7 @@ class Settings(BaseSettings):
         """Whether the assistant's tool-call exec is available at all."""
         return self.resolved_agent_exec_runtime != "disabled"
 
-    # Caching
+    # Redis
     redis_url: str | None = Field(
         default=None,
         description="Redis connection URL for caching (optional)",
@@ -666,7 +709,7 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )
 
-    # SMTP
+    # Email
     smtp_host: str | None = Field(
         default=None,
         description="SMTP server hostname (enables email notifications when set)",
@@ -723,14 +766,6 @@ class Settings(BaseSettings):
         """Whether SMTP email notifications are configured."""
         return self.smtp_host is not None
 
-    cors_origins: str = Field(
-        default="http://localhost:5173,http://localhost:5174",
-        description=(
-            "Comma-separated list of allowed CORS origins for the separate frontend"
-        ),
-        json_schema_extra={"server_only": True, "category": "Application"},
-    )
-
     # Sharing
     sharing_instance_visible_enabled: bool = Field(
         default=True,
@@ -751,6 +786,12 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Sharing"},
     )
+
+    @model_validator(mode="after")
+    def build_vm(self) -> Self:
+        # Runs first so a malformed VM_* config fails construction in every mode.
+        self._vm = VmSettings()
+        return self
 
     @model_validator(mode="after")
     def validate_knowledge_dir(self) -> Self:
@@ -774,19 +815,14 @@ class Settings(BaseSettings):
             # VM_* lives on its own settings class (runner.settings.VmSettings),
             # not a Settings field, so the server-only matrix above can't see
             # it; reject any explicitly-set VM_* the same way.
-            vm = VmSettings()
-            for name in vm.model_fields_set:
+            for name in self.vm.model_fields_set:
                 msg = f"VM_{name.upper()} is a server-mode setting and MODE=local"
                 raise ValueError(msg)
             return self
 
         # Server mode requires the full stack. Auth is always on and the first-run
         # setup page provisions the initial admin, so no auth method is set in env.
-        # Construct once here so a malformed VM_* config (e.g. a relative
-        # VM_CACHE_DIR) fails at boot for every server-mode config, not just
-        # RUN_RUNTIME=microvm (validate_microvm_run_runtime below adds the
-        # microvm-only requirements: VM_IMAGE and VM_PIXI_CACHE_DIR must be set).
-        VmSettings()
+        # Microvm additionally requires VM_IMAGE and VM_PIXI_CACHE_DIR.
         if not self.database_url.startswith("postgresql"):
             msg = "DATABASE_URL must be a postgresql URL for MODE=server"
             raise ValueError(msg)
@@ -828,7 +864,7 @@ class Settings(BaseSettings):
         # flow run. VmSettings' own absolute-path validator already covers a
         # relative VM_PIXI_CACHE_DIR/VM_DOWNLOAD_CACHE_DIR.
         if self.run_runtime == "microvm":
-            vm = VmSettings()
+            vm = self.vm
             if vm.image is None:
                 msg = "VM_IMAGE is required when RUN_RUNTIME is 'microvm'"
                 raise ValueError(msg)
@@ -841,6 +877,19 @@ class Settings(BaseSettings):
     def resolve_database_url(self) -> Self:
         if self.database_url == DERIVED_DATABASE_URL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
+            # A derived value is never an explicit field.
+            self.__pydantic_fields_set__.discard("database_url")
+        return self
+
+    @model_validator(mode="after")
+    def decide_runs_enabled(self) -> Self:
+        """Local mode always runs, server needs a run runtime or a backends file.
+
+        Only existence is checked, so `Settings` stays free of the `services` layer.
+        """
+        self._runs_enabled = self.is_local or (
+            self.run_runtime != "disabled" or self.backends_file_path.exists()
+        )
         return self
 
     @model_validator(mode="after")
@@ -859,6 +908,14 @@ class Settings(BaseSettings):
         )
         raise ValueError(msg)
 
+    @model_validator(mode="after")
+    def mint_local_agent_secret(self) -> Self:
+        # Server-only, so an override copy must not carry the minted secret.
+        if self.is_local and not self.agent_service_secret:
+            self.agent_service_secret = secrets.token_urlsafe(32)
+            self.__pydantic_fields_set__.discard("agent_service_secret")
+        return self
+
 
 # Field names that only make sense in server mode, collected from each field's
 # json_schema_extra "server_only" marker. Setting any of them under MODE=local
@@ -872,4 +929,36 @@ SERVER_ONLY_FIELDS: frozenset[str] = frozenset(
 )
 
 
-settings = Settings()
+_installed: Settings | None = None
+
+
+def current() -> Settings:
+    """The installed settings, built from the environment on first use."""
+    global _installed  # noqa: PLW0603
+    if _installed is None:
+        _installed = Settings()
+    return _installed
+
+
+def install(instance: Settings) -> None:
+    """Make this instance the process-wide settings."""
+    global _installed  # noqa: PLW0603
+    _installed = instance
+
+
+class _SettingsProxy:
+    """Forwards attribute access to the installed settings."""
+
+    __slots__ = ()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(current(), name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(current(), name, value)
+
+    def __delattr__(self, name: str) -> None:
+        delattr(current(), name)
+
+
+settings = cast("Settings", _SettingsProxy())

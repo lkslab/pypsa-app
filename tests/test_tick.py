@@ -23,7 +23,6 @@ from prefect.client.schemas.objects import StateType
 from prefect.states import State
 from sqlalchemy import select
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
@@ -488,7 +487,7 @@ def test_lifespan_exposes_tick_health_on_app_state(app_factory) -> None:
     through app.state too."""
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
-    real_app = create_app(settings_module.settings)
+    real_app = create_app()
     with TestClient(real_app):
         pass
 

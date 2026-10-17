@@ -21,9 +21,8 @@ def server(**overrides: object) -> Settings:
     )
 
 
-def test_agent_disabled_by_default() -> None:
-    s = Settings()
-    assert s.agent_enabled is False
+def test_agent_enabled_by_default_in_local_mode() -> None:
+    assert Settings().agent_enabled is True
 
 
 def test_agent_enabled_requires_url_and_secret() -> None:
@@ -109,3 +108,49 @@ def test_knowledge_dir_is_not_a_server_only_setting(tmp_path: Path) -> None:
 def test_knowledge_dir_without_topics_refuses_to_boot(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"KNOWLEDGE_DIR.*topics"):
         Settings(knowledge_dir=str(tmp_path))
+
+
+# --- local agent secret minted at construction ------------------------------
+
+
+def test_local_mode_mints_a_secret_that_is_not_explicit() -> None:
+    s = Settings(mode="local")
+    assert isinstance(s.agent_service_secret, str)
+    assert s.agent_service_secret
+    assert "agent_service_secret" not in s.model_fields_set
+
+
+def test_two_local_instances_mint_different_secrets() -> None:
+    assert (
+        Settings(mode="local").agent_service_secret
+        != Settings(mode="local").agent_service_secret
+    )
+
+
+def test_server_mode_without_a_secret_keeps_none() -> None:
+    assert server().agent_service_secret is None
+
+
+def test_create_app_and_settings_agree_on_the_secret() -> None:
+    from pypsa_app.backend.main import create_app
+    from pypsa_app.backend.settings import current, settings
+
+    instance = Settings(mode="local")
+    create_app(instance)
+    assert current() is instance
+    assert settings.agent_service_secret == instance.agent_service_secret
+    assert instance.agent_service_secret
+
+
+def test_resolve_app_url_503s_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pypsa_app.backend.services.agent.errors import AgentServiceError
+    from pypsa_app.backend.services.agent.turn_spec import resolve_app_url
+    from pypsa_app.backend.settings import LOCAL_APP_URL_ENV
+    from tests.helpers.settings import settings_override
+
+    monkeypatch.delenv(LOCAL_APP_URL_ENV, raising=False)
+    settings_override(mode="local")
+    with pytest.raises(AgentServiceError) as exc:
+        resolve_app_url()
+    assert exc.value.status_code == 503
+    assert "AGENT_APP_URL" in str(exc.value)

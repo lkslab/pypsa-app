@@ -12,6 +12,7 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, get_unscoped_user_optional
+from pypsa_app.backend.auth.password_login import password_login_enabled
 from pypsa_app.backend.auth.session import (
     attach_session_cookie,
     clear_session_cookie,
@@ -19,7 +20,6 @@ from pypsa_app.backend.auth.session import (
 )
 from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_login
-from pypsa_app.backend.runtime_settings import password_login_enabled
 from pypsa_app.backend.schemas.auth import (
     LoginRequest,
     PasswordChangeRequest,

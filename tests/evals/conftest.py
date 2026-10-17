@@ -31,7 +31,6 @@ import pytest
 import uvicorn
 from sqlalchemy import select
 
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.charts import router as charts_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
@@ -42,6 +41,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.evals.exec_cases import seed_exec_project

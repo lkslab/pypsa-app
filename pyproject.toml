@@ -248,9 +248,17 @@ source_modules = [
     "pypsa_app.backend.observability",
     "pypsa_app.backend.referee",
     "pypsa_app.backend.process",
-    "pypsa_app.backend.runtime_settings",
 ]
 forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
+
+[[tool.importlinter.contracts]]
+name = "settings-is-a-leaf"
+type = "forbidden"
+source_modules = ["pypsa_app.backend.settings", "pypsa_app.backend.workflows.profile"]
+# The wildcard is load-bearing: it matches submodules only, so naming the
+# `pypsa_app.backend` package itself never flags.
+forbidden_modules = ["pypsa_app.backend.*"]
+ignore_imports = ["pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile"]
 
 [[tool.importlinter.contracts]]
 name = "schemas-are-pure"
@@ -478,7 +486,7 @@ ignore = [
 "src/pypsa_app/backend/api/backchannel_deps.py" = ['TID251']
 "src/pypsa_app/backend/api/error_handlers.py" = ['TID251']
 "src/pypsa_app/backend/api/utils/**" = ['TID251']
-"src/pypsa_app/backend/main.py" = ['TID251']
+"src/pypsa_app/backend/spa.py" = ['TID251']
 "src/pypsa_app/backend/auth/**" = ['TID251']
 "src/pypsa_app/backend/ratelimit.py" = ['TID251']
 "src/runner/**" = ['TID251']

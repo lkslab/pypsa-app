@@ -149,7 +149,7 @@ def get_cache_service() -> CacheService | DummyCacheService:
     cache when Redis is missing or unreachable. Deferred rather than built at
     import, so a caller can settle the configuration first.
     """
-    if settings.is_local:
+    if not settings.redis_enabled:
         return DummyCacheService()
     if not REDIS_AVAILABLE:
         logger.warning("Redis not available - using dummy cache")

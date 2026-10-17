@@ -15,18 +15,22 @@ from limits.aio.storage import MemoryStorage
 
 import pypsa_app.backend.auth.authenticate as authenticate_module
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.auth import router as auth_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.auth.password import hash_password
+from pypsa_app.backend.auth.password_login import (
+    password_login_enabled,
+    set_password_login_override,
+)
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.permissions import permission_names_for_role
 from pypsa_app.backend.ratelimit import build_rate_limiter
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import API_V1_PREFIX, SESSION_COOKIE_NAME, Settings
 
 GOOD_PASSWORD = "correct-horse"
@@ -763,6 +767,33 @@ def test_password_login_disabled_under_oidc_only(
     res = TestClient(app).get("/version/")
 
     assert res.json()["auth"]["password_login_enabled"] is False
+
+
+def test_set_password_login_override_writes_and_deletes_the_row(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    build_app(oidc_only=True)
+    key = runtime_settings.KEY_PASSWORD_LOGIN_OVERRIDE
+    with new_session() as db:
+        assert password_login_enabled(db) is False
+
+        set_password_login_override(db, enabled=True)
+        assert runtime_settings.get_value(db, key) == "true"
+        assert password_login_enabled(db) is True
+
+        set_password_login_override(db, enabled=False)
+        assert runtime_settings.get_value(db, key) is None
+        assert password_login_enabled(db) is False
+
+
+def test_password_login_enabled_ignores_override_without_oidc_only(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    build_app(oidc_only=False)
+    with new_session() as db:
+        assert password_login_enabled(db) is True
+        set_password_login_override(db, enabled=False)
+        assert password_login_enabled(db) is True
 
 
 def test_password_login_override_reenables_it(
