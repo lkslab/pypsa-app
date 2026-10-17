@@ -12,6 +12,7 @@ from pydantic_ai.models.test import TestModel
 
 from agent import exec_tools, tools
 from agent.back_channel import workflow_not_ready
+from agent.project_dir import LiveRun
 from agent.tools import TurnDeps
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import (
@@ -1712,13 +1713,27 @@ async def test_clone_workflow_forwards_an_arbitrary_model_id(deps: TurnDeps) -> 
 
 
 async def test_write_through_executor_passes_the_live_run_policy(
-    deps: TurnDeps, live_route
+    deps: TurnDeps,
 ) -> None:
-    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
     recorder = WriteRecordingExecutor()
     deps.executor = recorder
     root = _project_path(deps)
+    live = LiveRun(LIVE_ID, "RUNNING", "base", cancellable=True)
 
-    await exec_tools._write_through_executor(deps, root, root / "a.txt", "x")
+    await exec_tools._write_through_executor(deps, root, root / "a.txt", "x", live)
 
     assert [p.workdir_readonly for p in recorder.policies] == [True]
+
+
+@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
+async def test_a_write_looks_the_live_run_up_once(
+    deps: TurnDeps, live_route, tool: str
+) -> None:
+    (_project_path(deps) / "a.txt").write_text("old")
+
+    if tool == "write_file":
+        await tools.write_file_impl(deps, "a.txt", "new")
+    else:
+        await tools.edit_file_impl(deps, "a.txt", "old", "new")
+
+    assert live_route.calls.call_count == 1

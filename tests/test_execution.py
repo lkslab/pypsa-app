@@ -131,7 +131,9 @@ async def test_cell_run_through_a_remote_runtime_runs_on_the_exec_host(
                 endpoint.reset()
 
     assert sink.final == "complete"
-    assert "42" in str([e for b in sink.batches for e in b.events])
+    cell = next(e for b in sink.batches for e in b.events if e.event == "cell")
+    assert cell.data["ok"] is True
+    assert cell.data["outputs"][0]["text"] == "42\n"
 
 
 @respx.mock

@@ -133,9 +133,7 @@ class LocalComputeBackend:
         """Build over the exec host when `EXEC_HOST_URL` is set, else in process."""
         if settings.exec_host_url:
             secret = settings.exec_host_secret
-            if secret is None:
-                msg = "EXEC_HOST_SECRET is required when EXEC_HOST_URL is set"
-                raise ComputeError(500, msg)
+            assert secret is not None  # noqa: S101 the settings validator pairs it with the URL
             return cls(ExecHostClient(settings.exec_host_url, secret))
         return cls(build_backend(runner_config_from_settings(settings)))
 

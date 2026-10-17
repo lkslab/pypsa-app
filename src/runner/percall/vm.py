@@ -446,9 +446,7 @@ class MicroVMExecutor:
         # must not hold a VM slot while nothing of its own is running.
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.cap.slot(
-                KIND_CALL, vm_name, wait=self._runtime.cap.busy_wait
-            ),
+            self._runtime.cap.slot(vm_name, wait=self._runtime.cap.busy_wait),
         ):
             return await self._run_locked(
                 argv,
@@ -480,9 +478,7 @@ class MicroVMExecutor:
         vm_name = f"write-{uuid4().hex[:12]}"
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.cap.slot(
-                KIND_CALL, vm_name, wait=self._runtime.cap.busy_wait
-            ),
+            self._runtime.cap.slot(vm_name, wait=self._runtime.cap.busy_wait),
         ):
             await self._write_text_locked(path, content, resolved_cwd, policy, vm_name)
 
@@ -680,9 +676,7 @@ class MicroVMExecutor:
         # must not hold a VM slot while nothing of its own is running.
         async with (
             workdir_lock(resolved_cwd),
-            self._runtime.cap.slot(
-                KIND_CALL, vm_name, wait=self._runtime.cap.busy_wait
-            ),
+            self._runtime.cap.slot(vm_name, wait=self._runtime.cap.busy_wait),
         ):
             gen = self._stream_locked(
                 argv,

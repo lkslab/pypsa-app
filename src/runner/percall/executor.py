@@ -17,7 +17,16 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 from runner.control import APP_DIR
-from runner.percall.policy import MountPolicy, check_stage, check_write_path
+from runner.percall.errors import ExecutorError
+from runner.percall.policy import (
+    MountPolicy,
+    WriteRefusedError,
+    check_stage,
+    check_write_path,
+)
+
+# Re-exported: the seam's errors are imported from here.
+__all__ = ["ExecutorError", "WriteRefusedError"]
 
 # "dryrun" jobs run in the runner image with network and the shared pixi
 # cache. "tool" jobs stay isolated with no network. Only MicroVMExecutor
@@ -82,14 +91,6 @@ class Executor(Protocol):
     ) -> None: ...
 
 
-class ExecutorError(Exception):
-    """Base error the executor seam raises; `detail` is model-facing text."""
-
-    def __init__(self, detail: str) -> None:
-        super().__init__(detail)
-        self.detail = detail
-
-
 class VmBusyError(ExecutorError):
     """Admission could not get a VM slot within the configured wait."""
 
@@ -100,10 +101,6 @@ class VmStartError(ExecutorError):
 
 class WorkdirReadonlyError(ExecutorError):
     """The workdir is read-only (a run is live) and the call cannot be confined."""
-
-
-class WriteRefusedError(ExecutorError):
-    """The execution environment refused a `write_text`. `detail` names the path."""
 
 
 def _check_exec(stage: Mapping[str, str] | None, policy: MountPolicy) -> None:

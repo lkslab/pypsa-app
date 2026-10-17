@@ -137,12 +137,12 @@ def make_backend(
 ) -> Iterator[Callable[..., ComputeBackend]]:
     teardowns: list[Callable[[], None]] = []
 
-    def _http_backend(shell: ShellBackend, runtime: str) -> ComputeBackend:
+    def _http_backend(shell: ShellBackend) -> ComputeBackend:
         """`LocalComputeBackend` over the exec-host app."""
         host = exec_host_over_asgi(
             shell,
             ProcessRuntime(),
-            exec_host_settings(tmp_path, runtime=runtime),  # type: ignore[arg-type]
+            exec_host_settings(tmp_path),
         )
         # The client must run on the backend's loop, so enter the lifespan there.
         loop = asyncio.new_event_loop()
@@ -172,7 +172,7 @@ def make_backend(
             shell = _microvm_shell(
                 tmp_path, pixi, request.getfixturevalue("guest_image")
             )
-            return _http_backend(shell, "microvm")
+            return _http_backend(shell)
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
@@ -183,7 +183,7 @@ def make_backend(
         )
         shell = ShellBackend(ProcessTransport(), config)
         if kind == "http":
-            return _http_backend(shell, "unsafe-process")
+            return _http_backend(shell)
         return LocalComputeBackend(shell)
 
     yield _make

@@ -72,7 +72,8 @@ run: a cold cache measured 48x slower installing a workflow's conda env than a w
 with `docker compose exec exec-host pixi install --manifest-path <workdir>/pyproject.toml`, or
 just run once with `EXEC_RUNTIME=unsafe-process` first. microsandbox's own state
 (`/home/appuser/.microsandbox` inside the `exec-host` container) is not persisted, so it dies with
-the container: restarting `exec-host` ends every call VM and reattaches run VMs on boot, while
+the container: restarting the `exec-host` container ends every run and call VM (an in-container process restart,
+the dev `watchfiles` reload, reattaches run VMs), while
 restarting `prefect-worker` or `agent` ends none. `EXEC_HOST_MAX_VMS` caps run and call VMs
 together on the host. See `AGENTS.md`'s Commands section for more.
 

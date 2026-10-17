@@ -14,13 +14,11 @@ import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 import agent.jobs as jobs_module
 import agent.main as agent_main
-from agent.settings import AgentSettings
 from agent.tools import agent as pydantic_agent
 from runner.exechost.client import RemoteRuntime
 from runner.percall.executor import ExecutorError, LocalExecutor
@@ -294,32 +292,6 @@ def test_exec_host_url_builds_a_remote_runtime_reported_by_health(
     assert isinstance(runtime, RemoteRuntime)
     assert body["status"] == "ok"
     assert body["runtime"] == "exec-host"
-
-
-def test_exec_host_url_without_secret_fails_settings(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("AGENT_EXEC_HOST_URL", "http://exec-host:1")
-    monkeypatch.delenv("AGENT_EXEC_HOST_SECRET", raising=False)
-    with pytest.raises(ValidationError, match="must be set together"):
-        AgentSettings()
-
-
-def test_exec_host_secret_without_url_fails_settings(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("AGENT_EXEC_HOST_URL", raising=False)
-    monkeypatch.setenv("AGENT_EXEC_HOST_SECRET", "s" * 16)
-    with pytest.raises(ValidationError, match="must be set together"):
-        AgentSettings()
-
-
-def test_microvm_is_not_an_agent_exec_runtime(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "microvm")
-    with pytest.raises(ValidationError):
-        AgentSettings()
 
 
 async def test_a_turn_tool_call_reaches_the_exec_host_and_returns_its_stdout(

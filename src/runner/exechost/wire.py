@@ -21,6 +21,8 @@ from runner.percall.policy import MountPolicy
 from runner.transport import TransportError
 from runner.vmhost import VmHostError, VmImageError
 
+STREAM_NO_RESULT = "call stream ended without a result"
+
 
 class PathOutsideRootError(ExecutorError):
     """A caller-supplied path is relative or outside the projects root."""

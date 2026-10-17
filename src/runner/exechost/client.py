@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from runner.control import Stream
 from runner.exechost.wire import (
+    STREAM_NO_RESULT,
     CallRequest,
     ErrorBody,
     WriteTextRequest,
@@ -27,7 +28,10 @@ from runner.transport import TransportError
 
 logger = logging.getLogger(__name__)
 
-_CONNECT_TIMEOUT = 10.0
+# Job-surface calls answer at once; a stalled host must not wedge their callers.
+_JOB_TIMEOUT = httpx.Timeout(10.0, read=30.0)
+# A call holds its response open for as long as the command runs.
+_CALL_TIMEOUT = httpx.Timeout(10.0, read=None)
 _HTTP_ERROR = 400
 
 
@@ -38,6 +42,31 @@ def _error_for(response: httpx.Response) -> Exception:
     except ValidationError:
         msg = f"exec host answered {response.status_code} with a non-JSON error body"
         return TransportError(msg)
+
+
+def _parse_line(raw: str) -> str | ExecResult | Exception:
+    """The item one NDJSON line of a call stream stands for.
+
+    An `error` line comes back as the exception to raise, a malformed line as a
+    `TransportError`.
+    """
+    try:
+        item = json.loads(raw)
+    except json.JSONDecodeError:
+        msg = f"exec host sent a non-JSON stream line: {raw[:80]!r}"
+        return TransportError(msg)
+    try:
+        if "line" in item:
+            return str(item["line"])
+        if "result" in item:
+            return ExecResult.model_validate(item["result"])
+        if "error" in item:
+            return exception_for(ErrorBody.model_validate(item["error"]))
+    except (ValidationError, TypeError):
+        msg = f"exec host sent a malformed stream line: {raw[:80]!r}"
+        return TransportError(msg)
+    msg = f"exec host sent an unexpected stream line: {raw[:80]!r}"
+    return TransportError(msg)
 
 
 class ExecHostClient:
@@ -53,7 +82,6 @@ class ExecHostClient:
         self.image_digest: str | None = None
         self._http = httpx.AsyncClient(
             base_url=base_url,
-            timeout=httpx.Timeout(_CONNECT_TIMEOUT, read=None),
             headers={"Authorization": f"Bearer {secret}"},
             transport=transport,
         )
@@ -65,9 +93,12 @@ class ExecHostClient:
         *,
         json: Any = None,
         params: Mapping[str, str | int] | None = None,
+        limits: httpx.Timeout = _JOB_TIMEOUT,
     ) -> httpx.Response:
         try:
-            response = await self._http.request(method, url, json=json, params=params)
+            response = await self._http.request(
+                method, url, json=json, params=params, timeout=limits
+            )
         except (httpx.TransportError, httpx.TimeoutException) as exc:
             msg = f"exec host unreachable: {exc!r}"
             raise TransportError(msg) from exc
@@ -81,9 +112,6 @@ class ExecHostClient:
 
     async def stop(self) -> None:
         await self._http.aclose()
-
-    async def aclose(self) -> None:
-        await self.stop()
 
     async def create(
         self, job_id: str, spec: JobCreate
@@ -126,13 +154,7 @@ class ExecHostClient:
         await self._request("DELETE", f"/jobs/{job_id}", params={"workdir": workdir})
 
     async def health(self) -> HealthResponse:
-        try:
-            response = await self._http.get("/health")
-        except (httpx.TransportError, httpx.TimeoutException) as exc:
-            msg = f"exec host unreachable: {exc!r}"
-            raise TransportError(msg) from exc
-        if response.status_code >= _HTTP_ERROR:
-            raise _error_for(response)
+        response = await self._request("GET", "/health")
         return HealthResponse.model_validate(response.json())
 
     @staticmethod
@@ -167,7 +189,9 @@ class ExecHostClient:
         policy: MountPolicy = MountPolicy(),
     ) -> ExecResult:
         body = self._call(argv, cwd, timeout, output_cap, job, stage, policy)
-        response = await self._request("POST", "/calls/run", json=body)
+        response = await self._request(
+            "POST", "/calls/run", json=body, limits=_CALL_TIMEOUT
+        )
         return ExecResult.model_validate(response.json())
 
     async def stream(
@@ -184,7 +208,7 @@ class ExecHostClient:
         body = self._call(argv, cwd, timeout, output_cap, job, stage, policy)
         try:
             async with self._http.stream(
-                "POST", "/calls/stream", json=body
+                "POST", "/calls/stream", json=body, timeout=_CALL_TIMEOUT
             ) as response:
                 if response.status_code >= _HTTP_ERROR:
                     await response.aread()
@@ -192,19 +216,16 @@ class ExecHostClient:
                 async for raw in response.aiter_lines():
                     if not raw:
                         continue
-                    item = json.loads(raw)
-                    if "line" in item:
-                        yield item["line"]
-                    elif "result" in item:
-                        yield ExecResult.model_validate(item["result"])
+                    outcome = _parse_line(raw)
+                    if isinstance(outcome, Exception):
+                        raise outcome
+                    yield outcome
+                    if isinstance(outcome, ExecResult):
                         return
-                    elif "error" in item:
-                        raise exception_for(ErrorBody.model_validate(item["error"]))
         except (httpx.TransportError, httpx.TimeoutException) as exc:
             msg = f"exec host unreachable: {exc!r}"
             raise TransportError(msg) from exc
-        msg = "call stream ended without a result"
-        raise TransportError(msg)
+        raise TransportError(STREAM_NO_RESULT)
 
     async def write_text(
         self,
@@ -217,7 +238,9 @@ class ExecHostClient:
         body = WriteTextRequest(
             path=path, content=content, cwd=str(cwd), policy=policy
         ).model_dump(mode="json")
-        await self._request("POST", "/calls/write-text", json=body)
+        await self._request(
+            "POST", "/calls/write-text", json=body, limits=_CALL_TIMEOUT
+        )
 
 
 class RemoteRuntime:

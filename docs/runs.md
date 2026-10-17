@@ -54,7 +54,8 @@ cache measured 48x slower installing a workflow's conda env than a warm one. War
 running a workflow once under `EXEC_RUNTIME=unsafe-process` first.
 
 microsandbox keeps no state outside the `exec-host` container (`/home/appuser/.microsandbox`), so
-restarting `exec-host` ends every call VM and reattaches run VMs on boot; restarting
+restarting the `exec-host` container ends every run and call VM (an in-container process restart, the
+dev `watchfiles` reload, reattaches run VMs); restarting
 `prefect-worker` or `agent` ends none. A run VM the exec host cannot reattach is noticed by the
 tick loop (`run_sync_interval`), which marks that run crashed.
 

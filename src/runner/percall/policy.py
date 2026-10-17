@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from runner.control import APP_DIR
+from runner.percall.errors import ExecutorError
 
 GIT_DIR = ".git"
 
@@ -13,7 +14,7 @@ GIT_DIR = ".git"
 LIVE_WRITABLE_DIRS: tuple[str, ...] = (".pixi", ".snakemake")
 
 
-def _check_absolute(paths: list[str]) -> list[str]:
+def _check_absolute(paths: tuple[str, ...]) -> tuple[str, ...]:
     for raw in paths:
         path = PurePosixPath(raw)
         if not path.is_absolute():
@@ -30,21 +31,22 @@ class MountPolicy(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    readonly_paths: list[str] = []
-    writable_paths: list[str] = []
+    readonly_paths: tuple[str, ...] = ()
+    writable_paths: tuple[str, ...] = ()
     # A run is live, so the workdir is read-only apart from `LIVE_WRITABLE_DIRS`.
     workdir_readonly: bool = False
 
     @field_validator("readonly_paths", "writable_paths")
     @classmethod
-    def _absolute(cls, value: list[str]) -> list[str]:
+    def _absolute(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         return _check_absolute(value)
 
 
-def _refuse(detail: str) -> None:
-    # Deferred, executor.py imports this module.
-    from runner.percall.executor import WriteRefusedError  # noqa: PLC0415
+class WriteRefusedError(ExecutorError):
+    """The execution environment refused a `write_text`. `detail` names the path."""
 
+
+def _refuse(detail: str) -> None:
     raise WriteRefusedError(detail)
 
 

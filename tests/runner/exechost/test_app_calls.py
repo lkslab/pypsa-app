@@ -10,15 +10,14 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from runner.exechost.app import ClientGoneError, _until_disconnect, create_app
+from runner.exechost.wire import STREAM_NO_RESULT
 from runner.percall.executor import ExecResult, VmBusyError
-from runner.percall.runtime import ProcessRuntime, Runtime, RuntimeHealth
+from tests.helpers.exec_host_asgi import ExecutorRuntime
 from tests.runner.exechost.helpers import AUTH, backend, client, settings
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
     from pathlib import Path
-
-    from runner.percall.executor import Executor
 
 
 @pytest.fixture
@@ -127,22 +126,9 @@ class _HangingExecutor:
         raise AssertionError
 
 
-class _FakeRuntime(ProcessRuntime):
-    name: Runtime = "unsafe-process"
-
-    def __init__(self, executor: object) -> None:
-        self._executor = executor
-
-    def health(self) -> RuntimeHealth:
-        return RuntimeHealth(runtime="unsafe-process")
-
-    def executor(self) -> Executor:
-        return self._executor  # type: ignore[return-value]
-
-
 async def test_busy_run_and_stream_are_503(tmp_path: Path, project: Path) -> None:
     async with client(
-        runtime=_FakeRuntime(_BusyExecutor()), projects_root=tmp_path
+        runtime=ExecutorRuntime(_BusyExecutor()), projects_root=tmp_path
     ) as http:
         run = await http.post("/calls/run", json=_body(project, ["true"]))
         stream = await http.post("/calls/stream", json=_body(project, ["true"]))
@@ -156,7 +142,7 @@ async def test_busy_run_and_stream_are_503(tmp_path: Path, project: Path) -> Non
 async def test_disconnect_cancels_the_run_task(tmp_path: Path, project: Path) -> None:
     executor = _HangingExecutor()
     app = create_app(
-        settings(tmp_path), shell=backend(), runtime=_FakeRuntime(executor)
+        settings(tmp_path), shell=backend(), runtime=ExecutorRuntime(executor)
     )
     payload = json.dumps(_body(project, ["true"])).encode()
     inbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
@@ -214,14 +200,14 @@ async def test_stream_ending_before_any_item_is_503(
     tmp_path: Path, project: Path
 ) -> None:
     async with client(
-        runtime=_FakeRuntime(_StreamExecutor()), projects_root=tmp_path
+        runtime=ExecutorRuntime(_StreamExecutor()), projects_root=tmp_path
     ) as http:
         response = await http.post("/calls/stream", json=_body(project, ["true"]))
 
     assert response.status_code == 503
     assert response.json() == {
         "error": "TransportError",
-        "detail": "call stream ended without a result",
+        "detail": STREAM_NO_RESULT,
     }
 
 
@@ -230,7 +216,7 @@ async def test_stream_ending_after_a_line_has_a_trailing_error(
     project: Path,
 ) -> None:
     async with client(
-        runtime=_FakeRuntime(_StreamExecutor("a")), projects_root=tmp_path
+        runtime=ExecutorRuntime(_StreamExecutor("a")), projects_root=tmp_path
     ) as http:
         response = await http.post("/calls/stream", json=_body(project, ["true"]))
 
@@ -243,7 +229,7 @@ async def test_mapped_server_error_is_logged_at_warning(
     tmp_path: Path, project: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     async with client(
-        runtime=_FakeRuntime(_BusyExecutor()), projects_root=tmp_path
+        runtime=ExecutorRuntime(_BusyExecutor()), projects_root=tmp_path
     ) as http:
         with caplog.at_level(logging.WARNING, logger="runner.exechost.app"):
             await http.post("/calls/run", json=_body(project, ["true"]))

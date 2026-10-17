@@ -20,6 +20,7 @@ from runner.exechost.auth import UnauthorizedError, bearer_dependency
 from runner.exechost.settings import ExecHostSettings
 from runner.exechost.wire import (
     ERROR_STATUS,
+    STREAM_NO_RESULT,
     CallRequest,
     ErrorBody,
     PathOutsideRootError,
@@ -234,8 +235,7 @@ def _call_routes(secured: APIRouter) -> None:
         try:
             head = await _until_disconnect(request, first())
         except StopAsyncIteration:
-            msg = "call stream ended without a result"
-            raise TransportError(msg) from None
+            raise TransportError(STREAM_NO_RESULT) from None
         except BaseException:
             await items.aclose()
             raise
@@ -255,7 +255,7 @@ def _call_routes(secured: APIRouter) -> None:
                         {
                             "error": ErrorBody(
                                 error="TransportError",
-                                detail="call stream ended without a result",
+                                detail=STREAM_NO_RESULT,
                             ).model_dump()
                         }
                     )

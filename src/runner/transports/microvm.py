@@ -378,7 +378,7 @@ class MicroVMTransport(ProcessTransport):
         """Boot the run's VM and daemonise its wrapper, `RunnerBusyError` at the cap."""
         name = vm_name(job_id)
         try:
-            async with self._cap.slot(KIND_RUN, name, wait=0):
+            async with self._cap.slot(name, wait=0):
                 await self._spawn_in_slot(
                     script, job_id=job_id, workdir=workdir, max_duration=max_duration
                 )

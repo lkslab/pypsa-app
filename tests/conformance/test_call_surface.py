@@ -14,8 +14,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import pytest_asyncio
 
-from runner.backend import ShellBackend
-from runner.config import RunnerConfig
 from runner.percall.executor import (
     ExecResult,
     VmBusyError,
@@ -24,10 +22,14 @@ from runner.percall.executor import (
     stage_path,
 )
 from runner.percall.policy import MountPolicy
-from runner.percall.runtime import ProcessRuntime, Runtime, RuntimeHealth
-from runner.transports.process import ProcessTransport
+from runner.percall.runtime import ProcessRuntime
 from tests.helpers.agent_asgi import StreamingASGITransport
-from tests.helpers.exec_host_asgi import exec_host_over_asgi, exec_host_settings
+from tests.helpers.exec_host_asgi import (
+    ExecutorRuntime,
+    exec_host_over_asgi,
+    exec_host_settings,
+    host_shell,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -37,33 +39,16 @@ if TYPE_CHECKING:
 
 # Runtimes that enforce `workdir_readonly` by refusing the call.
 REFUSING = ("unsafe-process", "http")
-CAPPED = ("http", "microvm")
 
-KINDS = [
-    "unsafe-process",
-    "http",
-    pytest.param(
-        "microvm",
-        marks=[pytest.mark.kvm, pytest.mark.asyncio(loop_scope="session")],
-    ),
-]
-CAPPED_KINDS = [
-    "http",
-    pytest.param(
-        "microvm",
-        marks=[pytest.mark.kvm, pytest.mark.asyncio(loop_scope="session")],
-    ),
-]
+MICROVM = pytest.param(
+    "microvm", marks=[pytest.mark.kvm, pytest.mark.asyncio(loop_scope="session")]
+)
+KINDS = ["unsafe-process", "http", MICROVM]
+CAPPED_KINDS = ["http", MICROVM]
 
 
 def _files_under(root: Path) -> list[Path]:
     return [p for p in root.rglob("*") if p.is_file()]
-
-
-def _shell() -> ShellBackend:
-    return ShellBackend(
-        ProcessTransport(), RunnerConfig(local_runtime="unsafe-process")
-    )
 
 
 class _SlotExecutor:
@@ -75,25 +60,12 @@ class _SlotExecutor:
 
     async def run(self, *args: object, **kwargs: object) -> ExecResult:
         async with self.cap.slot(
-            "tool", f"call-{uuid.uuid4().hex[:8]}", wait=self.cap.busy_wait
+            f"call-{uuid.uuid4().hex[:8]}", wait=self.cap.busy_wait
         ):
             await asyncio.sleep(self.hold)
         return ExecResult(
             stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
         )
-
-
-class _SlotRuntime(ProcessRuntime):
-    name: Runtime = "unsafe-process"
-
-    def __init__(self, executor: _SlotExecutor) -> None:
-        self._executor = executor
-
-    def health(self) -> RuntimeHealth:
-        return RuntimeHealth(runtime="unsafe-process", kvm_available=None)
-
-    def executor(self) -> Executor:
-        return self._executor  # type: ignore[return-value]
 
 
 @pytest.fixture
@@ -104,11 +76,19 @@ def workdir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def microvm_executor(request: pytest.FixtureRequest) -> Executor | None:
-    """The session VM runtime's executor for the `microvm` kind, else None."""
+def microvm_runtime_for_kind(request: pytest.FixtureRequest) -> Any:
+    """The session VM runtime for the `microvm` kind, else None."""
     if request.node.callspec.params.get("kind") != "microvm":
         return None
-    return request.getfixturevalue("microvm_runtime").executor()
+    return request.getfixturevalue("microvm_runtime")
+
+
+@pytest.fixture
+def microvm_executor(microvm_runtime_for_kind: Any) -> Executor | None:
+    """The session VM runtime's executor for the `microvm` kind, else None."""
+    if microvm_runtime_for_kind is None:
+        return None
+    return microvm_runtime_for_kind.executor()
 
 
 @pytest.fixture(params=KINDS)
@@ -124,7 +104,7 @@ async def executor(
         yield ProcessRuntime().executor()
     elif kind == "http":
         async with exec_host_over_asgi(
-            _shell(),
+            host_shell(),
             ProcessRuntime(),
             exec_host_settings(tmp_path),
             transport=StreamingASGITransport,
@@ -284,7 +264,7 @@ async def test_full_cap_answers_busy_within_busy_wait(
     tmp_path: Path,
     workdir: Path,
     monkeypatch: pytest.MonkeyPatch,
-    request: pytest.FixtureRequest,
+    microvm_runtime_for_kind: Any,
 ) -> None:
     from runner import vmlifecycle
 
@@ -302,15 +282,15 @@ async def test_full_cap_answers_busy_within_busy_wait(
             held = _SlotExecutor(cap, hold=3.0)
             executor: Executor = await stack.enter_async_context(
                 exec_host_over_asgi(
-                    _shell(),
-                    _SlotRuntime(held),
+                    host_shell(),
+                    ExecutorRuntime(held),
                     exec_host_settings(tmp_path),
                     transport=StreamingASGITransport,
                 )
             )
             sleeper = ["/bin/true"]
         else:
-            runtime = request.getfixturevalue("microvm_runtime")
+            runtime = microvm_runtime_for_kind
             cap = vmlifecycle.VmCap(1, busy_wait)
             monkeypatch.setattr(runtime, "cap", cap)
             executor = runtime.executor()
@@ -320,10 +300,10 @@ async def test_full_cap_answers_busy_within_busy_wait(
             executor.run(sleeper, workdir, timeout=10, output_cap=1024)
         )
         for _ in range(100):
-            if cap._reserved_names:
+            if cap._reserved:
                 break
             await asyncio.sleep(0.05)
-        assert cap._reserved_names
+        assert cap._reserved
         try:
             start = time.monotonic()
             with pytest.raises(VmBusyError):

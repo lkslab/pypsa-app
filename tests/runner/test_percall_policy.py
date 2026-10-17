@@ -5,8 +5,13 @@ import re
 import pytest
 from pydantic import ValidationError
 
-from runner.percall.executor import WriteRefusedError
-from runner.percall.policy import MountPolicy, check_stage, check_write_path
+from runner.percall.executor import WriteRefusedError as ExecutorWriteRefusedError
+from runner.percall.policy import (
+    MountPolicy,
+    WriteRefusedError,
+    check_stage,
+    check_write_path,
+)
 
 
 @pytest.mark.parametrize("field", ["readonly_paths", "writable_paths"])
@@ -19,7 +24,19 @@ def test_policy_rejects_relative_and_dotdot_paths(field: str, bad: str) -> None:
 def test_policy_accepts_absolute_paths() -> None:
     policy = MountPolicy(readonly_paths=["/a/b"], writable_paths=["/c"])
 
-    assert policy.readonly_paths == ["/a/b"]
+    assert policy.readonly_paths == ("/a/b",)
+    assert policy.writable_paths == ("/c",)
+
+
+def test_policy_paths_are_immutable_tuples_coerced_from_wire_lists() -> None:
+    policy = MountPolicy.model_validate({"readonly_paths": ["/a"]})
+
+    assert isinstance(policy.readonly_paths, tuple)
+    assert not hasattr(policy.readonly_paths, "append")
+
+
+def test_write_refused_error_is_re_exported_by_the_executor() -> None:
+    assert ExecutorWriteRefusedError is WriteRefusedError
 
 
 def test_policy_forbids_extra_fields() -> None:

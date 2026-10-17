@@ -116,22 +116,17 @@ async def live_vm_names() -> set[str]:
 class VmCap:
     """The one in-process cap on run and call VMs together.
 
-    Reservations are keyed by VM name so a live run VM relaunches at the cap.
+    Reservations are refcounted per VM name so a live run VM relaunches at the cap
+    and a name held twice stays reserved until its last holder exits.
     """
 
     def __init__(self, max_vms: int, busy_wait: float) -> None:
         self.max_vms = max_vms
         self.busy_wait = busy_wait
         self._lock = asyncio.Lock()
-        self._reserved_names: set[str] = set()
+        self._reserved: dict[str, int] = {}
 
-    def slot(
-        self,
-        kind: str,  # noqa: ARG002 reserved for per-kind policy, the cap is shared today
-        name: str,
-        *,
-        wait: float,
-    ) -> AbstractAsyncContextManager[None]:
+    def slot(self, name: str, *, wait: float) -> AbstractAsyncContextManager[None]:
         """Hold a slot for VM `name`, raising `VmBusyError` after `wait` seconds."""
         return self._slot(name, wait)
 
@@ -141,9 +136,9 @@ class VmCap:
         deadline = loop.time() + wait
         while True:
             async with self._lock:
-                others = (await live_vm_names() | self._reserved_names) - {name}
+                others = (await live_vm_names() | self._reserved.keys()) - {name}
                 if len(others) < self.max_vms:
-                    self._reserved_names.add(name)
+                    self._reserved[name] = self._reserved.get(name, 0) + 1
                     break
             remaining = deadline - loop.time()
             if remaining <= 0:
@@ -152,7 +147,9 @@ class VmCap:
         try:
             yield
         finally:
-            self._reserved_names.discard(name)
+            self._reserved[name] -= 1
+            if self._reserved[name] == 0:
+                del self._reserved[name]
 
 
 async def boot_probe(

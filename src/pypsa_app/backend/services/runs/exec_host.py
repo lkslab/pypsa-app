@@ -50,7 +50,7 @@ async def probe_exec_host(
         try:
             health = await asyncio.wait_for(client.health(), timeout)
         finally:
-            await client.aclose()
+            await client.stop()
     except (ValidationError, ValueError) as exc:
         return ExecHostProbe(reachable=True, health=None, error=str(exc))
     except Exception as exc:

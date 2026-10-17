@@ -15,6 +15,7 @@ from runner import control
 from runner.backend import JobNotFoundError, RunnerBusyError, WorkdirBusyError
 from runner.exechost.app import create_app
 from runner.exechost.client import ExecHostClient, RemoteRuntime
+from runner.exechost.wire import PathOutsideRootError
 from runner.models import JobCreate
 from runner.percall.executor import (
     ExecResult,
@@ -22,8 +23,9 @@ from runner.percall.executor import (
     VmBusyError,
     WriteRefusedError,
 )
-from runner.percall.runtime import ProcessRuntime, Runtime, RuntimeHealth
+from runner.percall.runtime import ProcessRuntime, RuntimeHealth
 from runner.transport import CommandResult, TransportError
+from tests.helpers.exec_host_asgi import ExecutorRuntime
 from tests.runner.exechost.helpers import (
     SECRET,
     SpawningTransport,
@@ -52,7 +54,7 @@ async def _client(
 ) -> AsyncIterator[ExecHostClient]:
     runtime = ProcessRuntime()
     if executor is not None:
-        runtime = _FakeRuntime(executor)
+        runtime = ExecutorRuntime(executor)
     app = create_app(settings(tmp_path), shell=backend(transport), runtime=runtime)
     async with app.router.lifespan_context(app):
         http = ExecHostClient(
@@ -61,17 +63,7 @@ async def _client(
         try:
             yield http
         finally:
-            await http.aclose()
-
-
-class _FakeRuntime(ProcessRuntime):
-    name: Runtime = "unsafe-process"
-
-    def __init__(self, executor: object) -> None:
-        self._executor = executor
-
-    def executor(self) -> Executor:
-        return self._executor  # type: ignore[return-value]
+            await http.stop()
 
 
 class _Scripted:
@@ -127,12 +119,6 @@ async def test_job_methods_round_trip(tmp_path: Path) -> None:
     assert health.status
 
 
-async def test_start_fills_image_digest(tmp_path: Path) -> None:
-    async with _client(tmp_path) as client:
-        await client.start()
-        assert client.image_digest is None
-
-
 async def test_unknown_job_reraises_job_not_found(tmp_path: Path) -> None:
     async with _client(tmp_path) as client:
         with pytest.raises(JobNotFoundError):
@@ -179,7 +165,7 @@ async def test_unreachable_host_is_transport_error() -> None:
         await client.run(["true"], tmp_cwd(), 1, 1)
     with pytest.raises(TransportError):
         [i async for i in client.stream(["true"], tmp_cwd(), 1, 1)]
-    await client.aclose()
+    await client.stop()
 
 
 def tmp_cwd() -> Path:
@@ -194,7 +180,7 @@ async def test_non_json_error_body_names_status() -> None:
     )
     with pytest.raises(TransportError, match="502"):
         await client.status("j", "/w")
-    await client.aclose()
+    await client.stop()
 
 
 async def test_run_returns_exec_result(tmp_path: Path) -> None:
@@ -251,7 +237,7 @@ async def test_write_text_refusal_is_write_refused(tmp_path: Path) -> None:
 
 async def test_write_text_outside_root_is_refused(tmp_path: Path) -> None:
     async with _client(tmp_path) as client:
-        with pytest.raises(Exception, match="inside the projects root"):
+        with pytest.raises(PathOutsideRootError, match="inside the projects root"):
             await client.write_text("a", "c", tmp_path.parent)
 
 
@@ -277,7 +263,7 @@ async def test_early_aclose_closes_the_response() -> None:
     stream = client.stream(["true"], tmp_cwd(), 1, 1)
     assert await anext(stream) == "one"
     await stream.aclose()
-    await client.aclose()
+    await client.stop()
 
     assert closed == [True]
 
@@ -320,6 +306,73 @@ async def test_remote_runtime_reports_digest() -> None:
     runtime = RemoteRuntime(client)
     await runtime.start()
     try:
+        assert client.image_digest == "sha256:abc"
         assert runtime.health().image_digest == "sha256:abc"
     finally:
         await runtime.stop()
+
+
+def _ndjson_client(body: bytes) -> ExecHostClient:
+    return ExecHostClient(
+        "http://x",
+        SECRET,
+        transport=httpx.MockTransport(lambda _r: httpx.Response(200, content=body)),
+    )
+
+
+async def test_stream_non_json_line_is_transport_error() -> None:
+    client = _ndjson_client(b'{"line": "one"}\n{"line": "tw\n')
+    stream = client.stream(["true"], tmp_cwd(), 1, 1)
+    assert await anext(stream) == "one"
+    with pytest.raises(TransportError, match="non-JSON"):
+        await anext(stream)
+    await client.stop()
+
+
+async def test_stream_unknown_key_line_is_transport_error() -> None:
+    client = _ndjson_client(b'{"mystery": 1}\n')
+    with pytest.raises(TransportError, match="unexpected"):
+        [i async for i in client.stream(["true"], tmp_cwd(), 1, 1)]
+    await client.stop()
+
+
+async def test_stream_malformed_result_and_error_are_transport_errors() -> None:
+    for body in (b'{"result": {"stdout": 1}}\n', b'{"error": {"nope": 1}}\n'):
+        client = _ndjson_client(body)
+        with pytest.raises(TransportError, match="malformed"):
+            [i async for i in client.stream(["true"], tmp_cwd(), 1, 1)]
+        await client.stop()
+
+
+async def test_job_surface_calls_have_a_bounded_read_timeout() -> None:
+    def never_answers(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("stalled", request=request)
+
+    client = ExecHostClient(
+        "http://x", SECRET, transport=httpx.MockTransport(never_answers)
+    )
+    with pytest.raises(TransportError):
+        await client.status("j", "/w")
+    with pytest.raises(TransportError):
+        await client.health()
+    await client.stop()
+
+
+async def test_read_timeout_is_bounded_on_jobs_and_health_but_not_on_calls() -> None:
+    seen: dict[str, float | None] = {}
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen[request.url.path] = request.extensions["timeout"]["read"]
+        if request.url.path == "/calls/run":
+            body = _OK.model_dump()
+        else:
+            body = {"status": "ok", "transport": True, "runtime": "disabled"}
+        return httpx.Response(200, json=body)
+
+    client = ExecHostClient("http://x", SECRET, transport=httpx.MockTransport(record))
+    await client.health()
+    await client.run(["true"], tmp_cwd(), 1, 1)
+    await client.stop()
+
+    assert seen["/health"] == 30.0
+    assert seen["/calls/run"] is None

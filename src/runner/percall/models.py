@@ -41,6 +41,6 @@ class ExecProject(BaseModel):
     def policy(self, *, workdir_readonly: bool) -> MountPolicy:
         """The mount policy for a call on this project."""
         return MountPolicy(
-            readonly_paths=[n.record_path for n in self.networks],
+            readonly_paths=tuple(n.record_path for n in self.networks),
             workdir_readonly=workdir_readonly,
         )

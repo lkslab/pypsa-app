@@ -481,11 +481,11 @@ async def test_cap_admits_up_to_max_counting_in_flight_reservations(
     _fake_live(monkeypatch, set())
     cap = vmlifecycle.VmCap(2, 0.0)
 
-    async with cap.slot("run", "run-a", wait=0), cap.slot("call", "call-b", wait=0):
+    async with cap.slot("run-a", wait=0), cap.slot("call-b", wait=0):
         with pytest.raises(VmBusyError):
-            async with cap.slot("call", "call-c", wait=0):
+            async with cap.slot("call-c", wait=0):
                 pytest.fail("a third slot was admitted past max_vms=2")
-    async with cap.slot("run", "run-d", wait=0):
+    async with cap.slot("run-d", wait=0):
         pass
 
 
@@ -495,9 +495,9 @@ async def test_cap_counts_other_live_vms_against_max(
     _fake_live(monkeypatch, {"run-other"})
     cap = vmlifecycle.VmCap(2, 0.0)
 
-    async with cap.slot("run", "run-a", wait=0):
+    async with cap.slot("run-a", wait=0):
         with pytest.raises(VmBusyError):
-            async with cap.slot("run", "run-b", wait=0):
+            async with cap.slot("run-b", wait=0):
                 pytest.fail("one live VM plus one reservation fills max_vms=2")
 
 
@@ -509,13 +509,13 @@ async def test_holder_whose_vm_is_live_is_not_double_counted(
     cap = vmlifecycle.VmCap(3, 0.0)
 
     async with (
-        cap.slot("call", "call-1", wait=0),
-        cap.slot("call", "call-2", wait=0),
-        cap.slot("call", "call-3", wait=0),
+        cap.slot("call-1", wait=0),
+        cap.slot("call-2", wait=0),
+        cap.slot("call-3", wait=0),
     ):
         live.update({"call-1", "call-2", "call-3"})
         with pytest.raises(VmBusyError):
-            async with cap.slot("call", "call-4", wait=0):
+            async with cap.slot("call-4", wait=0):
                 pytest.fail("a fourth slot was admitted past max_vms=3")
 
 
@@ -526,9 +526,9 @@ async def test_holders_with_live_vms_do_not_block_later_admission(
     _fake_live(monkeypatch, live)
     cap = vmlifecycle.VmCap(2, 0.0)
 
-    async with cap.slot("call", "call-1", wait=0):
+    async with cap.slot("call-1", wait=0):
         live.add("call-1")
-        async with cap.slot("call", "call-2", wait=0):
+        async with cap.slot("call-2", wait=0):
             live.add("call-2")
 
 
@@ -540,7 +540,7 @@ async def test_full_cap_with_zero_wait_raises_at_once(
 
     start = time.monotonic()
     with pytest.raises(VmBusyError):
-        async with cap.slot("run", "run-a", wait=0):
+        async with cap.slot("run-a", wait=0):
             pytest.fail("admitted into a full cap")
     assert time.monotonic() - start < 1
 
@@ -557,7 +557,7 @@ async def test_slot_freed_during_wait_admits_the_waiter(
         live.clear()
 
     freer = asyncio.create_task(_free_later())
-    async with cap.slot("call", "call-a", wait=cap.busy_wait):
+    async with cap.slot("call-a", wait=cap.busy_wait):
         pass
     await freer
 
@@ -569,13 +569,13 @@ async def test_slot_is_dropped_when_the_body_raises(
     cap = vmlifecycle.VmCap(1, 0.0)
 
     async def _fail_inside_slot() -> None:
-        async with cap.slot("run", "run-a", wait=0):
+        async with cap.slot("run-a", wait=0):
             msg = "boom"
             raise RuntimeError(msg)
 
     with pytest.raises(RuntimeError, match="boom"):
         await _fail_inside_slot()
-    async with cap.slot("run", "run-b", wait=0):
+    async with cap.slot("run-b", wait=0):
         pass
 
 
@@ -585,5 +585,27 @@ async def test_relaunch_of_an_already_live_name_is_admitted_at_cap(
     _fake_live(monkeypatch, {"run-x"})
     cap = vmlifecycle.VmCap(1, 0.0)
 
-    async with cap.slot("run", "run-x", wait=0):
+    async with cap.slot("run-x", wait=0):
+        pass
+
+
+async def test_name_held_twice_stays_reserved_until_the_second_holder_exits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_live(monkeypatch, set())
+    cap = vmlifecycle.VmCap(2, 0.0)
+
+    first = cap.slot("run-x", wait=0)
+    second = cap.slot("run-x", wait=0)
+    await first.__aenter__()
+    await second.__aenter__()
+    await first.__aexit__(None, None, None)
+
+    async with cap.slot("run-y", wait=0):
+        with pytest.raises(VmBusyError):
+            async with cap.slot("run-z", wait=0):
+                pytest.fail("run-x is still held by the second holder")
+
+    await second.__aexit__(None, None, None)
+    async with cap.slot("run-y", wait=0), cap.slot("run-z", wait=0):
         pass

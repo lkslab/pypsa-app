@@ -7,9 +7,13 @@ from typing import TYPE_CHECKING, Literal
 
 import httpx
 
+from runner.backend import ShellBackend
+from runner.config import RunnerConfig
 from runner.exechost.app import create_app
 from runner.exechost.client import ExecHostClient
 from runner.exechost.settings import ExecHostSettings
+from runner.percall.runtime import ProcessRuntime, Runtime, RuntimeHealth
+from runner.transports.process import ProcessTransport
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -17,10 +21,33 @@ if TYPE_CHECKING:
 
     from fastapi import FastAPI
 
+    from runner.percall.executor import Executor
     from runner.percall.runtime import ExecRuntime
     from runner.protocols import JobSurface
 
 DEFAULT_SECRET = "conformance-secret-0000"
+
+
+def host_shell() -> ShellBackend:
+    """The job surface of an `unsafe-process` exec host."""
+    return ShellBackend(
+        ProcessTransport(), RunnerConfig(local_runtime="unsafe-process")
+    )
+
+
+class ExecutorRuntime(ProcessRuntime):
+    """An `unsafe-process` runtime serving the given executor."""
+
+    name: Runtime = "unsafe-process"
+
+    def __init__(self, executor: object) -> None:
+        self._executor = executor
+
+    def health(self) -> RuntimeHealth:
+        return RuntimeHealth(runtime="unsafe-process")
+
+    def executor(self) -> Executor:
+        return self._executor  # type: ignore[return-value]
 
 
 def _buffered(app: FastAPI) -> httpx.AsyncBaseTransport:
@@ -59,4 +86,4 @@ async def exec_host_over_asgi(
             await client.start()
             yield client
         finally:
-            await client.aclose()
+            await client.stop()
