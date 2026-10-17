@@ -560,6 +560,7 @@ The exec-host process: runner's job and call surfaces served over HTTP.
 - `__main__.py`: `python -m runner.exechost`: serve the exec-host app with uvicorn.
 - `app.py`: The exec-host FastAPI app: `JobSurface` under `/jobs`, `ExecRuntime` under `/calls`.
 - `auth.py`: Bearer-secret auth for every exec-host route but `/health`.
+- `client.py`: HTTP client for the exec host, implementing `JobSurface` and `Executor`.
 - `settings.py`: The exec host's own environment configuration.
 - `wire.py`: The exec host's wire models and its one exception-to-status table.
 
