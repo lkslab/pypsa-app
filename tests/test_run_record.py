@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import os
+import time
 import uuid
 from datetime import timedelta, timezone
 from typing import TYPE_CHECKING
@@ -822,6 +823,9 @@ def test_every_event_kind_through_the_plugin_into_rows(
     cached = cache_root / "abc"
     cached.write_text("cached")
     (tmp_path / "out.txt").symlink_to(cached)
+    # A hit needs the cache file's ctime strictly before the `job_started`
+    # reference, and both come from the same coarse filesystem clock.
+    time.sleep(0.01)
     bench = tmp_path / "bench.tsv"
     bench.write_text("s\tmax_rss\tcpu_time\tio_in\tio_out\n12.5\t100.0\t10.0\t1.5\t-\n")
 
