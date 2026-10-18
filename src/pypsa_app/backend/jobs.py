@@ -13,6 +13,7 @@ from sqlalchemy import and_, case, delete, select, update
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.claims import JOB_LEASE, db_now
+from pypsa_app.backend.jobs_nudge import PENDING_KEY
 from pypsa_app.backend.models import Job, Task
 from pypsa_app.backend.settings import JobKind
 
@@ -29,9 +30,13 @@ class CancelTarget(NamedTuple):
 def enqueue(
     db: Session, kind: JobKind, ref_id: uuid.UUID, *, group_key: str | None
 ) -> Job:
-    """Add an open job row. The caller commits it with the business row."""
+    """Add an open job row. The caller commits it with the business row.
+
+    The commit nudges the workers about ``kind``, a rollback drops the nudge.
+    """
     job = Job(kind=kind, ref_id=ref_id, group_key=group_key)
     db.add(job)
+    db.info.setdefault(PENDING_KEY, set()).add(kind)
     return job
 
 

@@ -18,11 +18,13 @@ from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
 from agent_contract import knowledge
+from pypsa_app.backend import jobs_nudge
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.auth import oidc as oidc_module
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
+from pypsa_app.backend.jobs_nudge import MemoryJobNudge
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
@@ -211,6 +213,12 @@ def _restore_installed_settings() -> Iterator[None]:
     instance.__dict__.update(state)
     instance.__pydantic_fields_set__.clear()
     instance.__pydantic_fields_set__.update(fields_set)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_job_nudge() -> None:
+    """A fresh memory nudge per test, so none built from one test's settings leaks."""
+    jobs_nudge.install(MemoryJobNudge())
 
 
 @pytest.fixture

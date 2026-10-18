@@ -1,21 +1,27 @@
-"""Contract tests for the job nudge, over the memory and Redis implementations."""
+"""Contract tests for the job nudge, over the memory and Redis implementations, and
+the session listeners that publish a commit's enqueued kinds."""
 
 import asyncio
 import logging
 import os
 import time
+import uuid
 from collections.abc import AsyncIterator
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from pypsa_app.backend import jobs_nudge
+from pypsa_app.backend import jobs, jobs_nudge
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.jobs_nudge import (
     JobNudge,
     MemoryJobNudge,
     RedisJobNudge,
     build_job_nudge,
 )
-from pypsa_app.backend.settings import JOB_KINDS
+from pypsa_app.backend.models import Job
+from pypsa_app.backend.settings import JOB_KINDS, JobKind
 from pypsa_app.backend.settings import current as current_settings
 from tests.helpers.settings import settings_override
 
@@ -136,3 +142,70 @@ def test_install_then_current_returns_the_installed_nudge() -> None:
     jobs_nudge.install(nudge)
 
     assert jobs_nudge.current() is nudge
+
+
+class _RecordingNudge(MemoryJobNudge):
+    """Records each published kind and whether its job row was visible then."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.published: list[str] = []
+        self.visible: list[bool] = []
+
+    def publish(self, kind: JobKind) -> None:
+        self.published.append(kind)
+        with new_session() as db:
+            self.visible.append(
+                db.scalar(select(Job.id).where(Job.kind == kind).limit(1)) is not None
+            )
+        super().publish(kind)
+
+
+@pytest.fixture
+def recorder() -> _RecordingNudge:
+    nudge = _RecordingNudge()
+    jobs_nudge.install(nudge)
+    return nudge
+
+
+def test_a_committed_enqueue_publishes_its_kind_once(
+    engine_db: Session, recorder: _RecordingNudge
+) -> None:
+    jobs.enqueue(engine_db, "turn", uuid.uuid4(), group_key=None)
+    assert recorder.published == []
+
+    engine_db.commit()
+
+    assert recorder.published == ["turn"]
+
+
+def test_one_commit_publishes_each_kind_once(
+    engine_db: Session, recorder: _RecordingNudge
+) -> None:
+    jobs.enqueue(engine_db, "run", uuid.uuid4(), group_key=None)
+    jobs.enqueue(engine_db, "run", uuid.uuid4(), group_key=None)
+    jobs.enqueue(engine_db, "task", uuid.uuid4(), group_key=None)
+
+    engine_db.commit()
+
+    assert recorder.published == ["run", "task"]
+
+
+def test_a_rolled_back_enqueue_publishes_nothing(
+    engine_db: Session, recorder: _RecordingNudge
+) -> None:
+    jobs.enqueue(engine_db, "run", uuid.uuid4(), group_key=None)
+    engine_db.rollback()
+    engine_db.commit()
+
+    assert recorder.published == []
+
+
+def test_the_publish_happens_after_the_commit(
+    engine_db: Session, recorder: _RecordingNudge
+) -> None:
+    jobs.enqueue(engine_db, "cell_run", uuid.uuid4(), group_key=None)
+
+    engine_db.commit()
+
+    assert recorder.visible == [True]
