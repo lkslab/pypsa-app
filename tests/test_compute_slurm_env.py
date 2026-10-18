@@ -10,7 +10,7 @@ import platform
 import shutil
 import subprocess
 import tarfile
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -33,12 +33,10 @@ from pypsa_app.backend.services.runs.compute.slurm_env import (
     pixi_binary_path,
 )
 from runner.control import EXIT_FILE
+from runner.pixi import lock_hash
 from runner.wrapper import build_wrapper_script
 from tests.helpers.slurm_shim import write_slurm_shims
 from tests.runner.fakes import write_fake_pixi
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 VERSION = "0.81.0"
 SRUN_ARGS = ["--ntasks=1", "--cpus-per-task=2", "--partition=standard"]
@@ -66,6 +64,7 @@ class Env:
         self.pixi_path = pixi_binary_path(self.remote_root)
         self.releases = root / "releases"
         self.argv_log = root / "pixi-argv.log"
+        self.default_cache = f"{self.remote_root}/.cache/pixi"
         monkeypatch.setenv("PATH", f"{self.shims}:/usr/bin:/bin:/usr/sbin:/sbin")
 
     def place_pixi(self, **kwargs: object) -> None:
@@ -105,7 +104,7 @@ class Env:
             release_base=f"file://{self.releases}",
             marker_path=env_marker_path(str(self.mirror)),
             srun_args=SRUN_ARGS,
-            pixi_cache_dir=pixi_cache_dir,
+            pixi_cache_dir=pixi_cache_dir or self.default_cache,
             **knobs,
         )
         script = build_wrapper_script(
@@ -214,14 +213,15 @@ def test_first_run_installs_through_srun_and_writes_marker(env: Env) -> None:
     (call,) = env.srun_calls
     for arg in SRUN_ARGS:
         assert arg in call
-    assert "PIXI_CACHE_DIR=/tmp/pypsa-app-pixi-cache-" in call
+    assert f"PIXI_CACHE_DIR={env.default_cache}" in call
+    assert Path(env.default_cache).is_dir()
     assert "install --locked" in env.argv_log.read_text().splitlines()
     assert "installing the environment from the lockfile" in env.console
     marker = env.mirror / ".pypsa-app" / "env-lock.sha256"
     assert len(marker.read_text().strip()) == 64
 
 
-def test_configured_pixi_cache_dir_replaces_the_tmp_default(env: Env) -> None:
+def test_configured_pixi_cache_dir_wins(env: Env) -> None:
     env.place_pixi()
     env.write_lock()
     cache = env.root / "cache"
@@ -230,7 +230,7 @@ def test_configured_pixi_cache_dir_replaces_the_tmp_default(env: Env) -> None:
 
     (call,) = env.srun_calls
     assert f"PIXI_CACHE_DIR={cache}" in call
-    assert "/tmp/pypsa-app-pixi-cache" not in call
+    assert env.default_cache not in call
     assert cache.is_dir()
 
 
@@ -366,3 +366,35 @@ def test_srun_args() -> None:
         "--partition=p",
         "--account=a",
     ]
+
+
+def test_marker_equals_lock_hash_for_the_same_files(env: Env) -> None:
+    env.place_pixi()
+    env.write_lock()
+    (env.mirror / "pyproject.toml").write_text("[tool.pixi]\n")
+    env.run()
+    marker = env.mirror / ".pypsa-app" / "env-lock.sha256"
+    assert marker.read_text().strip() == lock_hash(env.mirror)
+
+
+def test_reinstall_removes_the_old_envs_dir(env: Env) -> None:
+    env.place_pixi()
+    env.write_lock()
+    old = env.mirror / ".pixi" / "envs" / "default"
+    old.mkdir(parents=True)
+    (old / "stale").write_text("x")
+    env.run()
+    assert len(env.srun_calls) == 1
+    assert not (old / "stale").exists()
+
+
+def test_matching_marker_keeps_envs_and_runs_no_srun(env: Env) -> None:
+    env.place_pixi()
+    env.write_lock()
+    env.run()
+    keep = env.mirror / ".pixi" / "envs" / "keep"
+    keep.parent.mkdir(parents=True)
+    keep.write_text("x")
+    env.run()
+    assert len(env.srun_calls) == 1
+    assert keep.exists()

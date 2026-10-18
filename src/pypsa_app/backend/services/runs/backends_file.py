@@ -80,7 +80,9 @@ class SlurmSshBackendSpec(BaseModel):
     `os.environ` once the file is parsed. `key_path` and `known_hosts` also
     expand a leading `~` on the app host. `remote_root` and `pixi_cache_dir`
     are remote paths, absolute or starting with `~`, the latter resolved
-    against the login node's home at first use.
+    against the login node's home at first use. `pixi_cache_dir` defaults
+    to `<remote_root>/.cache/pixi`; override it for a shared filesystem
+    where pixi's cache locks misbehave.
     """
 
     model_config = ConfigDict(extra="forbid")

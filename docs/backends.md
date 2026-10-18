@@ -51,7 +51,7 @@ binaries (the `backend` Dockerfile stage installs `openssh-client` and `rsync` f
 | `key_path` | no | Private key file used to authenticate. Absent, ssh's own config and default known_hosts decide, under `BatchMode`. A leading `~` expands on the app host, alongside `${VAR}`. |
 | `known_hosts` | no | A `known_hosts` file the connection is verified against (`StrictHostKeyChecking=yes`); an unknown or mismatched host key refuses the connection rather than prompting or trusting it. The hostname recorded in this file must match `host` exactly, since that is the name ssh looks up in it (for an ssh config alias, its `HostName`, see Local mode). Absent, ssh's own config and default known_hosts decide, under `BatchMode`. A leading `~` expands on the app host, alongside `${VAR}`. |
 | `remote_root` | no (default `~/pypsa-app`) | Directory on the login node under which each project workdir is mirrored, one subdirectory per workdir named `<basename>-<8 hex digest of the hub path>`, so two checkouts sharing a name never collide and a directory registered again at the same path reuses its mirror. A moved directory gets a fresh mirror, and the app never prunes the old one. An absolute path writable by the cluster account, or one starting with `~`: `~` is resolved once against the login node's home, and every command the app sends then quotes the resolved path. A relative path fails the file load. |
-| `pixi_cache_dir` | no | Shared package cache for the install job. Absent, the cache is node-local `/tmp`, because pixi's cache locks hang on BeeGFS. Set it on clusters with per-job tmpfs and a POSIX scratch (z3). Absolute or `~`-rooted like `remote_root`. |
+| `pixi_cache_dir` | no | Package cache for the install job. Absent, `<remote_root>/.cache/pixi`, on the same filesystem as the mirrors so pixi hardlinks packages into each environment. Override it only when that filesystem misbehaves with pixi's cache file locks. Absolute or `~`-rooted like `remote_root`. |
 | `snakemake_args` | no (default `[]`) | Extra Snakemake CLI arguments merged with the run's own. Sticky flags (`--set-resources`, `--set-threads`, `--set-scatter`, `--set-resource-scopes`, `--config`) merge per key, the run's value winning; everything else is passed through in order, the backend's ahead of the run's, after `--profile <name>`. The backend never injects `--executor slurm`, `--jobs N` or a partition or account itself; those come from the profile. A destructive or state-faking flag (`--unlock`, `--delete-*-output`, `--cleanup-*`, `--touch`, `--dry-run`, `--directory`) fails the file load; `--profile`, `--workflow-profile`, `--executor`, `--configfile` and `--logger`, which a run request may not carry, stay the backend's to set here. |
 | `profile` | no (default `slurm`) | Name of the Snakemake profile on the cluster account, passed to Snakemake as `--profile <name>`. Resolved on the login node as `~/.config/snakemake/<name>` (honouring `XDG_CONFIG_HOME`), then `/etc/xdg/snakemake/<name>`; the first directory holding a `config.v8+.yaml` or `config.yaml` wins, `config.v8+.yaml` first as Snakemake 8 does. A profile shipped in the workflow goes through `snakemake_args: ["--workflow-profile", ...]` instead. See Snakemake profile below. |
 | `default` | no (default `false`) | Marks the backend a run lands on when the request names none, on at most one entry. Without it, a run with several non-local backends must name one (see Choosing a backend from chat). |
@@ -142,13 +142,13 @@ Warm-start runs skip revalidation: every later `pixi run` in the wrapper passes
 `--no-install`, and the barrier never runs when the marker matches. A remote environment
 mutated by hand is outside the contract.
 
-By default the install job points `PIXI_CACHE_DIR` at `/tmp/pypsa-app-pixi-cache-$USER` on
-the compute node. A home directory on a parallel filesystem (BeeGFS on zecm) leaves pixi
-waiting forever on its package cache file locks, so the cache stays node-local and each
-install downloads its packages afresh. That cost is paid only when the lockfile changes.
-`pixi_cache_dir` overrides this with a shared path the job creates before `pixi install`
-runs, so installs reuse downloads across runs and nodes. Set it where the cluster offers a
-POSIX scratch that holds file locks (z3), never on a BeeGFS home.
+The install job points `PIXI_CACHE_DIR` at `<remote_root>/.cache/pixi`, which the job
+creates before `pixi install` runs. Slurm gives each job an empty `/tmp`, so a node-local
+cache would be downloaded afresh on every install. The cache also has to share a
+filesystem with the mirrors, or pixi copies packages into each environment instead of
+hardlinking them. `pixi_cache_dir` overrides the path for a shared filesystem whose file
+locks misbehave with pixi's cache. A reinstall removes the old `.pixi/envs` first, so a
+hardlinked environment replaces a copied one.
 
 The run log carries these lines:
 
