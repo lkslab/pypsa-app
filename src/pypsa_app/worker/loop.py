@@ -21,14 +21,13 @@ cancels the task.
 ``request_stop`` stops claiming, terminates every child, releases every held lease at
 once as a handover (the claim's attempt is given back) and waits for the children, so
 another worker can adopt within one claim interval.
-
-Between passes the loop waits ``claim_interval`` on the job nudge. A commit that
-enqueues a kind with free capacity ends the wait early; the interval poll stays the
-source of truth, so a lost nudge costs at most one interval. A nudge that lands
-mid-pass stays pending and ends the next wait at once.
 A run child stopped this way writes nothing after ``WorkerStopping``, so the adopter
 resumes from the control directory and the run is never cancelled on the backend.
 In-loop tasks get ``stop`` and ``TURN_STOP_GRACE`` to finish, then are cancelled.
+
+Between passes the loop waits ``claim_interval`` on the job nudge, which a commit
+enqueueing a kind with free capacity ends early. The poll stays the source of truth,
+and a nudge that lands mid-pass ends the next wait at once.
 """
 
 from __future__ import annotations

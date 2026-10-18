@@ -55,7 +55,7 @@ def _drop_pending(session: Session, _previous_transaction: object) -> None:
 def _session_factory() -> sessionmaker[Session]:
     factory = sessionmaker(autocommit=False, autoflush=False, bind=get_engine())
     event.listen(factory, "after_commit", _publish_pending)
-    # after_rollback skips a transaction that never flushed; this one does not.
+    # after_rollback does not fire for a transaction that never flushed.
     event.listen(factory, "after_soft_rollback", _drop_pending)
     return factory
 

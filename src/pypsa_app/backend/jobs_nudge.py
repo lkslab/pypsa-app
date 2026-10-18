@@ -1,6 +1,6 @@
-"""Wakeup hints for the worker loop: a commit that enqueues a job nudges the workers.
+"""Wakeup hints for the worker loop, sent when a commit enqueues a job.
 
-The poll of the jobs table stays the source of truth; a nudge only ends a worker's
+The poll of the jobs table stays the source of truth, a nudge only ends a worker's
 wait early, so a lost one costs at most one claim interval. Server mode publishes on
 the Redis pub/sub channel ``jobs``, local mode sets an in-process event.
 """
@@ -100,7 +100,7 @@ class MemoryJobNudge:
 
 
 class RedisJobNudge:
-    """Publishes on the ``jobs`` channel; a lazily started listener feeds ``wait``.
+    """Publishes on the ``jobs`` channel, a lazily started listener feeds ``wait``.
 
     The api only publishes and never subscribes. A dropped subscription is logged once
     per outage and the listener ends, the next ``wait`` starts a fresh one.

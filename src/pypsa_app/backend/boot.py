@@ -257,7 +257,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
 
         _prepare_database()
         _start_auth()
-        # Server mode publishes over Redis; local mode shares one with its worker.
+        # Local mode hands this same nudge to its in-process worker.
         nudge = build_job_nudge(settings)
         jobs_nudge.install(nudge)
         app.state.job_nudge = nudge
