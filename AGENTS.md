@@ -91,6 +91,8 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
   `services/runs/status.py`.
 - Work is a `jobs` row claimed by `claims.claim_job`; lease and heartbeat writes belong to
   `backend/jobs.py`.
+- A worker polls the jobs table every second; the enqueue nudge in `backend/jobs_nudge.py` only
+  shortens the wait, the poll stays the source of truth.
 - A claimed QUEUED run is alive; only the run job's own launch promotes it to RUNNING.
 - Registered project directories are guest dirs: never mutate their git state
   ([docs/workdirs.md](docs/workdirs.md)).

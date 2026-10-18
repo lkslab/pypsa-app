@@ -197,6 +197,41 @@ async def test_a_fresh_join_mid_turn_gets_the_snapshot_then_the_tail(
     assert frames[1][0] > (snapshot[0] or 0)
 
 
+async def test_the_first_event_arrives_without_waiting_for_the_poll(
+    api: FastAPI,
+) -> None:
+    """With a 60 s poll only the enqueue nudge can start the turn within a second."""
+    session_id = new_chat_session()
+    worker = serving_worker(
+        kinds=frozenset({"turn"}),
+        log=api.state.turn_log,
+        runtime=DisabledRuntime(),
+        registry=BackendRegistry(),
+        claim_interval=60.0,
+    )
+    async with worker, viewer(api) as client:
+        await asyncio.sleep(0.2)  # the worker's first pass is over, it waits
+        loop = asyncio.get_running_loop()
+        posted = loop.time()
+        message_id = await post_message(client, session_id, "!hold 1")
+        tail = Tail(client, session_id, message_id)
+        await tail.started()
+
+        def streamed() -> bool:
+            # A snapshot with a seq means the turn streamed before the join.
+            frames = tail.frames
+            return len(frames) > 1 or bool(frames and frames[0][0])
+
+        await async_wait_for(
+            lambda: streamed() or None,
+            timeout=WAIT,
+            interval=0.01,
+            message="the turn never streamed",
+        )
+        assert loop.time() - posted < 1.0
+        await tail.finished()
+
+
 async def test_a_second_message_while_one_is_queued_answers_409(api: FastAPI) -> None:
     session_id = new_chat_session()
     async with viewer(api) as client:
