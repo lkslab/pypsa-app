@@ -9,7 +9,6 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from pypsa_app.backend.api.sse import EventStreamResponse
 from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,
@@ -17,6 +16,7 @@ from pypsa_app.backend.api.deps import (
     require_editable_session,
     resolve_body_project,
 )
+from pypsa_app.backend.api.sse import EventStreamResponse
 from pypsa_app.backend.models import (
     AgentSession,
     ProjectRole,

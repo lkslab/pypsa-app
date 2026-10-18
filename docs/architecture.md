@@ -178,6 +178,7 @@ The assistant loop for pypsa-app.
 
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The exception handlers every deployment answers errors through.
+- `sse.py`: Response class for server-sent event streams.
 
 ### src/pypsa_app/backend/api/routes
 
@@ -289,6 +290,7 @@ Pydantic schemas for API request/response models.
 - `statistics.py`: The statistics response, one tidy table.
 - `task.py`: Task response schemas
 - `turn.py`: Turn shapes shared by the turn input (services) and the agent's wire request.
+- `turn_events.py`: The turn stream's wire vocabulary: one model per SSE event, keyed by ``event``.
 - `version.py`: Version response schemas
 
 ### src/pypsa_app/backend/services

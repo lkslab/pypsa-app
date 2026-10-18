@@ -1,5 +1,6 @@
 """The turn-event wire vocabulary: JSON round-trips, rejections, OpenAPI."""
 
+import typing
 import uuid
 
 import pytest
@@ -17,6 +18,7 @@ from pypsa_app.backend.schemas.turn_events import (
     TitleEvent,
     ToolResultEvent,
     UsageEvent,
+    WireEvent,
 )
 from pypsa_app.backend.settings import Settings
 
@@ -45,7 +47,8 @@ def test_event_round_trips_through_the_union(event: BaseModel) -> None:
 
 
 def test_every_event_class_is_covered() -> None:
-    assert len({type(e) for e in EVENTS}) == 8
+    union = typing.get_args(WireEvent.__value__)[0]
+    assert {type(e) for e in EVENTS} == set(typing.get_args(union))
 
 
 def test_unknown_event_is_rejected() -> None:
@@ -74,7 +77,8 @@ def test_openapi_publishes_the_vocabulary() -> None:
         "Resource",
     ):
         assert name in schemas, name
-    ok = spec["paths"]["/api/v1/agent/sessions/{session_id}/events"]["get"]["responses"]["200"]
+    path = spec["paths"]["/api/v1/agent/sessions/{session_id}/events"]
+    ok = path["get"]["responses"]["200"]
     assert ok["content"]["text/event-stream"]["schema"]["$ref"] == (
         "#/components/schemas/WireEvent"
     )

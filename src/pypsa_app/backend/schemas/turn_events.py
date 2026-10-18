@@ -1,4 +1,4 @@
-"""The turn stream's wire vocabulary: one model per SSE event, discriminated by ``event``."""
+"""The turn stream's wire vocabulary: one model per SSE event, keyed by ``event``."""
 
 from typing import Annotated, Literal
 from uuid import UUID

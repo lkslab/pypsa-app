@@ -107,9 +107,7 @@ def test_every_openapi_component_originates_in_the_wire_layer(
     }
     loaded = _subclasses(BaseModel) | _subclasses(Enum)
     origins = {
-        cls.__name__
-        for cls in loaded
-        if cls.__module__.startswith(_ORIGINS)
+        cls.__name__ for cls in loaded if cls.__module__.startswith(_ORIGINS)
     } | _alias_names()
     stray = sorted(name for name in names if name not in origins)
     assert not stray, f"components defined outside the wire layer: {stray}"
