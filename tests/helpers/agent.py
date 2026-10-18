@@ -10,7 +10,10 @@ from pydantic_ai import RunContext
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
+from pypsa_app.backend import jobs
 from pypsa_app.backend.agent import tools
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.kernel.workdir import create_session_dir
@@ -23,6 +26,7 @@ from pypsa_app.backend.models import (
     ProjectMember,
     ProjectRole,
 )
+from pypsa_app.backend.schemas.turn import ModelConfig, MonitorContext, ProjectDirInfo
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.turn_input import TurnInput, build_turn_input
@@ -31,14 +35,95 @@ from pypsa_app.backend.services.agent.turn_open import (
     open_regenerate_turn,
 )
 from pypsa_app.backend.services.agent.versions import prompt_text
-from tests.helpers.users import add_user
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from runner.percall.executor import Executor, LocalExecutor
+from tests.helpers.agent_monitors import add_session
+from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
     import pytest
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.agent.deps import TurnDeps
     from pypsa_app.backend.models import User
+
+
+def make_turn(**fields: Any) -> TurnInput:
+    """A `TurnInput` over made-up ids and a chat role, ``fields`` overriding any."""
+    project_id = fields.pop("project_id", uuid.uuid4())
+    defaults: dict[str, Any] = {
+        "session_id": uuid.uuid4(),
+        "message_id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "project_id": project_id,
+        "prompt": "hi",
+        "history": [],
+        "instructions": None,
+        "skills": (),
+        "invoked_skills": (),
+        "monitors": MonitorContext(),
+        "roles": {"chat": ModelConfig(model="test", base_url="http://llm")},
+        "exec": None,
+        "project": ProjectDirInfo(project_id=str(project_id), workdir=""),
+        "knowledge": None,
+        "backends": [],
+        "local_mode": False,
+        "timeout": 300.0,
+        "title": None,
+    }
+    merged = defaults | fields
+    merged["skills"] = tuple(merged["skills"])
+    merged["invoked_skills"] = tuple(merged["invoked_skills"])
+    return TurnInput(**merged)
+
+
+async def collect_events(
+    turn: TurnInput,
+    *,
+    executor: Executor | None = None,
+    registry: BackendRegistry | None = None,
+) -> list[tuple[str, dict[str, Any]]]:
+    """Every `(event, data)` pair the turn yields, run over a local executor."""
+    deps = turn_deps(
+        turn,
+        executor=executor or LocalExecutor(),
+        registry=registry or BackendRegistry(),
+    )
+    return [event async for event in turn_events(turn, deps)]
+
+
+def bare_deps(**fields: Any) -> TurnDeps:
+    """`TurnDeps` over made-up ids, for a tool or prompt that reaches no service."""
+    return TurnDeps(
+        user_id=uuid.uuid4(),
+        project_id=uuid.uuid4(),
+        session_id=uuid.uuid4(),
+        message_id=uuid.uuid4(),
+        registry=fields.pop("registry", BackendRegistry()),
+        **fields,
+    )
+
+
+def deps_for(
+    db: Session,
+    *,
+    user: User | None = None,
+    project_row: Project | None = None,
+    session: AgentSession | None = None,
+    **fields: Any,
+) -> TurnDeps:
+    """`TurnDeps` over committed rows: the user (a fresh one unless given), a project
+    they own and a session of theirs. ``fields`` set the deps' own fields."""
+    user = user or add_user(db)
+    project_row = project_row or add_project(db, user)
+    session = session or add_session(db, user, project_row)
+    return TurnDeps(
+        user_id=user.id,
+        project_id=project_row.id,
+        session_id=session.id,
+        message_id=uuid.uuid4(),
+        registry=fields.pop("registry", BackendRegistry()),
+        **fields,
+    )
 
 
 async def tool_names(deps: TurnDeps) -> set[str]:
@@ -100,6 +185,16 @@ def queue_turn(db: Session, session: AgentSession, prompt: str = "hi") -> AgentM
         heartbeat_at=db_now(),
     )
     db.add(reply)
+    db.commit()
+    return reply
+
+
+def enqueue_turn(
+    db: Session, session: AgentSession, prompt: str = "hi"
+) -> AgentMessage:
+    """`queue_turn`, plus the open `turn` job a worker claims it through."""
+    reply = queue_turn(db, session, prompt)
+    jobs.enqueue(db, "turn", reply.id, group_key=f"session:{session.id}")
     db.commit()
     return reply
 

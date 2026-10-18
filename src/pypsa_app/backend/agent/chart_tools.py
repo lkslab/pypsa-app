@@ -1,5 +1,5 @@
-"""Chart tools: source discovery and chart creation over the app's back
-channel. A chart is a definition the app renders live, so neither tool needs
+"""Chart tools: source discovery and chart creation over the app's chart
+services. A chart is a definition the app renders live, so neither tool needs
 an exec config, only a project.
 """
 
@@ -8,14 +8,13 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent.back_channel import (
-    BackChannelError,
-    back_channel,
-    error_result,
-    send,
-)
-from pypsa_app.backend.agent.deps import TurnDeps, json_list
+from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent.calls import CallError
+from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.project_dir import project_present as _project_present
+from pypsa_app.backend.schemas.charts import ChartRenderRequest
+from pypsa_app.backend.services.charts.registry import source_infos
+from pypsa_app.backend.services.charts.render import render_chart_response
 
 chart_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -23,10 +22,15 @@ chart_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def list_chart_sources_impl(deps: TurnDeps) -> dict[str, Any]:
     """Every chart source with its forms and query schema, under `sources`."""
     try:
-        response = await send(deps, "GET", "/charts/sources")
-    except BackChannelError as e:
-        return await error_result(deps, e)
-    return {"sources": json_list(response)}
+        sources = await calls.call(
+            deps,
+            lambda _db, _access: source_infos(),
+            action="list_chart_sources",
+            write=False,
+        )
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    return {"sources": [source.model_dump(mode="json") for source in sources]}
 
 
 async def create_chart_impl(
@@ -39,28 +43,29 @@ async def create_chart_impl(
 ) -> dict[str, Any]:
     """Validate and render one chart definition; return what the model places."""
     assert deps.project is not None  # noqa: S101 prepare=_project_present
-    result = await back_channel(
-        deps,
-        "POST",
-        "/charts/render",
-        json={
-            "project_id": deps.project.project_id,
-            "source": source,
-            "form": form,
-            "query": query or {},
-            "networks": networks,
-            "facet": facet,
-        },
+    try:
+        rendered = await calls.call(
+            deps,
+            lambda _db, access: render_chart_response(
+                access.project,
+                ChartRenderRequest(
+                    project_id=deps.project_id,
+                    source=source,
+                    form=form,
+                    query=query or {},
+                    networks=networks,
+                    facet=facet,
+                ),
+            ),
+            action="create_chart",
+            write=False,
+        )
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    shown = rendered.model_dump(
+        mode="json", include={"definition", "directive", "title", "lint"}
     )
-    if "error" in result:
-        return result
-    return {
-        "definition": result["definition"],
-        "directive": result["directive"],
-        "title": result["title"],
-        "lint": result["lint"],
-        "project_id": deps.project.project_id,
-    }
+    return {**shown, "project_id": deps.project.project_id}
 
 
 @chart_toolset.tool(prepare=_project_present)

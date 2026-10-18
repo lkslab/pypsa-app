@@ -14,13 +14,10 @@ from pydantic_ai.tools import ToolDefinition
 
 from agent_contract.schemas import ProjectDirInfo
 from agent_contract.skills import STUDY_SKILL
-from pypsa_app.backend.agent.back_channel import (
-    BackChannelError,
-    error_result,
-    send,
-    workflow_not_ready,
-)
-from pypsa_app.backend.agent.deps import TurnDeps, json_dict
+from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent.calls import CallError
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.services.agent import turn_actions
 from runner.percall.models import ExecConfig
 
 
@@ -67,8 +64,8 @@ async def project_present(
     """Hide list_networks, clone_workflow, run_config, monitor,
     list_chart_sources and create_chart unless the turn has a project.
 
-    Each reaches a project-scoped back-channel route and needs no exec
-    config, unlike the exec tools.
+    Each reaches a project-scoped service and needs no exec config, unlike
+    the exec tools.
     """
     return tool_def if ctx.deps.project is not None else None
 
@@ -135,13 +132,13 @@ async def require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
     # Also keeps the write tools from planting a directory tree outside any
     # git checkout before clone_workflow has materialized the workdir.
     if not root.is_dir():
-        result = await workflow_not_ready(deps)
+        result = await calls.workflow_not_ready(deps)
         raise ModelRetry(result["error"])
     return deps.exec_config, root
 
 
 class LiveRun(NamedTuple):
-    """The project's live run, as the back channel reports it."""
+    """The project's live run, as the session sees it."""
 
     run_id: str
     status: str
@@ -152,17 +149,24 @@ class LiveRun(NamedTuple):
 async def live_run(deps: TurnDeps) -> LiveRun | None:
     """The project's live run, or None when idle.
 
-    A back-channel failure raises `BackChannelFailure`, so a caller guarding
-    a write fails closed.
+    A failed lookup raises `CallError`, so a caller guarding a write fails
+    closed.
     """
-    body = json_dict(await send(deps, "GET", "/agent/workdir/live-run"))
-    if body.get("run_id") is None:
+    live = await calls.call(
+        deps,
+        lambda db, _access: turn_actions.session_live_run(
+            db, calls.session_of(db, deps)
+        ),
+        action="live_run",
+        write=False,
+    )
+    if live.run_id is None:
         return None
     return LiveRun(
-        run_id=str(body["run_id"]),
-        status=str(body["status"]),
-        name=body.get("name"),
-        cancellable=bool(body["cancellable"]),
+        run_id=str(live.run_id),
+        status=str(live.status),
+        name=live.name,
+        cancellable=live.cancellable,
     )
 
 
@@ -170,5 +174,5 @@ async def live_run_or_error(deps: TurnDeps) -> LiveRun | dict[str, Any] | None:
     """`live_run`, or the `{"error": ...}` tool result when the lookup fails."""
     try:
         return await live_run(deps)
-    except BackChannelError as e:
-        return await error_result(deps, e)
+    except CallError as e:
+        return await calls.error_result(deps, e)

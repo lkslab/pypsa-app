@@ -145,11 +145,11 @@ PyPSA App
 
 Agent service. Runs the assistant loop for pypsa-app.
 
-- `artifact_tools.py`: Tools over the artifact back-channel: specs.yaml, bundle.yaml.
-- `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
+- `artifact_tools.py`: Tools over the session's artifacts: specs.yaml, bundle.yaml.
 - `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
+- `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
 - `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
-- `chart_tools.py`: Chart tools: source discovery and chart creation over the app's back channel. A chart is a definition the app renders live, so neither tool needs an exec config, only a project.
+- `chart_tools.py`: Chart tools: source discovery and chart creation over the app's chart services. A chart is a definition the app renders live, so neither tool needs an exec config, only a project.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.

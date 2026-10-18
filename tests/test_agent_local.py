@@ -12,7 +12,7 @@ import respx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic_ai.messages import ModelMessage
-from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.agent.jobs as agent_jobs
@@ -196,30 +196,18 @@ def test_turn_token_round_trips_with_generated_secret(
     )
 
 
+MESSAGE_ID = uuid.uuid4()
+
+
 @respx.mock
 @pytest.mark.usefixtures("agent_asgi")
 async def test_start_agent_turn_local_runs_through_the_asgi_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A local-mode turn goes over HTTP to the real agent app: the exact
-    TurnRequest reaches `turn_events`, the turn token rides the back channel
-    and the push, and the pushed events end in a final batch."""
+    TurnRequest reaches `turn_events`, the turn token rides the push, and the
+    pushed events end in a final batch."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
-    networks = respx.get("http://app/api/v1/projects/p1/networks").mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "data": [
-                    {
-                        "path": "networks/a.record",
-                        "state": "ready",
-                        "name": "scenario-a",
-                        "origin": "upload",
-                    }
-                ]
-            },
-        )
-    )
     batches: list[dict[str, Any]] = []
     finished = asyncio.Event()
 
@@ -231,32 +219,31 @@ async def test_start_agent_turn_local_runs_through_the_asgi_agent(
         top = batch["events"][-1]["seq"] if batch["events"] else 0
         return httpx.Response(200, json={"acked_seq": top, "cancel": False})
 
-    push = respx.post("http://app/api/v1/agent/turns/m/push").mock(side_effect=ack)
+    push = respx.post(f"http://app/api/v1/agent/turns/{MESSAGE_ID}/push").mock(
+        side_effect=ack
+    )
     seen: list[TurnRequest] = []
     real_turn_events = agent_jobs.turn_events
 
-    def spy(request: TurnRequest, **kwargs: Any) -> Any:
-        seen.append(request)
-        return real_turn_events(request, **kwargs)
+    def spy(turn: Any, deps: Any) -> Any:
+        seen.append(turn)
+        return real_turn_events(turn, deps)
 
     monkeypatch.setattr(agent_jobs, "turn_events", spy)
 
     async def stream_model(messages: list[ModelMessage], info: AgentInfo) -> Any:
-        if len(messages) == 1:
-            yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
-        else:
-            yield "You have one network."
+        yield "You have one network."
 
     request = TurnRequest.model_validate(
         {
-            "session_id": "s",
-            "message_id": "m",
-            "user_id": "u1",
+            "session_id": str(uuid.uuid4()),
+            "message_id": str(MESSAGE_ID),
+            "user_id": str(uuid.uuid4()),
             "prompt": "who are you",
             "roles": {"chat": {"model": "m", "api_key": "k", "base_url": "http://llm"}},
             "app": {"base_url": "http://app", "turn_token": "tok-123"},
             "project": {
-                "project_id": "p1",
+                "project_id": str(uuid.uuid4()),
                 "workflow_url": "http://repo",
                 "workdir": "/data/projects/p1",
             },
@@ -267,9 +254,8 @@ async def test_start_agent_turn_local_runs_through_the_asgi_agent(
         await asyncio.wait_for(finished.wait(), 10)
 
     names = [e["event"] for b in batches for e in b["events"]]
-    assert "tool-call" in names
+    assert "text-delta" in names
     assert "done" not in names
     assert batches[-1]["final"] == "complete"
-    assert seen == [request]
-    assert networks.calls.last.request.headers["authorization"] == "Bearer tok-123"
+    assert [str(t.message_id) for t in seen] == [request.message_id]
     assert push.calls.last.request.headers["authorization"] == "Bearer tok-123"

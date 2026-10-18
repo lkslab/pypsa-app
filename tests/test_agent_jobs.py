@@ -1,6 +1,7 @@
 """The agent's detached turn jobs, against a fake push sink."""
 
 import asyncio
+import uuid
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
@@ -19,11 +20,16 @@ from tests.helpers.agent_push import FakeSink, failing, gone
 type Script = Callable[[], AsyncIterator[tuple[str, dict[str, Any]]]]
 
 
+def _uid(name: str) -> str:
+    """A stable UUID string for a readable name."""
+    return str(uuid.uuid5(uuid.NAMESPACE_DNS, name))
+
+
 def _body(message_id: str = "m1", **overrides: object) -> dict[str, Any]:
     return {
-        "session_id": "s1",
-        "message_id": message_id,
-        "user_id": "u1",
+        "session_id": _uid("s1"),
+        "message_id": _uid(message_id),
+        "user_id": _uid("u1"),
         "prompt": "hi",
         "roles": {"chat": {"model": "m", "api_key": "k", "base_url": "http://llm"}},
         "app": {"base_url": "http://app", "turn_token": "tok"},
@@ -44,7 +50,7 @@ def _script(
 ) -> None:
     """Make `turn_events` yield `events`, wait on `hold`, then yield `done`."""
 
-    async def fake(request: TurnRequest, **kwargs: Any) -> AsyncIterator[Any]:
+    async def fake(turn: Any, deps: Any) -> AsyncIterator[Any]:
         for event in events:
             yield event
         if hold is not None:
@@ -270,18 +276,18 @@ async def test_draining_awaits_inflight_jobs_then_cancels_past_the_grace(
 ) -> None:
     quick = asyncio.Event()
     stuck = asyncio.Event()
-    streams = {"m-quick": quick, "m-stuck": stuck}
+    streams = {_uid("m-quick"): quick, _uid("m-stuck"): stuck}
 
-    async def fake(request: TurnRequest, **kwargs: Any) -> AsyncIterator[Any]:
-        yield ("tool-call", {"id": request.message_id})
-        await streams[request.message_id].wait()
+    async def fake(turn: Any, deps: Any) -> AsyncIterator[Any]:
+        yield ("tool-call", {"id": str(turn.message_id)})
+        await streams[str(turn.message_id)].wait()
         yield ("done", {})
 
     monkeypatch.setattr(jobs_module, "turn_events", fake)
     sinks = {"m-quick": FakeSink(), "m-stuck": FakeSink()}
     jobs = Jobs()
-    for message_id, sink in sinks.items():
-        _start(jobs, _request(message_id), sink)
+    for name, sink in sinks.items():
+        _start(jobs, _request(name), sink)
     await _wait_for(lambda: all(s.batches for s in sinks.values()))
 
     drain = asyncio.create_task(jobs.drain(0.3))

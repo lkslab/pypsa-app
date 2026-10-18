@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from unittest import mock
 
 from pypsa_app.backend.agent.runners import agent_runners
+
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import Worker
 

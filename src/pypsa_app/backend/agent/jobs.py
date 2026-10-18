@@ -3,21 +3,25 @@
 import asyncio
 import contextlib
 import logging
+import uuid
 from collections.abc import Coroutine
 from typing import Any, Literal
 
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
-from agent_contract.schemas import SummaryEntry, TurnRequest
+from agent_contract.schemas import ProjectDirInfo, SummaryEntry, TurnRequest
 from pypsa_app.backend.agent.compaction import (
     COMPACT_AT_TOKENS,
     context_tokens,
     summarize,
 )
-from pypsa_app.backend.agent.loop import to_history, turn_events
+from pypsa_app.backend.agent.loop import to_history, turn_deps, turn_events
 from pypsa_app.backend.agent.push import Outcome, Pusher, PushSink
 from pypsa_app.backend.agent.title import title_turn
-from runner.percall.executor import Executor
+from pypsa_app.backend.schemas.turn import MonitorContext
+from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from runner.percall.executor import Executor, LocalExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -43,15 +47,49 @@ class _Run:
         self.messages: list[dict[str, Any]] | None = None
 
 
+def turn_input_from_request(request: TurnRequest) -> TurnInput:
+    """The `TurnInput` the wire `TurnRequest` carries, for the HTTP hand-over.
+
+    Transitional glue, deleted once the worker runs turns.
+    """
+    project = request.project
+    return TurnInput(
+        session_id=uuid.UUID(request.session_id),
+        message_id=uuid.UUID(request.message_id),
+        user_id=uuid.UUID(request.user_id),
+        project_id=uuid.UUID(project.project_id) if project else uuid.UUID(int=0),
+        prompt=request.prompt,
+        history=request.history,
+        instructions=request.instructions,
+        skills=tuple(request.skills),
+        invoked_skills=tuple(request.invoked_skills),
+        monitors=request.monitors or MonitorContext(),
+        roles=request.roles,
+        exec=request.exec,
+        project=project or ProjectDirInfo(project_id="", workdir=""),
+        knowledge=request.knowledge,
+        backends=request.backends,
+        local_mode=request.local_mode,
+        timeout=request.timeout,
+        title=request.title,
+    )
+
+
 async def _forward(
     request: TurnRequest, executor: Executor | None, pusher: Pusher, run: _Run
 ) -> None:
     """Forward the run's events to the pusher, under the turn timeout."""
+    turn = turn_input_from_request(request)
+    deps = turn_deps(
+        turn, executor=executor or LocalExecutor(), registry=BackendRegistry()
+    )
+    if request.project is None:
+        deps.project = None
+    if request.monitors is None:
+        deps.monitors = None
     try:
         async with asyncio.timeout(request.timeout):
-            async with contextlib.aclosing(
-                turn_events(request, executor=executor)
-            ) as events:
+            async with contextlib.aclosing(turn_events(turn, deps)) as events:
                 async for event, data in events:
                     if event == "done":
                         continue

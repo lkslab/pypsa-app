@@ -1,10 +1,10 @@
 """Per-turn dependencies threaded through the agent's tools."""
 
 import asyncio
+import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Protocol
 
-import httpx
 from pydantic_ai.models import Model
 
 from agent_contract.schemas import (
@@ -21,15 +21,32 @@ from pypsa_app.backend.agent.events import (
     TreeBudget,
     TurnEvent,
 )
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import Executor, LocalExecutor
 from runner.percall.models import ExecConfig
 
 
+class JobRef(Protocol):
+    """The part of a claimed worker job a runner reads: the row it was enqueued for.
+
+    The worker's `Job` satisfies it, so the agent never imports the model.
+    """
+
+    @property
+    def ref_id(self) -> uuid.UUID: ...
+
+
 @dataclass
 class TurnDeps:
-    app_base_url: str
-    turn_token: str
-    http: httpx.AsyncClient
+    """What a turn's tools run on: who it is for, the services' registry and
+    the per-turn config. Tools reach the app through `calls`, never over HTTP.
+    """
+
+    user_id: uuid.UUID
+    project_id: uuid.UUID
+    session_id: uuid.UUID
+    message_id: uuid.UUID
+    registry: BackendRegistry
     exec_config: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     instructions: str | None = None
@@ -56,22 +73,3 @@ def halt_turn(deps: TurnDeps, reason: str) -> None:
     """Stop offering tools for the rest of the turn. First reason wins."""
     if deps.halt is None:
         deps.halt = reason
-
-
-def headers(deps: TurnDeps) -> dict[str, str]:
-    return {
-        "Authorization": f"Bearer {deps.turn_token}",
-        "Accept": "application/json",
-    }
-
-
-def json_dict(response: httpx.Response) -> dict[str, Any]:
-    """A back-channel response's JSON body, typed as an object."""
-    body: dict[str, Any] = response.json()
-    return body
-
-
-def json_list(response: httpx.Response) -> list[dict[str, Any]]:
-    """A back-channel response's JSON body, typed as a list of objects."""
-    body: list[dict[str, Any]] = response.json()
-    return body

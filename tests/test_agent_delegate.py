@@ -7,17 +7,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import respx
 from pydantic import BaseModel
 from pydantic_ai import RunContext
 from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
+from agent_contract.schemas import ModelConfig
 from pypsa_app.backend.agent.context import load_tree
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.agent.loop import turn_events
+from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.agent.subagents import (
     SALVAGE_PROMPT,
     Delegated,
@@ -27,6 +26,10 @@ from pypsa_app.backend.agent.subagents import (
     run_subagent,
 )
 from pypsa_app.backend.agent.tools import agent
+from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from runner.percall.executor import LocalExecutor
+from tests.helpers.agent import make_turn
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
@@ -165,11 +168,8 @@ def _reset() -> None:
     PROBE = _Probe()
 
 
-def _request(roles: dict[str, ModelConfig] | None = None) -> TurnRequest:
-    return TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
+def _request(roles: dict[str, ModelConfig] | None = None) -> TurnInput:
+    return make_turn(
         prompt="delegate please",
         roles={
             "chat": ModelConfig(
@@ -177,8 +177,12 @@ def _request(roles: dict[str, ModelConfig] | None = None) -> TurnRequest:
             ),
             **(roles or {}),
         },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
+
+
+def _events(turn: TurnInput) -> Any:
+    deps = turn_deps(turn, executor=LocalExecutor(), registry=BackendRegistry())
+    return turn_events(turn, deps)
 
 
 def _model() -> Any:
@@ -195,14 +199,13 @@ async def _run(
     PROBE.parent = parent
     PROBE.child = child
     with _model():
-        return [e async for e in turn_events(_request(roles))]
+        return [e async for e in _events(_request(roles))]
 
 
 def _named(events: list[tuple[str, dict]], name: str) -> list[dict]:
     return [d for n, d in events if n == name]
 
 
-@respx.mock
 async def test_child_tool_events_are_tagged_and_precede_the_parent_result() -> None:
     events = await _run()
 
@@ -227,7 +230,6 @@ async def test_child_tool_events_are_tagged_and_precede_the_parent_result() -> N
     assert not [d for d in _named(events, "tool-result") if d["name"] == "final_result"]
 
 
-@respx.mock
 async def test_result_summary_carries_the_typed_output() -> None:
     events = await _run()
 
@@ -243,7 +245,6 @@ async def test_result_summary_carries_the_typed_output() -> None:
     assert end["usage"]["requests"] == 2
 
 
-@respx.mock
 async def test_one_start_and_one_end_with_matching_ids() -> None:
     events = await _run()
 
@@ -262,7 +263,6 @@ async def test_one_start_and_one_end_with_matching_ids() -> None:
     assert order.index("delegation-start") < order.index("delegation-end")
 
 
-@respx.mock
 async def test_request_limit_exhaustion_salvages_a_partial_output() -> None:
     events = await _run(child="loop")
 
@@ -282,7 +282,6 @@ async def test_request_limit_exhaustion_salvages_a_partial_output() -> None:
     assert len(_named(events, "done")) == 1
 
 
-@respx.mock
 async def test_a_salvage_without_output_fails_the_delegation() -> None:
     PROBE.salvage = "text"
 
@@ -301,7 +300,6 @@ async def test_a_salvage_without_output_fails_the_delegation() -> None:
     assert len(_named(events, "done")) == 1
 
 
-@respx.mock
 async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -316,7 +314,6 @@ async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
     assert len(_named(events, "done")) == 1
 
 
-@respx.mock
 async def test_fan_out_never_runs_more_than_four_children_at_once() -> None:
     events = await _run(parent="call_helpers")
 
@@ -331,7 +328,6 @@ async def test_fan_out_never_runs_more_than_four_children_at_once() -> None:
     }
 
 
-@respx.mock
 async def test_plain_text_child_is_a_failure() -> None:
     events = await _run(child="text")
 
@@ -341,7 +337,6 @@ async def test_plain_text_child_is_a_failure() -> None:
     assert len(_named(events, "done")) == 1
 
 
-@respx.mock
 async def test_raising_child_model_is_a_failure_with_its_message() -> None:
     events = await _run(child="raise")
 
@@ -354,11 +349,10 @@ async def test_raising_child_model_is_a_failure_with_its_message() -> None:
     assert "child model exploded" in result["summary"]
 
 
-@respx.mock
 async def test_closing_the_stream_cancels_the_childs_tool() -> None:
     PROBE.parent = "call_helper_forever"
     with _model():
-        stream = turn_events(_request())
+        stream = _events(_request())
         async for name, data in stream:
             if name == "tool-call" and data["name"] == "look":
                 break
@@ -369,7 +363,6 @@ async def test_closing_the_stream_cancels_the_childs_tool() -> None:
     assert PROBE.inside == 0
 
 
-@respx.mock
 async def test_history_holds_the_delegating_call_and_not_the_childs_transcript() -> (
     None
 ):
@@ -388,7 +381,6 @@ async def test_history_holds_the_delegating_call_and_not_the_childs_transcript()
     assert "found" in json.dumps(history["messages"])
 
 
-@respx.mock
 async def test_children_past_the_default_request_limit_do_not_trip_the_parent() -> None:
     # 60 child requests: past pydantic-ai's default 50, under the tree's 80
     PROBE.fan = 30
@@ -403,7 +395,6 @@ async def test_children_past_the_default_request_limit_do_not_trip_the_parent() 
     assert not _named(events, "error")
 
 
-@respx.mock
 async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -> None:
     PROBE.fan = 30  # 30 child tool calls, past TOOL_CALL_BUDGET (25)
     PROBE.ping = True  # the parent's next call is checked against the limit
@@ -417,7 +408,6 @@ async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -
     assert not _named(events, "error")
 
 
-@respx.mock
 async def test_an_assigned_subagent_role_builds_the_childs_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -442,7 +432,6 @@ async def test_an_assigned_subagent_role_builds_the_childs_model(
     assert end["output"] == {"answer": "role"}
 
 
-@respx.mock
 async def test_without_a_subagent_role_the_child_runs_on_the_parent_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

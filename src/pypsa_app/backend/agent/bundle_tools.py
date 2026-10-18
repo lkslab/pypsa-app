@@ -5,8 +5,8 @@ bundle and to end the study over its results.
 come from the session's own `bundle.yaml` and `specs.yaml`. Visible only
 to an agent whose context-tree config names the `bundle` toolset (today
 just study), and only from the pre-bundle stage on (`bundle_ready`),
-through `tools.TOOLSETS`'s `_visible` filter. The call is a back-channel
-POST, so the gate and the run happen server-side. `close_study` is gated by
+through `tools.TOOLSETS`'s `_visible` filter. The call is a service call, so
+the gate and the run happen in the services. `close_study` is gated by
 `results_ready`: under the study it shows only at post-oracle.
 """
 
@@ -15,28 +15,33 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent.back_channel import (
-    BackChannelError,
-    error_result,
-    project_path,
-    send,
-)
-from pypsa_app.backend.agent.deps import TurnDeps, halt_turn, json_dict
+from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent.calls import CallError
+from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.agent.project_dir import bundle_ready, results_ready
+from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.agent.skills import close_study_for_run
 
 bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
 
 async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
-    """POST the session's bundle for execution, returning the created run.
+    """Submit the session's bundle for execution, returning the created run.
 
     Halts the turn on success, since submission always arms a monitor over
     the freshly dispatched run, so the caller never polls it back.
     """
     try:
-        body = json_dict(await send(deps, "POST", "/agent/bundle/submit", json={}))
-    except BackChannelError as e:
-        return await error_result(deps, e)
+        submitted = await calls.acall(
+            deps,
+            lambda db, access: turn_actions.submit_session_bundle(
+                db, access, calls.session_of(db, deps), backend=None
+            ),
+            action="submit_bundle",
+        )
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    body = submitted.model_dump(mode="json")
     halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
     return body
 
@@ -56,16 +61,17 @@ async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
 
 
 async def close_study_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
-    """POST the run id to close the study, which drops the study skill."""
+    """Close the study over the run, which drops the study skill."""
     try:
-        await send(
+        await calls.call(
             deps,
-            "POST",
-            project_path(deps, "/close-study"),
-            json={"run_id": run_id},
+            lambda db, access: close_study_for_run(
+                db, access, calls.uuid_arg(run_id, "run_id")
+            ),
+            action="close_study",
         )
-    except BackChannelError as e:
-        return await error_result(deps, e)
+    except CallError as e:
+        return await calls.error_result(deps, e)
     return {"closed": True, "run_id": run_id}
 
 

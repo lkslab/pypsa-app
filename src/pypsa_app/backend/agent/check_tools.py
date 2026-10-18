@@ -1,6 +1,6 @@
 """The check_artifacts tool, a read-only self-check over specs.yaml.
 
-Thin wrapper over the artifacts/check back-channel. Visible only to an
+Thin wrapper over the artifacts check service. Visible only to an
 agent whose context-tree config names the `check` toolset (today just
 study), gated through `tools.TOOLSETS`'s `_visible` filter alone, the same
 as the artifact and bundle tools. Returns a flat fix list built from the
@@ -12,8 +12,10 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent.back_channel import BackChannelError, error_result, send
-from pypsa_app.backend.agent.deps import TurnDeps, json_dict
+from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent.calls import CallError
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.services.agent import artifacts
 
 check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -28,12 +30,19 @@ def _fail_lines(verdict: dict[str, Any]) -> list[str]:
 
 
 async def check_artifacts_impl(deps: TurnDeps) -> dict[str, Any]:
-    """Run the specs check at the session's current stage through the back-channel."""
+    """Run the specs check at the session's current stage."""
     try:
-        response = await send(deps, "GET", "/agent/artifacts/check")
-    except BackChannelError as e:
-        return await error_result(deps, e)
-    body = json_dict(response)
+        checked = await calls.call(
+            deps,
+            lambda db, _access: artifacts.check_artifacts(
+                db, calls.session_of(db, deps)
+            ),
+            action="check_artifacts",
+            write=False,
+        )
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    body = checked.model_dump(mode="json")
     body["fix"] = _fail_lines(body["specs"])
     return body
 

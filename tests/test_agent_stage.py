@@ -3,14 +3,12 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 from agent_contract.schemas import TurnRequest
 from pypsa_app.backend.agent.context import TREE
-from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.tools import project_instructions
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
@@ -35,7 +33,7 @@ from pypsa_app.backend.services.agent.stage import (
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from runner.percall.models import ExecConfig
-from tests.helpers.agent import run_context, tool_names, turn_input_for
+from tests.helpers.agent import bare_deps, run_context, tool_names, turn_input_for
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.test_agent_artifacts import _SPECS_WITHOUT_EMISSIONS
 from tests.test_referee_specs import GOOD_SPECS
@@ -258,16 +256,12 @@ async def test_a_study_session_walks_through_its_stages(
         """Stage, visible tools and project instructions of the next turn."""
         request = turn_input_for(db, session, skills=["study"] if study else [])
         assert request.project is not None
-        async with httpx.AsyncClient() as http:
-            deps = TurnDeps(
-                app_base_url="http://app:8000",
-                turn_token="tok",
-                http=http,
-                project=request.project,
-                exec_config=exec_config,
-                skills=set(request.skills),
-            )
-            names = await tool_names(deps)
+        deps = bare_deps(
+            project=request.project,
+            exec_config=exec_config,
+            skills=set(request.skills),
+        )
+        names = await tool_names(deps)
         text = project_instructions(run_context(deps))
         return str(request.project.stage), names, text
 
@@ -318,14 +312,8 @@ def _turn_for(
 
 async def _project_text(request: TurnInput) -> str:
     assert request.project is not None
-    async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            project=request.project,
-        )
-        return project_instructions(run_context(deps))
+    deps = bare_deps(project=request.project)
+    return project_instructions(run_context(deps))
 
 
 async def test_a_profiled_project_turn_carries_its_knowledge_model(

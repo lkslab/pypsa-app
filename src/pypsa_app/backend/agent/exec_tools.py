@@ -11,14 +11,16 @@ from typing import Any
 
 from pydantic_ai import ModelRetry
 
-from pypsa_app.backend.agent.back_channel import BackChannelError, error_result, send
-from pypsa_app.backend.agent.deps import TurnDeps, halt_turn, json_dict
+from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent.calls import CallError
+from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.agent.project_dir import LiveRun, live_run_or_error
 from pypsa_app.backend.agent.project_dir import (
     require_project_dir as _require_project_dir,
 )
 from pypsa_app.backend.agent.project_dir import safe_read_path as _safe_read_path
 from pypsa_app.backend.agent.project_dir import safe_write_path as _safe_write_path
+from pypsa_app.backend.services.agent import turn_actions
 from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
 from runner.percall.files import open_verified as _open_verified
 from runner.percall.models import ExecConfig
@@ -71,22 +73,26 @@ async def _dispatch_run(
     extra_args: list[str] | None = None,
     backend: str | None = None,
 ) -> dict[str, Any]:
-    """POST a run dispatch through the app's back channel."""
+    """Dispatch a run in the session's project and halt on the monitor it arms."""
     try:
-        response = await send(
+        created = await calls.acall(
             deps,
-            "POST",
-            "/agent/runs",
-            json={
-                "configfile": configfile,
-                "targets": targets,
-                "snakemake_args": extra_args,
-                "backend": backend,
-            },
+            lambda db, access: turn_actions.start_session_run(
+                db,
+                access,
+                calls.session_of(db, deps),
+                deps.registry,
+                configfile=configfile or "",
+                targets=targets,
+                snakemake_args=extra_args,
+                pull=None,
+                backend=backend,
+            ),
+            action="run",
         )
-    except BackChannelError as e:
-        return await error_result(deps, e)
-    body = json_dict(response)
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    body = created.model_dump(mode="json")
     halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
     return body
 
@@ -144,9 +150,19 @@ TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"
 async def cancel_run_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
     """Cancel a run this session dispatched. Never halts the turn."""
     try:
-        return json_dict(await send(deps, "POST", f"/agent/runs/{run_id}/cancel"))
-    except BackChannelError as e:
-        return await error_result(deps, e)
+        cancelled = await calls.call(
+            deps,
+            lambda db, access: turn_actions.cancel_session_run_action(
+                db,
+                access,
+                calls.session_of(db, deps),
+                calls.uuid_arg(run_id, "run_id"),
+            ),
+            action="cancel_run",
+        )
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    return cancelled.model_dump(mode="json")
 
 
 async def get_run_status_impl(
@@ -156,19 +172,28 @@ async def get_run_status_impl(
     log_lines: int = 0,
     passive: bool = False,
 ) -> dict[str, Any]:
-    """Fetch a dispatched run's status through the app.
+    """Fetch a dispatched run's status from the app's records.
 
     A non-terminal status on a monitored run gets one free read per turn, then
     halts the turn, so the model never polls it.
     `passive` (a subagent's read) never halts.
     """
-    params = {"log_lines": log_lines} if log_lines else None
     try:
-        body = json_dict(
-            await send(deps, "GET", f"/agent/runs/{run_id}", params=params)
+        view = await calls.call(
+            deps,
+            lambda db, access: turn_actions.session_run_view(
+                db,
+                access,
+                calls.session_of(db, deps),
+                calls.uuid_arg(run_id, "run_id"),
+                log_lines=log_lines,
+            ),
+            action="get_run_status",
+            write=False,
         )
-    except BackChannelError as e:
-        return await error_result(deps, e)
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    body = view.model_dump(mode="json")
     if body.get("status") not in TERMINAL_RUN_STATUSES:
         if passive:
             body["hint"] = "the run has not finished, nothing to diagnose yet"
@@ -195,7 +220,7 @@ async def get_run_status_impl(
 async def run_config_impl(
     deps: TurnDeps, configfile: str, backend: str | None = None
 ) -> dict[str, Any]:
-    """Dispatch a one-off run of a chosen config through the app, run-and-view only."""
+    """Dispatch a one-off run of a chosen config, run-and-view only."""
     return await _dispatch_run(deps, configfile=configfile, backend=backend)
 
 

@@ -9,23 +9,19 @@ study-toolset visibility matrix, now keyed on the loaded skills).
 import re
 from pathlib import Path
 
-import httpx
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from agent_contract.schemas import (
-    AppConfig,
     BackendInfo,
     ExecConfig,
     KnowledgeConfig,
     ModelConfig,
     ProjectDirInfo,
-    TurnRequest,
 )
 from agent_contract.skills import LOAD_TOOL_NAME
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.agent.loop import turn_events
 from pypsa_app.backend.agent.skill_tools import toolsets_in_effect
 from pypsa_app.backend.agent.subagents import REGISTRY, toolset_tool_names
 from pypsa_app.backend.agent.tools import (
@@ -35,7 +31,15 @@ from pypsa_app.backend.agent.tools import (
     project_instructions,
     skill_instructions,
 )
-from tests.helpers.agent import run_context, study_sections, tool_names
+from pypsa_app.backend.services.agent.turn_input import TurnInput
+from tests.helpers.agent import (
+    bare_deps,
+    collect_events,
+    make_turn,
+    run_context,
+    study_sections,
+    tool_names,
+)
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -92,18 +96,9 @@ def exec_config() -> ExecConfig:
     )
 
 
-@pytest.fixture
-async def http():
-    async with httpx.AsyncClient() as client:
-        yield client
-
-
-def _full_request(skills: list[str] | None = None) -> TurnRequest:
+def _full_request(skills: list[str] | None = None) -> TurnInput:
     """A local-mode turn with project, exec and knowledge active, widest toolset."""
-    return TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
+    return make_turn(
         prompt="hello",
         skills=skills or [],
         local_mode=True,
@@ -114,7 +109,6 @@ def _full_request(skills: list[str] | None = None) -> TurnRequest:
                 base_url="https://api.anthropic.com/v1/",
             )
         },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=ExecConfig(
             python="python3",
             timeout=30,
@@ -141,7 +135,7 @@ async def _registered_tool_names(skills: list[str] | None = None) -> set[str]:
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_full_request(skills))]
+        await collect_events(_full_request(skills))
 
     assert captured, "the model was never called"
     return {tool.name for tool in captured[0].function_tools}
@@ -150,10 +144,8 @@ async def _registered_tool_names(skills: list[str] | None = None) -> set[str]:
 # --- instructions composition ------------------------------------------------
 
 
-def test_default_agent_instructions_start_with_system_and_list_skills(
-    http: httpx.AsyncClient,
-) -> None:
-    deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
+def test_default_agent_instructions_start_with_system_and_list_skills() -> None:
+    deps = bare_deps()
 
     text = agent_instructions(run_context(deps))
 
@@ -163,15 +155,10 @@ def test_default_agent_instructions_start_with_system_and_list_skills(
     assert "Agents the user can switch to" not in text
 
 
-def test_catalog_marks_an_invoked_skill_and_only_that_one(
-    http: httpx.AsyncClient,
-) -> None:
+def test_catalog_marks_an_invoked_skill_and_only_that_one() -> None:
     desc = TREE.skill("study").description
-    plain = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
-    invoked = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    plain = bare_deps()
+    invoked = bare_deps(
         skills={"study"},
         invoked_skills=frozenset({"study"}),
     )
@@ -187,12 +174,8 @@ def test_catalog_marks_an_invoked_skill_and_only_that_one(
     )
 
 
-def test_catalog_without_invocation_is_byte_identical_to_the_unmarked_listing(
-    http: httpx.AsyncClient,
-) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000", turn_token="tok", http=http, skills={"study"}
-    )
+def test_catalog_without_invocation_is_byte_identical_to_the_unmarked_listing() -> None:
+    deps = bare_deps(skills={"study"})
     expected = f"{TREE.prompt(TREE.default)}\n" + "\n".join(
         [TREE.render("skill-catalog")]
         + [f"- {s.name}: {s.description}" for s in TREE.skills]
@@ -201,13 +184,10 @@ def test_catalog_without_invocation_is_byte_identical_to_the_unmarked_listing(
 
 
 async def test_user_invocation_leaves_toolsets_and_bodies_unchanged(
-    project: ProjectDirInfo, http: httpx.AsyncClient
+    project: ProjectDirInfo,
 ) -> None:
     def make(invoked: frozenset[str]) -> TurnDeps:
-        return TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
+        return bare_deps(
             project=project,
             skills={"study"},
             invoked_skills=invoked,
@@ -221,10 +201,8 @@ async def test_user_invocation_leaves_toolsets_and_bodies_unchanged(
     assert await tool_names(loaded) == await tool_names(invoked)
 
 
-def test_skill_instructions_carry_only_loaded_bodies(
-    http: httpx.AsyncClient,
-) -> None:
-    deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
+def test_skill_instructions_carry_only_loaded_bodies() -> None:
+    deps = bare_deps()
     assert skill_instructions(run_context(deps)) == ""
     deps.skills.add("study")
     assert skill_instructions(run_context(deps)) == TREE.skill("study").body.rstrip(
@@ -241,10 +219,7 @@ async def test_study_body_follows_the_project_block_in_a_real_turn(
         received.append(list(messages))
         yield "ok"
 
-    request = TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
+    request = make_turn(
         prompt="hi",
         skills=["study"],
         roles={
@@ -254,11 +229,10 @@ async def test_study_body_follows_the_project_block_in_a_real_turn(
                 base_url="https://api.anthropic.com/v1/",
             )
         },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
     )
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(request)]
+        await collect_events(request)
 
     instructions = received[0][-1].instructions
     assert instructions is not None
@@ -278,10 +252,7 @@ async def test_golden_skill_catalog_has_one_blank_line() -> None:
         received.append(list(messages))
         yield "ok"
 
-    request = TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
+    request = make_turn(
         prompt="hi",
         roles={
             "chat": ModelConfig(
@@ -290,10 +261,9 @@ async def test_golden_skill_catalog_has_one_blank_line() -> None:
                 base_url="https://api.anthropic.com/v1/",
             )
         },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
     )
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(request)]
+        await collect_events(request)
 
     instructions = received[0][-1].instructions
     assert instructions is not None
@@ -316,10 +286,7 @@ async def test_study_golden_exec_chart_join_has_one_blank_line(
         received.append(list(messages))
         yield "ok"
 
-    request = TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
+    request = make_turn(
         prompt="hi",
         skills=["study"],
         roles={
@@ -329,12 +296,11 @@ async def test_study_golden_exec_chart_join_has_one_blank_line(
                 base_url="https://api.anthropic.com/v1/",
             )
         },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
         exec=exec_config,
     )
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(request)]
+        await collect_events(request)
 
     instructions = received[0][-1].instructions
     assert instructions is not None
@@ -352,20 +318,15 @@ async def test_study_golden_exec_chart_join_has_one_blank_line(
 
 
 async def test_study_tools_hidden_until_the_study_skill_is_loaded(
-    project: ProjectDirInfo, http: httpx.AsyncClient
+    project: ProjectDirInfo,
 ) -> None:
-    bare_deps = TurnDeps(
-        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
-    )
-    study_deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    plain_deps = bare_deps(project=project)
+    study_deps = bare_deps(
         project=project,
         skills={"study"},
     )
 
-    bare_names = await tool_names(bare_deps)
+    bare_names = await tool_names(plain_deps)
     study_names = await tool_names(study_deps)
 
     assert bare_names & STUDY_TOOLS == set()
@@ -445,11 +406,9 @@ def test_promote_network_is_in_no_toolset() -> None:
 
 
 def test_project_sentence_renders_root_and_workflow_checkout(
-    project: ProjectDirInfo, http: httpx.AsyncClient
+    project: ProjectDirInfo,
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
-    )
+    deps = bare_deps(project=project)
 
     text = project_instructions(run_context(deps))
 
@@ -458,25 +417,17 @@ def test_project_sentence_renders_root_and_workflow_checkout(
     assert TREE.render("empty-directory") in text
 
 
-def test_project_sentence_renders_no_checkout_without_a_workflow_url(
-    http: httpx.AsyncClient,
-) -> None:
+def test_project_sentence_renders_no_checkout_without_a_workflow_url() -> None:
     project = ProjectDirInfo(project_id=PROJECT_ID, workdir="/nonexistent/x")
-    deps = TurnDeps(
-        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
-    )
+    deps = bare_deps(project=project)
 
     text = project_instructions(run_context(deps))
 
     assert "an empty project directory" in text
 
 
-def test_exec_off_appends_the_exec_disabled_fragment(
-    project: ProjectDirInfo, http: httpx.AsyncClient
-) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
-    )
+def test_exec_off_appends_the_exec_disabled_fragment(project: ProjectDirInfo) -> None:
+    deps = bare_deps(project=project)
     assert deps.exec_config is None
 
     text = project_instructions(run_context(deps))
@@ -485,11 +436,9 @@ def test_exec_off_appends_the_exec_disabled_fragment(
 
 
 def test_exec_disabled_chart_guide_join_has_one_blank_line(
-    project: ProjectDirInfo, http: httpx.AsyncClient
+    project: ProjectDirInfo,
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
-    )
+    deps = bare_deps(project=project)
 
     text = project_instructions(run_context(deps))
 
@@ -500,12 +449,9 @@ def test_exec_disabled_chart_guide_join_has_one_blank_line(
 
 
 def test_exec_on_appends_the_workflow_guidance_and_chart_guide(
-    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
+    project: ProjectDirInfo, exec_config: ExecConfig
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         exec_config=exec_config,
     )
@@ -521,12 +467,9 @@ def test_exec_on_appends_the_workflow_guidance_and_chart_guide(
 
 
 def test_exec_on_project_turn_teaches_exec_analysis(
-    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
+    project: ProjectDirInfo, exec_config: ExecConfig
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         exec_config=exec_config,
     )
@@ -540,11 +483,9 @@ def test_exec_on_project_turn_teaches_exec_analysis(
 
 
 def test_exec_off_project_turn_carries_only_the_exec_disabled_guidance(
-    project: ProjectDirInfo, http: httpx.AsyncClient
+    project: ProjectDirInfo,
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000", turn_token="tok", http=http, project=project
-    )
+    deps = bare_deps(project=project)
 
     text = " ".join(project_instructions(run_context(deps)).split())
 
@@ -556,12 +497,9 @@ def test_exec_off_project_turn_carries_only_the_exec_disabled_guidance(
 
 @pytest.mark.parametrize("with_exec", [False, True])
 def test_no_project_turn_carries_neither_analysis_fragment(
-    exec_config: ExecConfig, http: httpx.AsyncClient, *, with_exec: bool
+    exec_config: ExecConfig, *, with_exec: bool
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         exec_config=exec_config if with_exec else None,
     )
 
@@ -575,12 +513,9 @@ def test_system_no_longer_steers_analysis_tools() -> None:
 
 
 def test_analysis_notice_joins_the_workflow_notice_with_one_blank_line(
-    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
+    project: ProjectDirInfo, exec_config: ExecConfig
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         exec_config=exec_config,
     )
@@ -598,12 +533,9 @@ _ZECM = BackendInfo(name="zecm", type="slurm-ssh", default=False)
 
 
 def test_backends_fragment_lists_each_backend_and_marks_the_default(
-    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
+    project: ProjectDirInfo, exec_config: ExecConfig
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         exec_config=exec_config,
         backends=[_LOCAL, _ZECM],
@@ -616,12 +548,9 @@ def test_backends_fragment_lists_each_backend_and_marks_the_default(
 
 
 def test_backends_fragment_without_a_default_says_to_always_pass_one(
-    project: ProjectDirInfo, http: httpx.AsyncClient
+    project: ProjectDirInfo,
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         backends=[
             BackendInfo(name="one", type="slurm-ssh", default=False),
@@ -635,13 +564,8 @@ def test_backends_fragment_without_a_default_says_to_always_pass_one(
     assert "- one (slurm-ssh)\n- two (slurm-ssh)" in text
 
 
-def test_backends_fragment_renders_with_exec_off(
-    project: ProjectDirInfo, http: httpx.AsyncClient
-) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+def test_backends_fragment_renders_with_exec_off(project: ProjectDirInfo) -> None:
+    deps = bare_deps(
         project=project,
         backends=[_LOCAL, _ZECM],
     )
@@ -654,12 +578,9 @@ def test_backends_fragment_renders_with_exec_off(
 
 @pytest.mark.parametrize("backends", [[], [_LOCAL]])
 def test_backends_fragment_absent_without_a_choice(
-    backends: list[BackendInfo], project: ProjectDirInfo, http: httpx.AsyncClient
+    backends: list[BackendInfo], project: ProjectDirInfo
 ) -> None:
-    deps = TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    deps = bare_deps(
         project=project,
         backends=backends,
     )
@@ -669,18 +590,16 @@ def test_backends_fragment_absent_without_a_choice(
     assert "compute backends" not in text
 
 
-def test_no_project_yields_no_project_instructions(http: httpx.AsyncClient) -> None:
-    deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
+def test_no_project_yields_no_project_instructions() -> None:
+    deps = bare_deps()
 
     assert project_instructions(run_context(deps)) == ""
 
 
-async def test_halt_appends_the_halt_sentence_with_the_reason(
-    http: httpx.AsyncClient,
-) -> None:
+async def test_halt_appends_the_halt_sentence_with_the_reason() -> None:
     from pypsa_app.backend.agent.tools import monitor_notice
 
-    deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
+    deps = bare_deps()
     deps.halt = "monitor mon-1 armed on run a.yaml"
 
     text = monitor_notice(deps)
@@ -724,17 +643,13 @@ STAGES = ("scoping", "pre-bundle", "post-oracle")
 
 
 def _stage_deps(
-    http: httpx.AsyncClient,
     project: ProjectDirInfo,
     exec_config: ExecConfig | None,
     *,
     stage: str | None,
     study: bool = True,
 ) -> TurnDeps:
-    return TurnDeps(
-        app_base_url="http://app:8000",
-        turn_token="tok",
-        http=http,
+    return bare_deps(
         project=project.model_copy(update={"stage": stage}),
         exec_config=exec_config,
         skills={"study"} if study else set(),
@@ -746,9 +661,8 @@ async def test_submit_bundle_shows_from_pre_bundle_on(
     stage: str,
     project: ProjectDirInfo,
     exec_config: ExecConfig,
-    http: httpx.AsyncClient,
 ) -> None:
-    names = await tool_names(_stage_deps(http, project, exec_config, stage=stage))
+    names = await tool_names(_stage_deps(project, exec_config, stage=stage))
 
     assert ("submit_bundle" in names) is (stage != "scoping")
 
@@ -758,9 +672,8 @@ async def test_results_tools_wait_for_post_oracle_under_the_study(
     stage: str,
     project: ProjectDirInfo,
     exec_config: ExecConfig,
-    http: httpx.AsyncClient,
 ) -> None:
-    names = await tool_names(_stage_deps(http, project, exec_config, stage=stage))
+    names = await tool_names(_stage_deps(project, exec_config, stage=stage))
 
     shown = stage == "post-oracle"
     assert ("close_study" in names) is shown
@@ -772,28 +685,25 @@ async def test_results_tools_show_without_the_study_at_any_stage(
     stage: str,
     project: ProjectDirInfo,
     exec_config: ExecConfig,
-    http: httpx.AsyncClient,
 ) -> None:
-    deps = _stage_deps(http, project, exec_config, stage=stage, study=False)
+    deps = _stage_deps(project, exec_config, stage=stage, study=False)
 
     names = await tool_names(deps)
 
     assert "close_study" not in names
 
 
-async def test_results_tools_stay_hidden_with_exec_off(
-    project: ProjectDirInfo, http: httpx.AsyncClient
-) -> None:
+async def test_results_tools_stay_hidden_with_exec_off(project: ProjectDirInfo) -> None:
     for study in (True, False):
-        deps = _stage_deps(http, project, None, stage="post-oracle", study=study)
+        deps = _stage_deps(project, None, stage="post-oracle", study=study)
         names = await tool_names(deps)
         assert "close_study" not in names
 
 
 def test_stage_line_shows_with_study_and_stage(
-    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
+    project: ProjectDirInfo, exec_config: ExecConfig
 ) -> None:
-    deps = _stage_deps(http, project, exec_config, stage="pre-bundle")
+    deps = _stage_deps(project, exec_config, stage="pre-bundle")
 
     text = project_instructions(run_context(deps))
 
@@ -801,10 +711,10 @@ def test_stage_line_shows_with_study_and_stage(
 
 
 def test_stage_line_absent_without_study_or_stage(
-    project: ProjectDirInfo, exec_config: ExecConfig, http: httpx.AsyncClient
+    project: ProjectDirInfo, exec_config: ExecConfig
 ) -> None:
-    no_study = _stage_deps(http, project, exec_config, stage="scoping", study=False)
-    no_stage = _stage_deps(http, project, exec_config, stage=None)
+    no_study = _stage_deps(project, exec_config, stage="scoping", study=False)
+    no_stage = _stage_deps(project, exec_config, stage=None)
 
     for deps in (no_study, no_stage):
         assert "This study is at the" not in project_instructions(run_context(deps))
@@ -823,11 +733,10 @@ async def test_each_study_section_names_only_tools_callable_at_its_stage(
     stage: str,
     project: ProjectDirInfo,
     exec_config: ExecConfig,
-    http: httpx.AsyncClient,
 ) -> None:
     """The callable set is whatever the gates show at that stage, never a list."""
     section = study_sections(TREE.skill("study").body)[heading]
-    deps = _stage_deps(http, project, exec_config, stage=stage)
+    deps = _stage_deps(project, exec_config, stage=stage)
     deps.knowledge = KnowledgeConfig(
         root=str(FIXTURE_KNOWLEDGE_ROOT), model="pypsa-eur"
     )

@@ -22,6 +22,10 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
+type TurnSession = AgentSession
+"""The session row a turn's tools act on, named for the agent layer's annotations."""
+
+
 class ProjectAccessError(DomainError):
     """The user holds no role on the project, which looks like a missing one."""
 

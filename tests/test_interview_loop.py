@@ -2,7 +2,7 @@
 
 Policy query, artifacts, pre-bundle check, bundle submit, run settle, resume,
 results, post-oracle check. Drives the tool impls directly, the way the model
-would call them turn by turn, over the in-process HTTP API (ASGI transport).
+would call them turn by turn, over the services they call (`agent.calls`).
 No LLM anywhere. Reuses the run harness established in test_agent_bundle.py:
 app_factory, the autouse eager-flow seam, a fake pixi shim, and a registered
 project's local git repo.
@@ -20,11 +20,9 @@ import subprocess
 import uuid
 from pathlib import Path
 
-import httpx
 import pytest
 import yaml
 from fastapi import FastAPI
-from httpx import ASGITransport
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -32,17 +30,13 @@ from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.agent.artifact_tools import write_artifact_impl
 from pypsa_app.backend.agent.bundle_tools import submit_bundle_impl
 from pypsa_app.backend.agent.check_tools import check_artifacts_impl
-from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.policy_tools import (
     get_policy_coverage_impl,
     query_policy_impl,
 )
-from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
-    AgentMessage,
     AgentSession,
     BackendType,
     ComputeBackendRow,
@@ -56,11 +50,9 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
-from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent import capture_opened_turns
+from tests.helpers.agent import capture_opened_turns, deps_for
 from tests.helpers.jobs import drain_jobs
 
-AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 # The pypsa-eur profile's composed target for the workdir's run.name "test"
@@ -152,7 +144,6 @@ keys:
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory(
-        (agent_router, AGENT_PREFIX),
         mode="server",
         agent_service_url="http://agent:8000",
         agent_service_secret="test-secret",
@@ -224,24 +215,17 @@ def _add_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
     return backend
 
 
-def _mint_turn_with_registered_project(
+def _registered_project(
     db: Session, user: User, repo: Path
-) -> tuple[str, Project, AgentSession]:
+) -> tuple[Project, AgentSession]:
     project = Project(name="p", path=str(repo))
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
-    db.flush()
-    turn = AgentMessage(session_id=session.id, role="user", parts={})
-    db.add(turn)
     db.commit()
-    return (
-        mint_scoped_credential(user.id, project.id, turn.id, kind="turn"),
-        project,
-        session,
-    )
+    return project, session
 
 
 async def _wait_for_terminal(run_id: uuid.UUID) -> Run:
@@ -268,78 +252,74 @@ async def test_interview_loop_walks_policy_to_post_oracle(
 
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
-    token, project, session = _mint_turn_with_registered_project(db, user, repo)
+    project, session = _registered_project(db, user, repo)
     _add_backend(app, db)
     create_session_dir(project, session.id)
 
-    transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://app:8000"
-    ) as http:
-        deps = TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token=token,
-            http=http,
-            project=ProjectDirInfo(
-                project_id=str(project.id), workflow_url=None, workdir=str(repo)
-            ),
-            knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT), model="pypsa-eur"),
-        )
+    deps = deps_for(
+        db,
+        user=user,
+        project_row=project,
+        session=session,
+        registry=app.state.backend_registry,
+        project=ProjectDirInfo(
+            project_id=str(project.id), workflow_url=None, workdir=str(repo)
+        ),
+        knowledge=KnowledgeConfig(root=str(KNOWLEDGE_ROOT), model="pypsa-eur"),
+    )
 
-        # 1. policy coverage, then one DE regulation query for the coal row.
-        coverage = await get_policy_coverage_impl(deps, "DE")
-        assert coverage["coverage"]["regulation"] != "missing"
+    # 1. policy coverage, then one DE regulation query for the coal row.
+    coverage = await get_policy_coverage_impl(deps, "DE")
+    assert coverage["coverage"]["regulation"] != "missing"
 
-        queried = await query_policy_impl(
-            deps, "DE", "regulation", year=None, technology="coal", scenario=None
-        )
-        coal_row = next(r for r in queried["rows"] if r["record_id"] == COAL_RECORD_ID)
-        assert coal_row["source_url"]
+    queried = await query_policy_impl(
+        deps, "DE", "regulation", year=None, technology="coal", scenario=None
+    )
+    coal_row = next(r for r in queried["rows"] if r["record_id"] == COAL_RECORD_ID)
+    assert coal_row["source_url"]
 
-        # 2. specs.yaml, filled to pre-bundle content.
-        specs_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
-        assert not any(f["level"] == "fail" for f in specs_write["verdict"]["findings"])
+    # 2. specs.yaml, filled to pre-bundle content.
+    specs_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
+    assert not any(f["level"] == "fail" for f in specs_write["verdict"]["findings"])
 
-        # 3. the filled specs move the session to pre-bundle, and its check passes.
-        pre_bundle = await check_artifacts_impl(deps)
-        assert pre_bundle["stage"] == "pre-bundle"
-        assert pre_bundle["passed"] is True, pre_bundle["fix"]
+    # 3. the filled specs move the session to pre-bundle, and its check passes.
+    pre_bundle = await check_artifacts_impl(deps)
+    assert pre_bundle["stage"] == "pre-bundle"
+    assert pre_bundle["passed"] is True, pre_bundle["fix"]
 
-        # 4. a config-only bundle citing the fixture wind card at L1.
-        bundle_write = await write_artifact_impl(deps, "bundle.yaml", BUNDLE_TEXT)
-        assert not any(
-            f["level"] == "fail" for f in bundle_write["verdict"]["findings"]
-        )
-        submitted = await submit_bundle_impl(deps)
-        assert "error" not in submitted, submitted
-        run_id = uuid.UUID(submitted["run_id"])
+    # 4. a config-only bundle citing the fixture wind card at L1.
+    bundle_write = await write_artifact_impl(deps, "bundle.yaml", BUNDLE_TEXT)
+    assert not any(f["level"] == "fail" for f in bundle_write["verdict"]["findings"])
+    submitted = await submit_bundle_impl(deps)
+    assert "error" not in submitted, submitted
+    run_id = uuid.UUID(submitted["run_id"])
 
-        # 5. the eager flow runs the fake pixi shim, which drops the fixture
-        # network at the run's prepared target.
-        settled = await _wait_for_terminal(run_id)
-        assert settled.status is RunStatus.COMPLETED
+    # 5. the eager flow runs the fake pixi shim, which drops the fixture
+    # network at the run's prepared target.
+    settled = await _wait_for_terminal(run_id)
+    assert settled.status is RunStatus.COMPLETED
 
-        # 6. arming and evaluating a monitor for the run settles the bundle
-        # and reports the verdict through its outcome text.
-        monitor = monitors_module.arm_monitor(
-            db,
-            session=session,
-            kind=MonitorKind.RUN,
-            subject_id=run_id,
-            name=str(run_id),
-            message="watching the bundle run",
-        )
-        await monitors_module.evaluate_monitors()
-        db.refresh(monitor)
-        text = monitors_module.outcome_text(db, monitor)
-        assert "Bundle verdict: pass" in text
+    # 6. arming and evaluating a monitor for the run settles the bundle
+    # and reports the verdict through its outcome text.
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run_id,
+        name=str(run_id),
+        message="watching the bundle run",
+    )
+    await monitors_module.evaluate_monitors()
+    db.refresh(monitor)
+    text = monitors_module.outcome_text(db, monitor)
+    assert "Bundle verdict: pass" in text
 
-        # the check carries the specs verdict alone: no report verdict, and a
-        # session with no report passes.
-        post_run = await check_artifacts_impl(deps)
-        assert post_run["stage"] == "post-oracle"
-        assert "report" not in post_run
-        assert post_run["passed"] is True, post_run["fix"]
-        assert [
-            f["code"] for f in post_run["specs"]["findings"] if f["level"] == "fail"
-        ] == []
+    # the check carries the specs verdict alone: no report verdict, and a
+    # session with no report passes.
+    post_run = await check_artifacts_impl(deps)
+    assert post_run["stage"] == "post-oracle"
+    assert "report" not in post_run
+    assert post_run["passed"] is True, post_run["fix"]
+    assert [
+        f["code"] for f in post_run["specs"]["findings"] if f["level"] == "fail"
+    ] == []

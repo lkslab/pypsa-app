@@ -1,9 +1,10 @@
 """The assistant agent and its tools.
 
-Most tools call the pypsa-app API. The exec tools additionally run commands
-through the executor seam inside the session's project directory, and are hidden
-unless the turn carries both an exec config and a project. clone_workflow only
-calls the back channel, so it needs just a project.
+Most tools call a pypsa-app service through `agent.calls`, over the turn's own
+access. The exec tools additionally run commands through the executor seam
+inside the session's project directory, and are hidden unless the turn carries
+both an exec config and a project. clone_workflow only calls a service, so it
+needs just a project.
 
 A model-facing tool must meet the typed-tool criterion in docs/agent.md;
 anything else is skill text plus exec.
@@ -35,25 +36,18 @@ from agent_contract.errors import ErrorCode
 from agent_contract.schemas import ArmedMonitor, BackendInfo, MonitorContext
 from agent_contract.skills import LOAD_TOOL_NAME
 from pypsa_app.backend.agent import (
+    calls,
+)
+from pypsa_app.backend.agent import (
     diagnostician as _diagnostician,  # noqa: F401 registers the subagent
 )
 from pypsa_app.backend.agent.artifact_tools import artifact_toolset
-from pypsa_app.backend.agent.back_channel import (
-    WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME,
-)
-from pypsa_app.backend.agent.back_channel import (
-    BackChannelError,
-    BackChannelRefusal,
-    back_channel,
-    error_result,
-    project_path,
-    send,
-)
 from pypsa_app.backend.agent.bundle_tools import bundle_toolset
+from pypsa_app.backend.agent.calls import CallError, CallRefusal
 from pypsa_app.backend.agent.chart_tools import chart_toolset
 from pypsa_app.backend.agent.check_tools import check_toolset
 from pypsa_app.backend.agent.context import TOOLSET_NAMES, TREE
-from pypsa_app.backend.agent.deps import TurnDeps, halt_turn, json_dict
+from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.agent.exec_tools import (
     cancel_run_impl,
     edit_file_impl,
@@ -82,6 +76,8 @@ from pypsa_app.backend.agent.subagents import (
     toolset_tool_names,
     verify_registry,
 )
+from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.tasks.conversions import list_networks as list_project_networks
 
 logger = logging.getLogger(__name__)
 
@@ -226,11 +222,15 @@ async def list_networks(
     that produced it, when known.
     """
     try:
-        body = json_dict(
-            await send(ctx.deps, "GET", project_path(ctx.deps, "/networks"))
+        listing = await calls.acall(
+            ctx.deps,
+            lambda db, access: list_project_networks(db, access.project),
+            action="list_networks",
+            write=False,
         )
-    except BackChannelError as e:
-        return await error_result(ctx.deps, e)
+    except CallError as e:
+        return await calls.error_result(ctx.deps, e)
+    body = listing.model_dump(mode="json")
     result: list[dict[str, Any]] = []
     for entry in body["data"]:
         item = {k: entry[k] for k in ("path", "state", "name") if k in entry}
@@ -350,18 +350,25 @@ async def clone_workflow_impl(
     url: str | None = None,
     ref: str | None = None,
 ) -> dict[str, Any]:
-    """Clone the project's workflow through the app, in the background."""
+    """Clone the project's workflow in the background."""
     if model is not None and url is not None:
         return {"error": "pass model or url, not both"}
+    workflow = model or url
     try:
-        response = await send(
-            deps, "POST", "/agent/workflow", json={"workflow": model or url, "ref": ref}
+        cloned = await calls.acall(
+            deps,
+            lambda db, access: turn_actions.clone_session_workflow(
+                db, access, calls.session_of(db, deps), workflow=workflow, ref=ref
+            ),
+            action="clone_workflow",
         )
-    except BackChannelError as e:
+    except CallRefusal as e:
         if e.code == ErrorCode.WORKFLOW_READY:
             return {"status": "ready"}
-        return await error_result(deps, e)
-    body = json_dict(response)
+        return await calls.error_result(deps, e)
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    body = cloned.model_dump(mode="json")
     # The turn's monitor snapshot predates this dispatch, so record the
     # armed monitor here for the checkout gate (workflow_not_ready) to
     # halt on within the same turn.
@@ -372,7 +379,7 @@ async def clone_workflow_impl(
             id=str(body["monitor_id"]),
             kind="task",
             subject_id=str(body["task_id"]),
-            name=_WORKFLOW_CLONE_TASK_NAME,
+            name=calls.WORKFLOW_CLONE_TASK_NAME,
             started_at=datetime.now(tz=UTC).isoformat(),
         )
     )
@@ -384,19 +391,38 @@ async def monitor_impl(
     subject_id: str,
     timeout: int | None = None,  # noqa: ASYNC109 seconds, wire field, not asyncio
 ) -> dict[str, Any]:
-    """Arm an explicit watch over a run or task through the app."""
+    """Arm an explicit watch over a run or task."""
     try:
-        response = await send(
+        monitor_id = calls.uuid_arg(subject_id, "subject_id")
+        armed = await calls.call(
             deps,
-            "POST",
-            "/agent/monitors",
-            json={"subject_id": subject_id, "timeout": timeout},
+            lambda db, access: turn_actions.arm_session_monitor(
+                db,
+                access,
+                calls.session_of(db, deps),
+                subject_id=monitor_id,
+                timeout=timeout,
+            ),
+            action="monitor",
         )
-    except BackChannelError as e:
-        return await error_result(deps, e)
-    body = json_dict(response)
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    body = armed.model_dump(mode="json")
     halt_turn(deps, f"monitor {body['id']} armed on {body['kind']} {body['name']}")
     return body
+
+
+def _parse_timestamp(value: str | None) -> datetime | None:
+    """A model-supplied ISO `updated_at` token, the refusal a bad one earned."""
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError as e:
+        raise CallRefusal(
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            f"updated_at is not a valid timestamp: {value!r}",
+        ) from e
 
 
 @core_toolset.tool
@@ -405,12 +431,23 @@ async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     token save_report needs to save over it, or {"error": "No report yet"}
     before the session's first save.
     """
+    deps = ctx.deps
     try:
-        return await back_channel(ctx.deps, "GET", "/agent/reports", refusals=True)
-    except BackChannelRefusal as e:
+        report = await calls.call(
+            deps,
+            lambda db, access: turn_actions.read_report_action(
+                db, access, calls.session_of(db, deps)
+            ),
+            action="read_report",
+            write=False,
+        )
+    except CallRefusal as e:
         if e.status == HTTPStatus.NOT_FOUND:
             return {"error": "No report yet"}
-        return {"error": e.detail}
+        return await calls.error_result(deps, e)
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    return report.model_dump(mode="json")
 
 
 @core_toolset.tool
@@ -431,18 +468,27 @@ async def save_report(
     reader running the report, so never paste output into the markdown. A cell
     loads a network as `pypsa.Network(networks["<path>"])`, never by path.
     """
+    deps = ctx.deps
     try:
-        return await back_channel(
-            ctx.deps,
-            "POST",
-            "/agent/reports",
-            json={"markdown": markdown, "updated_at": updated_at},
-            refusals=True,
+        expected = _parse_timestamp(updated_at)
+        saved = await calls.call(
+            deps,
+            lambda db, access: turn_actions.save_report_action(
+                db,
+                access,
+                calls.session_of(db, deps),
+                expected=expected,
+                markdown=markdown,
+            ),
+            action="save_report",
         )
-    except BackChannelRefusal as e:
+    except CallRefusal as e:
         if e.code == ErrorCode.REPORT_CONFLICT:
             return {"error": e.detail, "current": e.body["current"]}
-        return {"error": e.detail}
+        return await calls.error_result(deps, e)
+    except CallError as e:
+        return await calls.error_result(deps, e)
+    return saved.model_dump(mode="json")
 
 
 @core_toolset.tool
@@ -459,16 +505,17 @@ async def edit_report(
     `new_string`. A ```{python} cell loads a network as
     `pypsa.Network(networks["<path>"])`, never by path.
     """
-    try:
-        return await back_channel(
-            ctx.deps,
-            "POST",
-            "/agent/reports/edit",
-            json={"old_string": old_string, "new_string": new_string},
-            refusals=True,
-        )
-    except BackChannelRefusal as e:
-        return {"error": e.detail}
+    deps = ctx.deps
+    return await calls.result(
+        deps,
+        calls.call(
+            deps,
+            lambda db, access: turn_actions.edit_report_action(
+                db, access, calls.session_of(db, deps), old_string, new_string
+            ),
+            action="edit_report",
+        ),
+    )
 
 
 @core_toolset.tool(prepare=_project_present)
@@ -490,7 +537,7 @@ async def clone_workflow(
 async def run_config(
     ctx: RunContext[TurnDeps], configfile: str, backend: str | None = None
 ) -> dict[str, Any]:
-    """Dispatch a one-off run of a chosen workflow config through the app.
+    """Dispatch a one-off run of a chosen workflow config.
 
     Pick configfile from the clone's config files: glob config/ and the root
     config YAMLs when exec is available, else use a path the user names.
