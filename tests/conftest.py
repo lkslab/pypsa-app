@@ -35,7 +35,11 @@ from runner.vmhost import kvm_available
 from tests.helpers.settings import repatch_runs_enabled, settings_override
 
 # Shared workdir-store fixtures (workdir tests).
-pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
+pytest_plugins = [
+    "tests.helpers.workdir",
+    "tests.helpers.agent_asgi",
+    "tests.helpers.fakellm_server",
+]
 
 # Repo root, used to resolve the default guest test image path below.
 _REPO_ROOT = Path(__file__).parent.parent

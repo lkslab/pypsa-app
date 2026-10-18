@@ -5,7 +5,9 @@ the `tools` a request carries only to spot an emulated decision's
 `final_result`, and otherwise scripts the eight tool functions the agent
 registers (`run_shell`, `run_python`, `snakemake`, `clone_workflow`,
 `run_config`, `load_skill`, `write_artifact`, `submit_bundle`), picked from a
-directive in the last user message. A tool
+directive in the last user message. `!hold <seconds>` is no tool: it streams one
+text chunk, sleeps, then streams the rest, so a turn can be cancelled or
+interrupted mid-stream. A tool
 result always ends a turn in plain text, so exactly one tool call happens per
 turn.
 
@@ -41,6 +43,8 @@ class ToolCall:
 class Reply:
     text: str | None
     tool_call: ToolCall | None
+    # Seconds a streamed reply waits between its first text chunk and the rest.
+    hold: float | None = None
 
 
 def parse_directive(text: str) -> ToolCall | None:
@@ -102,6 +106,14 @@ def parse_directive(text: str) -> ToolCall | None:
     return None
 
 
+def parse_hold(text: str) -> float | None:
+    """The seconds of a `!hold <seconds>` first line, else None."""
+    first_line = text.partition("\n")[0].strip()
+    if not first_line.startswith("!hold "):
+        return None
+    return float(first_line.removeprefix("!hold "))
+
+
 def _is_decision_output(tool: dict) -> bool:
     function = tool.get("function", {})
     return function.get("name") == "final_result" and "answer" in function.get(
@@ -119,7 +131,8 @@ def reply_for(messages: list[dict], tools: list[dict] | None = None) -> Reply:
 
     A trailing tool message is echoed back verbatim as text (the turn's
     final answer once the tool result is in). A trailing user message with a
-    directive becomes that tool call. Anything else gets a flat `ok`.
+    directive becomes that tool call, a `!hold <seconds>` one a text reply that
+    pauses mid-stream. Anything else gets a flat `ok`.
     """
     if any(_is_decision_output(t) for t in tools or []):
         return Reply(
@@ -136,7 +149,11 @@ def reply_for(messages: list[dict], tools: list[dict] | None = None) -> Reply:
         return Reply(text=last.get("content"), tool_call=None)
 
     if last.get("role") == "user":
-        call = parse_directive(last.get("content") or "")
+        content = last.get("content") or ""
+        hold = parse_hold(content)
+        if hold is not None:
+            return Reply(text="held", tool_call=None, hold=hold)
+        call = parse_directive(content)
         if call is not None:
             return Reply(text=None, tool_call=call)
 
@@ -207,6 +224,13 @@ def completion_chunks(reply: Reply, model: str) -> Iterator[str]:
             }
         )
         yield chunk({}, "tool_calls")
+    elif reply.hold is not None:
+        text = reply.text or ""
+        half = len(text) // 2
+        yield chunk({"content": text[:half]})
+        time.sleep(reply.hold)
+        yield chunk({"content": text[half:]})
+        yield chunk({}, "stop")
     else:
         yield chunk({"content": reply.text})
         yield chunk({}, "stop")
