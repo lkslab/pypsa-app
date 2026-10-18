@@ -367,11 +367,13 @@ async def test_a_settled_row_makes_the_next_flush_report_gone(
     assert not sink.gone.is_set()
     assert settle_message(engine_db, turn.id, MessageStatus.CANCELLED)
     engine_db.commit()
+    assert not turn.job_done(engine_db)
 
     sink.put("tool-call", {"id": "c1", "name": "t", "args": {}})
     await _settle_window()
 
     assert sink.gone.is_set()
+    assert turn.job_done(engine_db)
     assert await sink.finish("complete") is False
     row = turn.row(engine_db)
     assert row.status == MessageStatus.CANCELLED
@@ -387,6 +389,21 @@ async def test_a_deleted_row_makes_finish_report_gone(
 
     assert await sink.finish("complete") is False
     assert sink.gone.is_set()
+    assert turn.job_done(engine_db)
+
+
+async def test_finish_on_a_row_settled_elsewhere_closes_the_job(
+    turn: _Turn, sink: TurnSink, engine_db: Session
+) -> None:
+    sink.put("text-delta", {"delta": "x"})
+    assert settle_message(engine_db, turn.id, MessageStatus.CANCELLED)
+    engine_db.commit()
+    assert not turn.job_done(engine_db)
+
+    assert await sink.finish("complete") is False
+
+    assert turn.row(engine_db).status == MessageStatus.CANCELLED
+    assert turn.job_done(engine_db)
 
 
 async def test_aclose_stops_flushing_without_settling(

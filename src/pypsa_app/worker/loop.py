@@ -36,12 +36,13 @@ import contextlib
 import logging
 import sys
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from pypsa_app.backend import jobs
+from pypsa_app.backend.agent.deps import InLoopRunner, JobSignals
 from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.liveness import current_instance_id
@@ -95,16 +96,6 @@ class ChildProcess(Protocol):
 
 Spawner = Callable[[Job], Awaitable[ChildProcess]]
 
-
-@dataclass
-class JobSignals:
-    """What the worker tells an in-loop runner: ``cancel`` the job or ``stop``."""
-
-    cancel: asyncio.Event
-    stop: asyncio.Event
-
-
-InLoopRunner = Callable[[Job, JobSignals], Coroutine[Any, Any, None]]
 
 # What a lease renewal found: cancel requested, job done, lease lost, or all well.
 LeaseState = Literal["ok", "cancel", "done", "lost"]

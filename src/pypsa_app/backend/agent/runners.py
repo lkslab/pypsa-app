@@ -9,10 +9,10 @@ from pypsa_app.backend.agent.cell_job import run_cell_run
 from pypsa_app.backend.agent.turn_job import run_turn
 
 if TYPE_CHECKING:
+    from pypsa_app.backend.agent.deps import InLoopRunner
     from pypsa_app.backend.services.agent.turn_log import TurnLog
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
     from pypsa_app.backend.settings import JobKind
-    from pypsa_app.worker.loop import InLoopRunner
     from runner.percall.runtime import ExecRuntime
 
 

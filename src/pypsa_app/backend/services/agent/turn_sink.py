@@ -511,6 +511,10 @@ class TurnSink:
         with new_session() as db:
             row = _lock_row(db, self._message_id)
             if row is None or row.status not in OPEN_STATUSES:
+                # Gone or settled elsewhere: the turn is over, its job still closes.
+                db.rollback()
+                jobs.mark_done(db, "turn", self._message_id)
+                db.commit()
                 return None
             flushed = _Flushed()
             for entry in batch:
@@ -526,6 +530,8 @@ class TurnSink:
                 won, card = finalize_row(db, row, FINALS[outcome], parts)
                 if not won:
                     db.rollback()
+                    jobs.mark_done(db, "turn", self._message_id)
+                    db.commit()
                     return None
                 jobs.mark_done(db, "turn", row.id)
                 if card is not None:

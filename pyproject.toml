@@ -380,13 +380,9 @@ name = "backend-never-imports-worker"
 type = "forbidden"
 source_modules = ["pypsa_app.backend"]
 forbidden_modules = ["pypsa_app.worker"]
-# The api lifespan hosts the worker loop in local mode, and the agent's runners
-# are typed by the worker's own handle (`JobSignals`, `InLoopRunner`).
+# The api lifespan hosts the worker loop in local mode.
 ignore_imports = [
     "pypsa_app.backend.boot -> pypsa_app.worker.loop",
-    "pypsa_app.backend.agent.turn_job -> pypsa_app.worker.loop",
-    "pypsa_app.backend.agent.cell_job -> pypsa_app.worker.loop",
-    "pypsa_app.backend.agent.runners -> pypsa_app.worker.loop",
 ]
 
 

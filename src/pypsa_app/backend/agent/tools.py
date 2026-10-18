@@ -393,14 +393,14 @@ async def monitor_impl(
 ) -> dict[str, Any]:
     """Arm an explicit watch over a run or task."""
     try:
-        monitor_id = calls.uuid_arg(subject_id, "subject_id")
+        subject = calls.uuid_arg(subject_id, "subject_id")
         armed = await calls.call(
             deps,
             lambda db, access: turn_actions.arm_session_monitor(
                 db,
                 access,
                 calls.session_of(db, deps),
-                subject_id=monitor_id,
+                subject_id=subject,
                 timeout=timeout,
             ),
             action="monitor",

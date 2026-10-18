@@ -11,6 +11,7 @@ import pytest
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend import settings as settings_module
+from pypsa_app.backend.agent.deps import JobSignals
 from pypsa_app.backend.agent.turn_job import run_turn
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -24,7 +25,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_log import LogEntry, MemoryTurnLog
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.worker.loop import JobSignals
+from pypsa_app.worker import loop
 from runner.percall.runtime import DisabledRuntime
 from tests.helpers.agent import enqueue_turn
 from tests.helpers.agent_monitors import add_session
@@ -157,9 +158,27 @@ async def test_cancel_stops_a_streaming_turn_and_keeps_its_parts(
     assert events[-1] == "done"
 
 
-async def test_a_stopping_worker_interrupts_the_turn_with_its_parts_kept(
+async def test_a_stopping_worker_lets_a_short_turn_finish_within_the_grace(
     ready: Session, log: MemoryTurnLog
 ) -> None:
+    reply = _enqueue(ready, "!hold 1")
+
+    async with _worker(log) as worker:
+        await _streaming_text(log, reply.id)
+        worker.request_stop()
+        row = await _settled(reply.id)
+
+    assert row.status == MessageStatus.COMPLETE
+    assert _text(row) == "held"
+    assert _job_done(reply.id)
+    # The optional extras are skipped once the worker is draining.
+    assert "title" not in [e.event for e in await log.read_after(reply.id, 0)]
+
+
+async def test_a_stopping_worker_interrupts_a_long_turn_after_the_grace(
+    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.3)
     reply = _enqueue(ready, "!hold 30")
 
     async with _worker(log) as worker:
@@ -295,6 +314,9 @@ async def test_a_drain_past_the_grace_interrupts_the_turn_and_propagates(
     )
     await _streaming_text(log, reply.id)
 
+    signals.stop.set()
+    await asyncio.sleep(0.2)
+    assert not runner.done()
     runner.cancel()
     with pytest.raises(asyncio.CancelledError):
         await runner

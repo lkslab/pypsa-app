@@ -129,7 +129,10 @@ class CellRunSink:
                 ),
             ).rowcount
             if not fenced:
+                # Gone or settled elsewhere: the run is over, its job still closes.
                 db.rollback()
+                jobs.mark_done(db, "cell_run", self._run_id)
+                db.commit()
                 return False
             row = db.scalars(
                 select(ReportCellRun).where(ReportCellRun.id == self._run_id)

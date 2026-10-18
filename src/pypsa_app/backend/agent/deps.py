@@ -2,8 +2,9 @@
 
 import asyncio
 import uuid
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic_ai.models import Model
 
@@ -34,6 +35,45 @@ class JobRef(Protocol):
 
     @property
     def ref_id(self) -> uuid.UUID: ...
+
+
+@dataclass
+class JobSignals:
+    """What the worker tells an in-loop runner: ``cancel`` the job or ``stop``.
+
+    ``stop`` only announces the drain: the runner keeps going and the worker
+    cancels its task once the grace lapses.
+    """
+
+    cancel: asyncio.Event
+    stop: asyncio.Event
+
+
+InLoopRunner = Callable[[JobRef, JobSignals], Coroutine[Any, Any, None]]
+
+Waited = Literal["gone", "cancelled", "finished"]
+
+
+async def wait_for(
+    task: asyncio.Task[None], signals: JobSignals, gone: asyncio.Event
+) -> Waited:
+    """Wait for `task` to end, or for the row to go or a cancel.
+
+    A task still running when one wins is cancelled and awaited. The worker's
+    stop is not a reason to end it: the drain grace is for finishing.
+    """
+    watchers = [asyncio.create_task(event.wait()) for event in (gone, signals.cancel)]
+    try:
+        await asyncio.wait({task, *watchers}, return_when=asyncio.FIRST_COMPLETED)
+        if gone.is_set():
+            return "gone"
+        return "finished" if task.done() else "cancelled"
+    finally:
+        for pending in (task, *watchers):
+            pending.cancel()
+        # gather, not a bare await: it still raises when this task itself is
+        # cancelled meanwhile, where suppressing would swallow that.
+        await asyncio.gather(task, *watchers, return_exceptions=True)
 
 
 @dataclass

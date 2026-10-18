@@ -100,9 +100,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Open surface: `pypsa_app.backend`, `pypsa_app.cli`
 - Ignored imports:
   - `pypsa_app.backend.boot -> pypsa_app.worker.loop`
-  - `pypsa_app.backend.agent.turn_job -> pypsa_app.worker.loop`
-  - `pypsa_app.backend.agent.cell_job -> pypsa_app.worker.loop`
-  - `pypsa_app.backend.agent.runners -> pypsa_app.worker.loop`
 
 ### service-domains
 

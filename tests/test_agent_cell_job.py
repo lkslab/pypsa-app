@@ -26,6 +26,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.reports import cell_runs
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.worker import loop
 from runner.percall.runtime import ProcessRuntime
 from tests.helpers.users import add_project, add_user
 from tests.helpers.waiting import async_wait_for
@@ -186,7 +187,29 @@ async def test_cancel_settles_a_running_run_stopped(engine_db: Session) -> None:
     assert run.job_done()
 
 
-async def test_a_stopping_worker_settles_the_run_error(engine_db: Session) -> None:
+async def test_a_stopping_worker_lets_a_short_run_finish_within_the_grace(
+    engine_db: Session,
+) -> None:
+    run = _make(engine_db, "import time\ntime.sleep(1)")
+
+    async with _worker() as worker:
+        await async_wait_for(
+            lambda: True if run.row().current == 0 else None,
+            timeout=WAIT,
+            interval=0.05,
+            message="the cell never started",
+        )
+        worker.request_stop()
+        row = await run.settled()
+
+    assert row.status == ReportRunStatus.DONE
+    assert run.job_done()
+
+
+async def test_a_stopping_worker_settles_a_long_run_error_after_the_grace(
+    engine_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.3)
     run = _make(engine_db, "import time\ntime.sleep(60)")
 
     async with _worker() as worker:

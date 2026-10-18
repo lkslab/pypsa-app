@@ -201,6 +201,18 @@ async def test_a_deleted_row_reports_false(engine_db: Session, run: _Run) -> Non
     assert await run.sink().put("started", {"index": 0}) is False
 
 
+async def test_a_gone_run_closes_its_job(engine_db: Session, run: _Run) -> None:
+    row = engine_db.get(ReportCellRun, run.id)
+    assert row is not None
+    row.status = ReportRunStatus.STOPPED
+    engine_db.commit()
+    assert run.job().done_at is None
+
+    assert await run.sink().put("started", {"index": 0}) is False
+
+    assert run.job().done_at is not None
+
+
 async def test_a_missing_sidecar_is_not_recreated_and_warns(
     engine_db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
