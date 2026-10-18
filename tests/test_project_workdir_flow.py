@@ -212,7 +212,8 @@ def local_app(tmp_path, nc_file, monkeypatch: pytest.MonkeyPatch):
     shim.write_text(
         # The pause keeps the file's mtime after the run's `started_at`, which
         # is stamped once `create` returns, so the record credits the run.
-        "#!/bin/bash\nsleep 0.5\nmkdir -p results/networks\n"
+        '#!/bin/bash\n[ "$1" = "install" ] && exit 0\n'
+        "sleep 0.5\nmkdir -p results/networks\n"
         f"cp '{nc_file}' results/networks/solved.nc\n"
     )
     shim.chmod(0o755)

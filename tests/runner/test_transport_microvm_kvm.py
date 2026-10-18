@@ -140,15 +140,24 @@ def _shim_pixi(workdir: Path, body: str) -> Path:
     """Write a fake `pixi` at `<workdir>/pixi`: `install` and the `python`
     plugin probe exit 0, its `snakemake --unlock` branch exits 0, `body` then
     runs as the rest of the `snakemake` branch, and the script exits 0 after
-    it (any other command exits 1). `run --no-install` is treated as `run`.
+    it (any other command exits 1). `--no-install` and `--manifest-path
+    <path>` right after `run` are discarded.
     """
     script = f"""\
 #!/bin/bash
 if [ "$1" = "install" ]; then
     exit 0
 fi
-if [ "$1" = "run" ] && [ "$2" = "--no-install" ]; then
-    set -- run "${{@:3}}"
+if [ "$1" = "run" ]; then
+    shift
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --no-install) shift ;;
+            --manifest-path) shift 2 ;;
+            *) break ;;
+        esac
+    done
+    set -- run "$@"
 fi
 cmd="$2"
 if [ "$cmd" = "python" ]; then
