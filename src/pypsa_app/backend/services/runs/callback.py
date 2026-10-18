@@ -92,7 +92,7 @@ def pending_callback(
 def send_pending(pending: PendingCallback | None) -> None:
     """Send an already-captured callback, blocking until it completes.
 
-    The blocking counterpart to ``send_async``, for sync callers (Prefect flow
+    The blocking counterpart to ``send_async``, for sync callers (the run job
     code) that captured the callback while their DB session was still open and
     want to send it only after that session has closed. A no-op for None, so a
     caller can pass the result of a conditional capture straight through.

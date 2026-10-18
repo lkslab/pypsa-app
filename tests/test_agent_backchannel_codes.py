@@ -77,7 +77,7 @@ async def test_run_config_mid_clone_halts_on_the_clone_monitor(
     mark_checkout(workdir)
     token = _mint_turn(db, user, project)
 
-    async def cloning(_project: Project) -> WorkflowStatusResponse:
+    async def cloning(_db: Session, _project: Project) -> WorkflowStatusResponse:
         return WorkflowStatusResponse(
             status="cloning",
             error=None,

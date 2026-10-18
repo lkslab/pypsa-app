@@ -93,8 +93,8 @@ async def check_health(
     aggregate. `checks` never disagrees with `status` about whether the app
     can serve requests.
 
-    The probes run concurrently, so an unreachable agent and a hanging prefect
-    API don't sum past the compose healthcheck's own 5s client timeout.
+    The probes run concurrently, so an unreachable agent and a hanging exec
+    host don't sum past the compose healthcheck's own 5s client timeout.
     """
     results = await asyncio.gather(*(_guarded(probe) for probe in probes))
     checks = {probe.name: result for probe, result in zip(probes, results, strict=True)}

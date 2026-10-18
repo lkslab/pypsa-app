@@ -218,7 +218,7 @@ class SlurmSshComputeBackend:
         per-process runtime state, not durable data. A bind or network mount
         (a gRPC-FUSE/VirtioFS Docker Desktop mount, NFS, ...) can refuse the
         link() a unix socket needs there, and `/data` is shared between the
-        api and prefect-worker containers, either of which may build this
+        api and worker containers, either of which may build this
         backend, so a path under it would let two processes in different
         containers collide on the same socket path for one master neither
         of them can reach. Not one subdirectory per backend name either: the

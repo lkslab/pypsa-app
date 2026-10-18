@@ -1,6 +1,6 @@
-"""Correlation ids threaded through a request, a Prefect flow, or a task.
+"""Correlation ids threaded through a request, a worker job, or a task.
 
-Three independent contextvars rather than one bag, since a background flow
+Three independent contextvars rather than one bag, since a worker job
 binds ``run_id`` with no request in flight, and ``_execute`` layers ``task_id``
 on top of whichever of the other two is already set.
 """

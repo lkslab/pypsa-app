@@ -2,7 +2,7 @@
 
 ``apply_events`` is exercised directly with synthetic event dicts (the shape
 ``runner.events.parse_events`` returns) and a plain DB session, the
-seam the spec calls out: no Prefect, no backend, no plugin involved.
+seam the spec calls out: no backend, no plugin involved.
 """
 
 from __future__ import annotations

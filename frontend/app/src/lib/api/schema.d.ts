@@ -3855,7 +3855,7 @@ export interface components {
         MessageStatus: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
         /**
          * MonitorResponse
-         * @description One armed or settled watch over a run or Prefect task.
+         * @description One armed or settled watch over a run or task.
          */
         MonitorResponse: {
             /**
@@ -4793,9 +4793,9 @@ export interface components {
          * RunStatus
          * @description Coarse run status, shared by every execution backend.
          *
-         *     The backend's job state and Prefect's StateType each collapse onto these
-         *     six members through the mapping tables in ``services/runs/status.py``,
-         *     rather than the app tracking either vocabulary's finer-grained states.
+         *     The backend's job state collapses onto these six members through the
+         *     mapping tables in ``services/runs/status.py``, rather than the app
+         *     tracking the backend's finer-grained states.
          * @enum {string}
          */
         RunStatus: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | "CRASHED";

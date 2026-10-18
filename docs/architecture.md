@@ -63,7 +63,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `recordstats`
-- Forbidden: `pypsa_app`, `agent`, `agent_contract`, `runner`, `fastapi`, `sqlalchemy`, `prefect`, `httpx`, `pydantic_ai`
+- Forbidden: `pypsa_app`, `agent`, `agent_contract`, `runner`, `fastapi`, `sqlalchemy`, `httpx`, `pydantic_ai`
 
 ### only-runner-imports-microsandbox
 
@@ -113,7 +113,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `agent_contract`
-- Forbidden: `pypsa_app`, `agent`, `pydantic_ai`, `sqlalchemy`, `fastapi`, `httpx`, `prefect`, `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
+- Forbidden: `pypsa_app`, `agent`, `pydantic_ai`, `sqlalchemy`, `fastapi`, `httpx`, `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
 
 ### agent-standalone
 
@@ -251,7 +251,7 @@ The kernel layer below the service domains: workdir paths, layout, record.
 ### src/pypsa_app/backend/observability
 
 - `bootstrap.py`: Process setup: logging and error tracking, once per process.
-- `correlation.py`: Correlation ids threaded through a request, a Prefect flow, or a task.
+- `correlation.py`: Correlation ids threaded through a request, a worker job, or a task.
 - `health.py`: Deep health checks, one verdict per dependency, computed at request time.
 - `logging.py`: Log formatting for the `extra={...}` context, in text or one-JSON-line form.
 - `tracking.py`: Sentry init, opt-in and off unless a DSN is configured.
@@ -481,7 +481,6 @@ Background work: the short task bodies and the job bodies of tasks and runs.
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating, prune finished jobs.
 - `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
-- `serving.py`: The ephemeral local Prefect wiring and the worker health probes.
 - `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.
 - `task_job.py`: The body of a claimed ``task`` job: run the task, write its outcome.
 - `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.

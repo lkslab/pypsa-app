@@ -137,7 +137,7 @@ MessageRole = Literal["user", "assistant", "event"]
 
 
 class MonitorResponse(BaseModel):
-    """One armed or settled watch over a run or Prefect task."""
+    """One armed or settled watch over a run or task."""
 
     id: UUID
     kind: Literal["run", "task"]

@@ -400,3 +400,24 @@ def test_version_in_local_mode_reports_both_sharing_flags_false(
     body = TestClient(build()).get(VERSION_PATH).json()
 
     assert body["sharing"] == {"instance_visible": False, "member_lookup": False}
+
+
+def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(
+    app_factory, real_worker: None
+) -> None:
+    """The real loop serves under the lifespan, `/health` reads it, stop ends it."""
+    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
+    app = create_app()
+
+    with TestClient(app) as client:
+        task = app.state.worker_task
+        assert task is not None
+        assert not task.done()
+        assert app.state.worker.kinds == settings_module.settings.worker_kind_set
+        checks = client.get("/health").json()["checks"]
+        assert checks["worker"]["status"] == "healthy"
+        assert checks["reconcile"]["status"] == "healthy"
+        assert "prefect" not in checks
+
+    assert task.done()
+    assert task.exception() is None

@@ -61,7 +61,6 @@ dependencies = [
     "platformdirs>=4.10.0,<5",
     "limits>=5.8,<6",
     "argon2-cffi>=25.1,<26",
-    "prefect>=3.4,<4",
     # referee parses tracker/bundle YAML in backend core.
     "pyyaml>=6,<7",
     "pydantic-ai-slim[anthropic,openai]>=2,<3",
@@ -188,8 +187,6 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
     "integration: needs the running compose stack",
-    "prefect: submits or executes Prefect flows and needs the harness",
-    "prefect_serve: drives the real serve loop instead of the eager test seam",
     "eval: runs a real model, needs EVAL_MODEL_URL",
     "kvm: boots microVMs, needs /dev/kvm and a guest image",
     "knowledge: reads the real zygon-knowledge submodule, needs it fetched",
@@ -326,7 +323,6 @@ forbidden_modules = [
     "runner",
     "fastapi",
     "sqlalchemy",
-    "prefect",
     "httpx",
     "pydantic_ai",
 ]
@@ -390,8 +386,6 @@ source_modules = ["pypsa_app.backend"]
 forbidden_modules = ["pypsa_app.worker"]
 # The api lifespan hosts the worker loop in local mode.
 ignore_imports = ["pypsa_app.backend.boot -> pypsa_app.worker.loop"]
-# Alerting stays off until boot imports the worker loop; then drop this line.
-unmatched_ignore_imports_alerting = "none"
 
 [[tool.importlinter.contracts]]
 name = "contract-standalone"
@@ -404,7 +398,6 @@ forbidden_modules = [
     "sqlalchemy",
     "fastapi",
     "httpx",
-    "prefect",
     "runner.backend",
     "runner.transport",
     "runner.transports",

@@ -84,6 +84,6 @@ def configure_logging(fmt: LogFormat = "text", level: int = logging.INFO) -> Non
     handler.setFormatter(formatter)
     handler.addFilter(ContextFilter())
     logging.basicConfig(level=level, handlers=[handler], force=True)
-    # httpx logs every request at INFO; the Prefect runner polls constantly.
+    # httpx logs every request at INFO; that swamps polling loops.
     for noisy in ("httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

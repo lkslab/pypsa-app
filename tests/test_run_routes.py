@@ -1277,7 +1277,7 @@ def test_get_run_jobs_404s_for_a_strangers_run(app: FastAPI, db: Session) -> Non
 def test_run_logs_sse_yields_one_frame_per_line_and_ends_done_on_terminal_row(
     app: FastAPI, db: Session
 ) -> None:
-    """No backend, no Prefect, no job id: only the app-side console log and
+    """No backend, no job id: only the app-side console log and
     the row's own (already-terminal) status."""
     project = add_project(db, admin_user(db))
     run = add_run(db, project)

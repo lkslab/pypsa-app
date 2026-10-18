@@ -18,7 +18,7 @@ config = context.config
 # True, which would silently disable every logger not named in alembic.ini's
 # tiny [loggers] list (root, sqlalchemy, alembic) for the rest of the
 # process -- including libraries configuring loggers of their own in-process,
-# such as Prefect's log shipping to its API.
+# such as the agent's own logging.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 

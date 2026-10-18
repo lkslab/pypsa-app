@@ -46,7 +46,6 @@ from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
 )
 from pypsa_app.backend.tasks import tick
-from pypsa_app.backend.tasks.serving import LocalPrefect
 from tests.helpers.agent import capture_turn_specs
 
 if TYPE_CHECKING:
@@ -454,27 +453,27 @@ async def test_tick_settles_and_delivers_a_run_monitor(
 # --- lifespan wiring ---------------------------------------------------------
 
 
-def test_lifespan_exposes_tick_health_on_app_state(app_factory) -> None:
-    """create_app's lifespan constructs the TickHealth and stores it on
-    app.state, regardless of whether the tick loop actually starts. It also
-    syncs the configured backends into the DB and loads them into
+def test_lifespan_runs_the_worker_and_exposes_its_state(app_factory) -> None:
+    """create_app's lifespan runs the in-process worker as a task, stops it on
+    shutdown, and syncs the configured backends into the DB and
     app.state.backend_registry (local mode's sentinel here, since the unit
-    suite always runs with the runs deps installed), and exposes the turn
-    log and the local-serving object every route/health check reaches
-    through app.state too."""
+    suite always runs with the runs deps installed). The turn log and the
+    worker the health checks read hang off app.state too."""
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
     real_app = create_app()
     with TestClient(real_app):
-        pass
+        running = real_app.state.worker_task
+        assert running is not None
+        assert not running.done()
 
-    assert isinstance(real_app.state.tick_health, tick.TickHealth)
+    assert running.done()
+    assert real_app.state.worker_task is None
+    assert isinstance(real_app.state.worker.tick_health, tick.TickHealth)
     assert isinstance(real_app.state.turn_log, MemoryTurnLog)
-    assert isinstance(real_app.state.local_prefect, LocalPrefect)
     assert [probe.name for probe in real_app.state.health_probes] == [
         "database",
         "cache",
-        "prefect",
         "worker",
         "agent",
         "exec_host",

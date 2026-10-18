@@ -4289,7 +4289,7 @@
     "type": "string"
    },
    "MonitorResponse": {
-    "description": "One armed or settled watch over a run or Prefect task.",
+    "description": "One armed or settled watch over a run or task.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -6679,7 +6679,7 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Coarse run status, shared by every execution backend.\n\nThe backend's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/runs/status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
+    "description": "Coarse run status, shared by every execution backend.\n\nThe backend's job state collapses onto these six members through the\nmapping tables in ``services/runs/status.py``, rather than the app\ntracking the backend's finer-grained states.",
     "enum": [
      "QUEUED",
      "RUNNING",

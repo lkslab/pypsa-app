@@ -37,9 +37,7 @@ def utcnow() -> datetime:
 
     Stamped in Python rather than by the server, because a report's updated_at is
     its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
-    second resolution — two saves in the same second would look like one. Also
-    Prefect's server import recompiles SQLite's ``func.now()`` with
-    literal-execute binds, which a multi-row flush cannot carry.
+    second resolution — two saves in the same second would look like one.
     """
     return datetime.now(UTC).replace(tzinfo=None)
 
@@ -106,8 +104,7 @@ class ComputeBackendRow(Base):
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )
-    # Stamped in Python: Prefect compiles SQLite's now() with literal_execute
-    # params, which breaks the ORM's batched executemany UPDATE of two rows.
+    # Stamped in Python, so a batched UPDATE of several rows needs no server now().
     updated_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now(), onupdate=utcnow
     )
@@ -617,7 +614,7 @@ class MonitorState(enum.StrEnum):
 
 
 class AgentMonitor(Base):
-    """One armed watch over a run or Prefect task, owned by a chat session.
+    """One armed watch over a run or task, owned by a chat session.
 
     Evaluated by the reconcile tick rather than a dedicated polling loop.
     Settling (fired/expired/cleared) stamps ``settled_at``, and a later turn
@@ -715,9 +712,9 @@ class Feedback(Base):
 class RunStatus(enum.StrEnum):
     """Coarse run status, shared by every execution backend.
 
-    The backend's job state and Prefect's StateType each collapse onto these
-    six members through the mapping tables in ``services/runs/status.py``,
-    rather than the app tracking either vocabulary's finer-grained states.
+    The backend's job state collapses onto these six members through the
+    mapping tables in ``services/runs/status.py``, rather than the app
+    tracking the backend's finer-grained states.
     """
 
     QUEUED = "QUEUED"

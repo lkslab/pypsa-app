@@ -38,7 +38,7 @@ BOOTSTRAP_USER = {
 }
 
 # The fixture workflow the git server in `compose/compose.test.yaml` publishes,
-# addressed by its compose service name so the api and prefect-worker containers
+# addressed by its compose service name so the api and worker containers
 # can both clone it.
 FIXTURE_WORKFLOW_URL = "http://gitserver/workflow.git"
 
@@ -461,24 +461,18 @@ def tool_result(turn: Turn) -> dict[str, Any]:
 
 
 # `tests/conftest.py` runs autouse fixtures around every test under `tests/`:
-# `fresh_engine` clears the engine caches, `_prefect_harness` boots a throwaway
-# Prefect server for the session, and `_eager_flow_runs` monkeypatches the flow
-# submission seam. All exist to isolate in-process tests from each other. This
-# suite is black-box HTTP against the stack — no app imports, no in-process
-# state — so they are overridden away rather than left to run for no reason.
+# `fresh_engine` clears the engine caches, `_idle_worker` stubs the in-process
+# worker loop. Both isolate in-process tests from each other. This suite is
+# black-box HTTP against the stack — no app imports, no in-process state — so
+# they are overridden away rather than left to run for no reason.
 @pytest.fixture(autouse=True)
 def fresh_engine() -> None:
     """No in-process engine to rebuild: the database lives in the stack."""
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _prefect_harness() -> None:
-    """No in-process Prefect: flows run in the stack's worker."""
-
-
 @pytest.fixture(autouse=True)
-def _eager_flow_runs() -> None:
-    """No in-process flow submission to reroute: HTTP is the only surface."""
+def _idle_worker() -> None:
+    """No in-process worker to stub: jobs run in the stack's worker."""
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

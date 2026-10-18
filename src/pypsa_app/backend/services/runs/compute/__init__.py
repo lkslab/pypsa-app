@@ -97,7 +97,7 @@ TRANSIENT_STATUSES = frozenset({502, 503, 504})
 class ComputeBackend(Protocol):
     """Where a run's job actually executes, in-process or over SSH.
 
-    Synchronous: the run flow is a sync Prefect flow polling in a loop, so
+    Synchronous: the run job is sync code polling in a loop, so
     the seam is sync too, each adapter hides its own async surface (an
     in-process event loop, a blocking SSH session) behind it.
     """

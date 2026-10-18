@@ -80,7 +80,7 @@ def _reset_schema(engine: Engine, stamped: str) -> None:
 
     Guarded by ``db_reset_on_drift`` and reserved for disposable greenfield
     stacks. Postgres drops and recreates the ``public`` schema (leaving other
-    databases on the server, e.g. Prefect's, untouched); SQLite drops every
+    databases on the server untouched); SQLite drops every
     ORM table plus the alembic stamp.
     """
     logger.warning(
