@@ -71,10 +71,12 @@ def make_turn(**fields: Any) -> TurnInput:
         "local_mode": False,
         "timeout": 300.0,
         "title": None,
+        "parts": (),
     }
     merged = defaults | fields
     merged["skills"] = tuple(merged["skills"])
     merged["invoked_skills"] = tuple(merged["invoked_skills"])
+    merged["parts"] = tuple(merged["parts"])
     return TurnInput(**merged)
 
 

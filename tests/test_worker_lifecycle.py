@@ -182,9 +182,13 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
         # A tool call is a part boundary, then the answer holds mid-stream.
         message_id = await post_message(client, session_id, "!skill study\n!hold 60")
         await _streaming(a, message_id)
-        # Only parts through a boundary are on the row, the open text is in the log.
-        kept = _row(message_id).parts
-        assert kept["parts"], "the tool call before the held text is on the row"
+        # The sink persists the whole list per flush, the open text included.
+        kept = await async_wait_for(
+            lambda: parts if (parts := _row(message_id).parts).get("parts") else None,
+            timeout=WAIT,
+            interval=0.05,
+            message="the flushed parts never reached the row",
+        )
 
         # A kill: the loop and the turn task die without a settling write.
         turns = [h.task for h in worker._held.values()]
@@ -261,8 +265,9 @@ async def test_a_stop_from_another_api_cancels_a_turn_started_on_the_first(
         frames = await tail.finished()
         row = await _settled(message_id)
 
-    assert next(d for _s, e, d in frames if e == "error")["kind"] == "cancelled"
+    assert "failure" not in [e for _s, e, _d in frames]
     assert frames[-1][1] == "done"
+    assert frames[-1][2]["outcome"] == "cancelled"
     assert row.status == MessageStatus.CANCELLED
     assert _text(row) == "he"
     assert _done_at("turn", message_id) is not None

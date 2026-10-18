@@ -72,7 +72,7 @@ def loaded_skills(parts: list[dict[str, Any]]) -> set[str]:
     and repeats of an in-effect skill are excluded."""
     loaded: set[str] = set()
     for part in parts:
-        if part.get("type") != "tool-call" or "agent" in part:
+        if part.get("type") != "tool-call" or part.get("agent") is not None:
             continue
         if part.get("name") != LOAD_TOOL_NAME:
             continue

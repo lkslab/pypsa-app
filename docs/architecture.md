@@ -341,7 +341,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `turn_input.py`: The turn's input, assembled from its assistant message row alone.
 - `turn_log.py`: Per-turn event log with memory and Redis stream implementations.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
-- `turn_sink.py`: The in-process half of a turn: the event fold, the sink and the terminal writes.
+- `turn_sink.py`: The in-process half of a turn: the sink, its signals and the terminal writes.
 - `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 

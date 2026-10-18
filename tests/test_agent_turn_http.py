@@ -66,6 +66,14 @@ def _names(frames: list[Frame]) -> list[str]:
     return [event for _seq, event, _data in frames]
 
 
+def _compaction_parts(frames: list[Frame]) -> list[dict[str, Any]]:
+    return [
+        d["part"]
+        for _s, e, d in frames
+        if e == "part" and d["part"]["type"] == "compaction"
+    ]
+
+
 async def _settled(message_id: uuid.UUID) -> MessageStatus:
     status = await async_wait_for(
         lambda: (
@@ -244,9 +252,9 @@ async def test_cancel_stops_a_streaming_turn_keeps_its_parts_and_ends_the_stream
         await _settled(message_id)
         again = await client.post(f"{AGENT_PREFIX}/sessions/{session_id}/cancel")
 
-    error = next(d for _s, e, d in frames if e == "error")
-    assert error["kind"] == "cancelled"
+    assert "failure" not in _names(frames)
     assert _names(frames)[-1] == "done"
+    assert frames[-1][2]["outcome"] == "cancelled"
     row = _row(message_id)
     assert row.status == MessageStatus.CANCELLED
     assert row.parts["parts"][0]["text"] == "he"
@@ -272,8 +280,8 @@ async def test_cancel_of_a_never_claimed_turn_settles_it_without_a_worker(
     assert job is not None
     assert job.done_at is not None
     # The stream ends at once, not after the SSE wait.
-    assert _names(frames) == ["error", "done"]
-    assert frames[0][2]["kind"] == "cancelled"
+    assert _names(frames) == ["done"]
+    assert frames[0][2] == {"event": "done", "outcome": "cancelled"}
 
 
 async def test_dropping_the_sse_connection_leaves_the_turn_running(
@@ -350,9 +358,9 @@ async def test_a_long_history_is_compacted_into_a_summary_and_the_tail(
 
     assert all(status_of(i) == MessageStatus.COMPLETE for i in ids)
     # Turn 1 had no history, so nothing to compact.
-    assert "compaction" not in _names(frames[0])
+    assert _compaction_parts(frames[0]) == []
     # Turn 2 compacted turn 1 away.
     turn2 = _row(ids[1])
     assert turn2.compact_summary
     assert {"type": "compaction"} in turn2.parts["parts"]
-    assert "compaction" in _names(frames[1])
+    assert len(_compaction_parts(frames[1])) == 1

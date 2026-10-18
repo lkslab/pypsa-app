@@ -1,9 +1,10 @@
-"""`TurnSink` and the shared event fold: numbering, the log, the row fold, and the
+"""`TurnSink`: numbering, the typed log, the one fold over the parts, and the
 terminal writes that settle a turn together with its job."""
 
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -18,26 +19,93 @@ from pypsa_app.backend.models import (
     MessageStatus,
     Project,
     TitleSource,
+    utcnow,
 )
-from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, AgentMessageParts
+from pypsa_app.backend.schemas.agent import (
+    LOAD_TOOL_NAME,
+    AgentMessageParts,
+    ChangeCardPart,
+    ChartPart,
+    CompactionPart,
+    ReportRefPart,
+    SkillPart,
+    TextPart,
+    ToolCallPart,
+)
+from pypsa_app.backend.schemas.turn_events import (
+    WIRE_EVENT,
+    DoneEvent,
+    FailureEvent,
+    PartEvent,
+    SnapshotEvent,
+    TextDeltaEvent,
+    TitleEvent,
+    ToolResultEvent,
+    UsageEvent,
+    WireEvent,
+)
 from pypsa_app.backend.services.agent import turn_sink
 from pypsa_app.backend.services.agent.status import settle_message
-from pypsa_app.backend.services.agent.turn_log import LogEntry, MemoryTurnLog
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.agent.turn_sink import (
+    Compacted,
+    DelegationEnd,
+    History,
+    NewPart,
+    TitleProposed,
     TurnSink,
     fail_turn,
-    fold_parts,
     interrupt_turn,
+    place,
 )
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.orm import Session
 
 WINDOW = 0.01
+CHART_ID = "11111111-1111-1111-1111-111111111111"
+REPORT_ID = uuid.UUID("22222222-2222-2222-2222-222222222222")
+
+
+def _call(call_id: str = "c1", **fields: Any) -> NewPart:
+    return NewPart(
+        ToolCallPart(type="tool-call", id=call_id, name="t", args={}, **fields)
+    )
+
+
+def _chart(directive: str = "::chart{a}", title: str = "Capacity") -> ChartPart:
+    return ChartPart.model_validate(
+        {
+            "type": "chart",
+            "project_id": CHART_ID,
+            "definition": {
+                "source": "statistics",
+                "form": "bar",
+                "query": {},
+                "networks": ["n1"],
+            },
+            "title": title,
+            "directive": directive,
+        }
+    )
+
+
+def _ref(name: str = "Report") -> ReportRefPart:
+    return ReportRefPart(type="report-ref", report_id=REPORT_ID, name=name)
+
+
+def _usage(**fields: int) -> UsageEvent:
+    return UsageEvent(
+        **{
+            "input_tokens": 3,
+            "output_tokens": 4,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+        }
+        | fields
+    )
 
 
 class _Turn:
@@ -85,36 +153,57 @@ def log() -> MemoryTurnLog:
 
 @pytest.fixture
 def sink(turn: _Turn, log: MemoryTurnLog) -> TurnSink:
-    return TurnSink(log, turn.id, window=WINDOW)
+    return TurnSink(log, turn.id, parts=(), window=WINDOW)
+
+
+async def _wire(log: MemoryTurnLog, turn: _Turn) -> list[tuple[int, WireEvent]]:
+    frames = await log.read_after(turn.id, 0)
+    return [(f.seq, WIRE_EVENT.validate_json(f.data)) for f in frames]
 
 
 async def _events(log: MemoryTurnLog, turn: _Turn) -> list[tuple[int, str]]:
-    return [(e.seq, e.event) for e in await log.read_after(turn.id, 0)]
+    return [(f.seq, f.event) for f in await log.read_after(turn.id, 0)]
+
+
+def _stored(row: AgentMessage) -> list[Any]:
+    return AgentMessageParts.model_validate(row.parts).parts
 
 
 async def _settle_window() -> None:
     await asyncio.sleep(WINDOW * 10)
 
 
-async def test_deltas_merge_into_one_numbered_event(
-    turn: _Turn, sink: TurnSink, log: MemoryTurnLog
+def test_place_is_the_identity_rule() -> None:
+    parts = [_call().part, _chart("::chart{a}"), _ref()]
+
+    assert place(parts, _chart("::chart{a}", title="Again")) == 1
+    assert place(parts, _chart("::chart{b}")) == 3
+    assert place(parts, _ref("Renamed")) == 2
+    assert place(parts, _call().part) == 3
+    assert place([], _ref()) == 0
+
+
+async def test_deltas_merge_into_one_numbered_event_and_one_text_part(
+    turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
 ) -> None:
     for text in ("a", "b", "c"):
-        sink.put("text-delta", {"delta": text})
+        sink.put(TextDeltaEvent(delta=text))
 
     assert await sink.finish("complete") is True
 
-    entries = await log.read_after(turn.id, 0)
-    assert [(e.seq, e.event) for e in entries] == [(1, "text-delta"), (3, "done")]
-    assert entries[0].data == {"delta": "abc"}
+    assert await _wire(log, turn) == [
+        (1, TextDeltaEvent(delta="abc")),
+        (3, DoneEvent(outcome="complete")),
+    ]
+    assert _stored(turn.row(engine_db)) == [TextPart(type="text", text="abc")]
 
 
-async def test_a_delta_after_a_flush_gets_its_own_seq(
-    turn: _Turn, sink: TurnSink, log: MemoryTurnLog
+async def test_a_delta_after_a_flush_gets_its_own_seq_but_joins_the_text_part(
+    turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
 ) -> None:
-    sink.put("text-delta", {"delta": "a"})
+    sink.put(TextDeltaEvent(delta="a"))
     await _settle_window()
-    sink.put("text-delta", {"delta": "b"})
+    sink.put(TextDeltaEvent(delta="b"))
 
     await sink.finish("complete")
 
@@ -123,69 +212,116 @@ async def test_a_delta_after_a_flush_gets_its_own_seq(
         (2, "text-delta"),
         (4, "done"),
     ]
+    assert _stored(turn.row(engine_db)) == [TextPart(type="text", text="ab")]
 
 
-async def test_text_stays_out_of_parts_until_a_tool_call_boundary(
-    turn: _Turn, sink: TurnSink, engine_db: Session
+async def test_a_part_event_after_text_starts_a_new_text_part(
+    turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
 ) -> None:
-    sink.put("text-delta", {"delta": "think"})
-    sink.put("tool-call", {"id": "c1", "name": "t", "args": {}})
-    sink.put("text-delta", {"delta": "tail"})
+    sink.put(TextDeltaEvent(delta="think"))
+    sink.put(_call())
+    sink.put(TextDeltaEvent(delta="tail"))
     await _settle_window()
 
     row = turn.row(engine_db)
-    assert [p["type"] for p in row.parts["parts"]] == ["text", "tool-call"]
-    assert row.parts_seq == 2
+    assert [p.type for p in _stored(row)] == ["text", "tool-call", "text"]
+    assert row.parts_seq == 3
     assert row.status == MessageStatus.STREAMING
+    wire = await _wire(log, turn)
+    assert [e.event for _, e in wire] == ["text-delta", "part", "text-delta"]
+    assert isinstance(wire[1][1], PartEvent)
+    assert wire[1][1].index == 1
+
+
+async def test_a_second_chart_with_the_same_directive_replaces_in_place(
+    turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
+) -> None:
+    sink.put(NewPart(_chart()))
+    sink.put(_call())
+    sink.put(NewPart(_chart(title="Again")))
 
     await sink.finish("complete")
-    assert [p["type"] for p in turn.row(engine_db).parts["parts"]] == [
-        "text",
+
+    parts = _stored(turn.row(engine_db))
+    assert [p.type for p in parts] == ["chart", "tool-call"]
+    assert parts[0].title == "Again"
+    indexes = [e.index for _, e in await _wire(log, turn) if isinstance(e, PartEvent)]
+    assert indexes == [0, 1, 0]
+
+
+async def test_a_second_report_ref_with_the_same_id_replaces_in_place(
+    turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
+) -> None:
+    sink.put(NewPart(_ref()))
+    sink.put(NewPart(_ref("Renamed")))
+
+    await sink.finish("complete")
+
+    assert _stored(turn.row(engine_db)) == [_ref("Renamed")]
+    indexes = [e.index for _, e in await _wire(log, turn) if isinstance(e, PartEvent)]
+    assert indexes == [0, 0]
+
+
+async def test_a_tool_call_appends_and_its_result_patches_the_summary_by_id(
+    turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
+) -> None:
+    sink.put(_call("c1"))
+    sink.put(_call("c2"))
+    sink.put(ToolResultEvent(id="c1", summary="ok", touched=[]))
+
+    await sink.finish("complete")
+
+    parts = _stored(turn.row(engine_db))
+    assert [(p.id, p.summary) for p in parts] == [("c1", "ok"), ("c2", "")]
+    assert (3, ToolResultEvent(id="c1", summary="ok", touched=[])) in await _wire(
+        log, turn
+    )
+
+
+async def test_the_seed_parts_sit_before_the_turns_own(
+    turn: _Turn, log: MemoryTurnLog, engine_db: Session
+) -> None:
+    seed = [SkillPart(type="skill", name="study")]
+    row = turn.row(engine_db)
+    row.parts = AgentMessageParts(parts=seed).model_dump(mode="json")
+    engine_db.commit()
+    sink = TurnSink(log, turn.id, parts=seed, window=WINDOW)
+
+    sink.put(_call())
+    sink.put(TextDeltaEvent(delta="x"))
+    await sink.finish("complete")
+
+    assert [p.type for p in _stored(turn.row(engine_db))] == [
+        "skill",
         "tool-call",
         "text",
     ]
+    first = next(e for _, e in await _wire(log, turn) if isinstance(e, PartEvent))
+    assert first.index == len(seed)
 
 
-async def test_refs_chips_and_the_tool_result_fold_into_parts(
-    turn: _Turn, sink: TurnSink, engine_db: Session
+async def test_usage_history_and_delegations_land_on_the_row_not_the_log(
+    turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
 ) -> None:
-    sink.put("tool-call", {"id": "c1", "name": "t", "args": {"x": 1}})
-    sink.put("tool-result", {"id": "c1", "summary": "ok"})
-    sink.put("report-ref", {"report_id": "r1", "name": "Report", "extra": "dropped"})
-    sink.put("report-ref", {"report_id": "r1", "name": "Renamed"})
-
-    await sink.finish("complete")
-
-    assert turn.row(engine_db).parts["parts"] == [
-        {
-            "type": "tool-call",
-            "id": "c1",
-            "name": "t",
-            "args": {"x": 1},
-            "summary": "ok",
-        },
-        {"type": "report-ref", "report_id": "r1", "name": "Renamed"},
-    ]
-
-
-async def test_history_usage_and_delegations_land_on_the_row(
-    turn: _Turn, sink: TurnSink, engine_db: Session
-) -> None:
-    sink.put("text-delta", {"delta": "answer"})
-    sink.put("history", {"messages": [{"k": 1}]})
-    sink.put("usage", {"input_tokens": 3, "output_tokens": 4})
+    sink.put(TextDeltaEvent(delta="answer"))
+    sink.put(History([{"k": 1}]))
+    sink.put(_usage())
     sink.put(
-        "delegation-end",
-        {
-            "id": "d1",
-            "agent": "sub",
-            "parent_id": "c1",
-            "input": "q",
-            "started_at": "2026-01-01T00:00:00+00:00",
-            "status": "succeeded",
-            "output": "a",
-            "usage": {"requests": 2},
-        },
+        DelegationEnd(
+            call_id="d1",
+            agent="sub",
+            parent_call_id="c1",
+            input={"brief": "q"},
+            output=None,
+            status="succeeded",
+            error=None,
+            requests=2,
+            input_tokens=1,
+            output_tokens=1,
+            cache_read_tokens=0,
+            cache_write_tokens=0,
+            started_at=utcnow(),
+        )
     )
 
     await sink.finish("complete")
@@ -201,29 +337,50 @@ async def test_history_usage_and_delegations_land_on_the_row(
     assert [(r.call_id, r.agent, r.parent_call_id, r.requests) for r in runs] == [
         ("d1", "sub", "c1", 2)
     ]
+    # History and the delegation are signals: they keep their seqs, never reach the log.
+    assert await _events(log, turn) == [
+        (1, "text-delta"),
+        (3, "usage"),
+        (6, "done"),
+    ]
 
 
-async def test_unlogged_events_never_reach_the_log(
+async def test_a_failure_is_logged(
     turn: _Turn, sink: TurnSink, log: MemoryTurnLog
 ) -> None:
-    sink.put("text-delta", {"delta": "x"})
-    sink.put("history", {"messages": []})
-    sink.put("delegation-start", {"id": "d1"})
+    failure = FailureEvent(kind="budget", message="spent", status=None)
+    sink.put(failure)
 
-    await sink.finish("complete")
+    await sink.finish("error")
 
-    assert await _events(log, turn) == [(1, "text-delta"), (5, "done")]
+    assert await _wire(log, turn) == [(1, failure), (3, DoneEvent(outcome="error"))]
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        SnapshotEvent(parts=[]),
+        TitleEvent(session_title=None, project_name=None, project_id=uuid.uuid4()),
+        DoneEvent(outcome="complete"),
+    ],
+    ids=["snapshot", "title", "done"],
+)
+async def test_sink_written_events_cannot_be_put(
+    sink: TurnSink, event: WireEvent
+) -> None:
+    with pytest.raises(ValueError, match="written by the sink"):
+        sink.put(event)
 
 
 async def test_finish_settles_the_row_and_its_job_in_one_commit(
     turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
 ) -> None:
-    sink.put("text-delta", {"delta": "x"})
+    sink.put(TextDeltaEvent(delta="x"))
     seen: list[tuple[MessageStatus, bool]] = []
     real_append = log.append
 
     async def _append(turn_id: uuid.UUID, entries: Any) -> None:
-        if any(e.event == "done" for e in entries):
+        if any(isinstance(e.event, DoneEvent) for e in entries):
             seen.append((turn.row(engine_db).status, turn.job_done(engine_db)))
         await real_append(turn_id, entries)
 
@@ -244,16 +401,22 @@ async def test_finish_settles_the_row_and_its_job_in_one_commit(
     ],
 )
 async def test_finish_maps_the_outcome_to_the_terminal_status(
-    turn: _Turn, sink: TurnSink, engine_db: Session, outcome: Any, status: MessageStatus
+    turn: _Turn,
+    sink: TurnSink,
+    log: MemoryTurnLog,
+    engine_db: Session,
+    outcome: Any,
+    status: MessageStatus,
 ) -> None:
-    sink.put("text-delta", {"delta": "x"})
+    sink.put(TextDeltaEvent(delta="x"))
 
     await sink.finish(outcome)
 
     row = turn.row(engine_db)
     assert row.status == status
-    assert row.parts["parts"] == [{"type": "text", "text": "x"}]
+    assert _stored(row) == [TextPart(type="text", text="x")]
     assert turn.job_done(engine_db)
+    assert (await _wire(log, turn))[-1] == (3, DoneEvent(outcome=outcome))
 
 
 @pytest.mark.parametrize(
@@ -265,9 +428,16 @@ async def test_only_a_complete_turn_records_its_skill_load(
     turn: _Turn, sink: TurnSink, engine_db: Session, outcome: Any, recorded: list[str]
 ) -> None:
     sink.put(
-        "tool-call", {"id": "l1", "name": LOAD_TOOL_NAME, "args": {"skill": "study"}}
+        NewPart(
+            ToolCallPart(
+                type="tool-call",
+                id="l1",
+                name=LOAD_TOOL_NAME,
+                args={"skill": "study"},
+            )
+        )
     )
-    sink.put("text-delta", {"delta": "ok"})
+    sink.put(TextDeltaEvent(delta="ok"))
 
     await sink.finish(outcome)
 
@@ -277,28 +447,31 @@ async def test_only_a_complete_turn_records_its_skill_load(
     assert session.skills == recorded
 
 
-async def test_finish_carries_a_change_card_before_done(
+async def test_finish_carries_a_change_card_then_done_in_the_one_commit(
     turn: _Turn,
     sink: TurnSink,
     log: MemoryTurnLog,
     engine_db: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    card = {"type": "change-card", "files": [], "from_tree": "a", "to_tree": "b"}
+    card = ChangeCardPart(type="change-card", files=[], from_tree="a", to_tree="b")
     monkeypatch.setattr(turn_sink, "snapshot_turn", lambda *_a: card)
-    sink.put("text-delta", {"delta": "x"})
+    sink.put(TextDeltaEvent(delta="x"))
 
     await sink.finish("complete")
 
-    assert turn.row(engine_db).parts["parts"][-1] == card
-    assert (await _events(log, turn))[-2:] == [(2, "change-card"), (3, "done")]
+    assert _stored(turn.row(engine_db))[-1] == card
+    assert (await _wire(log, turn))[-2:] == [
+        (2, PartEvent(index=1, part=card)),
+        (3, DoneEvent(outcome="complete")),
+    ]
 
 
-async def test_a_title_event_writes_the_session_title(
+async def test_a_title_proposal_writes_the_session_title_and_logs_it_at_its_seq(
     turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
 ) -> None:
-    sink.put("text-delta", {"delta": "x"})
-    sink.put("title", {"session_title": "Peak load", "project_name": None})
+    sink.put(TextDeltaEvent(delta="x"))
+    sink.put(TitleProposed("Peak load", None))
 
     await sink.finish("complete")
 
@@ -307,65 +480,78 @@ async def test_a_title_event_writes_the_session_title(
     assert session is not None
     assert session.name == "Peak load"
     assert session.title_source == TitleSource.GENERATED
-    entries = {e.event: e for e in await log.read_after(turn.id, 0)}
-    assert entries["title"].data == {
-        "session_title": "Peak load",
-        "project_name": None,
-        "project_id": str(turn.project.id),
-    }
-    assert entries["title"].seq == 2
+    assert (
+        2,
+        TitleEvent(
+            session_title="Peak load", project_name=None, project_id=turn.project.id
+        ),
+    ) in await _wire(log, turn)
 
 
-async def test_a_title_refused_by_a_user_rename_is_dropped_from_the_log(
+async def test_a_title_refused_by_a_user_rename_logs_nothing(
     turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
 ) -> None:
     session = engine_db.get(AgentSession, turn.session.id)
     assert session is not None
     session.title_source = TitleSource.USER
     engine_db.commit()
-    sink.put("text-delta", {"delta": "x"})
-    sink.put("title", {"session_title": "Peak load", "project_name": None})
-    sink.put("tool-call", {"id": "c1", "name": "t", "args": {}})
+    sink.put(TextDeltaEvent(delta="x"))
+    sink.put(TitleProposed("Peak load", None))
+    sink.put(_call())
 
     await sink.finish("complete")
 
-    assert [e for _, e in await _events(log, turn)] == [
+    assert [name for _, name in await _events(log, turn)] == [
         "text-delta",
-        "tool-call",
+        "part",
         "done",
     ]
 
 
-async def test_a_compaction_event_sets_the_summary_and_a_bare_marker_part(
+async def test_wire_events_after_a_title_follow_it_in_seq_order(
+    turn: _Turn, sink: TurnSink, log: MemoryTurnLog
+) -> None:
+    sink.put(TextDeltaEvent(delta="x"))
+    sink.put(TitleProposed("Peak load", None))
+    sink.put(_call())
+
+    await sink.finish("complete")
+
+    assert await _events(log, turn) == [
+        (1, "text-delta"),
+        (2, "title"),
+        (3, "part"),
+        (5, "done"),
+    ]
+
+
+async def test_a_compaction_sets_the_summary_and_logs_a_compaction_part(
     turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
 ) -> None:
-    sink.put("text-delta", {"delta": "answer"})
-    sink.put("history", {"messages": [{"k": 1}]})
-    sink.put("compaction", {"summary": "the gist"})
+    sink.put(TextDeltaEvent(delta="answer"))
+    sink.put(History([{"k": 1}]))
+    sink.put(Compacted("the gist"))
 
     await sink.finish("complete")
 
     row = turn.row(engine_db)
     assert row.compact_summary == "the gist"
-    assert row.parts["parts"] == [
-        {"type": "text", "text": "answer"},
-        {"type": "compaction"},
-    ]
-    assert (3, "compaction") in await _events(log, turn)
-    AgentMessageParts.model_validate(row.parts)
+    marker = CompactionPart(type="compaction")
+    assert _stored(row) == [TextPart(type="text", text="answer"), marker]
+    assert (3, PartEvent(index=1, part=marker)) in await _wire(log, turn)
 
 
 async def test_a_settled_row_makes_the_next_flush_report_gone(
-    turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
+    turn: _Turn, sink: TurnSink, engine_db: Session
 ) -> None:
-    sink.put("text-delta", {"delta": "x"})
+    sink.put(TextDeltaEvent(delta="x"))
     await _settle_window()
     assert not sink.gone.is_set()
     assert settle_message(engine_db, turn.id, MessageStatus.CANCELLED)
     engine_db.commit()
     assert not turn.job_done(engine_db)
 
-    sink.put("tool-call", {"id": "c1", "name": "t", "args": {}})
+    sink.put(_call())
     await _settle_window()
 
     assert sink.gone.is_set()
@@ -373,13 +559,13 @@ async def test_a_settled_row_makes_the_next_flush_report_gone(
     assert await sink.finish("complete") is False
     row = turn.row(engine_db)
     assert row.status == MessageStatus.CANCELLED
-    assert row.parts == {}
+    assert [p.type for p in _stored(row)] == ["text"]
 
 
 async def test_a_deleted_row_makes_finish_report_gone(
     turn: _Turn, sink: TurnSink, engine_db: Session
 ) -> None:
-    sink.put("text-delta", {"delta": "x"})
+    sink.put(TextDeltaEvent(delta="x"))
     engine_db.delete(turn.row(engine_db))
     engine_db.commit()
 
@@ -391,7 +577,7 @@ async def test_a_deleted_row_makes_finish_report_gone(
 async def test_finish_on_a_row_settled_elsewhere_closes_the_job(
     turn: _Turn, sink: TurnSink, engine_db: Session
 ) -> None:
-    sink.put("text-delta", {"delta": "x"})
+    sink.put(TextDeltaEvent(delta="x"))
     assert settle_message(engine_db, turn.id, MessageStatus.CANCELLED)
     engine_db.commit()
     assert not turn.job_done(engine_db)
@@ -405,7 +591,7 @@ async def test_finish_on_a_row_settled_elsewhere_closes_the_job(
 async def test_aclose_stops_flushing_without_settling(
     turn: _Turn, sink: TurnSink, engine_db: Session
 ) -> None:
-    sink.put("tool-call", {"id": "c1", "name": "t", "args": {}})
+    sink.put(_call())
 
     await sink.aclose()
 
@@ -413,26 +599,26 @@ async def test_aclose_stops_flushing_without_settling(
     assert not turn.job_done(engine_db)
 
 
-async def test_fail_turn_settles_error_closes_the_job_and_logs_error_then_done(
+async def test_fail_turn_settles_error_closes_the_job_and_logs_failure_then_done(
     turn: _Turn, log: MemoryTurnLog, engine_db: Session
 ) -> None:
-    await fail_turn(log, turn.id, "start", "no agent")
+    failure = FailureEvent(kind="refused", message="no agent")
+
+    await fail_turn(log, turn.id, failure)
 
     assert turn.row(engine_db).status == MessageStatus.ERROR
     assert turn.job_done(engine_db)
-    entries = await log.read_after(turn.id, 0)
-    assert [(e.seq, e.event) for e in entries] == [(1, "error"), (2, "done")]
-    assert entries[0].data == {"kind": "start", "message": "no agent"}
+    assert await _wire(log, turn) == [(1, failure), (2, DoneEvent(outcome="error"))]
 
 
 async def test_fail_turn_leaves_a_settled_row_alone(
     turn: _Turn, sink: TurnSink, log: MemoryTurnLog, engine_db: Session
 ) -> None:
-    sink.put("text-delta", {"delta": "x"})
+    sink.put(TextDeltaEvent(delta="x"))
     await sink.finish("complete")
     logged = await _events(log, turn)
 
-    await fail_turn(log, turn.id, "start", "late")
+    await fail_turn(log, turn.id, FailureEvent(kind="refused", message="late"))
 
     assert turn.row(engine_db).status == MessageStatus.COMPLETE
     assert await _events(log, turn) == logged
@@ -445,7 +631,7 @@ async def test_fail_turn_closes_the_job_of_a_settled_row(
     engine_db.commit()
     assert not turn.job_done(engine_db)
 
-    await fail_turn(log, turn.id, "start", "late")
+    await fail_turn(log, turn.id, FailureEvent(kind="refused", message="late"))
 
     assert turn.row(engine_db).status == MessageStatus.COMPLETE
     assert turn.job_done(engine_db)
@@ -457,13 +643,12 @@ async def test_fail_turn_logs_for_a_row_a_refusing_claim_already_settled(
     assert settle_message(engine_db, turn.id, MessageStatus.ERROR)
     jobs.mark_done(engine_db, "turn", turn.id)
     engine_db.commit()
+    failure = FailureEvent(kind="refused", message="Project not found")
 
-    await fail_turn(log, turn.id, "refused", "Project not found")
+    await fail_turn(log, turn.id, failure)
 
     assert turn.row(engine_db).status == MessageStatus.ERROR
-    entries = await log.read_after(turn.id, 0)
-    assert [(e.seq, e.event) for e in entries] == [(1, "error"), (2, "done")]
-    assert entries[0].data == {"kind": "refused", "message": "Project not found"}
+    assert await _wire(log, turn) == [(1, failure), (2, DoneEvent(outcome="error"))]
 
 
 async def test_fail_turn_closes_the_job_of_a_gone_row(
@@ -472,32 +657,59 @@ async def test_fail_turn_closes_the_job_of_a_gone_row(
     engine_db.delete(turn.row(engine_db))
     engine_db.commit()
 
-    await fail_turn(log, turn.id, "start", "late")
+    await fail_turn(log, turn.id, FailureEvent(kind="refused", message="late"))
 
     assert turn.job_done(engine_db)
+
+
+async def test_announce_cancelled_logs_only_done_cancelled(
+    turn: _Turn, log: MemoryTurnLog
+) -> None:
+    await turn_sink.announce_cancelled(log, [turn.id])
+
+    assert await _wire(log, turn) == [(1, DoneEvent(outcome="cancelled"))]
 
 
 async def test_a_flush_folds_only_the_entries_it_took(
     turn: _Turn, engine_db: Session
 ) -> None:
+    committed: list[tuple[int, list[str]]] = []
+
     class _PutsDuringAppend(MemoryTurnLog):
-        seen = False
+        calls = 0
 
         async def append(self, turn_id: uuid.UUID, entries: Any) -> None:
-            if not self.seen:
-                self.seen = True
-                sink.put("text-delta", {"delta": "late"})
+            self.calls += 1
+            if self.calls == 1:
+                sink.put(TextDeltaEvent(delta="late"))
+            if self.calls == 2:
+                row = turn.row(engine_db)
+                committed.append((row.parts_seq, [p.type for p in _stored(row)]))
             await super().append(turn_id, entries)
 
     log = _PutsDuringAppend()
-    sink = TurnSink(log, turn.id, window=WINDOW)
-    sink.put("tool-call", {"id": "c1", "name": "t", "args": {}})
-    sink.put("title", {"session_title": "T", "project_name": None})
+    sink = TurnSink(log, turn.id, parts=(), window=WINDOW)
+    sink.put(_call())
+    sink.put(TitleProposed("T", None))
+    await _settle_window()
+
+    assert committed == [(2, ["tool-call"])]
+    row = turn.row(engine_db)
+    assert (row.parts_seq, [p.type for p in _stored(row)]) == (3, ["tool-call", "text"])
+    await sink.aclose()
+
+
+async def test_the_whole_list_is_persisted_with_the_version_and_batch_seq(
+    turn: _Turn, sink: TurnSink, engine_db: Session
+) -> None:
+    sink.put(_call())
+    sink.put(TextDeltaEvent(delta="x"))
     await _settle_window()
 
     row = turn.row(engine_db)
+    assert row.parts["version"] == 1
+    assert [p["type"] for p in row.parts["parts"]] == ["tool-call", "text"]
     assert row.parts_seq == 2
-    assert [p["type"] for p in row.parts["parts"]] == ["tool-call"]
     await sink.aclose()
 
 
@@ -516,95 +728,3 @@ def test_interrupt_turn_keeps_the_parts_and_closes_the_job(
     assert row.parts["parts"] == [{"type": "text", "text": "half"}]
     assert turn.job_done(engine_db)
     assert interrupt_turn(engine_db, turn.id) is False
-
-
-# The pure fold.
-
-
-def _fold(*events: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    return fold_parts([], [LogEntry(i + 1, e, d) for i, (e, d) in enumerate(events)])
-
-
-def test_fold_does_not_mutate_its_input() -> None:
-    parts = [{"type": "text", "text": "a"}]
-
-    out = fold_parts(parts, [LogEntry(1, "text-delta", {"delta": "b"})])
-
-    assert parts == [{"type": "text", "text": "a"}]
-    assert out == [{"type": "text", "text": "ab"}]
-
-
-def test_fold_ignores_a_figure_event() -> None:
-    data = {
-        "figure_id": "abc123.png",
-        "name": "Chart",
-        "caption": "a caption",
-        "media_type": "image/png",
-    }
-
-    out = _fold(("text-delta", {"delta": "before"}), ("figure", data))
-
-    assert out == [{"type": "text", "text": "before"}]
-
-
-def test_fold_chart_event_into_a_chart_part() -> None:
-    definition = {
-        "source": "statistics",
-        "form": "bar",
-        "query": {"metric": "optimal_capacity"},
-        "networks": ["n1"],
-    }
-    data = {
-        "project_id": "11111111-1111-1111-1111-111111111111",
-        "definition": definition,
-        "title": "Capacity",
-        "directive": '::chart{source="statistics" networks=\'["n1"]\'}',
-        "lint": {"x": "carrier"},
-    }
-
-    out = _fold(("chart", data), ("chart", {**data, "title": "Again"}))
-
-    expected = {k: v for k, v in data.items() if k != "lint"}
-    assert out == [{"type": "chart", **expected, "title": "Again"}]
-
-
-def test_chart_part_validates_the_definition() -> None:
-    from pypsa_app.backend.schemas.agent import ChartPart
-
-    part = ChartPart.model_validate(
-        {
-            "type": "chart",
-            "project_id": "11111111-1111-1111-1111-111111111111",
-            "definition": {
-                "source": "statistics",
-                "form": "bar",
-                "query": {},
-                "networks": ["n1"],
-            },
-            "title": "t",
-            "directive": "::chart{}",
-        }
-    )
-    assert part.definition.source == "statistics"
-
-
-def test_fold_merges_text_and_fills_tool_summaries_by_id() -> None:
-    out = _fold(
-        ("text-delta", {"delta": "a"}),
-        ("text-delta", {"delta": "b"}),
-        ("tool-call", {"id": "c1", "name": "t", "args": {"x": 1}, "agent": "sub"}),
-        ("tool-result", {"id": "c1", "summary": "done"}),
-        ("text-delta", {"delta": "c"}),
-        ("change-card", {"files": [], "from_tree": "a", "to_tree": "b"}),
-    )
-
-    assert [p["type"] for p in out] == ["text", "tool-call", "text", "change-card"]
-    assert out[0]["text"] == "ab"
-    assert out[1] == {
-        "type": "tool-call",
-        "id": "c1",
-        "name": "t",
-        "args": {"x": 1},
-        "summary": "done",
-        "agent": "sub",
-    }

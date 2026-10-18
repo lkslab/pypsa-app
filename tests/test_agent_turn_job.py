@@ -4,6 +4,7 @@ settled one, and every way the job can be told to stop."""
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +25,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services.agent.status import settle_message
-from pypsa_app.backend.services.agent.turn_log import LogEntry, MemoryTurnLog
+from pypsa_app.backend.services.agent.turn_log import LogFrame, MemoryTurnLog
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.worker import loop
 from runner.percall.runtime import DisabledRuntime
@@ -107,7 +108,7 @@ async def _settled(message_id: uuid.UUID) -> AgentMessage:
 async def _streaming_text(log: MemoryTurnLog, message_id: uuid.UUID) -> None:
     """Wait until the turn's first text reached the log, so it is mid-stream."""
 
-    async def seen() -> list[LogEntry] | None:
+    async def seen() -> list[LogFrame] | None:
         entries = await log.read_after(message_id, 0)
         return entries if any(e.event == "text-delta" for e in entries) else None
 
@@ -155,8 +156,10 @@ async def test_cancel_stops_a_streaming_turn_and_keeps_its_parts(
     assert row.status == MessageStatus.CANCELLED
     assert _text(row) == "he"
     assert _job_done(reply.id)
-    events = [e.event for e in await log.read_after(reply.id, 0)]
-    assert events[-1] == "done"
+    frames = await log.read_after(reply.id, 0)
+    assert [f.event for f in frames if f.event == "failure"] == []
+    assert frames[-1].event == "done"
+    assert json.loads(frames[-1].data) == {"event": "done", "outcome": "cancelled"}
 
 
 async def test_a_stopping_worker_lets_a_short_turn_finish_within_the_grace(
@@ -240,8 +243,8 @@ async def test_a_cancel_during_the_extras_keeps_the_turn_complete(
     assert row.status == MessageStatus.COMPLETE
     assert _text(row) == "ok"
     events = await log.read_after(reply.id, 0)
-    assert "cancelled" not in [e.data.get("kind") for e in events if e.event == "error"]
-    assert events[-1].event == "done"
+    assert "failure" not in [e.event for e in events]
+    assert json.loads(events[-1].data)["outcome"] == "complete"
 
 
 async def test_a_title_error_is_logged_and_the_turn_stays_complete(
@@ -277,8 +280,11 @@ async def test_a_turn_past_its_timeout_ends_in_error_with_the_timeout_event(
 
     assert row.status == MessageStatus.ERROR
     assert _text(row) == "he"
-    errors = [e for e in await log.read_after(reply.id, 0) if e.event == "error"]
-    assert [e.data["kind"] for e in errors] == ["timeout"]
+    frames = await log.read_after(reply.id, 0)
+    failures = [json.loads(f.data) for f in frames if f.event == "failure"]
+    assert [f["kind"] for f in failures] == ["timeout"]
+    assert [f.event for f in frames][-2:] == ["failure", "done"]
+    assert json.loads(frames[-1].data)["outcome"] == "error"
     assert _job_done(reply.id)
 
 
@@ -296,8 +302,14 @@ async def test_a_disabled_user_is_refused_at_claim(
     assert row.status == MessageStatus.ERROR
     assert _job_done(reply.id)
     entries = await log.read_after(reply.id, 0)
-    assert [e.event for e in entries] == ["error", "done"]
-    assert entries[0].data == {"kind": "refused", "message": "Project not found"}
+    assert [e.event for e in entries] == ["failure", "done"]
+    assert json.loads(entries[0].data) == {
+        "event": "failure",
+        "kind": "refused",
+        "message": "Project not found",
+        "status": None,
+    }
+    assert json.loads(entries[1].data) == {"event": "done", "outcome": "error"}
 
 
 async def test_a_reclaimed_streaming_row_is_interrupted_without_rerunning(
@@ -339,7 +351,6 @@ async def test_a_turn_whose_row_was_settled_elsewhere_stops_without_a_final_writ
 
     row = _row(reply.id)
     assert row.status == MessageStatus.CANCELLED
-    assert row.parts == {}
     assert "done" not in [e.event for e in await log.read_after(reply.id, 0)]
 
 
