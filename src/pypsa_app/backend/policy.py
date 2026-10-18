@@ -18,8 +18,6 @@ from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, UserSt
 from pypsa_app.backend.permissions import is_admin
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
     from pypsa_app.backend.models import User
 
 ROLE_RANK: dict[ProjectRole, int] = {
@@ -60,7 +58,6 @@ def effective_role(
     project: Project,
     *,
     instance_visible_enabled: bool,
-    scope: UUID | None = None,
 ) -> Access:
     """The role that actually governs ``user`` on ``project``.
 
@@ -69,13 +66,7 @@ def effective_role(
     absent both, ``instance_visible`` grants everyone a viewer role, but only
     while ``instance_visible_enabled`` (the caller's
     ``settings.sharing_instance_visible_enabled`` read) is true.
-
-    A set ``scope`` (a scoped credential's project) that is not this project
-    leaves no role at all, whoever the user is.
     """
-    if scope is not None and scope != project.id:
-        return Access(user, project, role=None)
-
     if user.status != UserStatus.ACTIVE:
         return Access(user, project, role=None)
 

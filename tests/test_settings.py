@@ -140,17 +140,6 @@ def test_server_exec_host_url_alone_requires_the_secret() -> None:
         )
 
 
-def test_server_agent_service_url_requires_exec_host() -> None:
-    with pytest.raises(ValueError, match="EXEC_HOST_URL"):
-        Settings(
-            **_auth_kwargs(
-                agent_service_url="http://agent:9000",
-                agent_service_secret="s",
-                agent_app_url="http://api:8000",
-            )
-        )
-
-
 def test_server_exec_runtime_with_exec_host_is_accepted() -> None:
     s = Settings(**_auth_kwargs(exec_runtime="unsafe-process", **EXEC_HOST))
     assert s.exec_runtime == "unsafe-process"

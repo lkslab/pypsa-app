@@ -170,26 +170,6 @@ def test_schema_annotations_and_params_are_clean(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout
 
 
-def test_schema_calls_under_debt_prefix_are_clean(tmp_path: Path) -> None:
-    folder = tmp_path / "api" / "routes" / "agent" / "backchannel"
-    folder.mkdir(parents=True)
-    path = folder / "route.py"
-    path.write_text(
-        _IMPORT
-        + "@router.get('/', response_model=X)\ndef h():\n    return Schema(x=1)\n"
-    )
-    result = _run(path)
-    assert result.returncode == 0, result.stdout
-
-
-def test_sqlalchemy_rules_apply_under_debt_prefix(tmp_path: Path) -> None:
-    folder = tmp_path / "api" / "routes" / "agent" / "backchannel"
-    folder.mkdir(parents=True)
-    path = folder / "route.py"
-    path.write_text("from sqlalchemy import select\n")
-    assert _run(path).returncode == 1
-
-
 def test_real_routes_tree_is_clean() -> None:
     result = _run()
     assert result.returncode == 0, result.stdout

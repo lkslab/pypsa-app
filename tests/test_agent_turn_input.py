@@ -107,7 +107,6 @@ def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessag
 def test_build_turn_input_local_mode_follows_the_deployment_mode(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(settings, "mode", "local")
     _ready_model(db, monkeypatch)
     assert build_turn_input(db, seed_turn(db)).local_mode is True
@@ -117,9 +116,7 @@ def test_build_turn_input_exec_absent_when_disabled(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Server mode leaves exec off unless explicitly enabled.
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(settings, "mode", "server")
-    monkeypatch.setattr(settings, "agent_app_url", "http://api:8000")
     _ready_model(db, monkeypatch)
     request = build_turn_input(db, seed_turn(db))
     assert request.exec is None
@@ -128,7 +125,6 @@ def test_build_turn_input_exec_absent_when_disabled(
 def test_build_turn_input_exec_present_when_enabled(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     # Local mode defaults exec on.
     monkeypatch.setattr(settings, "mode", "local")
     monkeypatch.setattr(settings, "agent_exec_python", "/usr/bin/python3")
@@ -157,7 +153,6 @@ def test_build_turn_input_exec_present_when_enabled(
 def test_build_turn_input_carries_the_user_id(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     user = add_user(db)
     turn = build_turn_input(db, seed_turn(db, user=user))
@@ -168,7 +163,6 @@ def test_build_turn_input_project_always_present(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every session lives in a project, so the block is never absent."""
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     request = build_turn_input(db, seed_turn(db))
     assert request.project is not None
@@ -177,7 +171,6 @@ def test_build_turn_input_project_always_present(
 def test_build_turn_input_project_maps_fields(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     message = seed_turn(db, workflow_url="https://github.com/PyPSA/pypsa-eur")
     session = db.get(AgentSession, message.session_id)
@@ -197,7 +190,6 @@ def test_build_turn_input_project_maps_fields(
 def test_build_turn_input_networks_lists_ready_records_keyed_by_path(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     project = Project(name="p")
     db.add(project)
     db.commit()
@@ -231,7 +223,6 @@ def _add_backend_row(
 def test_build_turn_input_backends_flag_the_local_sentinel_default(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     admin = admin_user(db)
     _add_backend_row(db, "local", BackendType.LOCAL)
@@ -248,7 +239,6 @@ def test_build_turn_input_backends_flag_the_local_sentinel_default(
 def test_build_turn_input_backends_omit_one_allowlisted_to_someone_else(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     member = add_user(db)
     other = add_user(db)
@@ -265,7 +255,6 @@ def test_build_turn_input_backends_omit_one_allowlisted_to_someone_else(
 def test_build_turn_input_backends_without_a_sentinel_flag_none(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     admin = admin_user(db)
     _add_backend_row(db, "one")
@@ -280,7 +269,6 @@ def test_build_turn_input_backends_without_a_sentinel_flag_none(
 def test_build_turn_input_model_resolution(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch, "default-model", "other-model")
     assert (
         build_turn_input(db, seed_turn(db, model=None)).roles["chat"].model
@@ -301,7 +289,6 @@ def test_build_turn_input_model_resolves_an_enabled_but_unlisted_model(
     """A session model with a curated, enabled row the endpoint's `/models`
     does not list still resolves, since the curated table is the allowlist
     (a proxy may serve models it does not list)."""
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     seed_agent_models(db, "default-model", "other-model")
     # The endpoint does not list "other-model", though its row is enabled.
@@ -317,7 +304,6 @@ def test_build_turn_input_model_resolves_a_curated_model_when_the_fetch_fails(
 ) -> None:
     """A failed `/models` fetch must not empty the allowlist a turn already
     trusts, the session's curated, non-default model still resolves."""
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     seed_agent_models(db, "default-model", "other-model")
     stub_models_fetch(monkeypatch)  # no payload -> every fetch fails
@@ -330,7 +316,6 @@ def test_build_turn_input_model_resolves_a_curated_model_when_the_fetch_fails(
 def test_build_turn_input_roles_carry_only_chat_without_a_decision_model(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
 
     request = build_turn_input(db, seed_turn(db))
@@ -344,7 +329,6 @@ def test_build_turn_input_roles_carry_only_chat_without_a_decision_model(
 def test_build_turn_input_roles_add_the_decision_model_on_the_connection(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     runtime_settings.set_value(db, runtime_settings.KEY_DECISION_MODEL, "jev/decide")
 
@@ -378,7 +362,6 @@ def test_save_connection_strips_the_decision_model(db: Session) -> None:
 def test_build_turn_input_instructions_none_by_default(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     request = build_turn_input(db, seed_turn(db))
     assert request.instructions is None
@@ -387,7 +370,6 @@ def test_build_turn_input_instructions_none_by_default(
 def test_build_turn_input_instructions_forwarded(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     request = build_turn_input(db, seed_turn(db, instructions="Answer in French."))
     assert request.instructions == "Answer in French."
@@ -396,7 +378,6 @@ def test_build_turn_input_instructions_forwarded(
 def test_build_turn_input_knowledge_root(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     request = build_turn_input(db, seed_turn(db))
     assert request.knowledge.root == str(settings.knowledge_path)
@@ -405,7 +386,6 @@ def test_build_turn_input_knowledge_root(
 def test_build_turn_input_monitors_default_is_empty(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     request = build_turn_input(db, seed_turn(db))
     assert request.monitors.model_dump() == {"armed": [], "notes": []}
@@ -414,7 +394,6 @@ def test_build_turn_input_monitors_default_is_empty(
 def test_build_turn_input_monitors_carry_the_armed_ones(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     message = seed_turn(db)
     session = db.get(AgentSession, message.session_id)
@@ -443,7 +422,6 @@ def test_build_turn_input_monitors_carry_the_armed_ones(
 def test_build_turn_input_carries_message_id(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     message = seed_turn(db)
     assert build_turn_input(db, message).message_id == message.id
@@ -453,7 +431,6 @@ def test_build_turn_input_passes_the_session_project(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     test_user = add_user(db)
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     project = Project(
         name="p",
@@ -480,7 +457,6 @@ def test_build_turn_input_passes_the_session_project(
 def test_build_turn_input_carries_the_timeout(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(settings, "agent_turn_timeout", 123)
     _ready_model(db, monkeypatch)
     assert build_turn_input(db, seed_turn(db)).timeout == 123.0
@@ -489,7 +465,6 @@ def test_build_turn_input_carries_the_timeout(
 def test_build_turn_input_carries_the_session_skills(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(settings, "mode", "local")
     _ready_model(db, monkeypatch)
     message = seed_turn(db, skills=["study"])
@@ -500,7 +475,6 @@ def test_build_turn_input_carries_the_session_skills(
 def test_open_spec_leaves_the_session_skills_for_the_input(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     _ready_model(db, monkeypatch)
     _, session, msg = seed_streaming_message(db)
     msg.status = "completed"
@@ -524,7 +498,6 @@ def test_open_spec_leaves_the_session_skills_for_the_input(
 def test_build_turn_input_defaults_to_no_skills(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(settings, "mode", "local")
     _ready_model(db, monkeypatch)
     assert build_turn_input(db, seed_turn(db)).skills == ()

@@ -43,7 +43,7 @@ _T0 = datetime(2026, 1, 1, tzinfo=UTC)
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     """The db fixture wants an app; a bare server-mode one, no routes needed."""
-    return app_factory(mode="server", agent_service_secret="test-secret")
+    return app_factory(mode="server")
 
 
 EUR_URL = "https://github.com/lkslab/pypsa-eur"
@@ -201,8 +201,6 @@ def test_no_settled_run_is_none(db: Session) -> None:
 def test_build_turn_request_carries_the_stage(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(turn_input.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turn_input.settings, "agent_app_url", "http://app:8000")
     llm._discovery_cache.clear()
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
@@ -219,8 +217,6 @@ def test_build_turn_request_carries_the_stage(
 async def test_a_study_session_walks_through_its_stages(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(turn_input.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turn_input.settings, "agent_app_url", "http://app:8000")
     llm._discovery_cache.clear()
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
@@ -284,8 +280,6 @@ async def test_a_study_session_walks_through_its_stages(
 def _turn_for(
     db: Session, monkeypatch: pytest.MonkeyPatch, workflow_url: str | None
 ) -> TurnInput:
-    monkeypatch.setattr(turn_input.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turn_input.settings, "agent_app_url", "http://app:8000")
     llm._discovery_cache.clear()
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})

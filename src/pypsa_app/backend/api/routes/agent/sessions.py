@@ -1,7 +1,5 @@
 """Assistant chat sessions. Private to their creator, everyone else including
-admins gets 404 on the ordinary routes. A project's other members and
-editors reach a session's project-scoped side effects through the back
-channel instead, gated by role rather than ownership."""
+admins gets 404 on the ordinary routes."""
 
 import logging
 import uuid

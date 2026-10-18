@@ -26,7 +26,6 @@ from pypsa_app.backend.api.utils.streaming import (
     file_download_response,
     iter_upload_file,
 )
-from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.project import (
@@ -203,7 +202,7 @@ async def clone_project_workflow(
     return await queue_workflow_clone(db, auth.access, body.workflow, body.ref)
 
 
-@router.get("/{project_id}/workflow", openapi_extra=SCOPED_CREDENTIAL_ROUTE)
+@router.get("/{project_id}/workflow")
 async def get_project_workflow(
     auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
@@ -215,7 +214,6 @@ async def get_project_workflow(
 @router.post(
     "/{project_id}/close-study",
     status_code=204,
-    openapi_extra=SCOPED_CREDENTIAL_ROUTE,
 )
 def close_project_study(
     body: CloseStudyRequest,

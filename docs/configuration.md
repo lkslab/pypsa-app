@@ -81,16 +81,13 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `EXEC_RUNTIME` | The runtime the exec host runs jobs and tool calls under, which this app expects it to report: 'disabled' refuses runs and tool calls, 'unsafe-process' runs them unconfined on the exec host, 'microvm' runs each in an ephemeral microVM. Local mode always resolves to 'unsafe-process' (see resolved_exec_runtime). | `disabled` | server |
-| `EXEC_HOST_URL` | Base URL of the exec host that runs jobs and tool calls. Required in server mode when EXEC_RUNTIME is not 'disabled' or the assistant is configured. | - | server |
+| `EXEC_HOST_URL` | Base URL of the exec host that runs jobs and tool calls. Required in server mode when EXEC_RUNTIME is not 'disabled'. | - | server |
 | `EXEC_HOST_SECRET` | Bearer secret the exec host requires; shared with it. Required whenever EXEC_HOST_URL is set. | - | server |
 
 ## Agent
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `AGENT_SERVICE_URL` | URL of the agent service (e.g. http://agent:8000). Unset disables the assistant. | - | server |
-| `AGENT_SERVICE_SECRET` | Shared secret signing scoped agent credentials, honored on the back-channel and on marked public routes. | - | server |
-| `AGENT_APP_URL` | URL the agent service uses to reach the app API. Required whenever AGENT_SERVICE_URL is set. | - | server |
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
 | `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |

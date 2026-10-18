@@ -64,8 +64,6 @@ from tests.helpers.users import (
     admin_user,
     anonymous,
     authenticate_as,
-    bearer_identity,
-    credential_headers,
 )
 
 
@@ -1252,48 +1250,3 @@ def test_response_reports_instance_visible_false_when_disabled_even_if_the_row_i
     assert res.json()["instance_visible"] is False
     db.refresh(project)
     assert project.instance_visible is True
-
-
-# --- scoped credential --------------------------------------------------------
-
-
-def test_network_listing_is_marked_for_scoped_credentials(
-    app: FastAPI, db: Session
-) -> None:
-    """A credential reaches the listing: the marked route answers 200, not the
-    credential gate's 403."""
-    owner = add_user(db)
-    project = add_project(db, owner)
-
-    # Same app instance, real bearer resolution.
-    mp = pytest.MonkeyPatch()
-    try:
-        bearer_identity(app, mp)
-        res = TestClient(app).get(
-            f"/projects/{project.id}/networks",
-            headers=credential_headers(owner, project),
-        )
-    finally:
-        mp.undo()
-
-    assert res.status_code == 200, res.text
-
-
-def test_a_credential_for_another_project_cannot_read_workflow(
-    app: FastAPI, db: Session
-) -> None:
-    owner = add_user(db)
-    mine = add_project(db, owner)
-    other = add_project(db, owner)
-
-    mp = pytest.MonkeyPatch()
-    try:
-        bearer_identity(app, mp)
-        res = TestClient(app).get(
-            f"/projects/{other.id}/workflow",
-            headers=credential_headers(owner, mine),
-        )
-    finally:
-        mp.undo()
-
-    assert res.status_code == 404

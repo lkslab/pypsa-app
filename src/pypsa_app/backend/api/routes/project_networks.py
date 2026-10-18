@@ -14,7 +14,6 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import Authorized, get_db, require_project
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
-from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.common import MessageResponse, PaginationParams
@@ -58,7 +57,7 @@ NetworkPath = Annotated[
 ]
 
 
-@router.get("/{project_id}/networks", openapi_extra=SCOPED_CREDENTIAL_ROUTE)
+@router.get("/{project_id}/networks")
 async def list_project_networks(
     auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],

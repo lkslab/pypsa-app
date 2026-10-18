@@ -5,14 +5,9 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from fastapi import Request  # noqa: TC002 FastAPI resolves the annotation at runtime
 from sqlalchemy import select
 
-import pypsa_app.backend.auth.authenticate as authenticate_module
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
-from pypsa_app.backend.auth.authenticate import resolve_current_user
-from pypsa_app.backend.auth.credentials import CredentialKind, mint_scoped_credential
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Project,
@@ -25,7 +20,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.policy import Access
 
 if TYPE_CHECKING:
-    import pytest
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
@@ -61,42 +55,6 @@ def authenticate_as(app: FastAPI, user: User) -> None:
             return session.get(User, user_id)
 
     app.dependency_overrides[get_current_user_optional] = _override
-
-
-def cookie_or_bearer_as(app: FastAPI, user: User) -> None:
-    """Resolve a request carrying a Bearer credential for real and every other
-    request as ``user``, so one app serves a viewer and a pushing agent."""
-    user_id = user.id
-
-    async def _override(request: Request) -> User | None:
-        with new_session() as session:
-            if request.headers.get("authorization") is not None:
-                return resolve_current_user(request, session)
-            return session.get(User, user_id)
-
-    app.dependency_overrides[get_current_user_optional] = _override
-
-
-def bearer_identity(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Drop the identity override so the real bearer resolution runs, with no
-    auth-disabled fallback: a caller without a credential is anonymous."""
-    app.dependency_overrides.pop(get_current_user_optional, None)
-    monkeypatch.setattr(settings_module.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
-
-
-def credential_headers(
-    user: User,
-    project: Project,
-    *,
-    kind: CredentialKind = "turn",
-    job_id: uuid.UUID | None = None,
-) -> dict[str, str]:
-    """A Bearer header carrying a credential for ``user`` on ``project``."""
-    token = mint_scoped_credential(
-        user.id, project.id, job_id or uuid.uuid4(), kind=kind
-    )
-    return {"Authorization": f"Bearer {token}"}
 
 
 def anonymous(app: FastAPI) -> None:

@@ -86,7 +86,7 @@ class Setup:
         add_member(db, self.project, editor, ProjectRole.EDITOR)
         self.viewer = _access(db, self.project, viewer)
         self.editor = _access(db, self.project, editor)
-        _token, self.session = mint_turn(db, self.owner, self.project)
+        self.session = mint_turn(db, self.owner, self.project)
 
     def count(self) -> dict[str, int]:
         return {

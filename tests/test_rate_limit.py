@@ -15,7 +15,6 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import boot
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.statistics import router as statistics_router
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.ratelimit import (
@@ -28,7 +27,6 @@ from pypsa_app.backend.ratelimit import (
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from tests.helpers.settings import repatch_runs_enabled
-from tests.helpers.users import add_project, add_user, credential_headers
 
 _SERVER_ENV = {
     "MODE": "server",
@@ -396,35 +394,3 @@ def test_disabled_settings_leave_the_limiter_unset(real_app) -> None:
     client = TestClient(app)
     codes = [client.get(f"{API_V1_PREFIX}/version/").status_code for _ in range(5)]
     assert codes == [200] * 5, codes
-
-
-def test_limits_key_a_bearer_request_by_user(
-    app_factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Agent calls count against their user, not the agent container's IP."""
-    monkeypatch.setattr(settings_module.settings, "ratelimit_default", "2/minute")
-    monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
-    app = app_factory()
-    app.dependency_overrides.pop(get_current_user_optional)
-    monkeypatch.setattr(authenticate_module, "get_auth_disabled_user", lambda: None)
-    storage = MemoryStorage()
-    app.state.rate_limiter = build_rate_limiter(
-        settings_module.settings, storage=storage
-    )
-
-    @app.get("/probe", dependencies=[Depends(rate_limit_default)])
-    async def probe() -> dict[str, bool]:
-        return {"ok": True}
-
-    with new_session() as db:
-        user = add_user(db)
-        project = add_project(db, user)
-        headers = credential_headers(user, project)
-    client = TestClient(app)
-
-    codes = [client.get("/probe", headers=headers).status_code for _ in range(3)]
-    other_ip_user = client.get("/probe").status_code
-
-    assert codes == [200, 200, 429], codes
-    # An anonymous caller from the same address sits in its own bucket.
-    assert other_ip_user == 200

@@ -25,7 +25,7 @@ from tests.helpers.turn_api import (
     status_of,
     viewer,
 )
-from tests.helpers.users import admin_user, cookie_or_bearer_as
+from tests.helpers.users import admin_user, authenticate_as
 from tests.helpers.waiting import async_wait_for
 from tests.helpers.worker import serving_worker
 
@@ -51,7 +51,7 @@ def replicas(
     with new_session() as db:
         user = admin_user(db)
     for app in (a, b):
-        cookie_or_bearer_as(app, user)
+        authenticate_as(app, user)
     return a, b
 
 

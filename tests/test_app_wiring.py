@@ -5,6 +5,7 @@ set and the middleware order were only ever exercised in production. These
 build the real thing.
 """
 
+import json
 import logging
 import time
 from pathlib import Path
@@ -478,3 +479,12 @@ def test_a_crashed_worker_loop_is_logged_and_unhealthy(
     record = next(r for r in caplog.records if r.name == boot.__name__)
     assert record.exc_info is not None
     assert "loop broke" in str(record.exc_info[1])
+
+
+def test_the_agent_api_carries_only_the_session_routes() -> None:
+    spec = json.loads((Path(__file__).parents[1] / "openapi.json").read_text())
+
+    agent_paths = [p for p in spec["paths"] if p.startswith(f"{API_V1_PREFIX}/agent/")]
+
+    assert agent_paths
+    assert all(p.startswith(f"{API_V1_PREFIX}/agent/sessions") for p in agent_paths)

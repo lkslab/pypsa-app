@@ -23,8 +23,6 @@ from tests.helpers.users import (
     add_project,
     add_user,
     authenticate_as,
-    bearer_identity,
-    credential_headers,
 )
 
 if TYPE_CHECKING:
@@ -177,47 +175,6 @@ def test_an_invalid_query_is_422(app: FastAPI, db: Session) -> None:
     )
 
     assert res.status_code == 422, res.text
-
-
-def test_the_routes_carry_the_scoped_credential_marker(app: FastAPI) -> None:
-    paths = app.openapi()["paths"]
-
-    assert paths["/charts/render"]["post"]["x-scoped-credential"] == "turn"
-    assert paths["/charts/sources"]["get"]["x-scoped-credential"] == "turn"
-
-
-def test_a_credential_for_another_project_is_refused_on_render(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch, solved_network
-) -> None:
-    bearer_identity(app, monkeypatch)
-    owner = add_user(db)
-    mine = add_project(db, owner)
-    other = add_project(db, owner)
-    path = _row(other, solved_network)
-
-    res = TestClient(app).post(
-        "/charts/render",
-        json=_body(other, [path]),
-        headers=credential_headers(owner, mine),
-    )
-
-    assert res.status_code == 404, res.text
-
-
-def test_a_credential_for_the_project_renders(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch, solved_network
-) -> None:
-    bearer_identity(app, monkeypatch)
-    owner = add_user(db)
-    project = add_project(db, owner)
-    path = _row(project, solved_network)
-    headers = credential_headers(owner, project)
-    client = TestClient(app)
-
-    assert client.get("/charts/sources", headers=headers).status_code == 200
-    res = client.post("/charts/render", json=_body(project, [path]), headers=headers)
-
-    assert res.status_code == 200, res.text
 
 
 def test_a_rate_limited_render_is_429(

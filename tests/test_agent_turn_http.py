@@ -33,7 +33,7 @@ from tests.helpers.turn_api import (
     status_of,
     viewer,
 )
-from tests.helpers.users import admin_user, cookie_or_bearer_as
+from tests.helpers.users import admin_user, authenticate_as
 from tests.helpers.waiting import async_wait_for
 from tests.helpers.worker import serving_worker
 
@@ -48,7 +48,7 @@ def api(app_factory, monkeypatch: pytest.MonkeyPatch, fakellm_server: str) -> Fa
     app = app_factory((agent_router, AGENT_PREFIX))
     make_fakellm_ready(monkeypatch, fakellm_server)
     with new_session() as db:
-        cookie_or_bearer_as(app, admin_user(db))
+        authenticate_as(app, admin_user(db))
     app.state.turn_log = MemoryTurnLog()
     return app
 

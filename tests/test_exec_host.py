@@ -108,11 +108,10 @@ async def test_verify_noop_without_an_exec_host() -> None:
     await verify_exec_host_runtime(settings)
 
 
-async def test_verify_noop_when_runs_and_assistant_are_off() -> None:
+async def test_verify_noop_when_exec_is_disabled() -> None:
     """The health check skips here, so the boot guard does not probe."""
     settings = _server_settings(exec_runtime="disabled")
     assert not settings.exec_active
-    assert not settings.agent_enabled
 
     with respx.mock(assert_all_called=False) as mock:
         route = mock.get(f"{EXEC_HOST_URL}/health").mock(

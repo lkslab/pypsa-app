@@ -61,12 +61,6 @@ def _compliant() -> dict[str, Any]:
                     "EXEC_RUNTIME": "microvm",
                 }
             },
-            "agent": {
-                "environment": {
-                    "AGENT_EXEC_HOST_URL": "http://exec-host:8000",
-                    "AGENT_SERVICE_SECRET": "x",
-                }
-            },
             "postgres": {"environment": {"POSTGRES_DB": "d"}},
         }
     }
@@ -90,13 +84,23 @@ def test_compliant_render_passes(tmp_path: Path) -> None:
     assert result.stderr == ""
 
 
+def test_the_llm_key_on_the_exec_host_is_refused(tmp_path: Path) -> None:
+    render = _compliant()
+    render["services"]["exec-host"]["environment"]["AGENT_LLM_API_KEY"] = "sk-x"
+
+    result = _run(tmp_path, render)
+
+    assert result.returncode == 1
+    assert "exec-host: env AGENT_LLM_API_KEY" in result.stdout + result.stderr
+
+
 def test_crafted_render_reports_each_violation_class(tmp_path: Path) -> None:
     render = _compliant()
     services = render["services"]
     services["api"]["devices"] = ["/dev/kvm:/dev/kvm"]
     services["worker"]["environment"]["VM_IMAGE"] = "x"
     services["worker"]["environment"]["PIXI_CACHE_DIR"] = "/c"
-    services["agent"]["environment"]["KVM_GID"] = "1"
+    services["api"]["environment"]["KVM_GID"] = "1"
     services["worker"]["volumes"] = [
         {"type": "bind", "source": "/r/data/guest-image", "target": "/data/guest-image"}
     ]
@@ -117,7 +121,7 @@ def test_crafted_render_reports_each_violation_class(tmp_path: Path) -> None:
     assert "api: /dev/kvm device" in text
     assert "worker: env VM_IMAGE" in text
     assert "worker: env PIXI_CACHE_DIR" in text
-    assert "agent: env KVM_GID" in text
+    assert "api: env KVM_GID" in text
     assert "exec-host: env DATABASE_URL" in text
     assert "exec-host: env EXEC_HOST_URL" in text
     assert "exec-host: volume targeting /etc/pypsa-app" in text

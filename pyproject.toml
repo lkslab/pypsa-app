@@ -474,7 +474,6 @@ ignore = [
     'SLF001',   # private-member-access, tests legitimately reach into internals
 ]
 "src/pypsa_app/backend/api/deps.py" = ['TID251']
-"src/pypsa_app/backend/api/backchannel_deps.py" = ['TID251']
 "src/pypsa_app/backend/api/error_handlers.py" = ['TID251']
 "src/pypsa_app/backend/api/utils/**" = ['TID251']
 "src/pypsa_app/backend/spa.py" = ['TID251']

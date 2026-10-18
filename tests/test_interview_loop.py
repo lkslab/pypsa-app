@@ -145,8 +145,6 @@ keys:
 def app(app_factory) -> FastAPI:
     return app_factory(
         mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
         knowledge_root=KNOWLEDGE_ROOT,
         exec_runtime="unsafe-process",
     )

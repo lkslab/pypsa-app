@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from pypsa_app.backend.settings import LOCAL_APP_URL_ENV, SERVER_ONLY_FIELDS, Settings
+from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
@@ -34,9 +34,6 @@ EXPECTED_SERVER_ONLY = {
     "exec_host_url",
     "exec_host_secret",
     "callback_url_allowed_domains",
-    "agent_service_url",
-    "agent_service_secret",
-    "agent_app_url",
     "agent_llm_api_key",
     "agent_llm_base_url",
     "agent_turn_timeout",
@@ -309,7 +306,6 @@ def test_capability_properties_local() -> None:
     assert s.redis_enabled is False
     assert s.backends_editable is True
     assert s.data_dir_confined is False
-    assert s.agent_enabled is True
 
 
 def test_capability_properties_server() -> None:
@@ -317,29 +313,22 @@ def test_capability_properties_server() -> None:
     assert s.redis_enabled is True
     assert s.backends_editable is False
     assert s.data_dir_confined is True
-    assert s.agent_enabled is False
 
 
-def test_resolved_agent_app_url_local_reads_env(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(LOCAL_APP_URL_ENV, "http://127.0.0.1:9")
-    assert Settings(mode="local").resolved_agent_app_url == "http://127.0.0.1:9"
-    monkeypatch.delenv(LOCAL_APP_URL_ENV)
-    assert Settings(mode="local").resolved_agent_app_url is None
+def test_the_agent_service_fields_are_gone() -> None:
+    for name in (
+        "agent_service_url",
+        "agent_service_secret",
+        "agent_app_url",
+        "resolved_agent_app_url",
+        "agent_enabled",
+    ):
+        assert name not in Settings.model_fields
+        assert not hasattr(Settings, name)
 
 
-def test_resolved_agent_app_url_server_reads_setting(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(LOCAL_APP_URL_ENV, "http://ignored")
-    s = _server(
-        agent_service_url="http://agent:8000",
-        agent_app_url="http://api:8000",
-        **EXEC_HOST,
-    )
-    assert s.resolved_agent_app_url == "http://api:8000"
-    assert _server().resolved_agent_app_url is None
+def test_a_server_boots_without_any_agent_service_field() -> None:
+    assert _server().mode == "server"
 
 
 def test_worker_settings_are_both_modes() -> None:

@@ -53,7 +53,6 @@ from tests.helpers.users import (
     admin_user,
     anonymous,
     authenticate_as,
-    cookie_or_bearer_as,
 )
 from tests.helpers.waiting import async_wait_for
 from tests.helpers.worker import serving_worker
@@ -208,7 +207,7 @@ def app(app_factory) -> FastAPI:
         exec_runtime="unsafe-process",
     )
     with new_session() as s:
-        cookie_or_bearer_as(app, admin_user(s))
+        authenticate_as(app, admin_user(s))
     return app
 
 
@@ -219,7 +218,7 @@ def _second_replica() -> FastAPI:
     other.state.backend_registry = BackendRegistry()
     other.include_router(reports_router, prefix=REPORTS)
     with new_session() as s:
-        cookie_or_bearer_as(other, admin_user(s))
+        authenticate_as(other, admin_user(s))
     return other
 
 

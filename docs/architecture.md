@@ -176,7 +176,6 @@ The assistant loop for pypsa-app.
 
 ### src/pypsa_app/backend/api
 
-- `backchannel_deps.py`: Scoped-credential dependencies every agent back-channel route takes.
 - `deps.py`: FastAPI dependencies
 - `error_handlers.py`: The exception handlers every deployment answers errors through.
 
@@ -211,22 +210,9 @@ Admin routes (users, projects, runs, backends, cache).
 
 ### src/pypsa_app/backend/api/routes/agent
 
-Agent routes (chat sessions and the back-channel).
+Agent routes (chat sessions).
 
-- `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes. A project's other members and editors reach a session's project-scoped side effects through the back channel instead, gated by role rather than ownership.
-
-### src/pypsa_app/backend/api/routes/agent/backchannel
-
-Endpoints the agent service calls with a scoped credential.
-
-- `artifacts.py`: Agent session artifact read/write/edit.
-- `backends.py`: Backend registration from chat: probe an ssh alias, add it to the backends file.
-- `bundle.py`: Agent bundle submission.
-- `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
-- `reports.py`: Agent report read, edit and save, the assistant's own side of the report a project editor may also have open.
-- `runs.py`: Agent run creation and status.
-- `workdir.py`: Agent workdir write guard lookup.
-- `workflow.py`: Agent workflow clone.
+- `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes.
 
 ### src/pypsa_app/backend/api/utils
 
@@ -236,8 +222,7 @@ Endpoints the agent service calls with a scoped credential.
 
 Authentication module
 
-- `authenticate.py`: Identity resolution: scoped-credential bearer, session and auth-disabled mode.
-- `credentials.py`: Scoped credentials: one signed token binding a user, a project and a job.
+- `authenticate.py`: Identity resolution: session cookie and auth-disabled mode.
 - `federation.py`: JIT provisioning of a local user from a validated OIDC identity.
 - `oidc.py`: OIDC client adapter for discovery, PKCE code flow, and ID-token validation.
 - `password.py`: Argon2id password hashing for internal accounts.
@@ -522,12 +507,12 @@ The worker: claims jobs from the ``jobs`` table and runs each in a child process
 
 ### src/agent_contract
 
-The wire contract shared by the backend and the agent service.
+The vocabulary the agent layer and the backend agree on.
 
 - `causes.py`: The cause classes a failed job is filed under.
 - `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
+- `events.py`: The turn and cell run event vocabulary the agent emits and the sinks persist.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
-- `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `skills.py`: The skill names both sides agree on.
 
 ## src/runner

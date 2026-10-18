@@ -5,6 +5,8 @@ Nothing here is exercised without a real LLM behind it: `EVAL_MODEL_URL`,
 and a model id, wired into the in-process app's runtime settings store (the
 same one a local-mode user edits from Settings) so a session's turn resolves
 straight to that provider through `services/agent/turn_input.py::_model_block`.
+A posted message is a `turn` job, so a worker runs in the test's own loop on
+the app's turn log, with the unconfined process runtime for `run_python`.
 
 Everything collected under this directory is marked ``eval`` by the hook at
 the bottom, the same pattern `tests/integration/conftest.py` uses for its
@@ -42,8 +44,12 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.settings import API_V1_PREFIX, LOCAL_APP_URL_ENV
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.backend.settings import API_V1_PREFIX
+from runner.percall.runtime import ProcessRuntime
 from tests.evals.exec_cases import seed_exec_project
+from tests.helpers.worker import serving_worker
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -83,23 +89,31 @@ def app(app_factory) -> "FastAPI":
 
     The bundled knowledge tree is package data a bare checkout may not carry;
     every other in-process agent test points at this fixture tree instead.
-    `agent_service_secret` signs the turn token the agent's own tool calls
-    (`write_file`, `create_chart`, ...) carry back to this same app over the
-    back-channel; local mode never needs the agent-service URL, but the
-    token signing key is unconditional, the same as every other in-process
-    agent test that actually runs a turn. The projects router is mounted
-    too, with the charts router, so a case can re-render a created chart's
-    definition to check what it draws. `agent_exec_python` is this
-    interpreter so exec (`run_python`) has pypsa.
+    The projects router is mounted too, with the charts router, so a case can
+    re-render a created chart's definition to check what it draws.
+    `agent_exec_python` is this interpreter so exec (`run_python`) has pypsa.
     """
-    return app_factory(
+    app = app_factory(
         (agent_router, AGENT_PREFIX),
         (projects_router, f"{API_V1_PREFIX}/projects"),
         (charts_router, API_V1_PREFIX),
         knowledge_root=KNOWLEDGE_ROOT,
-        agent_service_secret="eval-turn-secret",
         agent_exec_python=sys.executable,
     )
+    app.state.turn_log = MemoryTurnLog()
+    return app
+
+
+@pytest.fixture
+async def eval_worker(app: "FastAPI") -> AsyncIterator[None]:
+    """A worker serving the app's turns for the length of one test."""
+    async with serving_worker(
+        kinds=frozenset({"turn"}),
+        log=app.state.turn_log,
+        runtime=ProcessRuntime(),
+        registry=BackendRegistry(),
+    ):
+        yield
 
 
 class _ReadySignalServer(uvicorn.Server):
@@ -122,27 +136,13 @@ class _ReadySignalServer(uvicorn.Server):
 
 
 @pytest.fixture
-async def live_base_url(
-    app: "FastAPI", monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[str]:
+async def live_base_url(app: "FastAPI", eval_worker: None) -> AsyncIterator[str]:
     """Serve `app` on a real loopback socket, its URL as the base for the client.
 
-    The model's own tool calls (`write_file`, `edit_file`, ...) are real
-    `httpx` requests the turn makes back to `app_base_url` -- `agent/loop.py`
-    opens its own `httpx.AsyncClient` with the default network transport, not
-    an ASGI one, the same as production. An in-process ASGI transport has
-    nothing for that second hop to dial into, so the eval needs an actual
-    bound port here, unlike every other in-process agent test (which drives
-    `_impl` functions directly against a hand-built `TurnDeps.http` instead of
-    letting a turn build its own). Runs in a background thread with its own
-    event loop -- `uvicorn.Server.serve` is a blocking `asyncio.run`, and this
-    fixture's own loop is busy running the test.
-
-    Local mode resolves the turn's own `app_base_url` from
-    `PYPSA_APP_LOCAL_APP_URL` (`services/agent/turn_input.py::resolve_app_url`),
-    not from this fixture's return value, so it is repinned here to the
-    actual bound port -- the global test default (conftest's `_local_app_url`)
-    names a fixed, unbound port 8000 that nothing here listens on.
+    The eval drives the same HTTP and SSE surface a browser does, so the client
+    needs a bound port. Runs in a background thread with its own event loop,
+    `uvicorn.Server.serve` being a blocking `asyncio.run` and this fixture's own
+    loop busy running the test.
     """
     config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
     ready = threading.Event()
@@ -158,7 +158,6 @@ async def live_base_url(
             raise RuntimeError(msg)
         port = server.servers[0].sockets[0].getsockname()[1]
         base_url = f"http://127.0.0.1:{port}"
-        monkeypatch.setenv(LOCAL_APP_URL_ENV, base_url)
         yield base_url
     finally:
         server.should_exit = True

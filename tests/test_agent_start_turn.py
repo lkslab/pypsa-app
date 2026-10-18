@@ -51,9 +51,6 @@ def app(app_factory) -> FastAPI:
     return app_factory(
         (agent_router, AGENT_PREFIX),
         mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
-        agent_app_url="http://api",
     )
 
 

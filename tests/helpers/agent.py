@@ -16,7 +16,6 @@ from pypsa_app.backend import jobs
 from pypsa_app.backend.agent import tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
-from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
@@ -151,8 +150,8 @@ def run_context(deps: TurnDeps) -> RunContext[TurnDeps]:
     return RunContext(deps=deps, model=TestModel(), usage=RunUsage())
 
 
-def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
-    """A session in ``project`` with one turn, plus the turn's token.
+def mint_turn(db: Session, user: User, project: Project) -> AgentSession:
+    """A session in ``project`` with one turn.
 
     Creates the session's dir eagerly, mirroring what the create-session route
     does, so callers see the same guarantee a real session carries.
@@ -164,7 +163,7 @@ def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSess
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_scoped_credential(user.id, project.id, turn.id, kind="turn"), session
+    return session
 
 
 def queue_turn(
