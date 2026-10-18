@@ -11,6 +11,7 @@ import pytest
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend import settings as settings_module
+from pypsa_app.backend.agent import turn_job
 from pypsa_app.backend.agent.deps import JobSignals
 from pypsa_app.backend.agent.turn_job import run_turn
 from pypsa_app.backend.database import new_session
@@ -189,6 +190,32 @@ async def test_a_stopping_worker_interrupts_a_long_turn_after_the_grace(
     assert row.status == MessageStatus.INTERRUPTED
     assert _text(row) == "he"
     assert _job_done(reply.id)
+
+
+async def test_a_drain_during_the_extras_ends_them_and_completes_the_turn(
+    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.5)
+    titling = asyncio.Event()
+
+    async def hung_title(*_args: Any, **_kwargs: Any) -> None:
+        titling.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(turn_job, "title_turn", hung_title)
+    reply = _enqueue(ready, "What is the peak load?")
+
+    async with _worker(log) as worker:
+        await asyncio.wait_for(titling.wait(), WAIT)
+        worker.request_stop()
+        row = await _settled(reply.id)
+
+    assert row.status == MessageStatus.COMPLETE
+    assert _text(row) == "ok"
+    assert _job_done(reply.id)
+    events = [e.event for e in await log.read_after(reply.id, 0)]
+    assert "title" not in events
+    assert events[-1] == "done"
 
 
 async def test_a_turn_past_its_timeout_ends_in_error_with_the_timeout_event(

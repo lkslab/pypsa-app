@@ -141,6 +141,24 @@ async def _extras(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
     await asyncio.gather(_title(turn, run, sink), _compact(turn, run, sink))
 
 
+async def _extras_until_stop(
+    turn: TurnInput, run: _Run, sink: TurnSink, stop: asyncio.Event
+) -> None:
+    """Run the extras, dropped as soon as the worker starts draining.
+
+    The turn is already complete, so a drain must not hold it for the title or
+    the summary and risk the grace cancelling it into INTERRUPTED.
+    """
+    extras = asyncio.create_task(_extras(turn, run, sink))
+    stopped = asyncio.create_task(stop.wait())
+    try:
+        await asyncio.wait({extras, stopped}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for pending in (extras, stopped):
+            pending.cancel()
+        await asyncio.gather(extras, stopped, return_exceptions=True)
+
+
 async def _drive(
     turn: TurnInput,
     runtime: ExecRuntime,
@@ -160,10 +178,13 @@ async def _drive(
         )
         run.outcome = "error"
         sink.put("error", {"kind": "provider", "message": "Turn failed"})
-    # A turn finishing while the worker drains skips the optional extras.
+    # A turn finishing while the worker drains skips the optional extras, and a
+    # drain starting meanwhile ends them.
     if waited == "finished" and run.outcome == "complete" and not signals.stop.is_set():
         waited = await wait_for(
-            asyncio.create_task(_extras(turn, run, sink)), signals, sink.gone
+            asyncio.create_task(_extras_until_stop(turn, run, sink, signals.stop)),
+            signals,
+            sink.gone,
         )
     if waited == "gone":
         return
