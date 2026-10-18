@@ -525,7 +525,7 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `caching.py`: Snakemake's between-workflow cache layout, shared with the app's local flow.
 - `config.py`: runner's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
-- `envstore.py`: One shared pixi environment per lock hash.
+- `envstore.py`: One shared pixi environment per lock hash, installed once under an `flock`.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, where its release assets are downloaded from, and the lock hash that identifies an installed environment.

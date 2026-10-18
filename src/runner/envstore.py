@@ -1,13 +1,4 @@
-"""One shared pixi environment per lock hash.
-
-`EnvStore.ensure_env` installs the environment a workdir's lock describes
-into `<envs_dir>/<hash>` once and returns where its manifest lives. Concurrent
-callers coordinate through an `flock` on a persistent `<hash>.lock` file: the
-holder installs, the others poll until they get the lock or the `ready` marker
-appears. The kernel drops the lock together with a crashed holder, so a
-crashed install never blocks the hash and there is no stale lock to take over.
-The lock file itself is never deleted.
-"""
+"""One shared pixi environment per lock hash, installed once under an `flock`."""
 
 import asyncio
 import contextlib
@@ -35,7 +26,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_INSTALL_TIMEOUT = 1800
 INSTALL_OUTPUT_CAP = 1_048_576
 POLL_INTERVAL = 2.0
-# how long past the install timeout a waiter keeps polling a live install
+# Extra polling time past the install timeout.
 DEADLINE_GRACE = 60
 _FAILURE_TAIL = 2000
 
@@ -66,7 +57,7 @@ class DisabledEnvs:
 
 
 def discard_project_env(workdir: Path) -> None:
-    """Remove the project's own `.pixi` directory; a symlink is left alone."""
+    """Remove the project's own `.pixi` directory unless it is a symlink."""
     pixi_dir = workdir / ".pixi"
     if pixi_dir.is_symlink():
         logger.warning("not removing %s: it is a symlink", pixi_dir)
@@ -121,7 +112,7 @@ class EnvStore:
                 await asyncio.sleep(POLL_INTERVAL)
                 continue
             try:
-                # another holder may have finished before we got the lock
+                # A previous holder may have finished already.
                 if not await asyncio.to_thread(ready.exists):
                     await self._install(source, env_dir, ready, digest)
             finally:
@@ -132,10 +123,9 @@ class EnvStore:
 
     @staticmethod
     def _try_lock(lock: Path) -> IO[str] | None:
-        """Take the exclusive lock without blocking; None if someone holds it."""
+        """Take the exclusive lock without blocking, `None` if held."""
         lock.parent.mkdir(parents=True, exist_ok=True)
-        # a fresh open file description per attempt: flock conflicts between
-        # descriptions, also inside one process
+        # A fresh open per attempt, since flock only conflicts across descriptions.
         handle = lock.open("a")
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)

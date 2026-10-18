@@ -108,12 +108,8 @@ logger = logging.getLogger(__name__)
 def _pixi_layout(vm: "VmSettings") -> "PixiLayout":
     """`vm.pixi_layout`, required by every mount table.
 
-    `MicroVMRuntime.start()` enforces this whenever `exec_runtime ==
-    "microvm"`, the only runtime that ever builds one, so the raise below
-    never actually fires; it is a `VmStartError` rather than
-    `RuntimeUnavailableError` (a bare `RuntimeError`) so a call that somehow
-    reaches it anyway still fails the one call through `_run_exec`'s `except
-    ExecutorError`, not the whole turn.
+    `start()` enforces this, so the raise never fires. It is a `VmStartError`
+    so a stray call fails alone through `_run_exec`'s `except ExecutorError`.
     """
     layout = vm.pixi_layout
     if layout is None:  # pragma: no cover - start() enforces this
@@ -123,8 +119,7 @@ def _pixi_layout(vm: "VmSettings") -> "PixiLayout":
 
 
 def dryrun_env() -> dict[str, str]:
-    """The dry-run VM's whole guest environment, nothing inherited from the
-    agent process."""
+    """The dry-run VM's whole guest environment."""
     return guest_env()
 
 
@@ -155,7 +150,7 @@ def tool_volumes(
     `policy.workdir_readonly` (a run on the project is live) binds the workdir
     read-only, leaving a `.snakemake` read-write sub-bind so a dry-run
     still works; the host dir is created when missing. The shared env store
-    (`vm.pixi_layout.envs_dir`) is bound read-only. The guest cannot create
+    is bound read-only. The guest cannot create
     the `.pypsa-app` and `.git` mountpoints through a read-only share, so
     those are created host-side too (the same empty
     dirs the guest would otherwise leave). `policy.writable_paths` are extra
@@ -224,8 +219,7 @@ def dryrun_volumes(
 
 
 def install_volumes(env_dir: Path, vm: "VmSettings") -> dict[str, MountConfig]:
-    """The install VM's mount table: the pixi root read-write and nothing
-    else. `env_dir` lies inside it, so it is reachable at its host path."""
+    """The install VM's mount table: the pixi root read-write, nothing else."""
     del env_dir
     layout = _pixi_layout(vm)
     return {layout.root: cache_mount(layout.root, vm.cache_quota_mib)}
@@ -238,8 +232,7 @@ def _job_volumes(
     job: JobClass,
     policy: MountPolicy = MountPolicy(),
 ) -> dict[str, MountConfig]:
-    """The mount table of the job class: install, dry-run or tool - the one
-    call `_run_locked` and `_stream_locked` share."""
+    """The mount table of the job class, shared by the run and stream paths."""
     if job == "install":
         return install_volumes(cwd, vm)
     if job == "dryrun":
@@ -317,8 +310,7 @@ class MicroVMRuntime:
         return MicroVMExecutor(self)
 
     def envs(self) -> "EnvStore":
-        """The shared env store, installing through this runtime's executor
-        (the `install` job class). Built once, on first use."""
+        """The shared env store, installing through this runtime's executor."""
         if self._envs is None:
             self._envs = EnvStore(
                 _pixi_layout(self.vm),

@@ -32,8 +32,7 @@ REASON_NO_LOCKFILE = (
 def lock_hash(workdir: Path) -> str | None:
     """Return the environment's lock hash, `None` without a `pixi.lock`.
 
-    The sha256 of the `sha256sum` listing of the `LOCK_FILES` present in
-    `workdir`, which is what the Slurm setup script computes in bash.
+    Matches the hash the Slurm setup script computes in bash.
     """
     if not (workdir / "pixi.lock").is_file():
         return None
@@ -65,9 +64,5 @@ class PixiLayout(BaseModel):
 
     @classmethod
     def from_legacy_cache(cls, cache_dir: str) -> PixiLayout:
-        """The layout for a bare `VM_PIXI_CACHE_DIR`: the store nests in it.
-
-        The install VM binds `root` read-write, and the old cache dir's parent
-        holds unrelated host data, so the root is the cache dir itself.
-        """
+        """The layout for a bare `VM_PIXI_CACHE_DIR`, whose parent holds other data."""
         return cls(root=cache_dir, cache_dir=cache_dir, envs_dir=f"{cache_dir}/envs")

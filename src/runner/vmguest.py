@@ -135,8 +135,7 @@ def cache_mount(
 
 
 def env_store_mounts(envs_dir: str, quota_mib: int) -> dict[str, MountConfig]:
-    """The shared pixi env store bound onto itself read-only, exec allowed
-    since the envs' binaries run from it. Creates `envs_dir` if missing."""
+    """The shared env store bound read-only, with exec for the envs' binaries."""
     return {envs_dir: cache_mount(envs_dir, quota_mib, readonly=True)}
 
 

@@ -118,10 +118,8 @@ def _backend(
 
     vm_overrides.setdefault("run_cpus", 1)
     vm_overrides.setdefault("run_memory_mib", 1024)
-    # The pixi dir is an operator-provided host directory in a real deployment,
-    # so it exists before any run; mirror that here since a microVM bind mount
-    # requires its host path to exist. The output cache
-    # (`cache_dir`) is deliberately left absent: the transport creates it.
+    # A bind mount needs its host path to exist. `cache_dir` stays absent
+    # on purpose, the transport creates it.
     pixi_dir = tmp_path / "pixi"
     pixi_dir.mkdir(exist_ok=True)
     vm = VmSettings(image=guest_image, **vm_overrides)  # type: ignore[arg-type]

@@ -212,9 +212,7 @@ async def test_start_raises_when_pixi_dir_missing(
 async def test_start_checks_pixi_dir_ahead_of_the_image(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A missing VM_PIXI_DIR is reported even when the image is also
-    missing, so the operator sees the pixi dir problem without first fixing
-    the image setting and re-running to discover the next one."""
+    """A missing VM_PIXI_DIR is reported even when the image is also missing."""
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
     runtime = MicroVMRuntime(_vm(image=None, pixi_dir=None), _cap())
 

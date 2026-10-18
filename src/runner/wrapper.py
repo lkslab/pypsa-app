@@ -105,10 +105,9 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     the wrapper still stops the heartbeat and writes the exit-code file. It
     must never call `exit`, which would skip both. Without a `setup_script`
     a default `pixi install` (not `--locked`, so a moved lock re-syncs) runs
-    in its place. With `env_manifest` (a shared, pre-installed env's manifest)
-    the script defines `PIXI_RUN` once as `pixi run --manifest-path <manifest>
-    --no-install` and every pixi call uses it, with no install block. It
-    excludes `setup_script`, raising `ValueError`. The plugin probe follows,
+    in its place. `env_manifest` (a pre-installed shared env) replaces the
+    install block with `pixi run --manifest-path` and excludes `setup_script`,
+    raising `ValueError`. The plugin probe follows,
     and a failed install or probe writes its reason file and exits 1.
     """
     if env_manifest is not None and setup_script is not None:

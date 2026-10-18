@@ -81,8 +81,7 @@ class SlurmSshBackendSpec(BaseModel):
     expand a leading `~` on the app host. `remote_root` and `pixi_cache_dir`
     are remote paths, absolute or starting with `~`, the latter resolved
     against the login node's home at first use. `pixi_cache_dir` defaults
-    to `<remote_root>/.cache/pixi`; override it for a shared filesystem
-    where pixi's cache locks misbehave.
+    to `<remote_root>/.cache/pixi`.
     """
 
     model_config = ConfigDict(extra="forbid")

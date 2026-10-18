@@ -112,10 +112,7 @@ def _vm_settings(config: RunnerConfig) -> VmSettings:
 
 
 def _pixi_layout(config: RunnerConfig) -> PixiLayout:
-    """`config.pixi`, guaranteed set. Required whenever a
-    `MicroVMTransport` exists (`RunnerConfig` enforces it for
-    `local_runtime == "microvm"`, the only runtime this transport serves).
-    """
+    """`config.pixi`, which `RunnerConfig` requires for the microvm runtime."""
     if config.pixi is None:
         msg = "pixi is required for the microvm runtime"
         raise LaunchError(msg)

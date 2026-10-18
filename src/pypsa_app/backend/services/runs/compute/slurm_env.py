@@ -220,8 +220,7 @@ if [ -d .pixi/envs ] && [ "$(cat {marker} 2>/dev/null)" = "$WANT" ]; then
 fi
 
 echo {shlex.quote(MSG_ENV_INSTALL)}
-# Slurm gives each job an empty /tmp, so a node-local cache is re-downloaded every job;
-# the cache must share a filesystem with the mirrors for pixi to hardlink.
+# The cache must share a filesystem with the mirrors for pixi to hardlink.
 mkdir -p {cache}
 rm -rf .pixi/envs
 srun {srun} env PIXI_CACHE_DIR={cache} \\
