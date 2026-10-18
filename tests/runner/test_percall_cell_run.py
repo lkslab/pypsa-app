@@ -95,6 +95,23 @@ class _BareIntLineExecutor:
         )
 
 
+class _LinesExecutor:
+    """A stub `Executor` streaming the given NDJSON lines, then a clean exit."""
+
+    def __init__(self, *lines: str) -> None:
+        self._lines = lines
+
+    async def run(self, *args: Any, **kwargs: Any) -> ExecResult:
+        raise NotImplementedError
+
+    async def stream(self, *args: Any, **kwargs: Any) -> Any:
+        for line in self._lines:
+            yield line
+        yield ExecResult(
+            stdout="", stderr="", exit_code=0, truncated=False, timed_out=False
+        )
+
+
 async def test_three_cell_fixture_prints_figures_then_stops_on_error(
     tmp_path: Path,
 ) -> None:
@@ -278,6 +295,35 @@ async def test_bare_int_line_is_skipped_not_a_crash(tmp_path: Path) -> None:
         async for event in run_cells(
             _BareIntLineExecutor(),
             cells=cells,
+            exec_config=_exec_config(),
+            project=_project(tmp_path),
+            policy=MountPolicy(),
+        )
+    ]
+
+    assert [type(e) for e in events] == [CellRunEnd]
+    assert _end(events).outcome == "error"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '{"index": "0", "hash": "h", "ok": true}',
+        '{"index": 0, "hash": 1, "ok": true}',
+        '{"index": 0, "hash": "h", "ok": "yes"}',
+        '{"index": 0, "hash": "h", "ok": true, "outputs": "x"}',
+        '{"event": "started", "index": "0", "hash": "h"}',
+        '{"event": "started", "index": 0, "hash": 1}',
+    ],
+)
+async def test_mistyped_line_is_skipped_not_a_crash(tmp_path: Path, line: str) -> None:
+    """A line with the right keys but wrong field types is skipped like a
+    non-cell line, never built into an event that crashes the consumer."""
+    events = [
+        event
+        async for event in run_cells(
+            _LinesExecutor(line),
+            cells=[_cell(0, PRINT_CODE)],
             exec_config=_exec_config(),
             project=_project(tmp_path),
             policy=MountPolicy(),

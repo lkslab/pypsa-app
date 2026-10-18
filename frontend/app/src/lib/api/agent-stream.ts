@@ -132,20 +132,21 @@ export function useAgentTurn(
         setStatus("error")
       }
     }
-    for (const name of Object.keys(handlers) as WireEvent["event"][]) {
+    function listen<K extends WireEvent["event"]>(name: K) {
       source.addEventListener(name, (e) => {
-        let data: WireEvent
+        let data: Extract<WireEvent, { event: K }>
         try {
-          data = JSON.parse((e as MessageEvent<string>).data) as WireEvent
+          data = JSON.parse((e as MessageEvent<string>).data) as Extract<WireEvent, { event: K }>
         } catch {
           setError(`Received a malformed ${name} event from the server.`)
           setStatus("error")
           source.close()
           return
         }
-        ;(handlers[name] as (d: WireEvent) => void)(data)
+        handlers[name](data)
       })
     }
+    for (const name of Object.keys(handlers) as WireEvent["event"][]) listen(name)
 
     return () => {
       clearInterval(flushTimer)

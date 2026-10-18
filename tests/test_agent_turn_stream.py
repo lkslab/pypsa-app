@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -24,8 +25,6 @@ from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.orm import Session
 
 
@@ -211,6 +210,12 @@ async def test_a_row_gone_mid_stream_ends_cancelled(
     engine_db.commit()
 
     frames = await _drain(turn_sse(MemoryTurnLog(), message_id, 0))
+
+    assert [_data(f) for f in frames] == [{"event": "done", "outcome": "cancelled"}]
+
+
+async def test_a_fresh_join_on_a_gone_row_ends_cancelled(engine_db: Session) -> None:
+    frames = await _drain(turn_sse(MemoryTurnLog(), uuid.uuid4(), None))
 
     assert [_data(f) for f in frames] == [{"event": "done", "outcome": "cancelled"}]
 

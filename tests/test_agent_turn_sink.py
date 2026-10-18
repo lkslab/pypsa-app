@@ -361,8 +361,9 @@ async def test_a_failure_is_logged(
         SnapshotEvent(parts=[]),
         TitleEvent(session_title=None, project_name=None, project_id=uuid.uuid4()),
         DoneEvent(outcome="complete"),
+        PartEvent(index=0, part=TextPart(type="text", text="x")),
     ],
-    ids=["snapshot", "title", "done"],
+    ids=["snapshot", "title", "done", "part"],
 )
 async def test_sink_written_events_cannot_be_put(
     sink: TurnSink, event: WireEvent

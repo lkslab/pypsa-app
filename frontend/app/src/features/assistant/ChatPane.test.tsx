@@ -1967,7 +1967,7 @@ describe("ChatPane live titles", () => {
     expect(ScriptedEventSource.instances[0].closed).toBe(true)
   })
 
-  it("keeps status done and surfaces no error when done closes the stream with no title", async () => {
+  it("ends complete and surfaces no error when done closes the stream with no title", async () => {
     ScriptedEventSource.script = [{ event: "text-delta", delta: "Hi" }, { event: "done", outcome: "complete" }]
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))

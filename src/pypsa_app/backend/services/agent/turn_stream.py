@@ -22,16 +22,12 @@ from pypsa_app.backend.services.agent.turn_log import (
     TurnLog,
     frame_of,
 )
+from pypsa_app.backend.services.agent.turn_sink import FINALS
 
 SSE_WAIT = 15.0
 """Seconds one log wait blocks before the stream re-checks the row."""
 
-_OUTCOMES: dict[MessageStatus, Outcome] = {
-    MessageStatus.COMPLETE: "complete",
-    MessageStatus.ERROR: "error",
-    MessageStatus.CANCELLED: "cancelled",
-    MessageStatus.INTERRUPTED: "interrupted",
-}
+_OUTCOMES: dict[MessageStatus, Outcome] = {s: o for o, s in FINALS.items()}
 
 
 @dataclass(frozen=True)
@@ -69,7 +65,7 @@ def _done(outcome: Outcome) -> str:
 
 def _row_outcome(row: _Row | None) -> Outcome:
     """How a turn whose log lost its ``done`` ended, read from its row."""
-    return _OUTCOMES.get(row.status, "cancelled") if row is not None else "cancelled"
+    return _OUTCOMES[row.status] if row is not None else "cancelled"
 
 
 async def turn_sse(

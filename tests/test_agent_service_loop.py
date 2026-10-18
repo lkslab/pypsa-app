@@ -828,7 +828,7 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_ref(
     assert "server copy" in summary
 
 
-async def test_snakemake_execute_emits_no_run_created(
+async def test_snakemake_execute_yields_a_tool_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stub_service(
@@ -848,7 +848,9 @@ async def test_snakemake_execute_emits_no_run_created(
     assert of(events, ToolResultEvent)
 
 
-async def test_run_config_emits_no_run_created(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_run_config_passes_the_route_kwargs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     route = stub_service(
         monkeypatch, turn_actions, "start_session_run", returns=_created()
     )
@@ -1004,7 +1006,7 @@ async def test_run_config_unknown_configfile_surfaces_error(
     assert "does-not-exist" in result.summary
 
 
-async def test_submit_bundle_emits_no_run_created(
+async def test_submit_bundle_summary_names_the_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stub_service(
@@ -1036,7 +1038,7 @@ async def test_submit_bundle_emits_no_run_created(
     assert str(RUN_ID) in result.summary
 
 
-async def test_snakemake_dry_run_emits_no_run_created(
+async def test_snakemake_dry_run_yields_a_tool_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = ProjectDirInfo(

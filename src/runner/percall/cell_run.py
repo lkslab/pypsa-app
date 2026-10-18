@@ -160,11 +160,18 @@ async def run_cells(
         if (
             isinstance(parsed, dict)
             and parsed.get("event") == "started"
-            and {"index", "hash"} <= parsed.keys()
+            and isinstance(parsed.get("index"), int)
+            and isinstance(parsed.get("hash"), str)
         ):
             yield CellStarted(index=parsed["index"], hash=parsed["hash"])
             continue
-        if not (isinstance(parsed, dict) and {"index", "hash", "ok"} <= parsed.keys()):
+        if not (
+            isinstance(parsed, dict)
+            and isinstance(parsed.get("index"), int)
+            and isinstance(parsed.get("hash"), str)
+            and isinstance(parsed.get("ok"), bool)
+            and isinstance(parsed.get("outputs", []), list)
+        ):
             logger.warning(
                 "cell_driver emitted a line that isn't a cell event",
                 extra={

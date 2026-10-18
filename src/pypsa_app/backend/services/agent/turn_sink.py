@@ -347,7 +347,7 @@ class TurnSink:
         """Number ``event``, fold it into the parts and queue it for the next flush."""
         wire: WireEvent | None
         match event:
-            case SnapshotEvent() | TitleEvent() | DoneEvent():
+            case SnapshotEvent() | TitleEvent() | DoneEvent() | PartEvent():
                 msg = f"{event.event} is written by the sink, not put"
                 raise ValueError(msg)
             case TextDeltaEvent():
@@ -364,7 +364,7 @@ class TurnSink:
             case ToolResultEvent():
                 self._fill_summary(event)
                 wire = event
-            case PartEvent() | UsageEvent() | FailureEvent():
+            case UsageEvent() | FailureEvent():
                 wire = event
             case History() | DelegationEnd() | TitleProposed():
                 wire = None
@@ -515,7 +515,7 @@ class TurnSink:
     def _apply(
         db: Session, row: AgentMessage, item: WireEvent | TurnSignal
     ) -> TitleEvent | None:
-        """The locked transaction of one flush, None when the row is gone or settled."""
+        """Write one entry to the locked row, returning the title to log, if any."""
         match item:
             case History():
                 row.model_messages = item.messages
@@ -530,8 +530,19 @@ class TurnSink:
                 db.add(_run_from(item, row.session_id, row.id))
             case TitleProposed():
                 return apply_title(db, row.session_id, item)
-            case _:
+            case (
+                TextDeltaEvent()
+                | PartEvent()
+                | ToolResultEvent()
+                | FailureEvent()
+                | NewPart()
+                | SnapshotEvent()
+                | DoneEvent()
+                | TitleEvent()
+            ):
                 pass
+            case _:
+                assert_never(item)
         return None
 
 

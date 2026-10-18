@@ -26,6 +26,7 @@ from pydantic_ai.usage import RunUsage
 from pypsa_app.backend.agent.effects import TOUCHES, touched
 from pypsa_app.backend.schemas.agent import ChartPart, ReportRefPart, ToolCallPart
 from pypsa_app.backend.schemas.turn_events import (
+    Resource,
     TextDeltaEvent,
     ToolResultEvent,
     UsageEvent,
@@ -92,12 +93,19 @@ def tool_call_part(part: ModelToolCallPart, tag: Tag | None = None) -> ToolCallP
     )
 
 
+def _touched_of(part: ToolReturnPart | RetryPromptPart) -> list[Resource]:
+    # A retry for a tool the model invented has no declaration, so no effects.
+    if isinstance(part, RetryPromptPart):
+        name = part.tool_name
+        return touched(name) if name is not None and name in TOUCHES else []
+    return touched(part.tool_name)
+
+
 def tool_result(part: ToolReturnPart | RetryPromptPart) -> ToolResultEvent:
     return ToolResultEvent(
         id=part.tool_call_id,
         summary=summarize(part.content),
-        # A retry for a tool the model invented has no declaration, so no effects.
-        touched=touched(part.tool_name) if part.tool_name in TOUCHES else [],
+        touched=_touched_of(part),
     )
 
 

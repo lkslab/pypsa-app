@@ -22,17 +22,13 @@ from pypsa_app.backend.schemas.turn_events import TextDeltaEvent, ToolResultEven
 from pypsa_app.backend.services.agent.turn_sink import NewPart
 
 
-def _model() -> FunctionModel:
+def _model(tool: str = "write_file") -> FunctionModel:
     async def stream(
         messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
         if len(messages) == 1:
             yield "thinking"
-            yield {
-                0: DeltaToolCall(
-                    name="write_file", json_args='{"x": 1}', tool_call_id="c1"
-                )
-            }
+            yield {0: DeltaToolCall(name=tool, json_args='{"x": 1}', tool_call_id="c1")}
         else:
             yield "done"
 
@@ -66,6 +62,17 @@ async def test_untagged_stream_carries_text_and_tool_events() -> None:
     assert len(results) == 1
     assert results[0].touched == touched("write_file")
     assert events.index(NewPart(calls[0])) < events.index(results[0])
+
+
+async def test_an_unknown_tool_yields_a_result_with_no_effects() -> None:
+    agent: Agent[None, str] = Agent(_model("nope"))
+
+    async with agent.iter("hi") as run:
+        events = [e async for e in stream_nodes(run, budget=TreeBudget(10), tag=None)]
+
+    results = [e for e in events if isinstance(e, ToolResultEvent)]
+    assert len(results) == 1
+    assert results[0].touched == []
 
 
 async def test_tagged_stream_drops_text_and_tags_tool_call_parts() -> None:

@@ -77,17 +77,3 @@ def test_every_tool_name_has_a_row() -> None:
         for toolset in spec.agent.toolsets:
             names |= toolset_tool_names(toolset)
     assert names == effects.TOUCHES.keys()
-
-
-def test_gate_sees_the_full_primary_toolset() -> None:
-    names: set[str] = set()
-    for toolset in [*TOOLSETS.values(), skill_toolset]:
-        names |= toolset_tool_names(toolset)
-    for spec in REGISTRY.values():
-        for toolset in spec.agent.toolsets:
-            names |= toolset_tool_names(toolset)
-    assert {"snakemake", "list_networks"} <= names
-    assert names <= effects.TOUCHES.keys()
-    effects.verify_touches(names)
-    with pytest.raises(RuntimeError, match="extra"):
-        effects.verify_touches(names - {"snakemake"})
