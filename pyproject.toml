@@ -402,6 +402,10 @@ ignore_imports = [
 # submodules: the fork, the knowledge base and pypsa-app-dev lint themselves
 extend-exclude = ["workflows", "src/pypsa_app/knowledge", "dev"]
 
+[tool.ruff.per-file-target-version]
+# The plugin deploys into the workflow's own environment (pypsa-eur: Python >= 3.12).
+"src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = "py312"
+
 [tool.ruff.lint]
 select = [
     'F',        # pyflakes
@@ -480,6 +484,9 @@ ignore = [
 "src/pypsa_app/backend/auth/**" = ['TID251']
 "src/pypsa_app/backend/ratelimit.py" = ['TID251']
 "src/runner/**" = ['TID251']
+# The deployed package reaches its sibling by relative import, the only form
+# that resolves both in-repo and deployed.
+"src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = ['TID252']
 "src/recordstats/**" = ['TID251']
 "src/pypsa_app/backend/kernel/record.py" = ['TID251']
 "tests/**" = ['TID251']

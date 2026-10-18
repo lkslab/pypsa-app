@@ -21,7 +21,7 @@ from runner.backend import LaunchError, ShellBackend, WorkdirBusyError
 from runner.config import RunnerConfig
 from runner.events import parse_events
 from runner.models import JobCreate
-from runner.plugin import DEPLOYED_PLUGIN_PATH
+from runner.plugin import plugin_files
 from runner.transports.process import ProcessTransport
 from runner.wrapper import REASON_LOGGER_UNAVAILABLE
 from tests.helpers.git import git
@@ -95,7 +95,8 @@ class TestCreate:
         cdir = _control_dir(workdir)
         assert (cdir / control.RUN_SCRIPT).exists()
         assert os.access(cdir / control.RUN_SCRIPT, os.X_OK)
-        assert (cdir / control.PLUGIN_DIR / DEPLOYED_PLUGIN_PATH).exists()
+        for relpath, text in plugin_files().items():
+            assert (cdir / control.PLUGIN_DIR / relpath).read_text() == text
 
         expected_sha = git("rev-parse", "HEAD", cwd=workdir)
         git_data = json.loads((cdir / control.GIT_FILE).read_text())

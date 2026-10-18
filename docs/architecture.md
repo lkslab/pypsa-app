@@ -565,11 +565,11 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 - `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 - `vmstream.py`: The per-call microVM exec event pump: draining a handle's event stream into buffers, or into a line queue under a deadline and a backlog cap.
 
-### src/runner/plugin
+### src/runner/plugin/snakemake_logger_plugin_pypsa_app
 
-Access to the standalone logger plugin's source, as package data.
+Standalone Snakemake logger plugin, turns log records into JSONL events.
 
-- `snakemake_logger_plugin_pypsa_app.py`: Standalone Snakemake logger plugin, turns log records into JSONL events.
+- `events.py`: The run telemetry's wire schema: one frozen dataclass per event kind.
 
 ### src/runner/transports
 

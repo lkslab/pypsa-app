@@ -19,6 +19,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+def test_logger_unavailable_reason_names_the_python_floor() -> None:
+    assert "Python 3.12" in REASON_LOGGER_UNAVAILABLE
+
+
 class TestBuildWrapperScript:
     def _build(self, **overrides):
         kwargs = {

@@ -7,7 +7,7 @@ import os
 import subprocess
 import sys
 import time
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 from snakemake_interface_logger_plugins import common
@@ -15,7 +15,7 @@ from snakemake_interface_logger_plugins.registry.plugin import Plugin
 
 import runner.caching
 from pypsa_app.backend.services.runs import record
-from runner.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from runner.plugin import DEPLOYED_PACKAGE, plugin_files
 from runner.plugin import snakemake_logger_plugin_pypsa_app as plugin
 from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     EVENT_NAMES,
@@ -29,9 +29,6 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
 )
 from runner.wrapper import PLUGIN_MODULE
 from tests.helpers import evidence
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.mark.parametrize(
@@ -126,7 +123,7 @@ class TestPluginRegistration:
         """`PluginRegistryBase.collect_plugins` walks `pkgutil.iter_modules()`
         and skips anything where `not moduleinfo.ispkg`, so a flat
         `<module>.py` on `sys.path` is silently never registered — only the
-        package shape `ShellBackend.create` deploys (`DEPLOYED_PLUGIN_PATH`)
+        package shape `ShellBackend.create` deploys (`plugin_files`)
         is discovered. Runs in a subprocess of this interpreter: the
         registry is a process-wide singleton, and a fresh process is cleaner
         than resetting `LoggerPluginRegistry._instance` in-process.
@@ -138,9 +135,10 @@ class TestPluginRegistration:
         plain `ArgumentParser` reproduces the same crash Snakemake's own CLI
         construction hit without needing Snakemake installed.
         """
-        deployed = tmp_path / DEPLOYED_PLUGIN_PATH
-        deployed.parent.mkdir(parents=True, exist_ok=True)
-        deployed.write_text(plugin_source())
+        for relpath, text in plugin_files().items():
+            deployed = tmp_path / relpath
+            deployed.parent.mkdir(parents=True, exist_ok=True)
+            deployed.write_text(text)
 
         probe = (
             "import argparse\n"
@@ -163,6 +161,17 @@ class TestPluginRegistration:
         stdout_lines = result.stdout.splitlines()
         assert stdout_lines[0] == "['pypsa-app']"
         assert stdout_lines[1] == "/tmp/x.jsonl"
+
+
+def test_plugin_files_are_the_package_sources() -> None:
+    package = Path(plugin.__file__).parent
+    files = plugin_files()
+    assert list(files) == [
+        f"{DEPLOYED_PACKAGE}/__init__.py",
+        f"{DEPLOYED_PACKAGE}/events.py",
+    ]
+    for relpath, text in files.items():
+        assert text == (package / Path(relpath).name).read_text(encoding="utf-8")
 
 
 class TestEmit:

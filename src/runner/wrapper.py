@@ -55,7 +55,8 @@ PLUGIN_MODULE = "snakemake_logger_plugin_pypsa_app"
 
 REASON_LOGGER_UNAVAILABLE = (
     "the pypsa-app Snakemake logger plugin could not be loaded in the workflow "
-    "environment; Snakemake 9 or newer is required (see the run log)"
+    "environment; Snakemake 9 or newer on Python 3.12 or newer is required "
+    "(see the run log)"
 )
 
 REASON_PIXI_INSTALL_FAILED = (

@@ -2,8 +2,8 @@
 
 This module is copied into a run's control directory and imported by
 Snakemake itself, running under the workflow's pixi environment rather than
-the app's own interpreter, so it must stay importable on Python >= 3.11
-(Snakemake 9's floor) with nothing beyond the standard library and
+the app's own interpreter, so it must stay importable on Python >= 3.12
+with nothing beyond the standard library and
 `snakemake_interface_logger_plugins` on the path. Do not import `pypsa_app`,
 `runner` or anything else from this file.
 

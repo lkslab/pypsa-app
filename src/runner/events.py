@@ -1,7 +1,7 @@
 """Parsing helpers for the JSONL event stream the logger plugin writes.
 
 The wire format is one JSON object per line (see
-`runner/plugin/snakemake_logger_plugin_pypsa_app.py` for the writer).
+`runner/plugin/snakemake_logger_plugin_pypsa_app/` for the writer).
 These helpers are the read side, shared by anything that tails or replays
 `events.jsonl`.
 """
