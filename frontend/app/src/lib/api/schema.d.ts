@@ -2050,9 +2050,7 @@ export interface components {
              * Outcome
              * @enum {string}
              */
-            outcome: "unreachable" | "key_rejected" | "no_model" | "ok";
-            /** Probed Model */
-            probed_model: string | null;
+            outcome: "unreachable" | "key_rejected" | "ok";
             /** Status Code */
             status_code: number | null;
         };

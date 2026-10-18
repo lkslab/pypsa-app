@@ -130,8 +130,7 @@ const TEST_PATH = "/api/v1/settings/agent-llm/test"
 const TEST_OK: AgentConnectionTestResult = {
   outcome: "ok",
   model_count: 12,
-  probed_model: "openai/gpt-4o",
-  status_code: 200,
+  status_code: null,
   message: null,
 }
 
@@ -145,7 +144,8 @@ describe("AgentModelsPanel test connection", () => {
     await userEvent.type(screen.getByLabelText("API key"), " sk-typed ")
     await userEvent.click(testButton())
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Reachable · key accepted · 12 models")
+    expect(await screen.findByRole("status")).toHaveTextContent("Reachable · 12 models listed")
+    expect(screen.getByRole("status")).not.toHaveTextContent("gpt-4o")
     expect(screen.getByRole("status")).toHaveClass("text-muted-foreground")
     const post = http.requests.find((r) => r.path === TEST_PATH)
     expect(post?.method).toBe("POST")
@@ -163,6 +163,15 @@ describe("AgentModelsPanel test connection", () => {
     })
   })
 
+  it("reads an empty listing as reachable with 0 models", async () => {
+    setup()
+    http.route(TEST_PATH, { ...TEST_OK, model_count: 0 })
+    await screen.findByDisplayValue("https://api.openai.com/v1")
+    await userEvent.click(testButton())
+    expect(await screen.findByRole("status")).toHaveTextContent("Reachable · 0 models listed")
+    expect(screen.getByRole("status")).toHaveClass("text-muted-foreground")
+  })
+
   it("disables the button while the base URL is blank", async () => {
     setup()
     await screen.findByDisplayValue("https://api.openai.com/v1")
@@ -172,8 +181,7 @@ describe("AgentModelsPanel test connection", () => {
 
   it.each([
     [{ ...TEST_OK, outcome: "unreachable", model_count: null, status_code: null, message: "timed out" }, "Unreachable: timed out"],
-    [{ ...TEST_OK, outcome: "key_rejected", status_code: 401, message: "bad key" }, "Key rejected (401): bad key"],
-    [{ ...TEST_OK, outcome: "no_model" }, "Reachable, but no model to test. Add a model id."],
+    [{ ...TEST_OK, outcome: "key_rejected", model_count: null, status_code: 401, message: "bad key" }, "Key rejected (401): bad key"],
   ] as const)("renders the %# failure line in warning colour", async (result, line) => {
     setup()
     http.route(TEST_PATH, result)
@@ -214,7 +222,7 @@ describe("AgentModelsPanel test connection", () => {
 
   it("shows the test result from Save and still toasts saved", async () => {
     setup()
-    const failing = { ...TEST_OK, outcome: "key_rejected", status_code: 403, message: "nope" }
+    const failing = { ...TEST_OK, outcome: "key_rejected", model_count: null, status_code: 403, message: "nope" }
     http.route(LLM_PATH, (r) => (r.method === "PUT" ? { ...settings, test: failing } : settings))
     await screen.findByDisplayValue("https://api.openai.com/v1")
     await userEvent.type(screen.getByLabelText("API key"), "sk-new")
@@ -224,6 +232,26 @@ describe("AgentModelsPanel test connection", () => {
     expect(screen.getByRole("status")).toHaveClass("text-warning")
     expect(toast.success).toHaveBeenCalledWith("Assistant settings saved")
     expect(screen.getByLabelText("API key")).toHaveValue("")
+  })
+
+  it("shows the starred row's re-probed badge after a key save", async () => {
+    setup()
+    let saved = false
+    http.route(LLM_PATH, (r) => {
+      if (r.method !== "PUT") return settings
+      saved = true
+      return { ...settings, test: TEST_OK }
+    })
+    http.route(MODELS_PATH, () =>
+      saved ? withRow("openai/gpt-4o", { probe_status: "ok", probe_checked_at: minutesAgo(0) }) : MODELS,
+    )
+    await screen.findByText("gpt-4o")
+    expect(screen.queryByText("Verified")).toBeNull()
+
+    await userEvent.type(screen.getByLabelText("API key"), "sk-new")
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+
+    expect(await screen.findByText("Verified")).toBeInTheDocument()
   })
 })
 
