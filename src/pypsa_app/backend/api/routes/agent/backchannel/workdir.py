@@ -10,8 +10,8 @@ from pypsa_app.backend.api.backchannel_deps import (
     get_turn_context,
 )
 from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.kernel.workdir import live_run, run_label
 from pypsa_app.backend.schemas.agent import AgentLiveRunResponse
+from pypsa_app.backend.services.agent import turn_actions
 
 router = APIRouter()
 
@@ -22,14 +22,4 @@ def get_workdir_live_run(
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentLiveRunResponse:
     """The run blocking workdir writes on the session's project, if any."""
-    run = live_run(db, context.project)
-    if run is None:
-        return AgentLiveRunResponse(
-            run_id=None, status=None, name=None, cancellable=False
-        )
-    return AgentLiveRunResponse(
-        run_id=run.id,
-        status=run.status.value,
-        name=run_label(run),
-        cancellable=run.agent_session_id == context.turn.session.id,
-    )
+    return turn_actions.session_live_run(db, context.turn.session)

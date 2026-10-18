@@ -1,10 +1,9 @@
 """Agent run creation and status."""
 
-import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.backchannel_deps import (
@@ -12,24 +11,14 @@ from pypsa_app.backend.api.backchannel_deps import (
     get_turn_context,
 )
 from pypsa_app.backend.api.deps import get_backend_registry, get_db
-from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.schemas.agent import (
     AgentRunCancelResponse,
     AgentRunCreate,
     AgentRunCreatedResponse,
     AgentRunStatusResponse,
 )
-from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.agent.run_view import build_run_view, get_project_run
-from pypsa_app.backend.services.runs import control
+from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.services.runs.dispatch import (
-    RunCreateParams,
-    dispatch_run,
-    resolve_run_target,
-)
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -44,48 +33,16 @@ async def create_agent_run(
     """Dispatch a run in the session's project workdir, in place for a registered
     project.
     """
-    user = context.user
-    session = context.turn.session
-    project = context.project
-
-    # JobCreate has no targets field, so targets ride the tail of snakemake_args,
-    # behind a "--" so no preceding nargs flag such as --configfile eats them.
-    snakemake_args = (
-        (body.snakemake_args or []) + (["--", *body.targets] if body.targets else [])
-    ) or None
-    backend, workflow = resolve_run_target(
+    return await turn_actions.start_session_run(
         db,
-        user=user,
-        project=project,
-        registry=registry,
-        backend_name=body.backend,
-    )
-
-    params = RunCreateParams(
-        workflow=workflow,
+        context.access,
+        context.turn.session,
+        registry,
         configfile=body.configfile,
-        snakemake_args=snakemake_args,
+        targets=body.targets,
+        snakemake_args=body.snakemake_args,
         pull=body.pull,
-        agent_session_id=session.id,
-    )
-    run = await dispatch_run(db, access=context.access, backend=backend, params=params)
-    monitor = arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.RUN,
-        subject_id=run.id,
-        name=body.configfile,
-        message=f"Started run {run.id} ({body.configfile}).",
-    )
-    logger.info(
-        "Agent run created",
-        extra={"run_id": str(run.id), "created_by": user.username},
-    )
-    return AgentRunCreatedResponse(
-        run_id=run.id,
-        status=run.status,
-        name=body.configfile,
-        monitor_id=monitor.id,
+        backend=body.backend,
     )
 
 
@@ -102,14 +59,14 @@ def get_agent_run(
     net), so this never calls the backend. A run on another project is a 404,
     same as a missing one, to not leak it.
     """
-    run = get_project_run(db, context.project, run_id)
-    return build_run_view(run, session_id=context.turn.session.id, log_lines=log_lines)
+    return turn_actions.session_run_view(
+        db, context.access, context.turn.session, run_id, log_lines=log_lines
+    )
 
 
 @router.post("/runs/{run_id}/cancel")
 def cancel_agent_run(
     run_id: uuid.UUID,
-    background_tasks: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentRunCancelResponse:
@@ -118,21 +75,6 @@ def cancel_agent_run(
     A run a worker holds only gets the cancel flag and answers ``cancelled: true,
     cancelling: true``, a settled run answers ``cancelled: false``.
     """
-    run = get_project_run(db, context.project, run_id)
-    outcome = control.cancel_session_run(
-        db, context.access, run, context.turn.session.id
-    )
-    if outcome is not None:
-        control.schedule_cancel_followup(background_tasks.add_task, run.id, outcome)
-        message = (
-            "Agent run cancelled"
-            if outcome.settled
-            else ("Agent run cancellation requested")
-        )
-        logger.info(message, extra={"run_id": str(run.id)})
-    return AgentRunCancelResponse(
-        run_id=run.id,
-        status=run.status,
-        cancelled=outcome is not None,
-        cancelling=outcome is not None and not outcome.settled,
+    return turn_actions.cancel_session_run_action(
+        db, context.access, context.turn.session, run_id
     )

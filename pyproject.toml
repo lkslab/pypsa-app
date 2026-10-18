@@ -288,9 +288,7 @@ forbidden_modules = [
 allow_indirect_imports = true
 ignore_imports = [
     # The backchannel still reads workdirs itself (#285).
-    "pypsa_app.backend.api.routes.agent.backchannel.bundle -> pypsa_app.backend.kernel.workdir",
     "pypsa_app.backend.api.routes.agent.backchannel.reports -> pypsa_app.backend.kernel.workdir",
-    "pypsa_app.backend.api.routes.agent.backchannel.workdir -> pypsa_app.backend.kernel.workdir",
     # OIDC reads settings directly (#287).
     "pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings",
 ]

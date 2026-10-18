@@ -40,9 +40,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `pypsa_app.backend.api.routes`
 - Forbidden: `pypsa_app.backend.kernel`, `pypsa_app.backend.settings`, `pathlib`, `os`, `tempfile`
 - Ignored imports:
-  - `pypsa_app.backend.api.routes.agent.backchannel.bundle -> pypsa_app.backend.kernel.workdir`
   - `pypsa_app.backend.api.routes.agent.backchannel.reports -> pypsa_app.backend.kernel.workdir`
-  - `pypsa_app.backend.api.routes.agent.backchannel.workdir -> pypsa_app.backend.kernel.workdir`
   - `pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings`
 
 ### record-doors
@@ -334,6 +332,7 @@ Accounts: authentication, user management and account emails.
 
 Agent-facing services: sessions, turns, reports, artifacts.
 
+- `access.py`: The turn's own project access, resolved from its user rather than a request.
 - `artifacts.py`: Artifact service: specs.yaml and bundle.yaml (session-dir files).
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `bundle.py`: Turning a verified bundle into a normal app run.
@@ -356,11 +355,14 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `session_view.py`: Session and message responses: the ORM rows plus what only a query knows.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its specs and bundle runs.
-- `status.py`: The one writer moving an agent message off ``streaming``.
+- `status.py`: The one writer moving an agent message off an open status.
+- `turn_actions.py`: What a turn's tools do to the session's project, as services over its ``Access``.
+- `turn_begin.py`: The worker's claim of a turn: validate the row, resolve access, build the input.
 - `turn_ingest.py`: Push ingestion: the api's half of a turn the agent runs on its own.
+- `turn_input.py`: The turn's input, assembled from its assistant message row alone.
 - `turn_log.py`: Per-turn event log with memory and Redis stream implementations.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
-- `turn_spec.py`: The frozen turn-opening spec and the enrichment that fills it into a wire request.
+- `turn_sink.py`: The in-process half of a turn: the event fold, the sink and the terminal writes.
 - `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 
@@ -445,6 +447,7 @@ Reports: report documents and the cell runs that execute their code.
 - `cell_runs.py`: Report cell runs: the fence extractor, the run rows, and the sidecar.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
 - `run_push.py`: Push ingestion for report cell runs: the api's half of a detached agent job.
+- `run_sink.py`: The in-process half of a report cell run: fold the driver's events into its row.
 
 ### src/pypsa_app/backend/services/runs
 

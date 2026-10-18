@@ -1,6 +1,5 @@
 """Agent workflow clone."""
 
-import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -11,13 +10,11 @@ from pypsa_app.backend.api.backchannel_deps import (
     get_turn_context,
 )
 from pypsa_app.backend.api.deps import get_db
-from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.schemas.agent import (
     AgentWorkflowClone,
     AgentWorkflowClonedResponse,
 )
-from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.projects.workflow import clone_project_workflow
+from pypsa_app.backend.services.agent import turn_actions
 
 router = APIRouter()
 
@@ -29,13 +26,10 @@ async def create_agent_workflow_clone(
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentWorkflowClonedResponse:
     """Clone the session project's workflow into its workdir in the background."""
-    queued = await clone_project_workflow(db, context.access, body.workflow, body.ref)
-    monitor = arm_monitor(
+    return await turn_actions.clone_session_workflow(
         db,
-        session=context.turn.session,
-        kind=MonitorKind.TASK,
-        subject_id=uuid.UUID(queued.task_id),
-        name="workflow clone",
-        message="Started workflow clone.",
+        context.access,
+        context.turn.session,
+        workflow=body.workflow,
+        ref=body.ref,
     )
-    return AgentWorkflowClonedResponse(task_id=queued.task_id, monitor_id=monitor.id)

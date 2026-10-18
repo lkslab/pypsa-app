@@ -1,6 +1,5 @@
 """Explicit monitor arming, for a run or task the model did not itself start."""
 
-from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -12,11 +11,7 @@ from pypsa_app.backend.api.backchannel_deps import (
 )
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.agent import AgentMonitorArm, MonitorResponse
-from pypsa_app.backend.services.agent.monitors import (
-    arm_by_subject,
-    monitor_run_status,
-    to_response,
-)
+from pypsa_app.backend.services.agent import turn_actions
 
 router = APIRouter()
 
@@ -31,14 +26,13 @@ def create_agent_monitor(
     the caller queued in an earlier turn. Either way the
     editor role is needed.
     """
-    monitor = arm_by_subject(
+    return turn_actions.arm_session_monitor(
         db,
-        access=context.access,
-        session=context.turn.session,
+        context.access,
+        context.turn.session,
         subject_id=body.subject_id,
-        timeout=timedelta(seconds=body.timeout) if body.timeout is not None else None,
+        timeout=body.timeout,
     )
-    return to_response(monitor, monitor_run_status(db, monitor))
 
 
 __all__ = ["router"]
