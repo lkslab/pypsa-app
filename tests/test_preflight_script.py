@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -18,6 +20,8 @@ import pytest
 
 from scripts.preflight import (
     BLOCK,
+    EUR_ANCHOR_SOURCE,
+    GITLINK_SOURCE,
     OK,
     WARN,
     Z3_SNAKEMAKE_FLAG,
@@ -33,6 +37,7 @@ from scripts.preflight import (
     main,
     parse_earth_anchor,
     parse_eur_anchor,
+    pin_trio,
     provider_state,
     read_dotenv,
     scan_foreign_anchors,
@@ -43,6 +48,12 @@ from scripts.preflight import (
 EUR = "29489d3b97bc7e5023aa02b96d3112e58258df7a"
 EARTH = "8435f4c8cc05f30088933b37b7db497ff860dc53"
 STALE = "9a0c6bc5a4c9d1f0b4c4d2e7a9b8c7d6e5f4a3b2"
+PROFILE = (
+    Path(__file__).resolve().parents[1]
+    / "src/pypsa_app/backend/workflows/profiles/pypsa-eur.yaml"
+)
+TOPIC = "topics/e-fuels.yaml"
+CARRIER = "carriers/generation_conversion/electrolysers.yaml"
 
 
 def test_head_revision_is_the_newest_id(tmp_path: Path) -> None:
@@ -271,3 +282,101 @@ def test_a_check_serialises_with_the_harness_keys() -> None:
             "fix": "",
         }
     ]
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+
+def _repo(root: Path, *, pin: str = EUR, link: str = EUR) -> Path:
+    """A superproject: the pypsa-eur profile at `pin`, the fork gitlink at `link`."""
+    repo = root / "repo"
+    profiles = repo / "src/pypsa_app/backend/workflows/profiles"
+    profiles.mkdir(parents=True)
+    text = PROFILE.read_text()
+    current = next(line for line in text.splitlines() if line.startswith("pinned_ref:"))
+    (profiles / "pypsa-eur.yaml").write_text(
+        text.replace(current, f"pinned_ref: {pin}")
+    )
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.org")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", ".")
+    _git(
+        repo,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"160000,{link},workflows/pypsa-eur",
+    )
+    _git(repo, "commit", "-q", "-m", "init")
+    return repo
+
+
+def _card(eur: str) -> str:
+    return (
+        "id: x\nmodels:\n"
+        f"- model: pypsa-eur\n  version_anchor:\n    ref: {eur}\n"
+        f"- model: pypsa-earth\n  version_anchor:\n    ref: {EARTH}\n"
+    )
+
+
+def _knowledge(
+    root: Path, *, anchor: str = EUR, topic: str = EUR, carrier: str = EUR
+) -> Path:
+    kb = root / "kb"
+    (kb / "tools").mkdir(parents=True)
+    (kb / "tools/validate.py").write_text(f'EUR_ANCHOR = "{anchor}"\n')
+    for rel, sha in [(TOPIC, topic), (CARRIER, carrier)]:
+        (kb / rel).parent.mkdir(parents=True, exist_ok=True)
+        (kb / rel).write_text(_card(sha))
+    return kb
+
+
+def test_pin_trio_agrees_when_all_sources_match(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path))
+
+    assert trio.pinned_ref == EUR
+    assert trio.agree
+    assert trio.disagreeing == ()
+    assert [s.name for s in trio.sources][-2:] == [CARRIER, TOPIC]
+    assert "2 cards at 29489d3b" in trio.describe()
+
+
+def test_pin_trio_names_the_card_that_differs(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path, carrier=STALE))
+
+    assert [s.name for s in trio.disagreeing] == [CARRIER]
+    assert f"9a0c6bc5  {CARRIER}" in trio.describe()
+    assert "1 cards at 29489d3b" in trio.describe()
+
+
+def test_pin_trio_flags_a_differing_eur_anchor(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path, anchor=STALE))
+
+    assert [s.name for s in trio.disagreeing] == [EUR_ANCHOR_SOURCE]
+
+
+def test_pin_trio_flags_a_differing_gitlink(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path, link=STALE), _knowledge(tmp_path))
+
+    assert [s.name for s in trio.disagreeing] == [GITLINK_SOURCE]
+    assert trio.source(GITLINK_SOURCE).sha == STALE
+
+
+def test_pin_trio_ignores_earth_sections(tmp_path: Path) -> None:
+    trio = pin_trio(_repo(tmp_path), _knowledge(tmp_path))
+
+    assert EARTH not in {s.sha for s in trio.sources}
+    assert EARTH not in {s.sha for s in trio.disagreeing}
+
+
+def test_pin_trio_without_the_validator_disagrees(tmp_path: Path) -> None:
+    kb = _knowledge(tmp_path)
+    shutil.rmtree(kb / "tools")
+
+    trio = pin_trio(_repo(tmp_path), kb)
+
+    assert not trio.agree
+    assert trio.source(EUR_ANCHOR_SOURCE).sha is None
+    assert [s.name for s in trio.disagreeing] == [EUR_ANCHOR_SOURCE]

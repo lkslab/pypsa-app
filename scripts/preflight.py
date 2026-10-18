@@ -60,6 +60,9 @@ RUNNING_SCOPE = (
     " server-mode worker and exec-host are not covered"
 )
 Z3_SNAKEMAKE_FLAG = "--storage-cached-http-skip-remote-checks"
+PROFILES_REL = "src/pypsa_app/backend/workflows/profiles"
+# The card dirs the knowledge validator anchors; the trio reads only these.
+EUR_CARD_DIRS = ("topics", "carriers")
 KNOWLEDGE_CARD_DIRS = ("topics", "carriers", "methods", "data_quality")
 # Keys a `.env` still carries from before the workflow profiles.
 DEAD_ENV_KEYS = ("DEFAULT_WORKFLOW_REPO",)
@@ -98,6 +101,62 @@ class Instance:
     started: float
 
 
+PROFILE_SOURCE = "profile pinned_ref"
+GITLINK_SOURCE = f"gitlink {FORK_REL}"
+EUR_ANCHOR_SOURCE = "knowledge EUR_ANCHOR"
+NAMED_SOURCES = (PROFILE_SOURCE, GITLINK_SOURCE, EUR_ANCHOR_SOURCE)
+
+
+@dataclass(frozen=True)
+class PinSource:
+    """One place that records a pypsa-eur commit; `sha` is None when unreadable."""
+
+    name: str
+    sha: str | None
+
+
+@dataclass(frozen=True)
+class PinTrio:
+    """Every recorded pypsa-eur commit, each held against the profile's pin."""
+
+    pinned_ref: str | None
+    sources: tuple[PinSource, ...]
+
+    @property
+    def disagreeing(self) -> tuple[PinSource, ...]:
+        return tuple(
+            s
+            for s in self.sources
+            if self.pinned_ref is None or s.sha != self.pinned_ref
+        )
+
+    @property
+    def agree(self) -> bool:
+        return not self.disagreeing
+
+    def source(self, name: str) -> PinSource:
+        return next(s for s in self.sources if s.name == name)
+
+    def lines(self, max_cards: int | None = None) -> list[str]:
+        """Named sources, disagreeing cards (capped), then the agreeing count."""
+        out = [
+            f"{short(s.sha)}  {s.name}" for s in self.sources if s.name in NAMED_SOURCES
+        ]
+        cards = [s for s in self.sources if s.name not in NAMED_SOURCES]
+        off = [s for s in cards if s in self.disagreeing]
+        shown = off if max_cards is None else off[:max_cards]
+        out += [f"{short(s.sha)}  {s.name}" for s in shown]
+        if len(shown) < len(off):
+            out[-1] += " …"
+        agreeing = len(cards) - len(off)
+        if agreeing:
+            out.append(f"{agreeing} cards at {short(self.pinned_ref)}")
+        return out
+
+    def describe(self) -> str:
+        return "\n".join(self.lines())
+
+
 @dataclass
 class Ctx:
     """What several checks share."""
@@ -108,6 +167,7 @@ class Ctx:
     head_revision: str | None
     installed_pypsa: str | None
     ssh: bool = False
+    trio: PinTrio | None = None
     checks: list[Check] = field(default_factory=list)
 
     def add(
@@ -206,6 +266,60 @@ def scan_foreign_anchors(root: Path, known: set[str]) -> list[tuple[str, str]]:
             shas = _ANCHOR_REF_RE.findall(path.read_text(errors="replace"))
             found.extend((rel, sha) for sha in shas if sha not in known)
     return found
+
+
+def _eur_card_sources(knowledge: Path) -> list[PinSource]:
+    """One source per `pypsa-eur` section of a topic or carrier card."""
+    found: list[PinSource] = []
+    paths = sorted(
+        p for sub in EUR_CARD_DIRS for p in (knowledge / sub).rglob("*.yaml")
+    )
+    for path in paths:
+        rel = str(path.relative_to(knowledge))
+        try:
+            card = yaml.safe_load(path.read_text())
+        except yaml.YAMLError:
+            found.append(PinSource(rel, None))
+            continue
+        models = card.get("models") if isinstance(card, dict) else None
+        for entry in models if isinstance(models, list) else []:
+            if not isinstance(entry, dict) or entry.get("model") != "pypsa-eur":
+                continue
+            anchor = entry.get("version_anchor")
+            ref = anchor.get("ref") if isinstance(anchor, dict) else None
+            found.append(PinSource(rel, str(ref) if ref else None))
+    return found
+
+
+def pin_trio(repo: Path, knowledge: Path) -> PinTrio:
+    """Every pypsa-eur commit the repo and the knowledge tree record.
+
+    Reads the profile's `pinned_ref`, the fork gitlink from the git tree (no
+    checkout), `EUR_ANCHOR` in the knowledge validator and each topic and
+    carrier card's eur `version_anchor.ref`. Earth sections and `methods/`
+    or `data_quality/` cards are not part of it. A malformed profile raises
+    `ValueError`.
+    """
+    # Imported here so `--help` and the tests of the other comparators stay cheap.
+    from pypsa_app.backend.workflows.profile import load_profiles  # noqa: PLC0415
+
+    profiles_dir = repo / PROFILES_REL
+    profile = (
+        load_profiles(profiles_dir).get("pypsa-eur") if profiles_dir.is_dir() else None
+    )
+    validate_py = knowledge / "tools/validate.py"
+    sources = (
+        PinSource(PROFILE_SOURCE, profile.pinned_ref if profile else None),
+        PinSource(GITLINK_SOURCE, gitlink(repo, FORK_REL)),
+        PinSource(
+            EUR_ANCHOR_SOURCE,
+            parse_eur_anchor(validate_py.read_text())
+            if validate_py.is_file()
+            else None,
+        ),
+        *_eur_card_sources(knowledge),
+    )
+    return PinTrio(profile.pinned_ref if profile else None, sources)
 
 
 def scan_toy_versions(toymodels: Path, installed: str | None) -> list[tuple[str, str]]:
@@ -424,8 +538,9 @@ def newest_mtime(paths: list[Path]) -> float:
 
 def check_fork(ctx: Ctx) -> None:
     fork = ctx.repo / FORK_REL
-    link = gitlink(ctx.repo, FORK_REL)
-    pin = ctx.pinned_ref
+    trio = ctx.trio or pin_trio(ctx.repo, ctx.knowledge)
+    link = trio.source(GITLINK_SOURCE).sha
+    pin = trio.pinned_ref
     ctx.add(
         "repo",
         "fork pin",
@@ -510,27 +625,29 @@ def check_knowledge_tree(ctx: Ctx) -> None:
 
 
 def check_knowledge_anchor(ctx: Ctx) -> None:
-    validate_py = ctx.knowledge / "tools/validate.py"
-    eur = parse_eur_anchor(validate_py.read_text()) if validate_py.is_file() else None
+    trio = ctx.trio or pin_trio(ctx.repo, ctx.knowledge)
     restructure = ctx.knowledge / "archive/tools/restructure.py"
     earth = (
         parse_earth_anchor(restructure.read_text()) if restructure.is_file() else None
     )
-    pin = ctx.pinned_ref
+    pin = trio.pinned_ref
+    off = [
+        s for s in trio.disagreeing if s.name not in (PROFILE_SOURCE, GITLINK_SOURCE)
+    ]
     ctx.add(
         "repo",
         "knowledge anchor",
-        OK if eur and eur == pin else BLOCK,
-        "EUR_ANCHOR in tools/validate.py == pinned_ref"
-        " (the referee's check_anchor compares cards with the checkout)",
-        f"EUR_ANCHOR {short(eur)}, pinned_ref {short(pin)}",
+        OK if not off else BLOCK,
+        "EUR_ANCHOR in tools/validate.py and every eur topic and carrier card"
+        " == pinned_ref (the referee's check_anchor compares cards with the checkout)",
+        "; ".join(trio.lines(max_cards=6)),
         ""
-        if eur == pin
+        if not off
         else "re-anchor the knowledge tree on the pin (its CLAUDE.md recipe: fetch by"
         " URL, EUR_ANCHOR, sed refs+dates, validate, resolve), or pin the app to"
         " the anchor",
     )
-    known = {s for s in (eur, earth) if s}
+    known = {s for s in (pin, earth) if s}
     foreign = scan_foreign_anchors(ctx.knowledge, known)
     ctx.add(
         "repo",
@@ -893,22 +1010,21 @@ def check_running(
 
 
 def build_ctx(*, ssh: bool) -> tuple[Ctx, dict[str, str]]:
-    # Imported here so `--help` and the tests stay cheap.
-    from pypsa_app.backend.workflows.profile import get_profile  # noqa: PLC0415
-
     dotenv = read_dotenv(REPO / ".env")
-    profile = get_profile("pypsa-eur")
+    knowledge = knowledge_root(REPO, dotenv, dict(os.environ))
+    trio = pin_trio(REPO, knowledge)
     try:
         installed: str | None = metadata.version("pypsa")
     except metadata.PackageNotFoundError:
         installed = None
     ctx = Ctx(
         repo=REPO,
-        knowledge=knowledge_root(REPO, dotenv, dict(os.environ)),
-        pinned_ref=profile.pinned_ref if profile else None,
+        knowledge=knowledge,
+        pinned_ref=trio.pinned_ref,
         head_revision=head_revision(VERSIONS_DIR),
         installed_pypsa=installed,
         ssh=ssh,
+        trio=trio,
     )
     return ctx, dotenv
 
