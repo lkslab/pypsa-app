@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend import jobs
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.claims import claim_job
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentSession,
     Job,
@@ -289,7 +290,9 @@ def test_cancel_of_a_held_task_only_sets_the_flag(app: FastAPI, db: Session):
     caller = admin_user(db)
     task = _task(db, caller, status=TaskStatus.RUNNING)
     monitor = _arm(db, caller, task)
-    assert claim_job(db, kinds=("task",), claimed_by=uuid.uuid4()) is not None
+    db.commit()
+    with new_session() as claimer:
+        assert claim_job(claimer, kinds=("task",), claimed_by=uuid.uuid4()) is not None
 
     res = TestClient(app).post(f"/tasks/{task.id}/cancel")
 

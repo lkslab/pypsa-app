@@ -19,6 +19,9 @@ from pypsa_app.backend.utils.errors import sanitize_task_error
 logger = logging.getLogger(__name__)
 
 
+_UNSERIALISABLE = "Task result could not be serialised"
+
+
 class _Work(NamedTuple):
     kind: TaskKind
     payload: dict[str, Any]
@@ -76,6 +79,16 @@ def execute_task(task_id: uuid.UUID) -> TaskStatus:
         return status
     try:
         data = TASK_BODIES[work.kind](work.payload)
+    except Exception as exc:
+        logger.exception(
+            "Task %s failed",
+            work.kind,
+            extra={"error": str(exc), "error_type": type(exc).__name__},
+        )
+        return _finish(
+            task_id, TaskStatus.FAILED, result=None, error=sanitize_task_error(exc)
+        )
+    try:
         envelope = TaskResultResponse(
             status="success",
             task_id=str(task_id),
@@ -84,15 +97,11 @@ def execute_task(task_id: uuid.UUID) -> TaskStatus:
             request=work.payload,
         ).model_dump(mode="json")
     except Exception as exc:
+        # Pydantic's message names internals, so the user-facing error stays generic.
         logger.exception(
-            "Task %s failed",
+            "Task %s result could not be serialised",
             work.kind,
             extra={"error": str(exc), "error_type": type(exc).__name__},
         )
-        return _finish(
-            task_id,
-            TaskStatus.FAILED,
-            result=None,
-            error=sanitize_task_error(exc),
-        )
+        return _finish(task_id, TaskStatus.FAILED, result=None, error=_UNSERIALISABLE)
     return _finish(task_id, TaskStatus.SUCCEEDED, result=envelope, error=None)

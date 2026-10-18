@@ -138,7 +138,7 @@ def live_worker_exists(db: Session, kind: str) -> bool:
         db.scalar(
             select(
                 exists().where(
-                    Instance.heartbeat_at >= db_now(-STALE_AFTER),
+                    Instance.id.in_(live_instance_ids()),
                     Instance.kinds.like(f"%,{kind},%"),
                 )
             )

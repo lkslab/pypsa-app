@@ -5,8 +5,8 @@ through ``prepare``, ``launch``, ``monitor`` and ``finalize``
 (``services/runs/compute/``). ``launch`` and ``monitor`` only observe, the ending is
 computed once as an ``_Outcome`` and ``finalize`` pulls the results back before it
 writes the terminal status through the guarded ``transition``, so the run reads RUNNING
-while it is pulled. The reconcile sweep and the cancel service are the only other
-terminal writers.
+while it is pulled. The reconcile sweep, the cancel service and ``delete_run`` are the
+only other terminal writers.
 
 A cancel request is the ``cancel_requested`` flag on the run's open job row, read on
 every monitor tick and during the busy poll, and a row settled by anyone else also stops
@@ -148,6 +148,10 @@ class _SettledElsewhereError(RuntimeError):
     """Another writer settled the row before or during launch."""
 
 
+class _CancelledBeforeCreateError(RuntimeError):
+    """The job carries the cancel flag and the backend never created anything."""
+
+
 @dataclass(frozen=True)
 class RunSpec:
     """Everything the run needs off the run row, read once so no session stays open for
@@ -258,8 +262,8 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
         try:
             status = backend.create(str(spec.run_id), _job_create(spec), spec.keep)
         except ComputeBusyError as exc:
-            if _stop_requested(spec.run_id):
-                raise _SettledElsewhereError from exc
+            if (stop := _stop_requested(spec.run_id)) is not None:
+                raise stop from exc
             time.sleep(BUSY_POLL_SECONDS)
         except ComputeError as exc:
             if exc.status_code not in TRANSIENT_STATUSES or retries >= LAUNCH_ATTEMPTS:
@@ -404,9 +408,9 @@ def monitor(
         time.sleep(MONITOR_INTERVAL)
 
 
-def _stop_requested(run_id: uuid.UUID) -> bool:
-    """True when the row is terminal or gone, or its job carries a cancel request, a
-    failed read counting as not requested.
+def _stop_requested(run_id: uuid.UUID) -> RuntimeError | None:
+    """The error to raise when the row is terminal or gone, or its job carries a cancel
+    request, None when neither or the read failed.
     """
     try:
         with new_session() as db:
@@ -414,23 +418,12 @@ def _stop_requested(run_id: uuid.UUID) -> bool:
             job = jobs.open_job(db, "run", run_id)
     except Exception:
         logger.warning("Could not read the state of run %s", run_id, exc_info=True)
-        return False
-    return (
-        status is None
-        or status in TERMINAL_STATUSES
-        or (job is not None and job.cancel_requested)
-    )
-
-
-def _row_settled(run_id: uuid.UUID) -> bool:
-    """True when the row is terminal or gone. A failed read means not settled."""
-    try:
-        with new_session() as db:
-            status = db.scalar(select(Run.status).where(Run.id == run_id))
-    except Exception:
-        logger.warning("Could not read the status of run %s", run_id, exc_info=True)
-        return False
-    return status is None or status in TERMINAL_STATUSES
+        return None
+    if status is None or status in TERMINAL_STATUSES:
+        return _SettledElsewhereError()
+    if job is not None and job.cancel_requested:
+        return _CancelledBeforeCreateError()
+    return None
 
 
 def _best_effort_cancel(spec: RunSpec, backend: ComputeBackend) -> None:
@@ -513,13 +506,21 @@ class _Outcome:
 def _outcome_for(exc: BaseException, *, phase: _Phase, adoption: bool) -> _Outcome:
     """The ending an exception at `phase` means, and whether it is re-raised.
 
-    `_SettledElsewhereError`, `JobNotFoundError` and `_BackendUnreachableError` settle
-    the run and everything else re-raises.
+    `_SettledElsewhereError`, `_CancelledBeforeCreateError`, `JobNotFoundError` and
+    `_BackendUnreachableError` settle the run and everything else re-raises.
     """
     swallowed = isinstance(
-        exc, (_SettledElsewhereError, JobNotFoundError, _BackendUnreachableError)
+        exc,
+        (
+            _SettledElsewhereError,
+            _CancelledBeforeCreateError,
+            JobNotFoundError,
+            _BackendUnreachableError,
+        ),
     )
-    pushable = phase in (_Phase.LAUNCH, _Phase.MONITOR)
+    pushable = phase in (_Phase.LAUNCH, _Phase.MONITOR) and not isinstance(
+        exc, _CancelledBeforeCreateError
+    )
     return replace(
         _ending_for(exc, phase=phase, adoption=adoption),
         reraise=not swallowed,
@@ -538,6 +539,8 @@ def _ending_for(  # noqa: PLR0911 one flat mapping table, one return per ending
     if isinstance(exc, WorkerStopping):
         return _Outcome(RunStatus.CANCELLED, ending=_Ending.SKIP_RELEASED)
     may_be_live = phase in (_Phase.LAUNCH, _Phase.MONITOR)
+    if isinstance(exc, _CancelledBeforeCreateError):
+        return _Outcome(RunStatus.CANCELLED)
     if isinstance(exc, _SettledElsewhereError):
         if may_be_live:
             return _Outcome(RunStatus.CANCELLED, stop_job=True)
@@ -689,8 +692,8 @@ def _supervise(
             )
         else:
             prepare(spec)
-            if _row_settled(spec.run_id):
-                raise _SettledElsewhereError  # noqa: TRY301 caught just below, mapped by `_outcome_for`
+            if (stop := _stop_requested(spec.run_id)) is not None:
+                raise stop  # noqa: TRY301 caught just below, mapped by `_outcome_for`
             phase = _Phase.LAUNCH
             launch(spec, backend)
             phase = _Phase.MONITOR

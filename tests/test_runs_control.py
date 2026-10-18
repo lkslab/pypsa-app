@@ -1,7 +1,7 @@
 """Tests for `services.runs.control`, where cancel flags a held run or settles an unheld
 one.
 
-`stop_job` and `stop_cancelled_run` are the best-effort follow-up.
+`stop_job` is the best-effort follow-up.
 """
 
 import logging
@@ -70,10 +70,11 @@ def _load(run_id: uuid.UUID) -> Run:
 
 def _hold(db: Session, run: Run) -> None:
     """Claim the run's job under a fake instance, without executing it."""
-    job = claim_job(db, kinds=("run",), claimed_by=uuid.uuid4())
+    db.commit()
+    with new_session() as claimer:
+        job = claim_job(claimer, kinds=("run",), claimed_by=uuid.uuid4())
     assert job is not None
     assert job.ref_id == run.id
-    db.commit()
 
 
 def test_cancel_running_settles_the_row_and_stops_the_job_only(
@@ -96,7 +97,7 @@ def test_cancel_running_settles_the_row_and_stops_the_job_only(
     assert row.completed_at is not None
     assert fake.cancelled == []
 
-    control.stop_cancelled_run(run.id)
+    control.stop_job(run.id)
 
     assert fake.cancelled == [str(run.id)]
     assert jobs.open_job(db, "run", run.id) is None
@@ -128,7 +129,7 @@ def test_cancel_queued_settles_the_row_and_stops_the_job(
     outcome = control.cancel_run(db, run)
 
     assert outcome is not None
-    control.stop_cancelled_run(run.id)
+    control.stop_job(run.id)
     assert fake.cancelled == [str(run.id)]
     assert _load(run.id).status == RunStatus.CANCELLED
 
@@ -164,7 +165,7 @@ def test_cancel_and_follow_up_schedules_the_stop_after_a_won_cancel(
         db, run, add_task=lambda *args, **kwargs: scheduled.append(args)
     )
 
-    assert scheduled == [(control.stop_cancelled_run, run.id)]
+    assert scheduled == [(control.stop_job, run.id)]
 
 
 def test_cancel_loses_to_a_terminal_write_from_another_session(
@@ -278,7 +279,7 @@ def test_cancel_of_an_unclaimed_queued_run_settles_it_and_schedules_the_stop(
     assert _load(run.id).status == RunStatus.CANCELLED
     assert jobs.open_job(db, "run", run.id) is None
     assert [task[0] for task in scheduled] == [
-        control.stop_cancelled_run,
+        control.stop_job,
         control.send_pending,
     ]
 

@@ -115,6 +115,49 @@ def test_release_makes_row_claimable_at_once(engine_db) -> None:
     assert _claim(engine_db, OTHER).id == job.id
 
 
+def test_a_handover_release_gives_the_attempt_back(engine_db) -> None:
+    job = _enqueue(engine_db)
+    assert _claim(engine_db).attempts == 1
+    assert jobs.release(engine_db, [job.id], WORKER, handover=True) == 1
+    assert _claim(engine_db, OTHER).attempts == 1
+
+
+def test_a_plain_release_keeps_the_attempt_counted(engine_db) -> None:
+    job = _enqueue(engine_db)
+    assert _claim(engine_db).attempts == 1
+    assert jobs.release(engine_db, [job.id], WORKER) == 1
+    assert _claim(engine_db, OTHER).attempts == 2
+
+
+def test_a_handover_release_never_takes_attempts_below_zero(engine_db) -> None:
+    job = _enqueue(engine_db)
+    assert jobs.release(engine_db, [job.id], WORKER, handover=True) == 0
+    engine_db.execute(
+        update(Job).where(Job.id == job.id).values(claimed_by=WORKER, attempts=0)
+    )
+    engine_db.commit()
+    assert jobs.release(engine_db, [job.id], WORKER, handover=True) == 1
+    assert engine_db.scalar(select(Job.attempts).where(Job.id == job.id)) == 0
+
+
+def test_claim_refuses_a_session_with_a_transaction_begun(engine_db) -> None:
+    if engine_db.get_bind().dialect.name != "sqlite":
+        pytest.skip("only SQLite takes the write lock itself")
+    _enqueue(engine_db)
+    engine_db.execute(select(1))
+    with pytest.raises(RuntimeError, match="no transaction begun"):
+        _claim(engine_db)
+    engine_db.rollback()
+
+
+def test_the_claimed_row_reads_without_beginning_a_transaction(engine_db) -> None:
+    _enqueue(engine_db)
+    job = _claim(engine_db)
+    assert job is not None
+    assert (job.kind, job.attempts) == ("run", 1)
+    assert not engine_db.in_transaction()
+
+
 def test_renew_returns_cancel_flag_and_none_when_lost(engine_db) -> None:
     job = _enqueue(engine_db)
     _claim(engine_db)

@@ -1,9 +1,9 @@
 """The stuck-run sweep, the net for runs no worker will settle.
 
-``sweep_stuck_runs`` fails a run left QUEUED with an unclaimed ``jobs`` row while no
-worker serves runs, and a RUNNING run past ``run_max_duration``, through ``transition``
-so the first writer wins. One replica at a time runs it under ``SweepLock.RUN_LIMITS``,
-from the tick (``tasks/tick.py``).
+``sweep_stuck_runs`` fails a run left QUEUED with an unclaimed or lapsed ``jobs`` row
+while no worker serves runs, and a RUNNING run past ``run_max_duration``, through
+``transition`` so the first writer wins. One replica at a time runs it under
+``SweepLock.RUN_LIMITS``, from the tick (``tasks/tick.py``).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING, NamedTuple
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, or_, select
 
 if TYPE_CHECKING:
     import uuid
@@ -51,11 +51,11 @@ def _sweep_stuck(db: Session) -> _Swept:
     candidates: list[tuple[Run, RunStatus, str, bool]] = []
     if not live_worker_exists(db, "run"):
         queue_cutoff = db_now(-timedelta(seconds=settings.run_max_queue_age))
-        unclaimed = exists().where(
+        unserved = exists().where(
             Job.kind == "run",
             Job.ref_id == Run.id,
             Job.done_at.is_(None),
-            Job.claimed_by.is_(None),
+            or_(Job.claimed_by.is_(None), Job.lease_until <= db_now()),
         )
         candidates += [
             (row, RunStatus.QUEUED, REASON_NO_WORKER, False)
@@ -63,7 +63,7 @@ def _sweep_stuck(db: Session) -> _Swept:
                 select(Run).where(
                     Run.status == RunStatus.QUEUED,
                     Run.created_at < queue_cutoff,
-                    unclaimed,
+                    unserved,
                 )
             )
         ]
@@ -105,8 +105,9 @@ async def sweep_stuck_runs() -> list[PendingCallback]:
     """Fail QUEUED rows past the queue age cap and RUNNING rows past the duration cap.
 
     Queue age applies only while no instance serving runs is live, and to rows whose
-    open job nobody has claimed. A timed-out run's job is stopped after the commit,
-    best-effort and isolated per run. Returns the callbacks for the caller to send.
+    open job is unclaimed or holds a lapsed lease. A timed-out run's job is stopped
+    after the commit, best-effort and isolated per run. Returns the callbacks for the
+    caller to send.
     """
     swept = await asyncio.to_thread(_sweep_locked)
     if swept is None:

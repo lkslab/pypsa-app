@@ -14,7 +14,8 @@ job open has its lease released for the next claim to re-run or adopt, and a fai
 spawn leaves the lease to expire.
 
 ``request_stop`` stops claiming, terminates every child, releases every held lease at
-once and waits for the children, so another worker can adopt within one claim interval.
+once as a handover (the claim's attempt is given back) and waits for the children, so
+another worker can adopt within one claim interval.
 A run child stopped this way writes nothing after ``WorkerStopping``, so the adopter
 resumes from the control directory and the run is never cancelled on the backend.
 """
@@ -28,6 +29,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
 from pypsa_app.backend import jobs
@@ -49,10 +51,14 @@ logger = logging.getLogger(__name__)
 
 CLAIM_INTERVAL = 1.0
 HEARTBEAT_INTERVAL = 10.0
-# The compose stop_grace_period, the most a stop waits for children to exit.
-STOP_GRACE = 25.0
-# How long a terminated child gets before it is killed.
+# How long a stop waits for terminated children to exit before killing them. With
+# KILL_AFTER and BACKGROUND_GRACE the whole stop stays under the supervisor's 25 s
+# sigint timeout and the compose 30 s stop_grace_period.
+STOP_GRACE = 12.0
+# How long a killed child gets to be reaped.
 KILL_AFTER = 5.0
+# How long a stop waits for in-flight background work (callbacks, tick side effects).
+BACKGROUND_GRACE = 4.0
 # How long a child whose job finished gets to exit on its own after the renewal
 # saw the job done (it is sending its callback).
 DONE_GRACE = 30.0
@@ -184,14 +190,9 @@ class Worker:
     @staticmethod
     def _claim_one(kinds: list[JobKind], exclude: list[uuid.UUID]) -> Job | None:
         with new_session() as db:
-            job = claim_job(
+            return claim_job(
                 db, kinds=kinds, claimed_by=current_instance_id(), exclude=exclude
             )
-            if job is None:
-                return None
-            db.refresh(job)
-            db.expunge(job)
-            return job
 
     async def _claim(self) -> None:
         while not self._stopping.is_set() and (kinds := self._free_kinds()):
@@ -222,9 +223,9 @@ class Worker:
     # -- leases -----------------------------------------------------------
 
     @staticmethod
-    def _release(job_ids: list[uuid.UUID]) -> int:
+    def _release(job_ids: list[uuid.UUID], *, handover: bool = False) -> int:
         with new_session() as db:
-            return jobs.release(db, job_ids, current_instance_id())
+            return jobs.release(db, job_ids, current_instance_id(), handover=handover)
 
     @staticmethod
     def _renew(job_id: uuid.UUID) -> bool | None:
@@ -356,7 +357,7 @@ class Worker:
         ids = [item.job_id for item in held]
         if ids:
             try:
-                await asyncio.to_thread(self._release, ids)
+                await asyncio.to_thread(partial(self._release, ids, handover=True))
             except Exception:
                 logger.warning(
                     "Releasing leases on stop failed, they expire on their own",
@@ -377,4 +378,8 @@ class Worker:
             self._tick_task.cancel()
             await asyncio.gather(self._tick_task, return_exceptions=True)
         if self._background:
-            await asyncio.gather(*self._background, return_exceptions=True)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(
+                    asyncio.gather(*self._background, return_exceptions=True),
+                    timeout=BACKGROUND_GRACE,
+                )

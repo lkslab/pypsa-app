@@ -1,7 +1,7 @@
 """Cancel and delete for a run.
 
 ``cancel_run`` flags a held run or settles the row, so the response never waits on a
-cluster. ``stop_cancelled_run`` is the best-effort follow-up scheduled after the
+cluster. ``stop_job`` is the best-effort follow-up scheduled after the
 response.
 """
 
@@ -54,11 +54,6 @@ def stop_job(run_id: uuid.UUID) -> None:
         logger.warning("Backend cancel failed for run %s", run_id, exc_info=True)
 
 
-def stop_cancelled_run(run_id: uuid.UUID) -> None:
-    """Stop the job after a won cancel."""
-    stop_job(run_id)
-
-
 def _best_effort_backend_delete(run: Run, registry: BackendRegistry) -> None:
     """Ask the run's compute backend to remove its job, swallowing any failure."""
     if run.project is None:
@@ -103,7 +98,7 @@ def schedule_cancel_followup(
     """
     if not outcome.settled:
         return
-    add_task(stop_cancelled_run, run_id)
+    add_task(stop_job, run_id)
     if outcome.callback is not None:
         add_task(send_pending, outcome.callback)
 
@@ -179,6 +174,5 @@ __all__ = [
     "cancel_run",
     "cancel_session_run",
     "delete_run",
-    "stop_cancelled_run",
     "stop_job",
 ]

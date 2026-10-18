@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import NamedTuple
 
-from sqlalchemy import and_, delete, select, update
+from sqlalchemy import and_, case, delete, select, update
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.claims import JOB_LEASE, db_now
@@ -75,14 +75,27 @@ def reclaim(
     return bool(result.rowcount)  # type: ignore[attr-defined]
 
 
-def release(db: Session, job_ids: Sequence[uuid.UUID], claimed_by: uuid.UUID) -> int:
-    """Expire leases ``claimed_by`` holds so another worker adopts them, committed."""
+def release(
+    db: Session,
+    job_ids: Sequence[uuid.UUID],
+    claimed_by: uuid.UUID,
+    *,
+    handover: bool = False,
+) -> int:
+    """Expire leases ``claimed_by`` holds so another worker adopts them, committed.
+
+    A ``handover`` is a graceful stop and gives the claim's attempt back, so only
+    crashes count against the attempts cap.
+    """
     if not job_ids:
         return 0
+    values: dict[str, object] = {"lease_until": db_now()}
+    if handover:
+        values["attempts"] = case((Job.attempts > 0, Job.attempts - 1), else_=0)
     result = db.execute(
         update(Job)
         .where(Job.id.in_(job_ids), Job.claimed_by == claimed_by, Job.done_at.is_(None))
-        .values(lease_until=db_now())
+        .values(**values)
         .execution_options(synchronize_session=False)
     )
     db.commit()

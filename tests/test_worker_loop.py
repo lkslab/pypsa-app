@@ -312,8 +312,7 @@ async def test_a_lapsed_own_job_is_not_claimed_again_with_free_capacity(
         assert len(spawner.children) == 1
         assert not child.terminated
         assert worker.held["run"] == 1
-
-    assert _job(ref).attempts == 1
+        assert _job(ref).attempts == 1
 
 
 async def test_a_lapsed_lease_with_a_done_job_leaves_the_child(engine_db) -> None:
@@ -536,9 +535,9 @@ async def test_a_child_that_exited_during_stop_is_released_once(
     released: list[list[uuid.UUID]] = []
     real = jobs.release
 
-    def spy(db, job_ids, claimed_by):
+    def spy(db, job_ids, claimed_by, **kwargs):
         released.append(list(job_ids))
-        return real(db, job_ids, claimed_by)
+        return real(db, job_ids, claimed_by, **kwargs)
 
     monkeypatch.setattr(jobs, "release", spy)
     worker = _worker(spawner)
@@ -618,7 +617,7 @@ async def test_a_second_worker_adopts_a_stopped_workers_run_within_a_claim_inter
     assert elapsed < INTERVAL * 20
     adopted = spawner_b.children[0]
     assert adopted.ref_id == run_id
-    assert adopted.attempts == 2
+    assert adopted.attempts == 1
     after = _job(run_id)
     assert after.claimed_by == b_id
     assert after.id == before.id

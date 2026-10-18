@@ -864,7 +864,7 @@ def test_row_settled_while_create_is_in_flight_cancels_the_created_job(
     assert db.get(Run, run.id).status is RunStatus.CANCELLED
 
 
-def test_row_settled_reads_failing_count_as_not_settled(
+def test_stop_requested_reads_failing_count_as_not_requested(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     def _boom() -> None:
@@ -874,7 +874,7 @@ def test_row_settled_reads_failing_count_as_not_settled(
     monkeypatch.setattr(run_job, "new_session", _boom)
     run_id = uuid.uuid4()
 
-    assert run_job._row_settled(run_id) is False
+    assert run_job._stop_requested(run_id) is None
     assert any(
         r.levelname == "WARNING" and r.exc_info and str(run_id) in r.getMessage()
         for r in caplog.records
@@ -1847,7 +1847,7 @@ def test_cancel_flag_mid_monitor_stops_the_job_pulls_and_settles_cancelled_once(
     assert jobs.open_job(db, "run", run.id) is None
 
 
-def test_cancel_flag_during_the_busy_poll_cancels_the_created_job(
+def test_cancel_flag_during_the_busy_poll_settles_cancelled_without_stop_or_pull(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _project(db)
@@ -1867,7 +1867,174 @@ def test_cancel_flag_during_the_busy_poll_cancels_the_created_job(
 
     assert settled is RunStatus.CANCELLED
     assert len(fake.created) == 1
-    assert fake.cancelled == [str(run.id)]
+    assert fake.cancelled == []
+    assert fake.collected == []
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
+    assert jobs.open_job(db, "run", run.id) is None
+
+
+def test_cancel_flag_between_claim_and_launch_settles_cancelled_creating_nothing(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(
+        db, project, _backend(db), callback_url="http://listener.invalid/hook"
+    )
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[str] = []
+    monkeypatch.setattr(
+        run_job,
+        "send_pending",
+        lambda p: p is not None and calls.append(p.payload["status"]),
+    )
+    _flag_cancel(run.id)
+
+    settled = _execute(run)
+
+    assert settled is RunStatus.CANCELLED
+    assert calls == ["CANCELLED"]
+    assert fake.created == []
+    assert fake.cancelled == []
+    assert fake.collected == []
+    db.expire_all()
+    assert db.get(Run, run.id).status is RunStatus.CANCELLED
+    assert jobs.open_job(db, "run", run.id) is None
+
+
+def _assert_untouched_after_worker_stopping(
+    db: Session,
+    run: Run,
+    fake: FakeComputeBackend,
+    calls: list[object],
+    status: RunStatus,
+) -> None:
+    assert fake.cancelled == []
+    assert fake.collected == []
+    assert calls == []
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is status
+    assert row.completed_at is None
+    job = jobs.open_job(db, "run", run.id)
+    assert job is not None
+    assert job.cancel_requested is False
+
+
+def test_worker_stopping_during_create_leaves_the_row_and_job_untouched(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(
+        db, project, _backend(db), callback_url="http://listener.invalid/hook"
+    )
+
+    class _StopsOnCreate(FakeComputeBackend):
+        def create(self, job_id, spec, keep):  # type: ignore[no-untyped-def]
+            raise run_job.WorkerStopping
+
+    fake = _StopsOnCreate()
+    install_fake_backend(monkeypatch, fake)
+    calls: list[object] = []
+    monkeypatch.setattr(run_job, "send_pending", calls.append)
+
+    with pytest.raises(run_job.WorkerStopping):
+        _execute(run)
+
+    _assert_untouched_after_worker_stopping(db, run, fake, calls, RunStatus.QUEUED)
+
+
+def test_worker_stopping_during_the_busy_poll_sleep_leaves_the_row_and_job_untouched(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(
+        db, project, _backend(db), callback_url="http://listener.invalid/hook"
+    )
+    fake = FakeComputeBackend([ComputeBusyError("the exec host has no free slot")])
+    install_fake_backend(monkeypatch, fake)
+    calls: list[object] = []
+    monkeypatch.setattr(run_job, "send_pending", calls.append)
+
+    def _stop(_seconds: float) -> None:
+        raise run_job.WorkerStopping
+
+    monkeypatch.setattr(run_job.time, "sleep", _stop)
+
+    with pytest.raises(run_job.WorkerStopping):
+        _execute(run)
+
+    _assert_untouched_after_worker_stopping(db, run, fake, calls, RunStatus.QUEUED)
+
+
+def test_worker_stopping_during_collect_leaves_the_run_running_and_the_job_live(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(
+        db, project, _backend(db), callback_url="http://listener.invalid/hook"
+    )
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+
+    def _stop() -> None:
+        raise run_job.WorkerStopping
+
+    fake.on_collect = _stop
+    install_fake_backend(monkeypatch, fake)
+    calls: list[object] = []
+    monkeypatch.setattr(run_job, "send_pending", calls.append)
+
+    with pytest.raises(run_job.WorkerStopping):
+        _execute(run)
+
+    assert len(fake.collected) == 1
+    assert fake.cancelled == []
+    assert calls == []
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.RUNNING
+    assert row.completed_at is None
+    assert jobs.open_job(db, "run", run.id) is not None
+
+
+def test_keyboard_interrupt_mid_monitor_settles_cancelled_cancelling_before_the_pull(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    run = _queued_run(db, project, _backend(db))
+    order: list[str] = []
+
+    class _Interrupted(_StoppingFake):
+        def status(self, job_id, workdir):  # type: ignore[no-untyped-def]
+            try:
+                return super().status(job_id, workdir)
+            except run_job.WorkerStopping:
+                raise KeyboardInterrupt from None
+
+        def cancel(self, job_id, workdir):  # type: ignore[no-untyped-def]
+            order.append("cancel")
+            return super().cancel(job_id, workdir)
+
+        def collect(self, job_id, workdir, pull):  # type: ignore[no-untyped-def]
+            order.append("collect")
+            return super().collect(job_id, workdir, pull)
+
+    install_fake_backend(monkeypatch, _Interrupted(stop_after=3))
+
+    with pytest.raises(KeyboardInterrupt):
+        _execute(run)
+
+    assert order == ["cancel", "collect"]
     db.expire_all()
     assert db.get(Run, run.id).status is RunStatus.CANCELLED
     assert jobs.open_job(db, "run", run.id) is None

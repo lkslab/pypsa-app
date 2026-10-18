@@ -3595,7 +3595,7 @@ def _cancel(client: TestClient, token: str, run: Run) -> httpx.Response:
 def stopped_runs(monkeypatch) -> list[uuid.UUID]:
     """Record the background job stops instead of reaching a backend."""
     stopped: list[uuid.UUID] = []
-    monkeypatch.setattr(control, "stop_cancelled_run", stopped.append)
+    monkeypatch.setattr(control, "stop_job", stopped.append)
     return stopped
 
 

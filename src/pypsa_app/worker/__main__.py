@@ -13,6 +13,7 @@ import sys
 
 from pypsa_app.backend import liveness
 from pypsa_app.backend.database import get_engine
+from pypsa_app.backend.migrations import verify_schema
 from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
@@ -54,7 +55,11 @@ async def serve() -> None:
         try:
             liveness.deregister()
         except Exception:
-            logger.warning("Instance deregister failed", exc_info=True)
+            logger.warning(
+                "Instance deregister failed",
+                exc_info=True,
+                extra={"instance_id": str(liveness.current_instance_id())},
+            )
         await log.aclose()
         get_engine().dispose()
         logger.info("Worker stopped")
@@ -65,6 +70,8 @@ def main() -> int:
     if "database_url" not in settings.model_fields_set:
         logger.error("DATABASE_URL is required, the worker has no api to ask")
         return 2
+    # The api migrates; a worker that boots first or against another build stops here.
+    verify_schema(get_engine())
     asyncio.run(serve())
     return 0
 

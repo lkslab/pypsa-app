@@ -1,4 +1,4 @@
-"""The stuck-run sweep: queue age against unclaimed jobs rows, max duration.
+"""The stuck-run sweep: queue age against unserved jobs rows, max duration.
 
 Runs over ``engine_db`` so both databases are exercised. The tick that calls the sweep
 is covered by ``test_tick.py``, and the lifespan wiring tests at the end share this
@@ -59,6 +59,7 @@ def _run(
     created_age: int = 0,
     started_age: int | None = None,
     claimed: bool = False,
+    lapsed: bool = False,
     job: bool = True,
 ) -> uuid.UUID:
     project = add_project(db, add_user(db))
@@ -78,7 +79,7 @@ def _run(
         row = jobs.enqueue(db, "run", run.id, group_key=None)
         if claimed:
             row.claimed_by = uuid.uuid4()
-            row.lease_until = db_now(timedelta(seconds=60))
+            row.lease_until = db_now(timedelta(seconds=-60 if lapsed else 60))
     db.commit()
     return run.id
 
@@ -158,6 +159,37 @@ async def test_a_claimed_queued_run_is_left_alone(
     assert _status(engine_db, run_id) == RunStatus.QUEUED
 
 
+async def test_a_lapsed_claimed_queued_run_fails_while_no_run_worker_is_live(
+    engine_db: Session,
+) -> None:
+    run_id = _run(
+        engine_db,
+        status=RunStatus.QUEUED,
+        created_age=3600,
+        claimed=True,
+        lapsed=True,
+    )
+
+    assert len(await reconcile.sweep_stuck_runs()) == 1
+    assert _status(engine_db, run_id) == RunStatus.FAILED
+
+
+async def test_a_lapsed_claimed_queued_run_is_left_alone_with_a_live_worker(
+    engine_db: Session,
+) -> None:
+    run_id = _run(
+        engine_db,
+        status=RunStatus.QUEUED,
+        created_age=3600,
+        claimed=True,
+        lapsed=True,
+    )
+    _worker(engine_db)
+
+    assert await reconcile.sweep_stuck_runs() == []
+    assert _status(engine_db, run_id) == RunStatus.QUEUED
+
+
 async def test_a_queued_run_without_an_open_job_is_left_alone(
     engine_db: Session,
 ) -> None:
@@ -219,7 +251,9 @@ async def test_a_running_run_within_the_cap_or_without_started_at_is_left_alone(
 
 
 async def test_a_stop_failure_for_one_run_does_not_drop_the_others(
-    engine_db: Session, monkeypatch: pytest.MonkeyPatch
+    engine_db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     id_a = _run(engine_db, status=RunStatus.RUNNING, started_age=3600)
     id_b = _run(engine_db, status=RunStatus.RUNNING, started_age=3600)
@@ -237,6 +271,8 @@ async def test_a_stop_failure_for_one_run_does_not_drop_the_others(
 
     assert {cb.payload["run_id"] for cb in callbacks} == {str(id_a), str(id_b)}
     assert set(stopped) == {id_a, id_b}
+    failures = [r for r in caplog.records if r.levelname == "WARNING" and r.exc_info]
+    assert [str(id_a) in r.getMessage() for r in failures] == [True]
 
 
 async def test_a_settled_run_is_not_swept_twice(

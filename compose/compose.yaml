@@ -106,6 +106,9 @@ services:
         condition: service_healthy
       exec-host:
         condition: service_healthy
+      # The api migrates the schema the worker verifies at boot.
+      api:
+        condition: service_healthy
 
   # Executes workflow runs and tool calls. It holds no database, Redis, LLM key or
   # backends file, which scripts/check_exec_host_isolation.py enforces.

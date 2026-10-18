@@ -10,11 +10,9 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import (
-    ColumnElement,
     DateTime,
     Select,
     exists,
-    func,
     or_,
     select,
     text,
@@ -22,7 +20,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.compiler import compiles
-from sqlalchemy.orm import InstrumentedAttribute, Session, aliased
+from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql.expression import FunctionElement
 from sqlalchemy.sql.type_api import TypeEngine
 from sqlalchemy.sql.visitors import InternalTraversal
@@ -69,78 +67,6 @@ def claim[S: Select[Any]](stmt: S) -> S:
     return stmt.with_for_update(skip_locked=True)
 
 
-def claim_due_leases(
-    db: Session,
-    column: InstrumentedAttribute[object],
-    where: ColumnElement[bool],
-    lease: timedelta,
-    *,
-    limit: int | None = None,
-) -> dict[uuid.UUID, datetime]:
-    """Lease the due rows matching ``where``, returning ``{id: token}``, committed.
-
-    Due means ``column`` is NULL or not after the DB clock. Commits at once, since
-    a lease only excludes others once visible. ``renew_claim`` fences on the token.
-    """
-    table = column.class_.__table__
-    due_stmt = select(table.c.id).where(
-        where, or_(column.is_(None), column <= db_now())
-    )
-    if limit is not None:
-        due_stmt = due_stmt.limit(limit)
-    stmt = (
-        update(table)
-        .where(table.c.id.in_(claim(due_stmt)))
-        .values({column.key: db_now(lease)})
-        .returning(table.c.id, table.c[column.key])
-    )
-    leases = {row_id: token for row_id, token in db.execute(stmt)}  # noqa: C416 - Row is not a 2-tuple for mypy
-    db.commit()
-    return leases
-
-
-def claim_due(
-    db: Session,
-    column: InstrumentedAttribute[object],
-    where: ColumnElement[bool],
-    lease: timedelta,
-    *,
-    limit: int | None = None,
-) -> list[uuid.UUID]:
-    """``claim_due_leases`` for callers that only need the ids."""
-    return list(claim_due_leases(db, column, where, lease, limit=limit))
-
-
-def renew_claim(
-    db: Session,
-    column: InstrumentedAttribute[object],
-    row_id: uuid.UUID,
-    token: datetime,
-    lease: timedelta,
-) -> datetime | None:
-    """Re-stamp a lease only while ``column`` still holds ``token``, committed.
-
-    Returns the new token, or None when another instance has claimed the row since.
-    """
-    table = column.class_.__table__
-    col = table.c[column.key]
-    if db.get_bind().dialect.name == "sqlite":
-        # SQLite stamps are millisecond text, a microsecond datetime never matches.
-        stamp = f"{token:%Y-%m-%d %H:%M:%S}.{token.microsecond // 1000:03d}"
-        held: ColumnElement[bool] = func.strftime("%Y-%m-%d %H:%M:%f", col) == stamp
-    else:
-        held = col == token
-    stmt = (
-        update(table)
-        .where(table.c.id == row_id, held)
-        .values({column.key: db_now(lease)})
-        .returning(col)
-    )
-    renewed = db.execute(stmt).scalar_one_or_none()
-    db.commit()
-    return renewed
-
-
 def _next_job(
     kinds: Collection[JobKind], exclude: Collection[uuid.UUID] = ()
 ) -> Select[tuple[uuid.UUID]]:
@@ -177,10 +103,15 @@ def claim_job(
     """Lease the oldest due job of ``kinds`` to ``claimed_by``, committed.
 
     ``exclude`` ids are never candidates, and a group_key admits one held row at a time
-    (``uq_jobs_group_held``). ``db`` must have no transaction begun.
+    (``uq_jobs_group_held``). ``db`` must have no transaction begun, a SQLite claim
+    taking the write lock up front. The returned row is detached with its values
+    loaded, so reading it never begins a transaction.
     """
     sqlite = db.get_bind().dialect.name == "sqlite"
-    if sqlite and not db.in_transaction():
+    if sqlite:
+        if db.in_transaction():
+            msg = "claim_job needs a session with no transaction begun"
+            raise RuntimeError(msg)
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
     candidate = _next_job(kinds, exclude)
     if not sqlite:
@@ -201,6 +132,8 @@ def claim_job(
     )
     try:
         job = db.execute(stmt).scalars().one_or_none()
+        if job is not None:
+            db.expunge(job)
         db.commit()
     except IntegrityError:
         db.rollback()

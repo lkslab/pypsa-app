@@ -115,7 +115,8 @@ def test_a_result_that_cannot_be_serialised_settles_failed(
 
     task = _fresh(db, task)
     assert task.status is TaskStatus.FAILED
-    assert task.error
+    assert task.error == "Task result could not be serialised"
+    assert task.finished_at is not None
     assert jobs.open_job(db, "task", task.id) is None
 
 
