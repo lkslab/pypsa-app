@@ -40,6 +40,6 @@ a command's inputs (which writes VM-shadowed scratch). That is the single write
 policy, enforced by the exec host's `MountPolicy` in every executor. Under `microvm` the VM
 mount table enforces it, so a path the policy refuses is also a path the VM cannot write;
 under `unsafe-process` the path check refuses `.git/**` and `.pypsa-app/**` always, and
-everything but `.pixi/**` and `.snakemake/**` while a run is live. Agent tools never write a project path
+everything but `.snakemake/**` while a run is live. Agent tools never write a project path
 with host Python. The app-side writers (reports, artifacts, bundles, study closing) are
 services the agent calls with the turn's `Access`, and each opens with a role check.

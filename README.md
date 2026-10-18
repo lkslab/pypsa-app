@@ -66,11 +66,11 @@ tarball; `make dev` picks the overlay up automatically when `/dev/kvm` exists (`
 `KVM_GID= make dev`.
 `tests/runner/test_transport_microvm_kvm.py` boots the guest image in the `kvm` test suite.
 
-The exec host's pixi and download caches (`VM_PIXI_CACHE_DIR`/`VM_DOWNLOAD_CACHE_DIR`,
-bind-mounted from `data-exec/runner/pixi-cache` on the host) must be warm before the first VM
-run: a cold cache measured 48x slower installing a workflow's conda env than a warm one. Warm it
-with `docker compose exec exec-host pixi install --manifest-path <workdir>/pyproject.toml`, or
-just run once with `EXEC_RUNTIME=unsafe-process` first. microsandbox's own state
+The exec host's pixi directory and download cache (`VM_PIXI_DIR`/`VM_DOWNLOAD_CACHE_DIR`,
+bind-mounted from `data-exec/runner` on the host) should be warm before the first VM run: a
+cold cache measured 48x slower installing a workflow's conda env than a warm one. The first
+dry run or run of a new lock installs its environment once into `VM_PIXI_DIR/envs`, and every
+later VM reuses it; just run a workflow once to warm it. microsandbox's own state
 (`/home/appuser/.microsandbox` inside the `exec-host` container) is not persisted, so it dies with
 the container: restarting the `exec-host` container ends every run and call VM (an in-container process restart,
 the dev `watchfiles` reload, reattaches run VMs), while

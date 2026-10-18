@@ -78,8 +78,8 @@ class VmSettings(BaseSettings):
         default=1800,
         ge=60,
         description=(
-            "Seconds an environment install may take, also the age after "
-            "which its lock is considered stale."
+            "Seconds an environment install may take. Callers waiting on "
+            "another install give up 60 seconds after this."
         ),
     )
     download_cache_dir: str | None = Field(
