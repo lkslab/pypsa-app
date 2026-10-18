@@ -62,7 +62,7 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
 
 ## Placement rules
 
-- New agent-facing services go in `services/agent/`.
+- New agent-facing services go in `services/agent/`; the agent itself lives in `backend/agent/`.
 - A new agent need goes on the public API as a route marked `SCOPED_CREDENTIAL_ROUTE`
   (`backend/auth/credentials.py`). A private module under `routes/agent/backchannel/` needs a row in
   the [docs/threat-model.md](docs/threat-model.md) inventory; `tests/test_backchannel_inventory.py`
@@ -80,7 +80,8 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
   write policy.
 - Import direction is gated by `[tool.importlinter]` in `pyproject.toml` (the `lint-imports`
   hook); [docs/architecture.md](docs/architecture.md)'s "Import contracts" section renders every
-  contract. `backend` never imports `agent`; shared types go in `src/agent_contract`.
+  contract. `backend/agent` sits beside `api`, imports services and nothing below them
+  (`agent-above-services`); shared types go in `src/agent_contract`.
 
 ## Invariants
 
@@ -129,7 +130,7 @@ Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/test
 - Request, run and task ids come from the `observability/correlation.py` contextvars and are never passed in `extra`; a log line names its subject via `extra` only when that subject is not the bound context.
 - `backend/policy.py` is the only place a project role is computed: 404 with no role, 403 when the
   role ranks too low ([docs/authorization.md](docs/authorization.md)).
-- mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/runner`.
+- mypy strict and coverage span `src/pypsa_app`, `src/runner`.
 - Frontend: one feature domain per `src/features/<domain>/` with a curated `index.ts` barrel;
   cross-feature imports go through the barrel, enforced by oxlint `no-restricted-imports`. The
   README's Frontend section has the full layout.
@@ -140,7 +141,7 @@ Full prose for each rule: [docs/development.md](docs/development.md).
 
 - API calls (`curl`, scripts) need `Accept: application/json`, otherwise the SPA catch-all serves
   HTML ([docs/runs.md](docs/runs.md)).
-- Assistant instruction text is markdown under `src/agent/context/`, not Python strings
+- Assistant instruction text is markdown under `src/pypsa_app/backend/agent/context/`, not Python strings
   ([docs/agent.md](docs/agent.md)).
 - After editing `settings.py`, regenerate `compose/.env.example` and `docs/configuration.md` with
   `scripts/generate_settings_docs.py`.

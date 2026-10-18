@@ -7,12 +7,15 @@ import httpx
 import pytest
 import respx
 
-from agent import tools
-from agent.chart_tools import create_chart_impl, list_chart_sources_impl
-from agent.context import TREE
-from agent.events import ref_event
-from agent.tools import TurnDeps
 from agent_contract.schemas import ProjectDirInfo
+from pypsa_app.backend.agent import tools
+from pypsa_app.backend.agent.chart_tools import (
+    create_chart_impl,
+    list_chart_sources_impl,
+)
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.events import ref_event
+from pypsa_app.backend.agent.tools import TurnDeps
 from tests.helpers.agent import run_context, tool_names
 from tests.helpers.back_channel import refusal
 

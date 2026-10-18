@@ -15,10 +15,10 @@ from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent import projections
-from agent.deps import TurnDeps
-from agent.knowledge_tools import _model_facing, knowledge_root
-from agent.registry import Table
+from pypsa_app.backend.agent import projections
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.knowledge_tools import _model_facing, knowledge_root
+from pypsa_app.backend.agent.registry import Table
 
 policy_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

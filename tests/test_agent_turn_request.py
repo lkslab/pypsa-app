@@ -655,7 +655,7 @@ def test_build_turn_request_defaults_to_no_skills(
 
 
 def test_jev_timeout_leaves_headroom_inside_the_title_budget() -> None:
-    from agent.decide import JEV_TIMEOUT_SECONDS
-    from agent.jobs import TITLE_TIMEOUT
+    from pypsa_app.backend.agent.decide import JEV_TIMEOUT_SECONDS
+    from pypsa_app.backend.agent.jobs import TITLE_TIMEOUT
 
     assert JEV_TIMEOUT_SECONDS < TITLE_TIMEOUT / 2

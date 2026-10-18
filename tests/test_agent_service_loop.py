@@ -12,9 +12,6 @@ from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from agent.context import TREE
-from agent.loop import _turn_deps, turn_events
-from agent.tools import agent
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import (
     AppConfig,
@@ -26,6 +23,9 @@ from agent_contract.schemas import (
     TextEntry,
     TurnRequest,
 )
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.loop import _turn_deps, turn_events
+from pypsa_app.backend.agent.tools import agent
 from runner.percall.executor import ExecResult
 from runner.percall.models import ExecConfig
 
@@ -426,7 +426,7 @@ async def test_unknown_skill_is_dropped_with_a_warning(
         yield "ok"
 
     with (
-        caplog.at_level(logging.WARNING, logger="agent.loop"),
+        caplog.at_level(logging.WARNING, logger="pypsa_app.backend.agent.loop"),
         agent.override(model=FunctionModel(stream_function=stream_model)),
     ):
         events = [e async for e in turn_events(_request(skills=["gone"]))]
@@ -1306,7 +1306,7 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
 ) -> None:
     """A model that keeps requesting past the tree budget ends the turn with a
     `budget` error naming the request budget, after usage."""
-    monkeypatch.setattr("agent.deps.TREE_REQUEST_BUDGET", 3)
+    monkeypatch.setattr("pypsa_app.backend.agent.deps.TREE_REQUEST_BUDGET", 3)
     respx.get(NETWORKS_URL).mock(return_value=httpx.Response(200, json=NETWORKS_BODY))
 
     async def stream_model(messages, info: AgentInfo):
@@ -1327,8 +1327,8 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
 def test_to_history_maps_a_summary_to_one_user_request() -> None:
     from pydantic_ai.messages import ModelRequest
 
-    from agent.loop import to_history
     from agent_contract.schemas import SummaryEntry
+    from pypsa_app.backend.agent.loop import to_history
 
     [message] = to_history([SummaryEntry(content="we chose the 2030 case")])
 

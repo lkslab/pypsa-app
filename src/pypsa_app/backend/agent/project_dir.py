@@ -12,15 +12,15 @@ from typing import Any, NamedTuple
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 
-from agent.back_channel import (
+from agent_contract.schemas import ProjectDirInfo
+from agent_contract.skills import STUDY_SKILL
+from pypsa_app.backend.agent.back_channel import (
     BackChannelError,
     error_result,
     send,
     workflow_not_ready,
 )
-from agent.deps import TurnDeps, json_dict
-from agent_contract.schemas import ProjectDirInfo
-from agent_contract.skills import STUDY_SKILL
+from pypsa_app.backend.agent.deps import TurnDeps, json_dict
 from runner.percall.models import ExecConfig
 
 

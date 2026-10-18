@@ -26,7 +26,7 @@ refused outright and `write_text` is refused by path.
 
 ## Trusted tool code
 
-The agent's own Python tools (`src/agent/*_tools.py`) are trusted code, not model
+The agent's own Python tools (`src/pypsa_app/backend/agent/*_tools.py`) are trusted code, not model
 output. They may read project files and network records directly, bypassing the
 Executor seam, by design. Only code the model writes crosses into the sandbox.
 

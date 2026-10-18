@@ -16,8 +16,8 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.back_channel import back_channel
-from agent.deps import TurnDeps
+from pypsa_app.backend.agent.back_channel import back_channel
+from pypsa_app.backend.agent.deps import TurnDeps
 
 artifact_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

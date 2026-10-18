@@ -2,8 +2,8 @@
 
 from collections.abc import Callable
 
-from agent.push import PushFailed, PushGone
 from agent_contract.schemas import PushAck, PushBatch
+from pypsa_app.backend.agent.push import PushFailed, PushGone
 
 Behavior = Callable[[PushBatch, int], PushAck | None]
 

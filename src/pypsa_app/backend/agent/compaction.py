@@ -15,10 +15,10 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from agent import telemetry
-from agent.context import TREE
-from agent.llm import build_model
 from agent_contract.schemas import ModelConfig, role_config
+from pypsa_app.backend.agent import telemetry
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.llm import build_model
 
 logger = logging.getLogger(__name__)
 

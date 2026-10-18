@@ -12,9 +12,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.api.routes.projects as projects_module
-from agent.deps import TurnDeps
-from agent.tools import run_config_impl
 from agent_contract.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.tools import run_config_impl
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential

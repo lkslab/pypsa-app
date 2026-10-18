@@ -16,7 +16,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
-from agent.main import create_app
+from pypsa_app.backend.agent.main import create_app
 from pypsa_app.backend.services.agent import endpoint
 from runner.exechost.client import RemoteRuntime
 from runner.percall.runtime import ProcessRuntime

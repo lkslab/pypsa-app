@@ -8,9 +8,14 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.back_channel import BackChannelError, back_channel, error_result, send
-from agent.deps import TurnDeps, json_list
-from agent.project_dir import project_present as _project_present
+from pypsa_app.backend.agent.back_channel import (
+    BackChannelError,
+    back_channel,
+    error_result,
+    send,
+)
+from pypsa_app.backend.agent.deps import TurnDeps, json_list
+from pypsa_app.backend.agent.project_dir import project_present as _project_present
 
 chart_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

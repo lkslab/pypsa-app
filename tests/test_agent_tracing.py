@@ -16,14 +16,14 @@ from opentelemetry.trace import StatusCode, get_current_span
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from agent import telemetry
-from agent.loop import turn_events
-from agent.tools import agent
 from agent_contract.schemas import (
     AppConfig,
     ModelConfig,
     TurnRequest,
 )
+from pypsa_app.backend.agent import telemetry
+from pypsa_app.backend.agent.loop import turn_events
+from pypsa_app.backend.agent.tools import agent
 
 
 @pytest.fixture(autouse=True)

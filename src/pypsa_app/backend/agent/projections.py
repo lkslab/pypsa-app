@@ -20,15 +20,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from agent.registry import (
+from agent_contract import knowledge
+from agent_contract.knowledge import CARRIER_BOOKS, CarrierBook, KnowledgeError, Model
+from pypsa_app.backend.agent.registry import (
     RegistryError,
     Table,
     coverage,
     query,
     resolve_technology,
 )
-from agent_contract import knowledge
-from agent_contract.knowledge import CARRIER_BOOKS, CarrierBook, KnowledgeError, Model
 
 ROW_CAP = 40
 

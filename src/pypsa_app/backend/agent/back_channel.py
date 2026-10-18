@@ -16,8 +16,8 @@ from typing import Any
 
 import httpx
 
-from agent.deps import TurnDeps, halt_turn, headers, json_dict
 from agent_contract.errors import ErrorCode
+from pypsa_app.backend.agent.deps import TurnDeps, halt_turn, headers, json_dict
 
 # The fixed name arm_monitor gives the workflow clone's own task monitor
 # (backchannel/workflow.py), so a not-ready site can pick it out of

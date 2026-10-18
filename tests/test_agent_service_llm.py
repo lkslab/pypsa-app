@@ -1,7 +1,7 @@
 """Model construction from per-turn config."""
 
-from agent.llm import build_model
 from agent_contract.schemas import ModelConfig
+from pypsa_app.backend.agent.llm import build_model
 
 
 def test_model_uses_base_url() -> None:

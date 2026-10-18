@@ -15,9 +15,9 @@ import pytest
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
-from agent import policy_tools, projections, tools
-from agent.deps import TurnDeps
 from agent_contract.schemas import KnowledgeConfig
+from pypsa_app.backend.agent import policy_tools, projections, tools
+from pypsa_app.backend.agent.deps import TurnDeps
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 

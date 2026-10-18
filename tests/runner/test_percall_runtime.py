@@ -17,9 +17,9 @@ from fastapi.testclient import TestClient
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-import agent.jobs as jobs_module
-import agent.main as agent_main
-from agent.tools import agent as pydantic_agent
+import pypsa_app.backend.agent.jobs as jobs_module
+import pypsa_app.backend.agent.main as agent_main
+from pypsa_app.backend.agent.tools import agent as pydantic_agent
 from runner.exechost.client import RemoteRuntime
 from runner.percall.executor import ExecutorError, LocalExecutor
 from runner.percall.runtime import (

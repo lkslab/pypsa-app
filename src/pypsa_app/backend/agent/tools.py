@@ -12,7 +12,7 @@ anything else is skill text plus exec.
 is the one gate every toolset is wrapped in, folding the halt check and the
 toolsets in effect (the primary's own plus those of every loaded skill) into a
 single filter. Instructions are composed from the packaged context tree
-(`agent.context.TREE`) instead of a Python string constant.
+(`pypsa_app.backend.agent.context.TREE`) instead of a Python string constant.
 `agent_instructions` renders the primary's root prose plus the skill catalog,
 `skill_instructions` the body of each loaded skill, and
 `project_instructions` and `monitor_notice` render the tree's fragments around
@@ -31,10 +31,17 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
 
-from agent import diagnostician as _diagnostician  # noqa: F401 registers the subagent
-from agent.artifact_tools import artifact_toolset
-from agent.back_channel import WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME
-from agent.back_channel import (
+from agent_contract.errors import ErrorCode
+from agent_contract.schemas import ArmedMonitor, BackendInfo, MonitorContext
+from agent_contract.skills import LOAD_TOOL_NAME
+from pypsa_app.backend.agent import (
+    diagnostician as _diagnostician,  # noqa: F401 registers the subagent
+)
+from pypsa_app.backend.agent.artifact_tools import artifact_toolset
+from pypsa_app.backend.agent.back_channel import (
+    WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME,
+)
+from pypsa_app.backend.agent.back_channel import (
     BackChannelError,
     BackChannelRefusal,
     back_channel,
@@ -42,12 +49,12 @@ from agent.back_channel import (
     project_path,
     send,
 )
-from agent.bundle_tools import bundle_toolset
-from agent.chart_tools import chart_toolset
-from agent.check_tools import check_toolset
-from agent.context import TOOLSET_NAMES, TREE
-from agent.deps import TurnDeps, halt_turn, json_dict
-from agent.exec_tools import (
+from pypsa_app.backend.agent.bundle_tools import bundle_toolset
+from pypsa_app.backend.agent.chart_tools import chart_toolset
+from pypsa_app.backend.agent.check_tools import check_toolset
+from pypsa_app.backend.agent.context import TOOLSET_NAMES, TREE
+from pypsa_app.backend.agent.deps import TurnDeps, halt_turn, json_dict
+from pypsa_app.backend.agent.exec_tools import (
     cancel_run_impl,
     edit_file_impl,
     get_run_status_impl,
@@ -58,15 +65,15 @@ from agent.exec_tools import (
     snakemake_impl,
     write_file_impl,
 )
-from agent.knowledge_tools import knowledge_toolset
-from agent.policy_tools import policy_toolset
-from agent.project_dir import exec_enabled as _exec_enabled
-from agent.project_dir import project_dir_path as _project_dir_path
-from agent.project_dir import project_present as _project_present
-from agent.project_dir import study_loaded as _study_loaded
-from agent.runs_tools import runs_toolset
-from agent.skill_tools import skill_toolset, toolsets_in_effect
-from agent.subagents import (
+from pypsa_app.backend.agent.knowledge_tools import knowledge_toolset
+from pypsa_app.backend.agent.policy_tools import policy_toolset
+from pypsa_app.backend.agent.project_dir import exec_enabled as _exec_enabled
+from pypsa_app.backend.agent.project_dir import project_dir_path as _project_dir_path
+from pypsa_app.backend.agent.project_dir import project_present as _project_present
+from pypsa_app.backend.agent.project_dir import study_loaded as _study_loaded
+from pypsa_app.backend.agent.runs_tools import runs_toolset
+from pypsa_app.backend.agent.skill_tools import skill_toolset, toolsets_in_effect
+from pypsa_app.backend.agent.subagents import (
     DELEGATING_TOOL_NAMES,
     REGISTRY,
     DelegationFailure,
@@ -75,9 +82,6 @@ from agent.subagents import (
     toolset_tool_names,
     verify_registry,
 )
-from agent_contract.errors import ErrorCode
-from agent_contract.schemas import ArmedMonitor, BackendInfo, MonitorContext
-from agent_contract.skills import LOAD_TOOL_NAME
 
 logger = logging.getLogger(__name__)
 

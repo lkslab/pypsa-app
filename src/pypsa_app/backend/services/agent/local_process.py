@@ -47,7 +47,7 @@ class LocalAgentProcess:
                 sys.executable,
                 "-m",
                 "uvicorn",
-                "agent.main:app",
+                "pypsa_app.backend.agent.main:app",
                 "--uds",
                 self._sock,
                 "--no-access-log",

@@ -9,7 +9,7 @@ import httpx
 import pytest
 import respx
 
-from agent.main import watch_parent
+from pypsa_app.backend.agent.main import watch_parent
 from pypsa_app.backend.observability.health import PROBE_TIMEOUT, Check
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.agent.errors import AgentServiceError

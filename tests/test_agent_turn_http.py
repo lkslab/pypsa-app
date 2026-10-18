@@ -16,10 +16,10 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy import select
 
-from agent import compaction, jobs
-from agent.main import create_app as create_agent_app
-from agent.push import HttpPushSink
-from agent.tools import agent as agent_instance
+from pypsa_app.backend.agent import compaction, jobs
+from pypsa_app.backend.agent.main import create_app as create_agent_app
+from pypsa_app.backend.agent.push import HttpPushSink
+from pypsa_app.backend.agent.tools import agent as agent_instance
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentMessage, AgentSession, MessageStatus

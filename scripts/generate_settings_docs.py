@@ -4,11 +4,11 @@ Renders four settings classes: the app's own `Settings` (grouped by its
 per-field `category`), `runner.settings.VmSettings` under one `VM host`
 heading with `VM_<FIELD>` names, `runner.exechost.settings.ExecHostSettings`
 under one `Exec host` heading with `EXEC_HOST_<FIELD>` names (`EXEC_RUNTIME`
-for `runtime`), and `agent.settings.AgentSettings` under one `Agent service`
-heading with `AGENT_<FIELD>` names. The last three sections render every line
-commented, since each configures a separate process (or, for `VmSettings`, a
-surface set through compose's own `environment:` blocks rather than a dotenv
-file), not the app's own env file. An exec-host variable the app section
+for `runtime`), and `pypsa_app.backend.agent.settings.AgentSettings` under one
+`Agent service` heading with `AGENT_<FIELD>` names. The last three sections
+render every line commented, since each configures a separate process (or, for
+`VmSettings`, a surface set through compose's own `environment:` blocks rather
+than a dotenv file), not the app's own env file. An exec-host variable the app section
 already renders (`EXEC_RUNTIME`, `EXEC_HOST_SECRET`, which must match the exec
 host's own) is not repeated.
 """
@@ -21,7 +21,7 @@ from typing import Any
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
-from agent.settings import AgentSettings
+from pypsa_app.backend.agent.settings import AgentSettings
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
 from runner.exechost.settings import ExecHostSettings
 from runner.settings import VmSettings

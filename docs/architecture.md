@@ -8,7 +8,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `layers`
 - Layers, highest first:
-  1. `pypsa_app.backend.api`
+  1. `pypsa_app.backend.api : pypsa_app.backend.agent`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
   3. `pypsa_app.backend.kernel : pypsa_app.backend.schemas`
   4. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils`
@@ -24,7 +24,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
 - Forbidden: `pypsa_app.backend.*`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.jobs`, `pypsa_app.backend.kernel`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.jobs`, `pypsa_app.backend.kernel`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 - Ignored imports:
   - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
@@ -48,39 +48,33 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 ### record-doors
 
 - Type: `forbidden`
-- Source: `pypsa_app`, `agent`, `agent_contract`, `runner`
+- Source: `pypsa_app`, `agent_contract`, `runner`
 - Forbidden: `datarecord`
 - Ignored imports:
   - `pypsa_app.backend.kernel.record -> datarecord`
-
-### agent-stays-light
-
-- Type: `forbidden`
-- Source: `agent`, `agent_contract`
-- Forbidden: `pypsa`, `pandas`, `duckdb`, `datarecord`, `recordstats`
 
 ### recordstats-standalone
 
 - Type: `forbidden`
 - Source: `recordstats`
-- Forbidden: `pypsa_app`, `agent`, `agent_contract`, `runner`, `fastapi`, `sqlalchemy`, `httpx`, `pydantic_ai`
+- Forbidden: `pypsa_app`, `agent_contract`, `runner`, `fastapi`, `sqlalchemy`, `httpx`, `pydantic_ai`
 
 ### only-runner-imports-microsandbox
 
 - Type: `forbidden`
-- Source: `pypsa_app`, `agent`
+- Source: `pypsa_app`
 - Forbidden: `microsandbox`
 
 ### runner-standalone
 
 - Type: `forbidden`
 - Source: `runner`
-- Forbidden: `pypsa_app`, `agent`, `agent_contract`
+- Forbidden: `pypsa_app`, `agent_contract`
 
 ### runner-toolkit
 
 - Type: `forbidden`
-- Source: `pypsa_app`, `agent`, `agent_contract`
+- Source: `pypsa_app`, `agent_contract`
 - Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vmlifecycle`, `runner.vmguest`, `runner.vmimage`, `runner.percall.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
 - Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.exechost`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.settings`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
 - Ignored imports:
@@ -88,11 +82,12 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
   - `pypsa_app.backend.services.runs.compute.local -> runner.config`
 
-### backend-never-imports-agent
+### agent-above-services
 
 - Type: `forbidden`
-- Source: `pypsa_app`
-- Forbidden: `agent`
+- Source: `pypsa_app.backend.agent`
+- Forbidden: `pypsa_app.backend.database`, `pypsa_app.backend.models`, `pypsa_app.backend.auth`, `pypsa_app.backend.kernel`, `pypsa_app.backend.process`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.agent`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.jobs`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 
 ### worker-above-backend
 
@@ -108,18 +103,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Open surface: `pypsa_app.backend`, `pypsa_app.cli`
 - Ignored imports:
   - `pypsa_app.backend.boot -> pypsa_app.worker.loop`
-
-### contract-standalone
-
-- Type: `forbidden`
-- Source: `agent_contract`
-- Forbidden: `pypsa_app`, `agent`, `pydantic_ai`, `sqlalchemy`, `fastapi`, `httpx`, `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
-
-### agent-standalone
-
-- Type: `forbidden`
-- Source: `agent`
-- Forbidden: `pypsa_app`
 
 ### service-domains
 
@@ -160,6 +143,41 @@ PyPSA App
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
 - `settings.py`: Application configuration using environment variables
 - `spa.py`: Serving the built frontend, its assets and the SPA fallback.
+
+### src/pypsa_app/backend/agent
+
+Agent service. Runs the assistant loop for pypsa-app.
+
+- `artifact_tools.py`: Tools over the artifact back-channel: specs.yaml, bundle.yaml.
+- `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
+- `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
+- `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
+- `chart_tools.py`: Chart tools: source discovery and chart creation over the app's back channel. A chart is a definition the app renders live, so neither tool needs an exec config, only a project.
+- `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
+- `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
+- `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
+- `decide.py`: Structured decisions over a state: named questions in, typed answers out.
+- `deps.py`: Per-turn dependencies threaded through the agent's tools.
+- `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
+- `events.py`: The turn event vocabulary and the node streamer that produces it.
+- `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
+- `jobs.py`: Detached jobs: a turn or cell run executes on the agent, not on its request.
+- `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
+- `llm.py`: Build a PydanticAI model from the per-turn config.
+- `loop.py`: Translate one PydanticAI run into the turn event protocol.
+- `main.py`: Agent service FastAPI app: assistant + execution host.
+- `policy_tools.py`: Policy registry tools over `agent.projections`.
+- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
+- `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
+- `push.py`: Push a turn's events to the api: numbered, batched and retried.
+- `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
+- `runs_tools.py`: The `runs` toolset: `add_backend`, which registers a cluster from an ssh alias.
+- `settings.py`: The agent service's own environment configuration.
+- `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
+- `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
+- `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
+- `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
+- `tools.py`: The assistant agent and its tools.
 
 ### src/pypsa_app/backend/api
 
@@ -506,43 +524,6 @@ The worker: claims jobs from the ``jobs`` table and runs each in a child process
 - `__main__.py`: The server-mode worker service: ``python -m pypsa_app.worker``.
 - `child.py`: The per-job child process: ``python -m pypsa_app.worker.child <kind> <ref_id>``.
 - `loop.py`: The worker loop that claims jobs, runs each in a child process and keeps the leases alive.
-
-## src/agent
-
-### src/agent
-
-Agent service. Runs the assistant loop for pypsa-app.
-
-- `artifact_tools.py`: Tools over the artifact back-channel: specs.yaml, bundle.yaml.
-- `back_channel.py`: The one way an agent tool calls the app's back channel, and its error policy.
-- `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
-- `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
-- `chart_tools.py`: Chart tools: source discovery and chart creation over the app's back channel. A chart is a definition the app renders live, so neither tool needs an exec config, only a project.
-- `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
-- `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
-- `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
-- `decide.py`: Structured decisions over a state: named questions in, typed answers out.
-- `deps.py`: Per-turn dependencies threaded through the agent's tools.
-- `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
-- `events.py`: The turn event vocabulary and the node streamer that produces it.
-- `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
-- `jobs.py`: Detached jobs: a turn or cell run executes on the agent, not on its request.
-- `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
-- `llm.py`: Build a PydanticAI model from the per-turn config.
-- `loop.py`: Translate one PydanticAI run into the turn event protocol.
-- `main.py`: Agent service FastAPI app: assistant + execution host.
-- `policy_tools.py`: Policy registry tools over `agent.projections`.
-- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
-- `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
-- `push.py`: Push a turn's events to the api: numbered, batched and retried.
-- `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
-- `runs_tools.py`: The `runs` toolset: `add_backend`, which registers a cluster from an ssh alias.
-- `settings.py`: The agent service's own environment configuration.
-- `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
-- `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
-- `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
-- `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
-- `tools.py`: The assistant agent and its tools.
 
 ## src/agent_contract
 

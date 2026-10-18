@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from agent.context import (
+from agent_contract.skills import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
+from pypsa_app.backend.agent.context import (
     CONTEXT_ROOT,
     DEFAULT_REQUEST_LIMIT,
     TREE,
@@ -14,7 +15,6 @@ from agent.context import (
     check_skill_names,
     load_tree,
 )
-from agent_contract.skills import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
 from tests.helpers.agent import STUDY_HEADINGS, study_sections
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
@@ -22,7 +22,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
 def test_context_module_and_root_resolve() -> None:
     """A sanity check that the context.py module and context/ data dir coexist."""
-    import agent.context as context_module
+    import pypsa_app.backend.agent.context as context_module
 
     assert context_module is not None
     assert CONTEXT_ROOT.is_dir()
@@ -50,7 +50,7 @@ def test_valid_fixture_loads() -> None:
     assert tree.skills[0].metadata == {"owner": "test"}
     assert tree.skills[0].allowed_tools == ("knowledge",)
 
-    from agent.context import FRAGMENTS
+    from pypsa_app.backend.agent.context import FRAGMENTS
 
     assert set(tree.fragments) == set(FRAGMENTS)
 
@@ -283,7 +283,7 @@ def test_study_skill_never_passes_a_stage_to_check_artifacts() -> None:
 
 
 def test_the_compaction_fragments_load_in_the_tree() -> None:
-    from agent.context import TREE
+    from pypsa_app.backend.agent.context import TREE
 
     assert TREE.render("compaction")
     assert "$" not in TREE.render("compacted-history", summary="S")
@@ -291,7 +291,7 @@ def test_the_compaction_fragments_load_in_the_tree() -> None:
 
 
 def test_the_analysis_fragments_load_in_the_tree() -> None:
-    from agent.context import TREE
+    from pypsa_app.backend.agent.context import TREE
 
     assert "run_python" in TREE.render("analysis-exec")
     assert "clone_workflow" in TREE.render("analysis-exec")

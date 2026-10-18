@@ -77,7 +77,7 @@ services:
     build: !reset null
     image: ${PYPSA_APP_IMAGE:?}
     container_name: !reset null
-    command: ["uvicorn", "agent.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["uvicorn", "pypsa_app.backend.agent.main:app", "--host", "0.0.0.0", "--port", "8000"]
     volumes: !override
     - preview_data:/data
   postgres:

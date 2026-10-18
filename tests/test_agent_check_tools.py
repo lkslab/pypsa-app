@@ -9,9 +9,9 @@ import pytest
 import respx
 from pydantic_ai.models.test import TestModel
 
-from agent import check_tools, tools
-from agent.deps import TurnDeps
 from agent_contract.schemas import ProjectDirInfo
+from pypsa_app.backend.agent import check_tools, tools
+from pypsa_app.backend.agent.deps import TurnDeps
 
 CHECK_BACKCHANNEL = "http://app:8000/api/v1/agent/artifacts/check"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"

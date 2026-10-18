@@ -4,9 +4,9 @@ import asyncio
 import contextlib
 import logging
 
-from agent.jobs import DEADLINE_SLACK, close_job, wait_for_child
-from agent.push import Outcome, Pusher, PushSink
 from agent_contract.schemas import CellRunJob
+from pypsa_app.backend.agent.jobs import DEADLINE_SLACK, close_job, wait_for_child
+from pypsa_app.backend.agent.push import Outcome, Pusher, PushSink
 from runner.percall.cell_run import run_cells
 from runner.percall.executor import Executor, ExecutorError
 

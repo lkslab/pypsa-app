@@ -10,7 +10,7 @@ from pydantic_ai import RunContext
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
-from agent import tools
+from pypsa_app.backend.agent import tools
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     import pytest
     from sqlalchemy.orm import Session
 
-    from agent.deps import TurnDeps
+    from pypsa_app.backend.agent.deps import TurnDeps
     from pypsa_app.backend.models import User
 
 

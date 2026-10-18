@@ -24,18 +24,6 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.usage import UsageLimits
 
-from agent import telemetry
-from agent.context import TREE
-from agent.deps import TurnDeps
-from agent.events import (
-    StreamEnd,
-    TreeBudgetExceeded,
-    TurnEvent,
-    stream_nodes,
-    usage_event,
-)
-from agent.llm import build_model
-from agent.tools import TOOL_CALL_BUDGET, agent
 from agent_contract.schemas import (
     HistoryEntry,
     RecordedEntry,
@@ -43,6 +31,18 @@ from agent_contract.schemas import (
     TurnRequest,
     role_config,
 )
+from pypsa_app.backend.agent import telemetry
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.events import (
+    StreamEnd,
+    TreeBudgetExceeded,
+    TurnEvent,
+    stream_nodes,
+    usage_event,
+)
+from pypsa_app.backend.agent.llm import build_model
+from pypsa_app.backend.agent.tools import TOOL_CALL_BUDGET, agent
 from runner.percall.executor import Executor, LocalExecutor
 
 logger = logging.getLogger(__name__)

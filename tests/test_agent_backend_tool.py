@@ -4,10 +4,10 @@ import httpx
 import pytest
 import respx
 
-from agent.deps import TurnDeps
-from agent.loop import _turn_deps
-from agent.runs_tools import add_backend_impl
 from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.loop import _turn_deps
+from pypsa_app.backend.agent.runs_tools import add_backend_impl
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
 

@@ -80,7 +80,7 @@ def _cell_job(tmp_path: Path, codes: list[str] | None = None) -> CellRunJob:
 async def test_start_cell_run_hands_the_job_to_the_agent_and_it_pushes(
     tmp_path: Path,
 ) -> None:
-    from agent.main import create_app
+    from pypsa_app.backend.agent.main import create_app
     from pypsa_app.backend.services.agent import endpoint
     from tests.helpers.agent_asgi import StreamingASGITransport
     from tests.helpers.agent_push import FakeSink
@@ -110,7 +110,7 @@ async def test_start_cell_run_hands_the_job_to_the_agent_and_it_pushes(
 async def test_cell_run_through_a_remote_runtime_runs_on_the_exec_host(
     tmp_path: Path,
 ) -> None:
-    from agent.main import create_app
+    from pypsa_app.backend.agent.main import create_app
     from pypsa_app.backend.services.agent import endpoint
     from tests.helpers.agent_asgi import StreamingASGITransport, exec_host_runtime
     from tests.helpers.agent_push import FakeSink

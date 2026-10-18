@@ -28,12 +28,15 @@ from httpx import ASGITransport
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from agent.artifact_tools import write_artifact_impl
-from agent.bundle_tools import submit_bundle_impl
-from agent.check_tools import check_artifacts_impl
-from agent.deps import TurnDeps
-from agent.policy_tools import get_policy_coverage_impl, query_policy_impl
 from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
+from pypsa_app.backend.agent.artifact_tools import write_artifact_impl
+from pypsa_app.backend.agent.bundle_tools import submit_bundle_impl
+from pypsa_app.backend.agent.check_tools import check_artifacts_impl
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.policy_tools import (
+    get_policy_coverage_impl,
+    query_policy_impl,
+)
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import new_session

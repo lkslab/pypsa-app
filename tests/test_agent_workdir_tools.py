@@ -10,10 +10,6 @@ import respx
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
-from agent import exec_tools, tools
-from agent.back_channel import workflow_not_ready
-from agent.project_dir import LiveRun
-from agent.tools import TurnDeps
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import (
     ArmedMonitor,
@@ -21,6 +17,10 @@ from agent_contract.schemas import (
     MonitorContext,
     ProjectDirInfo,
 )
+from pypsa_app.backend.agent import exec_tools, tools
+from pypsa_app.backend.agent.back_channel import workflow_not_ready
+from pypsa_app.backend.agent.project_dir import LiveRun
+from pypsa_app.backend.agent.tools import TurnDeps
 from runner.percall.executor import (
     ExecResult,
     LocalExecutor,

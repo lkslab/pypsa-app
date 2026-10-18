@@ -6,16 +6,21 @@ from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.context import TREE
-from agent.exec_tools import (
+from agent_contract.causes import CauseClass
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.exec_tools import (
     edit_file_impl,
     get_run_status_impl,
     read_file_impl,
     run_shell_impl,
     snakemake_impl,
 )
-from agent.subagents import SubagentDeps, SubagentSpec, define, register
-from agent_contract.causes import CauseClass
+from pypsa_app.backend.agent.subagents import (
+    SubagentDeps,
+    SubagentSpec,
+    define,
+    register,
+)
 
 
 class Fix(BaseModel):

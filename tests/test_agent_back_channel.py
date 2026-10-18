@@ -4,10 +4,10 @@ import httpx
 import pytest
 import respx
 
-from agent.back_channel import BackChannelRefusal, back_channel, send
-from agent.deps import TurnDeps
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
+from pypsa_app.backend.agent.back_channel import BackChannelRefusal, back_channel, send
+from pypsa_app.backend.agent.deps import TurnDeps
 from tests.helpers.back_channel import refusal
 
 BASE_URL = "http://app:8000"

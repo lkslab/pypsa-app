@@ -24,12 +24,12 @@ from pydantic_ai.toolsets import (
 )
 from pydantic_ai.usage import RunUsage, UsageLimits
 
-from agent import telemetry
-from agent.context import ContextError, ContextTree
-from agent.deps import TurnDeps
-from agent.events import TreeBudgetExceeded, stream_nodes
-from agent.llm import build_model
 from agent_contract.schemas import ModelConfig
+from pypsa_app.backend.agent import telemetry
+from pypsa_app.backend.agent.context import ContextError, ContextTree
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.events import TreeBudgetExceeded, stream_nodes
+from pypsa_app.backend.agent.llm import build_model
 
 if TYPE_CHECKING:
     from pydantic_ai.messages import ModelMessage

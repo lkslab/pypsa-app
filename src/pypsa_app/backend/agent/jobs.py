@@ -8,11 +8,15 @@ from typing import Any, Literal
 
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
-from agent.compaction import COMPACT_AT_TOKENS, context_tokens, summarize
-from agent.loop import to_history, turn_events
-from agent.push import Outcome, Pusher, PushSink
-from agent.title import title_turn
 from agent_contract.schemas import SummaryEntry, TurnRequest
+from pypsa_app.backend.agent.compaction import (
+    COMPACT_AT_TOKENS,
+    context_tokens,
+    summarize,
+)
+from pypsa_app.backend.agent.loop import to_history, turn_events
+from pypsa_app.backend.agent.push import Outcome, Pusher, PushSink
+from pypsa_app.backend.agent.title import title_turn
 from runner.percall.executor import Executor
 
 logger = logging.getLogger(__name__)

@@ -23,10 +23,10 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent import projections
-from agent.deps import TurnDeps
-from agent.registry import RegistryError
 from agent_contract.knowledge import CarrierBook, KnowledgeError, Model
+from pypsa_app.backend.agent import projections
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.registry import RegistryError
 
 knowledge_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

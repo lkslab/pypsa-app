@@ -12,9 +12,9 @@ import httpx
 import pytest
 from pydantic_ai import ModelRetry
 
-from agent import knowledge_tools
-from agent.deps import TurnDeps
 from agent_contract.schemas import KnowledgeConfig
+from pypsa_app.backend.agent import knowledge_tools
+from pypsa_app.backend.agent.deps import TurnDeps
 from tests.helpers.agent import run_context, tool_names
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"

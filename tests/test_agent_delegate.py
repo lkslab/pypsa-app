@@ -14,10 +14,11 @@ from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.context import load_tree
-from agent.deps import TurnDeps
-from agent.loop import turn_events
-from agent.subagents import (
+from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
+from pypsa_app.backend.agent.context import load_tree
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.loop import turn_events
+from pypsa_app.backend.agent.subagents import (
     SALVAGE_PROMPT,
     Delegated,
     DelegationFailure,
@@ -25,8 +26,7 @@ from agent.subagents import (
     define,
     run_subagent,
 )
-from agent.tools import agent
-from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
+from pypsa_app.backend.agent.tools import agent
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
@@ -305,7 +305,7 @@ async def test_a_salvage_without_output_fails_the_delegation() -> None:
 async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("agent.deps.TREE_REQUEST_BUDGET", 5)
+    monkeypatch.setattr("pypsa_app.backend.agent.deps.TREE_REQUEST_BUDGET", 5)
 
     events = await _run(child="loop")
 
@@ -432,7 +432,7 @@ async def test_an_assigned_subagent_role_builds_the_childs_model(
         built.append(config)
         return FunctionModel(stream_function=child_only)
 
-    monkeypatch.setattr("agent.subagents.build_model", fake_build)
+    monkeypatch.setattr("pypsa_app.backend.agent.subagents.build_model", fake_build)
     role = ModelConfig(model="child-model", api_key="k", base_url="http://child/")
 
     events = await _run(roles={"subagent:helper": role})
@@ -449,7 +449,7 @@ async def test_without_a_subagent_role_the_child_runs_on_the_parent_model(
     def refuse(config: ModelConfig) -> FunctionModel:
         raise AssertionError(config)
 
-    monkeypatch.setattr("agent.subagents.build_model", refuse)
+    monkeypatch.setattr("pypsa_app.backend.agent.subagents.build_model", refuse)
 
     events = await _run(roles={"title": ModelConfig(model="t", base_url="http://t/")})
 

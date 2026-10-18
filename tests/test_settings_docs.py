@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from agent.settings import AgentSettings
+from pypsa_app.backend.agent.settings import AgentSettings
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
 from runner.exechost.settings import ExecHostSettings
 from runner.settings import VmSettings

@@ -7,9 +7,9 @@ import json
 import httpx
 import pytest
 
-import agent.push as push_module
-from agent.push import HttpPushSink, Pusher, PushFailed, PushGone
+import pypsa_app.backend.agent.push as push_module
 from agent_contract.schemas import PushAck, PushBatch
+from pypsa_app.backend.agent.push import HttpPushSink, Pusher, PushFailed, PushGone
 from tests.helpers.agent_push import FakeSink, failing, gone
 
 

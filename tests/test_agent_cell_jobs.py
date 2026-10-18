@@ -10,10 +10,10 @@ from typing import Any
 import httpx
 import pytest
 
-import agent.cell_jobs as cell_jobs_module
-from agent.main import create_app
-from agent.push import PushSink
+import pypsa_app.backend.agent.cell_jobs as cell_jobs_module
 from agent_contract.schemas import PushAck, PushBatch
+from pypsa_app.backend.agent.main import create_app
+from pypsa_app.backend.agent.push import PushSink
 from runner.percall.executor import ExecutorError
 from runner.percall.models import ExecConfig
 from runner.percall.runtime import DisabledRuntime, ProcessRuntime

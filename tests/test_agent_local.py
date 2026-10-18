@@ -15,10 +15,10 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.orm import Session
 
-import agent.jobs as agent_jobs
+import pypsa_app.backend.agent.jobs as agent_jobs
 import pypsa_app.backend.settings as settings_module
-from agent.tools import agent
 from agent_contract.schemas import TurnRequest
+from pypsa_app.backend.agent.tools import agent
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.auth.credentials import (
     ScopedCredential,

@@ -14,9 +14,9 @@ import httpx
 import pytest
 import respx
 
-from agent import bundle_tools, tools
-from agent.deps import TurnDeps
 from agent_contract.schemas import ProjectDirInfo
+from pypsa_app.backend.agent import bundle_tools, tools
+from pypsa_app.backend.agent.deps import TurnDeps
 from runner.percall.models import ExecConfig
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal
@@ -158,8 +158,8 @@ async def test_submit_bundle_surfaces_transport_error(deps: TurnDeps) -> None:
 async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> None:
     from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-    from agent.loop import turn_events
     from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
+    from pypsa_app.backend.agent.loop import turn_events
 
     received: list[list] = []
 

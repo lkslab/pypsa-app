@@ -20,9 +20,9 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
-from agent.main import create_app as create_agent_app
-from agent.push import HttpPushSink
 from agent_contract.schemas import CellRunJob, PushBatch, PushEvent
+from pypsa_app.backend.agent.main import create_app as create_agent_app
+from pypsa_app.backend.agent.push import HttpPushSink
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.claims import db_now

@@ -11,8 +11,9 @@ from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-import agent.decide as decide_module
-from agent.decide import (
+import pypsa_app.backend.agent.decide as decide_module
+from agent_contract.schemas import ModelConfig
+from pypsa_app.backend.agent.decide import (
     ChoiceAnswer,
     ChoiceQuestion,
     DecisionError,
@@ -24,7 +25,6 @@ from agent.decide import (
     decide,
     decision_agent,
 )
-from agent_contract.schemas import ModelConfig
 
 
 def _config(kind: str = "decision") -> ModelConfig:

@@ -7,11 +7,11 @@ from typing import Any
 import httpx
 import pytest
 
-import agent.jobs as jobs_module
-from agent.jobs import Jobs, run_turn_job
-from agent.main import create_app
-from agent.push import PushSink
+import pypsa_app.backend.agent.jobs as jobs_module
 from agent_contract.schemas import PushAck, PushBatch, TitlePlan, TurnRequest
+from pypsa_app.backend.agent.jobs import Jobs, run_turn_job
+from pypsa_app.backend.agent.main import create_app
+from pypsa_app.backend.agent.push import PushSink
 from runner.percall.runtime import ProcessRuntime
 from tests.helpers.agent_asgi import StreamingASGITransport
 from tests.helpers.agent_push import FakeSink, failing, gone
@@ -194,7 +194,7 @@ async def test_push_gone_ends_the_job_without_retries(
 async def test_a_failing_sink_is_retried_and_the_final_batch_lands(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("agent.push.BACKOFF_START", 0.01)
+    monkeypatch.setattr("pypsa_app.backend.agent.push.BACKOFF_START", 0.01)
     _script(monkeypatch, _RUN)
     sink = FakeSink(failing(3))
     jobs = Jobs()

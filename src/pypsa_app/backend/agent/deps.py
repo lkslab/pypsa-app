@@ -7,19 +7,19 @@ from typing import Any
 import httpx
 from pydantic_ai.models import Model
 
-from agent.events import (
-    MAX_CONCURRENT_DELEGATIONS,
-    TREE_REQUEST_BUDGET,
-    StreamEnd,
-    TreeBudget,
-    TurnEvent,
-)
 from agent_contract.schemas import (
     BackendInfo,
     KnowledgeConfig,
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
+)
+from pypsa_app.backend.agent.events import (
+    MAX_CONCURRENT_DELEGATIONS,
+    TREE_REQUEST_BUDGET,
+    StreamEnd,
+    TreeBudget,
+    TurnEvent,
 )
 from runner.percall.executor import Executor, LocalExecutor
 from runner.percall.models import ExecConfig

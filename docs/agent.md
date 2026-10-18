@@ -18,7 +18,7 @@ stateful tier, a single replica; it holds no VM and no KVM device.
 
 ## Instruction text
 
-`src/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
+`src/pypsa_app/backend/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
 constants:
 
 - `SYSTEM.md`, the root.
@@ -28,19 +28,19 @@ constants:
 - `fragments/<name>.md`, composable text that code renders with the values only it has (paths,
   workflow urls, monitor state).
 
-`src/agent/context.py`'s loader (`load_tree`, the packaged `TREE`) parses and validates the tree at
+`src/pypsa_app/backend/agent/context.py`'s loader (`load_tree`, the packaged `TREE`) parses and validates the tree at
 import, so a malformed file refuses to boot instead of failing at first use; tests point
-`load_tree` at fixture trees under `tests/fixtures/context/`. `src/agent/tools.py` composes each
+`load_tree` at fixture trees under `tests/fixtures/context/`. `src/pypsa_app/backend/agent/tools.py` composes each
 turn's instructions from `TREE` and gates every toolset on one filter: a tool shows up only while
 the turn has not halted and its toolset is named by the primary or a loaded skill
 (`skill_tools.toolsets_in_effect`).
 
-`src/agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
+`src/pypsa_app/backend/agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
 `run_subagent`, and the boot-time `verify_registry` check against the context tree).
 `run_subagent` is the primitive, and the core `delegate(agent, brief)` tool is the only
 model-facing entry, with no wrapper tools.
 
-`src/agent/policy_tools.py` exposes the country policy registry (`get_policy_coverage`,
+`src/pypsa_app/backend/agent/policy_tools.py` exposes the country policy registry (`get_policy_coverage`,
 `query_policy`) as two model-facing tools, coverage checked before any table query, so a study's
 Policy Context section cites real targets and rules instead of the model's memory.
 
@@ -83,7 +83,7 @@ gitlink to ship new knowledge content. `KNOWLEDGE_DIR` overrides the root, for l
 checkout visible at the same path in the `api` and `agent` containers.
 
 `src/agent_contract/knowledge.py` resolves cards under that root, and the retrieval toolset
-(`src/agent/knowledge_tools.py`) is hidden when the turn carries no knowledge config. The Docker
+(`src/pypsa_app/backend/agent/knowledge_tools.py`) is hidden when the turn carries no knowledge config. The Docker
 image and the wheel refuse to build without the tree (`make knowledge` initialises it; CI uses the
 `KNOWLEDGE_REPO_TOKEN` Actions secret), so unit tests never need it and point at
 `tests/fixtures/knowledge` instead.

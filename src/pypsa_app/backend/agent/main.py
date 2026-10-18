@@ -24,11 +24,11 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from agent.cell_jobs import run_cell_job
-from agent.jobs import Jobs, run_turn_job
-from agent.push import HttpPushSink, PushSink
-from agent.settings import AgentSettings
 from agent_contract.schemas import CellRunJob, TurnRequest
+from pypsa_app.backend.agent.cell_jobs import run_cell_job
+from pypsa_app.backend.agent.jobs import Jobs, run_turn_job
+from pypsa_app.backend.agent.push import HttpPushSink, PushSink
+from pypsa_app.backend.agent.settings import AgentSettings
 from runner.exechost.client import ExecHostClient, RemoteRuntime
 from runner.percall.runtime import ExecRuntime, build_runtime
 

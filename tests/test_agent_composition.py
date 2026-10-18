@@ -13,18 +13,6 @@ import httpx
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent.context import TREE
-from agent.deps import TurnDeps
-from agent.loop import turn_events
-from agent.skill_tools import toolsets_in_effect
-from agent.subagents import REGISTRY, toolset_tool_names
-from agent.tools import (
-    TOOLSETS,
-    agent,
-    agent_instructions,
-    project_instructions,
-    skill_instructions,
-)
 from agent_contract.schemas import (
     AppConfig,
     BackendInfo,
@@ -35,6 +23,18 @@ from agent_contract.schemas import (
     TurnRequest,
 )
 from agent_contract.skills import LOAD_TOOL_NAME
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.loop import turn_events
+from pypsa_app.backend.agent.skill_tools import toolsets_in_effect
+from pypsa_app.backend.agent.subagents import REGISTRY, toolset_tool_names
+from pypsa_app.backend.agent.tools import (
+    TOOLSETS,
+    agent,
+    agent_instructions,
+    project_instructions,
+    skill_instructions,
+)
 from tests.helpers.agent import run_context, study_sections, tool_names
 
 FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -678,7 +678,7 @@ def test_no_project_yields_no_project_instructions(http: httpx.AsyncClient) -> N
 async def test_halt_appends_the_halt_sentence_with_the_reason(
     http: httpx.AsyncClient,
 ) -> None:
-    from agent.tools import monitor_notice
+    from pypsa_app.backend.agent.tools import monitor_notice
 
     deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
     deps.halt = "monitor mon-1 armed on run a.yaml"

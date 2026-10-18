@@ -8,7 +8,7 @@ from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from agent.events import TreeBudget, TreeBudgetExceeded, stream_nodes
+from pypsa_app.backend.agent.events import TreeBudget, TreeBudgetExceeded, stream_nodes
 
 
 def _model() -> FunctionModel:
@@ -67,8 +67,8 @@ async def test_budget_spends_per_model_request() -> None:
 async def test_closing_the_turn_stream_cancels_a_running_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from agent import loop
     from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
+    from pypsa_app.backend.agent import loop
 
     started = asyncio.Event()
     cancelled: list[bool] = []

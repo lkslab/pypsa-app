@@ -12,15 +12,15 @@ import pytest
 import respx
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent import artifact_tools, tools
-from agent.deps import TurnDeps
-from agent.loop import turn_events
 from agent_contract.schemas import (
     AppConfig,
     ModelConfig,
     ProjectDirInfo,
     TurnRequest,
 )
+from pypsa_app.backend.agent import artifact_tools, tools
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.loop import turn_events
 from runner.percall.models import ExecConfig
 from tests.helpers.agent import tool_names
 from tests.helpers.back_channel import refusal

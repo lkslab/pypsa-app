@@ -9,8 +9,8 @@ from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.back_channel import back_channel
-from agent.deps import TurnDeps
+from pypsa_app.backend.agent.back_channel import back_channel
+from pypsa_app.backend.agent.deps import TurnDeps
 
 runs_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

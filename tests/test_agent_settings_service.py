@@ -6,7 +6,7 @@ VM host knobs belong to the exec host (`tests/runner/test_settings.py`).
 import pytest
 from pydantic import ValidationError
 
-from agent.settings import AgentSettings
+from pypsa_app.backend.agent.settings import AgentSettings
 
 
 def test_defaults_to_disabled() -> None:

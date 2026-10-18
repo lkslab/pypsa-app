@@ -1,9 +1,9 @@
 """Loader for the assistant's context tree, the markdown source of every
 instruction the model reads.
 
-The tree lives under `src/agent/context/`, shipped as package data. It has a root
-`SYSTEM.md`, agent configs under `agents/*.md` (each frontmatter plus body),
-skill capabilities under `skills/<name>/SKILL.md`, and composable text
+The tree lives under `src/pypsa_app/backend/agent/context/`, shipped as package
+data. It has a root `SYSTEM.md`, agent configs under `agents/*.md` (each frontmatter
+plus body), skill capabilities under `skills/<name>/SKILL.md`, and composable text
 fragments under `fragments/*.md`. `load_tree` parses and validates a tree
 directory into a `ContextTree`. `TREE` is the packaged tree, loaded eagerly
 so a malformed tree fails at import time rather than at first use. Tests

@@ -12,8 +12,8 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.back_channel import BackChannelError, error_result, send
-from agent.deps import TurnDeps, json_dict
+from pypsa_app.backend.agent.back_channel import BackChannelError, error_result, send
+from pypsa_app.backend.agent.deps import TurnDeps, json_dict
 
 check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

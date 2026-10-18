@@ -140,7 +140,6 @@ def test_workdir_root_names_are_confined_to_settings_and_projects_workdir() -> N
     """
     packages = (
         SRC_ROOT / "pypsa_app",
-        SRC_ROOT / "agent",
         SRC_ROOT / "runner",
     )
     offenders = {
@@ -263,6 +262,25 @@ def _import_contracts() -> dict[str, dict[str, object]]:
 
 def test_worker_import_contracts_are_declared() -> None:
     contracts = _import_contracts()
+
+    agent = contracts["agent-above-services"]
+    assert agent["type"] == "forbidden"
+    assert agent["source_modules"] == ["pypsa_app.backend.agent"]
+    assert set(agent["forbidden_modules"]) == {
+        "pypsa_app.backend.database",
+        "pypsa_app.backend.models",
+        "pypsa_app.backend.auth",
+        "pypsa_app.backend.kernel",
+        "pypsa_app.backend.process",
+    }
+    assert agent["allow_indirect_imports"] is True
+    for gone in (
+        "agent-standalone",
+        "backend-never-imports-agent",
+        "contract-standalone",
+        "agent-stays-light",
+    ):
+        assert gone not in contracts
 
     above = contracts["worker-above-backend"]
     assert above["source_modules"] == ["pypsa_app.worker"]

@@ -11,12 +11,14 @@ from typing import Any
 
 from pydantic_ai import ModelRetry
 
-from agent.back_channel import BackChannelError, error_result, send
-from agent.deps import TurnDeps, halt_turn, json_dict
-from agent.project_dir import LiveRun, live_run_or_error
-from agent.project_dir import require_project_dir as _require_project_dir
-from agent.project_dir import safe_read_path as _safe_read_path
-from agent.project_dir import safe_write_path as _safe_write_path
+from pypsa_app.backend.agent.back_channel import BackChannelError, error_result, send
+from pypsa_app.backend.agent.deps import TurnDeps, halt_turn, json_dict
+from pypsa_app.backend.agent.project_dir import LiveRun, live_run_or_error
+from pypsa_app.backend.agent.project_dir import (
+    require_project_dir as _require_project_dir,
+)
+from pypsa_app.backend.agent.project_dir import safe_read_path as _safe_read_path
+from pypsa_app.backend.agent.project_dir import safe_write_path as _safe_write_path
 from runner.percall.executor import ExecResult, ExecutorError, JobClass, stage_path
 from runner.percall.files import open_verified as _open_verified
 from runner.percall.models import ExecConfig

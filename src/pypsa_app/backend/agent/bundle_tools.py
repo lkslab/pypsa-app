@@ -15,9 +15,14 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.back_channel import BackChannelError, error_result, project_path, send
-from agent.deps import TurnDeps, halt_turn, json_dict
-from agent.project_dir import bundle_ready, results_ready
+from pypsa_app.backend.agent.back_channel import (
+    BackChannelError,
+    error_result,
+    project_path,
+    send,
+)
+from pypsa_app.backend.agent.deps import TurnDeps, halt_turn, json_dict
+from pypsa_app.backend.agent.project_dir import bundle_ready, results_ready
 
 bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 

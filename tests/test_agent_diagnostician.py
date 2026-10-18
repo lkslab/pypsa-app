@@ -12,11 +12,6 @@ from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from agent.context import TREE
-from agent.diagnostician import Diagnosis
-from agent.loop import turn_events
-from agent.subagents import REGISTRY, SALVAGE_PROMPT
-from agent.tools import TurnDeps, agent
 from agent_contract.schemas import (
     AppConfig,
     ExecConfig,
@@ -24,6 +19,11 @@ from agent_contract.schemas import (
     ProjectDirInfo,
     TurnRequest,
 )
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.diagnostician import Diagnosis
+from pypsa_app.backend.agent.loop import turn_events
+from pypsa_app.backend.agent.subagents import REGISTRY, SALVAGE_PROMPT
+from pypsa_app.backend.agent.tools import TurnDeps, agent
 from runner.percall.executor import ExecResult
 from runner.percall.policy import MountPolicy
 from tests.helpers.agent import tool_description, tool_names
