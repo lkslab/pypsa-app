@@ -1,4 +1,4 @@
-"""Shared citation resolver: the referee's own allowed edge into the agent package.
+"""Shared citation resolver: the referee's own allowed edge into `agent_contract`.
 
 Retrieval and every post-run checker resolve a bundle's `justified_by`
 through this module. A citation names a book, a carrier (or method) slug,

@@ -218,7 +218,7 @@ vs `tab-providers.tsx`).
 Install dev dependencies (first time only):
 
 ```bash
-uv sync --extra dev
+uv sync --extra dev --extra server
 ```
 
 Run the test suite:

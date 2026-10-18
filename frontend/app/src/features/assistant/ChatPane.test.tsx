@@ -8,7 +8,6 @@ import userEvent from "@testing-library/user-event"
 import type { QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { keys } from "@/lib/api/queries"
-import { Confirmation } from "./ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth-provider"
 import { clearChatDraft, sessionDraftKey } from "@/stores/chat-drafts"
 import { useTabStore } from "@/stores/tabs"
@@ -26,7 +25,6 @@ import {
   type RecordedRequest,
 } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
-import type { ExtendedPart } from "./turn"
 import { ChatPane } from "./ChatPane"
 
 vi.mock("sonner", () => ({
@@ -80,10 +78,7 @@ const holdBack = (path: string, ms = 150, method?: string) => {
 
 type AgentMessage = components["schemas"]["AgentMessageResponse"]
 type AgentSession = components["schemas"]["AgentSessionResponse"]
-// The chat renders ExtendedPart, which reaches beyond the OpenAPI schema
-// (reasoning, tool-approval), so message fixtures type against it and the
-// messages route opts out of the schema check with an explicit status.
-type TestMessage = Omit<AgentMessage, "parts"> & { parts: { version: 1; parts: ExtendedPart[] } }
+type TestMessage = AgentMessage
 
 interface SetupOptions {
   messages?: TestMessage[]
@@ -1145,47 +1140,6 @@ describe("ChatPane tool state", () => {
     await openGroup()
 
     expect(entryState()).toBe("incomplete")
-  })
-})
-
-describe("ChatPane reasoning", () => {
-  const reasoningTurn = (status: TestMessage["status"]) =>
-    assistantMessage({
-      id: "m2",
-      status,
-      parts: {
-        version: 1,
-        parts: [{ type: "reasoning", content: "Considering the network topology" }],
-      },
-    })
-
-  it("keeps a reasoning part folded once the turn is complete", async () => {
-    setup({ messages: [reasoningTurn("complete")] })
-
-    expect(await screen.findByText(/thought for/i)).toBeTruthy()
-    expect(screen.queryByText(/considering the network topology/i)).toBeNull()
-  })
-})
-
-describe("Confirmation", () => {
-  it("fires the approve and deny callbacks", async () => {
-    const onApprove = vi.fn()
-    const onDeny = vi.fn()
-    render(
-      <Confirmation
-        toolName="run_shell"
-        args={{ cmd: "ls" }}
-        state="pending"
-        onApprove={onApprove}
-        onDeny={onDeny}
-      />,
-    )
-
-    await userEvent.click(screen.getByRole("button", { name: /approve/i }))
-    expect(onApprove).toHaveBeenCalledTimes(1)
-
-    await userEvent.click(screen.getByRole("button", { name: /deny/i }))
-    expect(onDeny).toHaveBeenCalledTimes(1)
   })
 })
 

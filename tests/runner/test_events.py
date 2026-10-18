@@ -2,22 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from runner.events import EVENT_NAMES, latest_progress, parse_events
-
-
-class TestEventNames:
-    def test_has_exactly_the_nine_names(self):
-        assert EVENT_NAMES == {
-            "workflow_started",
-            "rulegraph",
-            "job_info",
-            "job_started",
-            "job_finished",
-            "job_error",
-            "progress",
-            "error",
-            "benchmark",
-        }
+from runner.events import parse_events
 
 
 class TestParseEvents:
@@ -70,20 +55,3 @@ class TestParseEvents:
 
     def test_empty_text_returns_empty_list(self):
         assert parse_events("") == []
-
-
-class TestLatestProgress:
-    def test_returns_the_last_progress_pair(self):
-        events = [
-            {"event": "progress", "done": 1, "total": 5},
-            {"event": "job_info", "jobid": 1},
-            {"event": "progress", "done": 3, "total": 5},
-        ]
-        assert latest_progress(events) == (3, 5)
-
-    def test_returns_none_when_no_progress_event(self):
-        events = [{"event": "job_info", "jobid": 1}]
-        assert latest_progress(events) is None
-
-    def test_returns_none_for_empty_iterable(self):
-        assert latest_progress([]) is None

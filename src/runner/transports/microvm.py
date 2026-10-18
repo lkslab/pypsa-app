@@ -2,25 +2,24 @@
 
 `MicroVMTransport` subclasses `ProcessTransport` for the host-side file
 operations (`run`, `write_file`, `read_range`, `file_size`, `list_dir`,
-`remove_tree`, `cancel_scheduler_jobs`). A run's control directory and
-workdir are bind-mounted into the guest at their real host paths, so the
-runner process reads and writes them exactly as it would for a plain
-process run. Only the lifecycle methods (`spawn_detached`, `is_alive`,
-`terminate`, `release`, `start`, `stop`, `probe`) are overridden, resolving
-a run to its named VM (`run-<job_id>`) through the microsandbox SDK
-instead of a host pid. `start()` checks the host, boot-probes the guest
-image and reconciles every VM this backend already owns (a dead one
-destroyed, an orphan missing its `run.sh` marker stopped and destroyed,
-everything else reattached). `spawn_detached` boots the VM idle (`detached=True`,
-no main command) and then daemonises the wrapper inside the guest
-(`setsid bash run.sh </dev/null >/dev/null 2>&1 &`), the same shape as the local
-`ProcessTransport` (`start_new_session=True` with closed stdio). A wrapper run
-as the VM's own detached main command never executes, it dies before its
-first line, so the pid file never appears; a booted-idle VM plus an in-guest
-daemon is what the run needs. `release` tears down whatever is left once a run
-has exited. A `VmCap` slot held from the cap check through `vm.detach()` keeps
-two concurrent `spawn_detached` calls (and any call VM) from both passing the
-`max_vms` cap and over-committing the host.
+`remove_tree`). A run's control directory and workdir are bind-mounted into the
+guest at their real host paths, so the runner process reads and writes them
+exactly as it would for a plain process run. Only the lifecycle methods
+(`spawn_detached`, `is_alive`, `terminate`, `release`, `start`, `stop`,
+`probe`) are overridden, resolving a run to its named VM (`run-<job_id>`)
+through the microsandbox SDK instead of a host pid. `start()` checks the host,
+boot-probes the guest image and reconciles every VM this backend already owns
+(a dead one destroyed, an orphan missing its `run.sh` marker stopped and
+destroyed, everything else reattached). `spawn_detached` boots the VM idle
+(`detached=True`, no main command) and then daemonises the wrapper inside the
+guest (`setsid bash run.sh </dev/null >/dev/null 2>&1 &`), the same shape as
+the local `ProcessTransport` (`start_new_session=True` with closed stdio). A
+wrapper run as the VM's own detached main command never executes, it dies
+before its first line, so the pid file never appears; a booted-idle VM plus an
+in-guest daemon is what the run needs. `release` tears down whatever is left
+once a run has exited. A `VmCap` slot held from the cap check through
+`vm.detach()` keeps two concurrent `spawn_detached` calls (and any call VM)
+from both passing the `max_vms` cap and over-committing the host.
 """
 
 from __future__ import annotations

@@ -1,11 +1,12 @@
 """Generate docs/architecture.md from module docstrings and feature-barrel comments.
 
-Walks `src/pypsa_app` and `src/runner` (skipping
-`src/pypsa_app/knowledge`, `src/pypsa_app/backend/alembic` and any
-`__pycache__`) and renders one section per directory listing each module's
-first docstring paragraph, then walks `frontend/app/src/features` and
-renders one bullet per feature barrel's leading `/** ... */` comment. Every
-non-`__init__` Python module under the three roots, and every feature
+Walks the `PY_ROOTS` (`src/pypsa_app`, `src/agent_contract`, `src/runner`,
+`src/recordstats`), skipping `src/pypsa_app/knowledge`,
+`src/pypsa_app/backend/alembic` and any `__pycache__`, and renders one
+section per directory listing each module's first docstring paragraph, then
+walks `frontend/app/src/features` and renders one bullet per feature
+barrel's leading `/** ... */` comment. Every
+non-`__init__` Python module under those roots, and every feature
 barrel, must carry the text this reads from, or generation raises
 `MissingDocstringError` naming the offending path, so this doubles as a
 docstring/barrel-comment freshness check.

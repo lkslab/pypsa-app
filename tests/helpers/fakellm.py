@@ -2,14 +2,14 @@
 
 Drives the assistant black-box over HTTP in the integration suite. It reads
 the `tools` a request carries only to spot an emulated decision's
-`final_result`, and otherwise scripts the eight tool functions the agent
-registers (`run_shell`, `run_python`, `snakemake`, `clone_workflow`,
-`run_config`, `load_skill`, `write_artifact`, `submit_bundle`), picked from a
-directive in the last user message. `!hold <seconds>` streams one text chunk,
-sleeps, then streams the rest, so a turn can be cancelled mid-stream. A tool
-result always ends a turn in plain text, so a turn makes one tool call. A
-`!hold <seconds>` line after the directive pauses that final answer, so a turn can be
-held past a tool call.
+`final_result`, and otherwise scripts eight of the tools the agent registers
+(`run_shell`, `run_python`, `snakemake`, `clone_workflow`, `run_config`,
+`load_skill`, `write_artifact`, `submit_bundle`), picked from a directive in
+the last user message. `!hold <seconds>` streams one text chunk, sleeps, then
+streams the rest, so a turn can be cancelled mid-stream. A tool result always
+ends a turn in plain text, so exactly one tool call happens per turn. A
+`!hold <seconds>` line after the directive pauses that final answer, so a turn
+can be held past a tool call.
 
 Runnable standalone (`python tests/helpers/fakellm.py [--port N]`), and as
 the `fakellm` service in `compose/compose.fakellm.yaml` (built off
