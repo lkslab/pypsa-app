@@ -228,22 +228,10 @@
       "enum": [
        "unreachable",
        "key_rejected",
-       "no_model",
        "ok"
       ],
       "title": "Outcome",
       "type": "string"
-     },
-     "probed_model": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Probed Model"
      },
      "status_code": {
       "anyOf": [
@@ -260,7 +248,6 @@
     "required": [
      "outcome",
      "model_count",
-     "probed_model",
      "status_code",
      "message"
     ],

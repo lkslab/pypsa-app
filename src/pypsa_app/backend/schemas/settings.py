@@ -32,9 +32,8 @@ class AgentConnectionTestRequest(BaseModel):
 
 
 class AgentConnectionTestResult(BaseModel):
-    outcome: Literal["unreachable", "key_rejected", "no_model", "ok"]
+    outcome: Literal["unreachable", "key_rejected", "ok"]
     model_count: int | None
-    probed_model: str | None
     status_code: int | None
     message: str | None
 

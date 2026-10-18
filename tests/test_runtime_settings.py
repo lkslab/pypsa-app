@@ -17,7 +17,7 @@ from pypsa_app.backend.api.routes import settings as settings_routes
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import AgentModel, utcnow
+from pypsa_app.backend.models import AgentModel
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.settings import Settings
@@ -531,8 +531,8 @@ def test_base_url_change_wipe_clears_a_stored_refusal_so_the_probe_reruns(
     models = _by_id(body)
     assert models["gpt-x"]["default"] is True
     assert models["gpt-x"]["probe_status"] == "ok"
-    # The save's own connection test probes once, the re-bootstrap once more.
-    assert calls["probes"] == ["gpt-x", "gpt-x"]
+    # The save's connection test only lists, so the re-bootstrap is the one probe.
+    assert calls["probes"] == ["gpt-x"]
 
 
 def test_no_connection_lists_no_models(local_app: TestClient) -> None:
@@ -671,8 +671,8 @@ def test_base_url_change_clears_models_then_rebootstraps(
     assert models["gpt-x"]["default"] is True
     assert models["gpt-x"]["enabled"] is True
     assert models["gpt-x"]["probe_status"] == "ok"
-    # The save's own connection test probes once, the re-bootstrap once more.
-    assert calls["probes"] == ["gpt-x", "gpt-x"]
+    # The save's connection test only lists, so the re-bootstrap is the one probe.
+    assert calls["probes"] == ["gpt-x"]
     assert models["gpt-y"]["enabled"] is False
 
 
@@ -768,47 +768,36 @@ def test_connection_test_unreachable_on_transport_error(
     assert body["message"] == "ConnectError"
 
 
-def test_connection_test_unreachable_on_http_500(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("status", [400, 404, 500])
+def test_connection_test_unreachable_on_another_status(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
-    stub_models_fetch(monkeypatch, TWO_MODELS, models_status=500)
-
-    body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
-
-    assert body["outcome"] == "unreachable"
-    assert body["status_code"] == 500
-    assert body["message"] == "HTTP 500"
-
-
-def test_connection_test_key_rejected_on_models(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub_models_fetch(monkeypatch, {"error": {"message": "bad key"}}, models_status=401)
-
-    body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
-
-    assert body["outcome"] == "key_rejected"
-    assert body["status_code"] == 401
-    assert body["message"] == "bad key"
-
-
-def test_connection_test_key_rejected_on_the_probe(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls = stub_models_fetch(
+    stub_models_fetch(
         monkeypatch,
-        TWO_MODELS,
-        probes={"alpha": '{"error": {"message": "No auth credentials"}}'},
-        probe_status=401,
+        {"error": {"message": "ChatGPT API error"}},
+        models_status=status,
     )
 
     body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
 
-    assert calls["probes"] == ["alpha"]
+    assert body["outcome"] == "unreachable"
+    assert body["status_code"] == status
+    assert body["message"] == "ChatGPT API error"
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_connection_test_key_rejected_on_models(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    stub_models_fetch(
+        monkeypatch, {"error": {"message": "bad key"}}, models_status=status
+    )
+
+    body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
+
     assert body["outcome"] == "key_rejected"
-    assert body["status_code"] == 401
-    assert body["message"] == "No auth credentials"
-    assert body["model_count"] == 2
+    assert body["status_code"] == status
+    assert body["message"] == "bad key"
 
 
 def test_connection_test_redacts_a_key_echoed_by_the_provider(
@@ -816,9 +805,8 @@ def test_connection_test_redacts_a_key_echoed_by_the_provider(
 ) -> None:
     stub_models_fetch(
         monkeypatch,
-        TWO_MODELS,
-        probes={"alpha": "Invalid token sk-secret-123"},
-        probe_status=401,
+        {"error": {"message": "Invalid token sk-secret-123"}},
+        models_status=401,
     )
 
     body = _test(local_app, base_url="http://x/v1", api_key="sk-secret-123")
@@ -828,39 +816,6 @@ def test_connection_test_redacts_a_key_echoed_by_the_provider(
     assert body["message"] == "Invalid token ***"
 
 
-def test_connection_test_probe_transport_error_is_the_bare_class_name(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stub_models_fetch(monkeypatch, TWO_MODELS)
-
-    monkeypatch.setattr(
-        "pypsa_app.backend.services.agent.llm.probe_model",
-        lambda connection, model_id: llm.ProbeResult(
-            ok=False,
-            message="Could not reach the endpoint: ConnectError",
-            checked_at=utcnow(),
-            status_code=None,
-        ),
-    )
-
-    body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
-
-    assert body["outcome"] == "unreachable"
-    assert body["message"] == "ConnectError"
-
-
-def test_connection_test_no_model(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls = stub_models_fetch(monkeypatch, {"data": []})
-
-    body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
-
-    assert body["outcome"] == "no_model"
-    assert body["model_count"] == 0
-    assert calls["probes"] == []
-
-
 def test_connection_test_ok_with_count(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -868,10 +823,24 @@ def test_connection_test_ok_with_count(
 
     body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
 
+    assert body == {
+        "outcome": "ok",
+        "model_count": 2,
+        "status_code": None,
+        "message": None,
+    }
+
+
+def test_connection_test_ok_on_an_empty_listing(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = stub_models_fetch(monkeypatch, {"data": []})
+
+    body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
+
     assert body["outcome"] == "ok"
-    assert body["model_count"] == 2
-    assert body["probed_model"] == "alpha"
-    assert body["message"] is None
+    assert body["model_count"] == 0
+    assert calls["probes"] == []
 
 
 def test_connection_test_blank_fields_fall_back_to_the_saved_values(
@@ -883,38 +852,21 @@ def test_connection_test_blank_fields_fall_back_to_the_saved_values(
     _test(local_app, api_key="  ")
     _test(local_app, api_key="sk-typed")
 
-    assert calls["auth"] == [
-        "Bearer sk-saved",
-        "Bearer sk-saved",
-        "Bearer sk-typed",
-        "Bearer sk-typed",
-    ]
+    assert calls["auth"] == ["Bearer sk-saved", "Bearer sk-typed"]
 
 
-def test_connection_test_probes_a_listed_default(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with new_session() as db:
-        seed_agent_models(db, "beta", default="beta")
-    calls = stub_models_fetch(monkeypatch, TWO_MODELS)
-
-    body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
-
-    assert calls["probes"] == ["beta"]
-    assert body["probed_model"] == "beta"
-
-
-def test_connection_test_unlisted_default_falls_back_to_the_first_listed(
+def test_connection_test_never_probes_an_unlisted_starred_default(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with new_session() as db:
         seed_agent_models(db, "gone", default="gone")
-    calls = stub_models_fetch(monkeypatch, TWO_MODELS)
+    calls = stub_models_fetch(monkeypatch, TWO_MODELS, probes={"alpha": "refused"})
 
     body = _test(local_app, base_url="http://x/v1", api_key="sk-a")
 
-    assert calls["probes"] == ["alpha"]
-    assert body["probed_model"] == "alpha"
+    assert calls["probes"] == []
+    assert body["outcome"] == "ok"
+    assert body["model_count"] == 2
 
 
 def test_connection_test_has_no_side_effects(
@@ -959,7 +911,9 @@ def test_connection_test_leaves_curated_rows_and_probe_columns(
 def test_connection_test_response_never_carries_the_key(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    stub_models_fetch(monkeypatch, TWO_MODELS, probes={"alpha": "denied"})
+    stub_models_fetch(
+        monkeypatch, {"error": {"message": "bad key sk-secret"}}, models_status=401
+    )
 
     res = local_app.post(TEST_URL, json={"api_key": "sk-secret"})
 

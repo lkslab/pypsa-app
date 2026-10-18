@@ -81,15 +81,12 @@ class ProbeResult:
     ok: bool
     message: str | None
     checked_at: datetime
-    # The HTTP status of the answer, None on a transport error.
-    status_code: int | None = None
 
 
 @dataclass(frozen=True)
 class ConnectionTest:
-    outcome: Literal["unreachable", "key_rejected", "no_model", "ok"]
+    outcome: Literal["unreachable", "key_rejected", "ok"]
     model_count: int | None
-    probed_model: str | None
     status_code: int | None
     message: str | None
 
@@ -277,22 +274,18 @@ def probe_model(connection: Connection, model_id: str) -> ProbeResult:
         "max_tokens": 1,
     }
     ok = False
-    status_code: int | None = None
     message: str | None
     try:
         with httpx.Client(timeout=10.0) as client:
             resp = client.post(url, headers=headers, json=body)
         ok = resp.is_success
-        status_code = resp.status_code
         message = None if ok else _refusal_text(resp.text)[:_PROBE_MESSAGE_LIMIT]
         if not ok and not message:
             message = f"HTTP {resp.status_code}"
     except Exception as exc:
         logger.warning("Could not probe model %s at %s", model_id, url, exc_info=True)
         message = f"Could not reach the endpoint: {type(exc).__name__}"
-    return ProbeResult(
-        ok=ok, message=message, checked_at=utcnow(), status_code=status_code
-    )
+    return ProbeResult(ok=ok, message=message, checked_at=utcnow())
 
 
 def _redact(message: str | None, api_key: str | None) -> str | None:
@@ -302,19 +295,13 @@ def _redact(message: str | None, api_key: str | None) -> str | None:
     return message.replace(api_key, "***")
 
 
-def _transport_name(result: ProbeResult) -> str | None:
-    """The bare exception class name of a probe that never got a response."""
-    prefix = "Could not reach the endpoint: "
-    message = result.message
-    return message.removeprefix(prefix) if message else message
-
-
 def test_connection(
     db: Session, base_url: str | None, api_key: str | None
 ) -> ConnectionTest:
-    """Check a connection without writing anything or touching the cache.
+    """List the endpoint's models without writing anything or touching the cache.
 
-    Probes one model after listing, as a provider may list publicly yet reject the key.
+    Sends no completion, so `ok` means reachable, not that the key was
+    accepted: some providers serve the listing without checking it.
     """
     url = base_url.strip() if base_url and base_url.strip() else None
     key = api_key.strip() if api_key and api_key.strip() else None
@@ -326,37 +313,12 @@ def test_connection(
     fetched, label, status = _list_endpoint_models(
         connection.base_url, connection.api_key
     )
-    if fetched is None:
-        if status in (401, 403):
-            return ConnectionTest(
-                "key_rejected", None, None, status, _redact(label, connection.api_key)
-            )
-        message = f"HTTP {status}" if status is not None else label
-        return ConnectionTest(
-            "unreachable", None, None, status, _redact(message, connection.api_key)
-        )
-    if not fetched:
-        return ConnectionTest("no_model", 0, None, None, None)
-
-    listed = [model_id for model_id, _ in fetched]
-    default_id = db.scalar(select(AgentModel.id).where(AgentModel.is_default.is_(True)))
-    probed = default_id if default_id in listed else listed[0]
-    result = probe_model(connection, probed)
-    if result.ok:
-        return ConnectionTest("ok", len(listed), probed, result.status_code, None)
+    if fetched is not None:
+        return ConnectionTest("ok", len(fetched), None, None)
     outcome: Literal["key_rejected", "unreachable"] = (
-        "key_rejected" if result.status_code is not None else "unreachable"
+        "key_rejected" if status in (401, 403) else "unreachable"
     )
-    message = (
-        result.message if result.status_code is not None else _transport_name(result)
-    )
-    return ConnectionTest(
-        outcome,
-        len(listed),
-        probed,
-        result.status_code,
-        _redact(message, connection.api_key),
-    )
+    return ConnectionTest(outcome, None, status, _redact(label, connection.api_key))
 
 
 def save_and_test(db: Session, updates: dict[str, str | None]) -> ConnectionTest | None:
