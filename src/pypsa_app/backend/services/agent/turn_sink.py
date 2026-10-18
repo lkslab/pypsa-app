@@ -550,14 +550,17 @@ def interrupt_turn(db: Session, message_id: uuid.UUID) -> bool:
 def _fail(message_id: uuid.UUID, kind: str, message: str) -> list[LogEntry]:
     with new_session() as db:
         row = _lock_row(db, message_id)
-        if row is None or not settle_message(db, message_id, MessageStatus.ERROR):
-            # Gone or settled elsewhere: the turn is over, its job still closes.
+        # A row already ERROR was settled by the claim that refused it, which
+        # left the log for this to fill.
+        already_error = row is not None and row.status == MessageStatus.ERROR
+        won = row is not None and settle_message(db, message_id, MessageStatus.ERROR)
+        if not won:
             db.rollback()
-            jobs.mark_done(db, "turn", message_id)
-            db.commit()
-            return []
+        # Gone or settled elsewhere: the turn is over, its job still closes.
         jobs.mark_done(db, "turn", message_id)
         db.commit()
+    if not won and not already_error:
+        return []
     return [
         LogEntry(1, "error", {"kind": kind, "message": message}),
         LogEntry(2, "done", {}),
@@ -570,7 +573,8 @@ async def fail_turn(
     """Settle a turn ERROR through the guard, close its job and tell its viewers.
 
     The error and ``done`` take seqs 1 and 2 and reach the log only once the
-    row has committed. A row already settled or gone is left alone.
+    row has committed. A row already settled (other than ERROR, which a refusing
+    claim settled without logging) or gone is left alone.
     """
     entries = await asyncio.to_thread(_fail, message_id, kind, message)
     if entries:

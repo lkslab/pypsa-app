@@ -438,6 +438,21 @@ async def test_fail_turn_closes_the_job_of_a_settled_row(
     assert turn.job_done(engine_db)
 
 
+async def test_fail_turn_logs_for_a_row_a_refusing_claim_already_settled(
+    turn: _Turn, engine_db: Session, log: MemoryTurnLog
+) -> None:
+    assert settle_message(engine_db, turn.id, MessageStatus.ERROR)
+    jobs.mark_done(engine_db, "turn", turn.id)
+    engine_db.commit()
+
+    await fail_turn(log, turn.id, "refused", "Project not found")
+
+    assert turn.row(engine_db).status == MessageStatus.ERROR
+    entries = await log.read_after(turn.id, 0)
+    assert [(e.seq, e.event) for e in entries] == [(1, "error"), (2, "done")]
+    assert entries[0].data == {"kind": "refused", "message": "Project not found"}
+
+
 async def test_fail_turn_closes_the_job_of_a_gone_row(
     turn: _Turn, engine_db: Session, log: MemoryTurnLog
 ) -> None:
