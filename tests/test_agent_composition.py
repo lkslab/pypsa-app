@@ -26,12 +26,12 @@ from pypsa_app.backend.agent.tools import (
 )
 from pypsa_app.backend.schemas.turn import (
     BackendInfo,
-    ExecConfig,
     KnowledgeConfig,
     ModelConfig,
     ProjectDirInfo,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
+from runner.percall.models import ExecConfig
 from tests.helpers.agent import (
     bare_deps,
     collect_events,

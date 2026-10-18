@@ -27,7 +27,6 @@ from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListRe
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import (
     ArmedMonitor,
-    ExecConfig,
     MonitorContext,
     ProjectDirInfo,
 )
@@ -39,6 +38,7 @@ from runner.percall.executor import (
     VmBusyError,
     WriteRefusedError,
 )
+from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
 from tests.helpers.agent import deps_for, run_context, tool_names
 from tests.helpers.agent_services import Stub, stub_service
