@@ -40,8 +40,9 @@ export function NewChatComposer({
   onStarted: (sessionId: string, firstMessage: OutgoingMessage, projectId: string) => void
   onSendingChange?: (sending: boolean) => void
 }) {
-  const { agentModels, agent } = useAuth()
-  const noWorkingModel = agent === "unconfigured"
+  const { agentModels, agent, mode } = useAuth()
+  // Until the version loads, `agent` is only a default, so the composer stays usable.
+  const noWorkingModel = mode !== "loading" && agent === "unconfigured"
   // The zero-projects landing has no project to key a draft under, so it keeps none.
   const draftKey = projectId ? newChatDraftKey(projectId) : undefined
   const [input, setInput] = useState(() => (draftKey && peekChatDraft(draftKey)) || "")

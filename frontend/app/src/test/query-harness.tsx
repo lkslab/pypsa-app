@@ -180,7 +180,7 @@ export const VERSION: components["schemas"]["VersionResponse"] = {
   mode: "server",
   auth_enabled: true,
   runs_enabled: false,
-  agent: "unavailable" as const,
+  agent: "ready" as const,
   agent_models: [],
   exec_enabled: true,
   auth: {

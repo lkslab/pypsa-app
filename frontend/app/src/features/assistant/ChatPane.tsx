@@ -52,8 +52,9 @@ export function ChatPane({
   const setVersion = useSetActiveVersion(sessionId)
   const cancel = useCancelAgentSession(sessionId)
   const updateSession = useUpdateAgentSession(sessionId)
-  const { agentModels, agent } = useAuth()
-  const noWorkingModel = agent === "unconfigured"
+  const { agentModels, agent, mode } = useAuth()
+  // Until the version loads, `agent` is only a default, so the composer stays usable.
+  const noWorkingModel = mode !== "loading" && agent === "unconfigured"
   // Selecting the default stores null, so the session follows a later change of
   // the instance default.
   const sessionModel = agentSession?.model ?? agentModels[0]

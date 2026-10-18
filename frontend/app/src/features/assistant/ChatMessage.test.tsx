@@ -18,7 +18,7 @@ const AUTH: AuthState = {
   user: null,
   version: null,
   runsEnabled: true,
-  agent: "unavailable",
+  agent: "unconfigured",
   agentModels: [],
   execEnabled: false,
   setupRequired: false,

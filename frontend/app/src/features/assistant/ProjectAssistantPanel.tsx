@@ -80,7 +80,7 @@ export default function ProjectAssistantPanel({
   const canStartSession = !project || canEdit(project.effective_role)
   const { data: sessions } = useAgentSessions(
     projectFilterQ(projectId),
-    agent !== "unavailable" && mode !== "loading",
+    mode !== "loading",
   )
 
   // Nothing remembered, or a remembered session that has since been deleted,
@@ -153,7 +153,7 @@ export default function ProjectAssistantPanel({
   // Say what is missing in the panel's slot, so the surface exists before any key does.
   // An unconfigured instance with existing chats keeps them readable: ChatPane
   // disables its composer and points at the model settings itself.
-  if (agent === "unavailable" || (agent === "unconfigured" && !sessions?.length)) {
+  if (agent === "unconfigured" && !sessions?.length) {
     return (
       <div className="flex h-full min-h-0 flex-col">
         <Empty className="border-0">
@@ -161,28 +161,19 @@ export default function ProjectAssistantPanel({
             <EmptyMedia variant="icon">
               <Settings />
             </EmptyMedia>
-            {agent === "unconfigured" ? (
-              canConfigureModels ? (
-                <>
-                  <EmptyTitle>Configure a model</EmptyTitle>
-                  <EmptyDescription>Enable a model to start chatting.</EmptyDescription>
-                </>
-              ) : (
-                <>
-                  <EmptyTitle>Assistant not configured</EmptyTitle>
-                  <EmptyDescription>Ask your admin to enable a model.</EmptyDescription>
-                </>
-              )
+            {canConfigureModels ? (
+              <>
+                <EmptyTitle>Configure a model</EmptyTitle>
+                <EmptyDescription>Enable a model to start chatting.</EmptyDescription>
+              </>
             ) : (
               <>
-                <EmptyTitle>Assistant unavailable</EmptyTitle>
-                <EmptyDescription>
-                  The assistant is not configured on this instance. Contact your admin.
-                </EmptyDescription>
+                <EmptyTitle>Assistant not configured</EmptyTitle>
+                <EmptyDescription>Ask your admin to enable a model.</EmptyDescription>
               </>
             )}
           </EmptyHeader>
-          {agent === "unconfigured" && canConfigureModels && (
+          {canConfigureModels && (
             <EmptyContent>
               <Button
                 size="sm"
