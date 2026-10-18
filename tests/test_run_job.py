@@ -8,9 +8,9 @@
 
 from __future__ import annotations
 
-import json
 import time
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -52,11 +52,21 @@ from pypsa_app.backend.services.runs.status import (
 )
 from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.tasks.run_job import execute_run
+from runner.events import SCHEMA_VERSION, JobError
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers import evidence
 from tests.helpers.compute import (
     FakeComputeBackend,
     install_fake_backend,
+)
+from tests.helpers.events import (
+    TS,
+    job_finished,
+    job_info,
+    job_started,
+    jsonl,
+    progress,
+    workflow_started,
 )
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
@@ -141,14 +151,8 @@ def test_walks_queued_running_completed_with_console_and_job_rows(
         configfile="config/test.yaml",
         snakemake_args=["--keep-going"],
     )
-    event_tick_1 = (
-        '{"event": "job_info", "jobid": 1, "rule": "solve"}\n'
-        '{"event": "job_started", "jobs": [1], "ts": "2025-01-01T10:00:00+00:00"}\n'
-    )
-    event_tick_2 = (
-        '{"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:00:05+00:00"}\n'
-        '{"event": "progress", "done": 1, "total": 1}\n'
-    )
+    event_tick_1 = jsonl(job_info(1), job_started(1))
+    event_tick_2 = jsonl(job_finished(1, ts=TS + timedelta(seconds=5)), progress(1, 1))
     fake = FakeComputeBackend(
         statuses=[
             JobStatusResponse(job_id="x", state="queued"),
@@ -226,6 +230,97 @@ def test_exit_zero_with_no_events_is_completed_but_flagged_telemetry_missing(
     assert row.telemetry_missing is True
 
 
+def _run_with_events(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    events: list[str],
+    *,
+    adopt: bool = False,
+) -> tuple[Run, FakeComputeBackend]:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = (
+        _running_run(db, project, backend_row)
+        if adopt
+        else _queued_run(db, project, backend_row)
+    )
+    fake = FakeComputeBackend(
+        statuses=[
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ],
+        events=events,
+    )
+    install_fake_backend(monkeypatch, fake)
+    if adopt:
+        _adopt(run)
+    else:
+        _execute(run)
+    db.expire_all()
+    return db.get(Run, run.id), fake
+
+
+def _events_tail_calls(fake: FakeComputeBackend) -> int:
+    return sum(1 for stream, _ in fake.tail_calls if stream == "events")
+
+
+@pytest.mark.parametrize("adopt", [False, True])
+def test_schema_mismatch_stops_telemetry_and_marks_the_run_missing(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    adopt: bool,
+) -> None:
+    caplog.set_level("WARNING", logger=run_job.logger.name)
+    row, fake = _run_with_events(
+        db,
+        monkeypatch,
+        [jsonl(workflow_started(SCHEMA_VERSION + 1), job_info(1)), jsonl(job_info(2))],
+        adopt=adopt,
+    )
+
+    assert row.status is RunStatus.COMPLETED
+    assert row.telemetry_missing is True
+    assert job_rows(db, row.id) == []
+    assert _events_tail_calls(fake) == 1
+    warnings = [r for r in caplog.records if "telemetry stops" in r.getMessage()]
+    assert len(warnings) == 1
+    assert f"schema version {SCHEMA_VERSION + 1}" in warnings[0].getMessage()
+
+
+def test_matching_header_keeps_telemetry(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row, fake = _run_with_events(
+        db, monkeypatch, [jsonl(workflow_started(), job_info(1)), jsonl(job_started(1))]
+    )
+
+    assert row.telemetry_missing is False
+    assert len(job_rows(db, row.id)) == 1
+    assert _events_tail_calls(fake) > 1
+
+
+def test_one_invalid_line_is_skipped_and_the_rest_applied(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("WARNING")
+    text = (
+        jsonl(job_info(1))
+        + '{"event": "job_info", "jobid": "x"}\n'
+        + jsonl(job_info(2))
+    )
+    row, _ = _run_with_events(db, monkeypatch, [text])
+
+    assert row.telemetry_missing is False
+    assert len(job_rows(db, row.id)) == 2
+    assert any("line 2" in r.getMessage() for r in caplog.records)
+
+
 def test_exited_nonzero_fails_the_row_and_raises(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,17 +351,19 @@ def test_failed_job_row_carries_the_rule_log_tail_after_the_run(
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
-    events = "".join(
-        json.dumps(e) + "\n"
-        for e in (
-            {"event": "job_info", "jobid": 1, "rule": "solve"},
-            {
-                "event": "job_error",
-                "jobid": 1,
-                "message": "Error in rule solve:",
-                "log": ["logs/solve.log"],
-            },
-        )
+    events = jsonl(
+        job_info(1),
+        JobError(
+            ts=TS,
+            jobid=1,
+            message="Error in rule solve:",
+            exception=None,
+            traceback=None,
+            log=["logs/solve.log"],
+            external_jobid=None,
+            sections=[],
+            sacct=None,
+        ),
     )
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=1)],
@@ -1410,7 +1507,7 @@ def test_adoption_of_live_job_resumes_console_from_log_size_and_events_from_zero
             JobStatusResponse(job_id="x", state="exited", exit_code=0),
         ],
         console=["fresh-tail\n", ""],
-        events=['{"event": "progress", "done": 1, "total": 1}\n', ""],
+        events=[jsonl(progress(1, 1)), ""],
     )
     install_fake_backend(monkeypatch, fake)
 
@@ -1447,10 +1544,8 @@ def test_adoption_replaying_already_applied_events_leaves_no_duplicate_job_rows(
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _running_run(db, project, backend_row)
-    event_text = (
-        '{"event": "job_info", "jobid": 1, "rule": "solve"}\n'
-        '{"event": "job_started", "jobs": [1], "ts": "2025-01-01T10:00:00+00:00"}\n'
-        '{"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:00:05+00:00"}\n'
+    event_text = jsonl(
+        job_info(1), job_started(1), job_finished(1, ts=TS + timedelta(seconds=5))
     )
     with new_session() as seed:
         row = seed.get(Run, run.id)
@@ -1722,10 +1817,7 @@ def test_evidence_events_skip_the_hub_log_read_and_carry_the_cause(
         sections=[("scheduler-log", "logs/s.out", evidence.SCHEDULER_LOG_ZENODO_504)],
         sacct=None,
     )
-    events = "".join(
-        json.dumps(e) + "\n"
-        for e in ({"event": "job_info", "jobid": 1, "rule": "solve"}, failed)
-    )
+    events = jsonl(job_info(1), failed)
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=1)],
         events=[events],

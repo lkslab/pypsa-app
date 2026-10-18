@@ -21,13 +21,14 @@ from runner import control
 from runner.backend import LaunchError, ShellBackend, WorkdirBusyError
 from runner.config import RunnerConfig
 from runner.envstore import EnvStore
-from runner.events import parse_events
+from runner.events import JobStarted, WorkflowStarted, parse_events
 from runner.models import JobCreate
 from runner.percall.executor import LocalExecutor
 from runner.pixi import PixiLayout
-from runner.plugin import DEPLOYED_PLUGIN_PATH
+from runner.plugin import plugin_files
 from runner.transports.process import ProcessTransport
 from runner.wrapper import REASON_LOGGER_UNAVAILABLE
+from tests.helpers.events import job_started, workflow_started
 from tests.helpers.git import git
 from tests.runner.fakes import write_fake_pixi
 
@@ -97,7 +98,8 @@ class TestCreate:
         cdir = _control_dir(workdir)
         assert (cdir / control.RUN_SCRIPT).exists()
         assert os.access(cdir / control.RUN_SCRIPT, os.X_OK)
-        assert (cdir / control.PLUGIN_DIR / DEPLOYED_PLUGIN_PATH).exists()
+        for relpath, text in plugin_files().items():
+            assert (cdir / control.PLUGIN_DIR / relpath).read_text() == text
 
         expected_sha = git("rev-parse", "HEAD", cwd=workdir)
         git_data = json.loads((cdir / control.GIT_FILE).read_text())
@@ -322,10 +324,7 @@ class TestStatusAndTail:
     async def test_events_are_tailable(self, workdir: Path, pixi_dir: Path) -> None:
         pixi = write_fake_pixi(
             pixi_dir,
-            events_lines=[
-                json.dumps({"event": "workflow_started"}),
-                json.dumps({"event": "job_started", "job_id": 1}),
-            ],
+            events=[workflow_started(), job_started(1)],
             sleep=0.1,
         )
         backend = _backend(pixi)
@@ -334,8 +333,10 @@ class TestStatusAndTail:
 
         tail = await backend.tail(JOB_ID, str(workdir), "events", 0, 65536)
 
-        events = parse_events(tail.data)
-        assert [e["event"] for e in events] == ["workflow_started", "job_started"]
+        assert [type(e) for e in parse_events(tail.data)] == [
+            WorkflowStarted,
+            JobStarted,
+        ]
 
     async def test_missing_plugin_fails_with_the_logger_reason(
         self, workdir: Path, pixi_dir: Path

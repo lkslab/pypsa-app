@@ -5,6 +5,7 @@ from __future__ import annotations
 import shlex
 from typing import TYPE_CHECKING
 
+from runner.events import serialize
 from runner.transport import CommandResult, Transport
 
 if TYPE_CHECKING:
@@ -111,7 +112,7 @@ def write_fake_pixi(
     exit_code: int = 0,
     lines: Sequence[str] = (),
     unlock_lines: Sequence[str] = (),
-    events_lines: Sequence[str] = (),
+    events: Sequence[object] = (),
     sleep: float = 0.0,
     has_plugin: bool = True,
     argv_log: Path | None = None,
@@ -137,7 +138,8 @@ def write_fake_pixi(
     own output) then exits 0 at once, no sleep, no events. When `argv_log` is
     given it still logs its own argv first, ahead of the main invocation's.
     `pixi run snakemake ...` (the main invocation) echoes `lines` to stdout
-    (captured by the wrapper into `stdout.log`), appends `events_lines` to
+    (captured by the wrapper into `stdout.log`), appends each of `events` (a schema dataclass,
+    serialised as the plugin writes it) to
     whatever path follows a `--logger-*-events` argument (only present when
     the plugin probe succeeded), sleeps `sleep` seconds, then exits
     `exit_code`. When `argv_log` is given, it also writes one line per
@@ -155,7 +157,8 @@ def write_fake_pixi(
     )
     echo_events = (
         "\n".join(
-            f'echo {shlex.quote(line)} >> "$events_path"' for line in events_lines
+            f'echo {shlex.quote(serialize(event))} >> "$events_path"'
+            for event in events
         )
         or ":"
     )

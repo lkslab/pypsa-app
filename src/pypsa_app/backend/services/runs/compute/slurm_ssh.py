@@ -66,7 +66,7 @@ from pypsa_app.backend.workflows.profile import profile_for_url
 from runner import control
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.pixi import PIXI_RELEASE_BASE, PIXI_VERSION
-from runner.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from runner.plugin import plugin_files
 from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.wrapper import build_wrapper_script
 
@@ -498,9 +498,10 @@ class SlurmSshComputeBackend:
             (hctl_path / control.GIT_FILE).write_text(
                 json.dumps({"sha": git_sha, "dirty": git_dirty})
             )
-            plugin_path = hctl_path / control.PLUGIN_DIR / DEPLOYED_PLUGIN_PATH
-            plugin_path.parent.mkdir(parents=True, exist_ok=True)
-            plugin_path.write_text(plugin_source())
+            for relpath, text in plugin_files().items():
+                plugin_path = hctl_path / control.PLUGIN_DIR / relpath
+                plugin_path.parent.mkdir(parents=True, exist_ok=True)
+                plugin_path.write_text(text)
 
             script = build_wrapper_script(
                 pixi_path=self.pixi_path,

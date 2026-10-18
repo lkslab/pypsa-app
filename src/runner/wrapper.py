@@ -55,7 +55,8 @@ PLUGIN_MODULE = "snakemake_logger_plugin_pypsa_app"
 
 REASON_LOGGER_UNAVAILABLE = (
     "the pypsa-app Snakemake logger plugin could not be loaded in the workflow "
-    "environment; Snakemake 9 or newer is required (see the run log)"
+    "environment; Snakemake 9 or newer on Python 3.12 or newer is required "
+    "(see the run log)"
 )
 
 REASON_PIXI_INSTALL_FAILED = (
@@ -164,6 +165,12 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
             "fi\n"
         )
 
+    cache_root_arg = (
+        f"    --logger-{PLUGIN_NAME}-cache-root "
+        f"{shlex.quote(output_cache_path(cache_dir))}\n"
+        if cache_dir is not None
+        else ""
+    )
     probe_block = (
         f'if ! {pixi_run} python -c "import {PLUGIN_MODULE}" '
         f'>> "$CTL/{CONSOLE_LOG}" 2>&1; then\n'
@@ -174,6 +181,7 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
         "LOGGER_ARGS=(\n"
         f"    --logger {PLUGIN_NAME} "
         f'--logger-{PLUGIN_NAME}-events "$CTL/{EVENTS_LOG}"\n'
+        f"{cache_root_arg}"
         ")\n"
     )
 

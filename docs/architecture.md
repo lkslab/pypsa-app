@@ -526,7 +526,7 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `config.py`: runner's one config model.
 - `control.py`: The control-directory path contract every run's files live under.
 - `envstore.py`: One shared pixi environment per lock hash, installed once under an `flock`.
-- `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
+- `events.py`: Parse the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, where its release assets are downloaded from, and the lock hash that identifies an installed environment.
 - `protocols.py`: The job surface a compute backend drives, SDK-free.
@@ -566,11 +566,11 @@ runner's per-call execution shape: ephemeral, one call, one executor.
 - `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 - `vmstream.py`: The per-call microVM exec event pump: draining a handle's event stream into buffers, or into a line queue under a deadline and a backlog cap.
 
-### src/runner/plugin
+### src/runner/plugin/snakemake_logger_plugin_pypsa_app
 
-Access to the standalone logger plugin's source, as package data.
+Standalone Snakemake logger plugin, turns log records into JSONL events.
 
-- `snakemake_logger_plugin_pypsa_app.py`: Standalone Snakemake logger plugin, turns log records into JSONL events.
+- `events.py`: The run telemetry's wire schema: one frozen dataclass per event kind.
 
 ### src/runner/transports
 
