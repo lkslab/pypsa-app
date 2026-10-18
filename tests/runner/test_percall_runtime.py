@@ -162,5 +162,16 @@ def test_build_runtime_forwards_pixi_to_the_process_runtime() -> None:
     assert isinstance(runtime.envs(), EnvStore)
 
 
+def test_build_runtime_forwards_the_install_timeout() -> None:
+    runtime = build_runtime(
+        "unsafe-process",
+        None,
+        None,
+        pixi=PixiLayout.from_root("/p"),
+        install_timeout=123,
+    )
+    assert runtime.envs()._install_timeout == 123
+
+
 def test_disabled_runtime_has_disabled_envs() -> None:
     assert isinstance(DisabledRuntime().envs(), DisabledEnvs)

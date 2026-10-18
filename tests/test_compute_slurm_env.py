@@ -254,6 +254,18 @@ def test_manifest_edit_reinstalls(env: Env) -> None:
     assert len(env.srun_calls) == 2
 
 
+def test_lockfile_edit_reinstalls_and_removes_the_stale_envs(env: Env) -> None:
+    env.place_pixi()
+    env.write_lock()
+    env.run()
+    stale = env.mirror / ".pixi" / "envs"
+    stale.mkdir(parents=True)
+    (env.mirror / "pixi.lock").write_text("changed\n")
+    env.run()
+    assert len(env.srun_calls) == 2
+    assert not stale.exists()
+
+
 def test_failed_install_reports_code_and_writes_no_marker(env: Env) -> None:
     env.place_pixi(install_exit_code=3)
     env.write_lock()

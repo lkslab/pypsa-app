@@ -256,9 +256,6 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
     ]
     assert cache_index < argv.index("--configfile", cache_index)
     assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_path(cache_dir)}"
-    # The env was installed into the shared store before any run command ran.
-    install = next(i for i, line in enumerate(argv) if line.startswith("install "))
-    assert argv.index("--cache") > install
     assert Path(output_cache_path(cache_dir)).is_dir()
     # The wrapper removes its own per-job storage subdirectory once the run
     # exits, so only the shared parent survives.

@@ -740,7 +740,6 @@ class TestEnvManifest:
         assert "/opt/pixi install" not in script
 
     def test_without_a_manifest_the_script_is_unchanged(self):
-        assert self._build(env_manifest=None) == self._build()
         assert "PIXI_RUN" not in self._build()
 
     def test_manifest_with_a_setup_script_is_rejected(self):

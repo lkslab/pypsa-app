@@ -37,11 +37,16 @@ from pypsa_app.backend.schemas.turn import (
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from runner.envstore import EnvRef
 from runner.percall.executor import ExecResult
 from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
-from tests.helpers.agent import bare_deps, make_turn, tool_description, tool_names
+from tests.helpers.agent import (
+    FakeEnvs,
+    bare_deps,
+    make_turn,
+    tool_description,
+    tool_names,
+)
 from tests.helpers.agent_services import stub_service
 
 USER_ID = uuid.UUID("0000beef-0000-0000-0000-000000000000")
@@ -284,14 +289,9 @@ def _serve_run(
     stub_service(monkeypatch, turn_actions, "session_live_run", returns=IDLE)
 
 
-class _FakeEnvs:
-    async def ensure_env(self, workdir: str) -> EnvRef:
-        return EnvRef(hash="abc", manifest_path="/store/envs/abc/pixi.toml")
-
-
 async def _events(turn: TurnInput, executor: RecordingExecutor) -> list:
     deps = turn_deps(
-        turn, executor=executor, registry=BackendRegistry(), envs=_FakeEnvs()
+        turn, executor=executor, registry=BackendRegistry(), envs=FakeEnvs()
     )
     return [e async for e in turn_events(turn, deps)]
 

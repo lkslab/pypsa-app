@@ -32,7 +32,7 @@ from pypsa_app.backend.schemas.turn import (
 )
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
-from runner.envstore import EnvInstallError, EnvRef
+from runner.envstore import EnvInstallError
 from runner.percall.executor import (
     ExecResult,
     LocalExecutor,
@@ -41,7 +41,13 @@ from runner.percall.executor import (
 )
 from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
-from tests.helpers.agent import deps_for, run_context, tool_names
+from tests.helpers.agent import (
+    MANIFEST,
+    FakeEnvs,
+    deps_for,
+    run_context,
+    tool_names,
+)
 from tests.helpers.agent_services import Stub, stub_service
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -450,22 +456,7 @@ async def test_read_file_refuses_the_app_control_dir_in_any_case(
         await tools.read_file_impl(deps, ".PYPSA-APP/project.json")
 
 
-MANIFEST = "/store/envs/abc/pixi.toml"
 PIXI_PREFIX = ["pixi", "run", "--manifest-path", MANIFEST, "--no-install"]
-
-
-class FakeEnvs:
-    """An `EnvSurface` returning one fixed manifest, recording the workdirs asked."""
-
-    def __init__(self, error: Exception | None = None) -> None:
-        self.error = error
-        self.workdirs: list[str] = []
-
-    async def ensure_env(self, workdir: str) -> EnvRef:
-        self.workdirs.append(workdir)
-        if self.error is not None:
-            raise self.error
-        return EnvRef(hash="abc", manifest_path=MANIFEST)
 
 
 class RecordingExecutor:

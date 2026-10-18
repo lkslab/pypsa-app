@@ -595,7 +595,28 @@ class TestCreateWithEnvStore:
         assert log.count("install --locked") == 1
         assert f"INSTALL_PWD={env_dir}" in log
         assert f"MANIFEST={env_dir / 'pixi.toml'}" in log
-        assert "--no-install" not in log
+        runs = [line for line in log if line.startswith("SNAKEMAKE_OUTPUT_CACHE=")]
+        manifests = [line for line in log if line.startswith("MANIFEST=")]
+        assert len(manifests) == len(runs) > 0
+        assert set(manifests) == {f"MANIFEST={env_dir / 'pixi.toml'}"}
+
+    async def test_an_edited_manifest_installs_a_second_env(
+        self, workdir: Path, pixi_dir: Path, tmp_path: Path
+    ) -> None:
+        argv_log = tmp_path / "argv.log"
+        pixi = write_fake_pixi(pixi_dir, argv_log=argv_log)
+        backend, layout = _store_backend(pixi, tmp_path)
+        _add_lock(workdir)
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        await _wait_for_exit(backend, JOB_ID, str(workdir))
+
+        (workdir / "pixi.toml").write_text("[project]\nname='y'\n")
+        await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+        await _wait_for_exit(backend, "job-2", str(workdir))
+
+        envs = [p for p in Path(layout.envs_dir).iterdir() if p.is_dir()]
+        assert len(envs) == 2
+        assert argv_log.read_text().splitlines().count("install --locked") == 2
 
     async def test_run_sh_names_the_store_manifest_on_every_pixi_call(
         self, workdir: Path, pixi_dir: Path, tmp_path: Path
@@ -611,6 +632,14 @@ class TestCreateWithEnvStore:
         assert "--manifest-path" in script
         assert "--no-install" in script
         assert " install" not in script
+        pixi_calls = [
+            line
+            for line in script.splitlines()
+            if "printf" not in line
+            and " run " in line
+            and "--manifest-path" not in line
+        ]
+        assert pixi_calls == []
         assert str(layout.envs_dir) in script
 
     async def test_without_a_store_there_is_no_env_and_run_sh_is_unchanged(

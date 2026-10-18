@@ -127,6 +127,24 @@ async def test_pyproject_manifest_when_no_pixi_toml(
     assert ref.manifest_path.endswith(f"{ref.hash}/pyproject.toml")
 
 
+@pytest.mark.parametrize("name", ["pixi.lock", "pixi.toml", "pyproject.toml"])
+async def test_symlinked_lock_file_is_refused(
+    tmp_path: Path, layout: PixiLayout, name: str
+) -> None:
+    d = _project(tmp_path, "a")
+    target = tmp_path / "secret"
+    target.write_text("[project]\nname='leak'\n")
+    (d / name).unlink(missing_ok=True)
+    (d / name).symlink_to(target)
+    ex = RecordingExecutor()
+
+    with pytest.raises(EnvInstallError, match=f"{name}.*symlink"):
+        await EnvStore(layout, ex).ensure_env(str(d))
+
+    assert ex.calls == []
+    assert not (tmp_path / "pixi" / "envs").exists()
+
+
 def _lock_path(tmp_path: Path, project: Path) -> Path:
     return tmp_path / "pixi" / "envs" / f"{lock_hash(project)}.lock"
 

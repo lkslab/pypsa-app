@@ -616,7 +616,7 @@ def test_tool_volumes_bind_the_env_store_read_only_with_exec(tmp_path: Path) -> 
 def test_install_volumes_are_exactly_the_pixi_root_read_write(tmp_path: Path) -> None:
     vm = _vm(pixi_dir=str(tmp_path / "pixi"))
 
-    volumes = vm_module.install_volumes(tmp_path / "pixi" / "envs" / "abc", vm)
+    volumes = vm_module.install_volumes(vm)
 
     assert list(volumes) == [str(tmp_path / "pixi")]
     root = volumes[str(tmp_path / "pixi")]
@@ -631,7 +631,7 @@ def test_install_volumes_for_a_legacy_cache_dir_bind_only_that_dir(
     legacy = tmp_path / "data" / "pixi-cache"
     vm = _vm(pixi_dir=None, pixi_cache_dir=str(legacy))
 
-    volumes = vm_module.install_volumes(legacy / "envs" / "abc", vm)
+    volumes = vm_module.install_volumes(vm)
 
     assert list(volumes) == [str(legacy)]
     assert volumes[str(legacy)].readonly is not True
@@ -738,8 +738,8 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
         assert mount.host_permissions == HostPermissions.MIRROR
 
 
-def test_dryrun_env_has_no_pixi_cache_dir() -> None:
-    env = vm_module.dryrun_env()
+def test_guest_env_has_no_pixi_cache_dir() -> None:
+    env = vm_module.guest_env()
 
     assert env == {
         "HOME": "/home/appuser",
@@ -931,7 +931,7 @@ async def test_dryrun_run_boots_the_shared_image_with_public_network_and_env_sto
     assert call["image"] == f"oci:{runtime.image.ref}"
     expected_network = fake_network.from_profiles(vm_module.NetworkProfile.PUBLIC)
     assert call["network"] == expected_network
-    assert call["env"] == vm_module.dryrun_env()
+    assert call["env"] == vm_module.guest_env()
     assert "PIXI_CACHE_DIR" not in call["env"]
     layout = runtime.vm.pixi_layout
     assert layout is not None
