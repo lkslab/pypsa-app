@@ -1,8 +1,9 @@
 /**
  * A chart as data and its `::chart{...}` directive. `parseChartAttrs`
- * mirrors the backend's `chart_directive` exactly: attrs run `source`, `form` (omitted for
- * a single-form special source), `networks` (compact JSON), `query`
- * (compact JSON, omitted when empty), `facet` (omitted when unset), then the frame attrs.
+ * mirrors the backend's `chart_directive` exactly: attrs run `source`, `form`
+ * (omitted for a single-form special source), `networks` (compact JSON), `query`
+ * (compact JSON, omitted when empty), `facet` (omitted when unset), then the
+ * frame attrs.
  */
 import { parseAttrs } from "@/lib/directive-attrs"
 
