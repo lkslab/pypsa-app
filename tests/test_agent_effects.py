@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+from pydantic_ai.exceptions import UserError
 from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.agent import effects
@@ -31,8 +32,9 @@ def test_duplicate_registration_raises() -> None:
 
     try:
         effects.tool(toolset, touches=frozenset(), name="_dup_probe")(_dup_probe)
-        with pytest.raises(RuntimeError, match="_dup_probe"):
+        with pytest.raises(UserError, match="_dup_probe"):
             effects.tool(toolset, touches=frozenset(), name="_dup_probe")(_dup_probe)
+        assert effects.TOUCHES["_dup_probe"] == frozenset()
     finally:
         effects.TOUCHES.pop("_dup_probe", None)
 
@@ -75,3 +77,17 @@ def test_every_tool_name_has_a_row() -> None:
         for toolset in spec.agent.toolsets:
             names |= toolset_tool_names(toolset)
     assert names == effects.TOUCHES.keys()
+
+
+def test_gate_sees_the_full_primary_toolset() -> None:
+    names: set[str] = set()
+    for toolset in [*TOOLSETS.values(), skill_toolset]:
+        names |= toolset_tool_names(toolset)
+    for spec in REGISTRY.values():
+        for toolset in spec.agent.toolsets:
+            names |= toolset_tool_names(toolset)
+    assert {"snakemake", "list_networks"} <= names
+    assert names <= effects.TOUCHES.keys()
+    effects.verify_touches(names)
+    with pytest.raises(RuntimeError, match="extra"):
+        effects.verify_touches(names - {"snakemake"})

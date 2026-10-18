@@ -143,18 +143,6 @@ def _every_tool_name() -> set[str]:
     return names
 
 
-effects.verify_touches(
-    _every_tool_name()
-    | toolset_tool_names(skill_toolset)
-    | set().union(
-        *(
-            toolset_tool_names(toolset)
-            for spec in REGISTRY.values()
-            for toolset in spec.agent.toolsets
-        )
-    )
-)
-
 if LOAD_TOOL_NAME in _every_tool_name():
     msg = f"a toolset tool is named {LOAD_TOOL_NAME!r}, the skill loader's name"
     raise RuntimeError(msg)
@@ -672,3 +660,17 @@ async def edit_file(
 ) -> dict[str, Any]:
     """Replace one exact, unique occurrence of old_string in a project-dir file."""
     return await edit_file_impl(ctx.deps, path, old_string, new_string)
+
+
+# Last in the module so the gate covers every registration above.
+effects.verify_touches(
+    _every_tool_name()
+    | toolset_tool_names(skill_toolset)
+    | set().union(
+        *(
+            toolset_tool_names(toolset)
+            for spec in REGISTRY.values()
+            for toolset in spec.agent.toolsets
+        )
+    )
+)

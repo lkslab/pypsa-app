@@ -15,7 +15,6 @@ from pydantic_ai.toolsets import FunctionToolset
 from pypsa_app.backend.schemas.turn_events import Resource
 
 TOUCHES: dict[str, frozenset[Resource]] = {}
-_REGISTERED: set[tuple[int, str]] = set()
 
 
 def tool[F: Callable[..., Any]](
@@ -28,17 +27,14 @@ def tool[F: Callable[..., Any]](
 ) -> Callable[[F], F]:
     """Register a function on `toolset`, recording the resources it touches.
 
-    A name registered twice on one toolset raises. The same name on another
-    toolset (the diagnostician reuses the primary's exec tools) must declare
-    the same resources, since the table is keyed by name.
+    A name registered twice on one toolset raises pydantic-ai's `UserError`.
+    The same name on another toolset (the diagnostician reuses the primary's
+    exec tools) must declare the same resources, since the table is keyed by
+    name.
     """
 
     def register(fn: F) -> F:
         tool_name = name or fn.__name__
-        key = (id(toolset), tool_name)
-        if key in _REGISTERED:
-            msg = f"tool {tool_name!r} is registered twice on one toolset"
-            raise RuntimeError(msg)
         if TOUCHES.get(tool_name, touches) != touches:
             msg = (
                 f"tool {tool_name!r} declares other effects than its first registration"
@@ -52,7 +48,6 @@ def tool[F: Callable[..., Any]](
         if description is not None:
             kwargs["description"] = description
         toolset.add_function(fn, **kwargs)
-        _REGISTERED.add(key)
         TOUCHES[tool_name] = touches
         return fn
 
