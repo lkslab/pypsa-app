@@ -59,7 +59,12 @@ def build_surfaces(settings: ExecHostSettings) -> tuple[JobSurface, ExecRuntime]
         cap = VmCap(settings.max_vms, settings.busy_wait)
     config = settings.runner_config(vm)
     runtime = build_runtime(
-        settings.runtime, vm, cap, pixi=config.pixi, pixi_path=settings.pixi_path
+        settings.runtime,
+        vm,
+        cap,
+        pixi=config.pixi,
+        pixi_path=settings.pixi_path,
+        install_timeout=vm.install_timeout,
     )
     return build_backend(config, cap, runtime.envs()), runtime
 

@@ -20,7 +20,6 @@ import yaml
 from runner.control import APP_DIR, REASON_FILE
 from runner.pixi import (
     ENV_MARKER_FILE,
-    ENV_READY_FILE,  # noqa: F401
     LOCK_FILES,
     REASON_NO_LOCKFILE,
 )

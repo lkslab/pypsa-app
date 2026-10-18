@@ -108,19 +108,15 @@ logger = logging.getLogger(__name__)
 def _pixi_layout(vm: "VmSettings") -> "PixiLayout":
     """`vm.pixi_layout`, required by every mount table.
 
-    `start()` enforces this, so the raise never fires. It is a `VmStartError`
-    so a stray call fails alone through `_run_exec`'s `except ExecutorError`.
+    `start()` checks it too, but `envs()` runs at exec-host boot, ahead of
+    `start()`, so this can raise first. It is a `VmStartError` so a stray
+    call fails alone through `_run_exec`'s `except ExecutorError`.
     """
     layout = vm.pixi_layout
-    if layout is None:  # pragma: no cover - start() enforces this
+    if layout is None:
         msg = "VM_PIXI_DIR is required when AGENT_EXEC_RUNTIME=microvm"
         raise VmStartError(msg)
     return layout
-
-
-def dryrun_env() -> dict[str, str]:
-    """The dry-run VM's whole guest environment."""
-    return guest_env()
 
 
 def tool_volumes(
@@ -218,9 +214,8 @@ def dryrun_volumes(
     return volumes
 
 
-def install_volumes(env_dir: Path, vm: "VmSettings") -> dict[str, MountConfig]:
+def install_volumes(vm: "VmSettings") -> dict[str, MountConfig]:
     """The install VM's mount table: the pixi root read-write, nothing else."""
-    del env_dir
     layout = _pixi_layout(vm)
     return {layout.root: cache_mount(layout.root, vm.cache_quota_mib)}
 
@@ -234,7 +229,7 @@ def _job_volumes(
 ) -> dict[str, MountConfig]:
     """The mount table of the job class, shared by the run and stream paths."""
     if job == "install":
-        return install_volumes(cwd, vm)
+        return install_volumes(vm)
     if job == "dryrun":
         return dryrun_volumes(cwd, shadow_root, vm, policy)
     return tool_volumes(cwd, shadow_root, vm, policy)
@@ -266,7 +261,7 @@ class MicroVMRuntime:
         `RuntimeUnavailableError` so app boot (which surfaces this message)
         tells the operator exactly what to fix. The boot probe's own failure
         keeps its own message. A missing `VM_PIXI_DIR` is checked here
-        too, ahead of the image, since neither `dryrun_env`/`dryrun_volumes`
+        too, ahead of the image, since neither `guest_env`/`dryrun_volumes`
         would otherwise get a chance to name it until a dry-run call actually
         happens.
         """
@@ -545,7 +540,7 @@ class MicroVMExecutor:
                 memory_mib=vm.dryrun_memory_mib,
                 rootfs_mib=vm.dryrun_rootfs_mib,
                 network=Network.from_profiles(NetworkProfile.PUBLIC),
-                env=dryrun_env(),
+                env=guest_env(),
             )
         return VmSpec(
             image=image,

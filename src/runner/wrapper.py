@@ -117,12 +117,6 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
     pixi_run = (
         '"${PIXI_RUN[@]}"' if env_manifest is not None else f"{pixi} run --no-install"
     )
-    pixi_run_def = (
-        f"PIXI_RUN=({pixi} run --manifest-path {shlex.quote(env_manifest)} "
-        "--no-install)\n"
-        if env_manifest is not None
-        else ""
-    )
     ctl = shlex.quote(control_dir)
     configfile_arg = f" --configfile {shlex.quote(configfile)}" if configfile else ""
     args_part = "".join(f" {shlex.quote(arg)}" for arg in snakemake_args)
@@ -146,7 +140,10 @@ def build_wrapper_script(  # noqa: PLR0913 keyword-only knobs of one builder
 
     setup_exit = '"$SETUP_EXIT"'
     if env_manifest is not None:
-        setup_block = pixi_run_def
+        setup_block = (
+            f"PIXI_RUN=({pixi} run --manifest-path {shlex.quote(env_manifest)} "
+            "--no-install)\n"
+        )
     elif setup_script is not None:
         setup_block = (
             "pypsa_app_setup() {\n"

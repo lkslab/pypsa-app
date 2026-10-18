@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel
 
-from runner.envstore import DisabledEnvs, EnvStore, EnvSurface
+from runner.envstore import DEFAULT_INSTALL_TIMEOUT, DisabledEnvs, EnvStore, EnvSurface
 from runner.percall.executor import (
     ExecResult,
     Executor,
@@ -116,8 +116,14 @@ class ProcessRuntime:
     name: Runtime = "unsafe-process"
     exec_allowed = True
 
-    def __init__(self, pixi: PixiLayout | None = None, pixi_path: str = "pixi") -> None:
+    def __init__(
+        self,
+        pixi: PixiLayout | None = None,
+        pixi_path: str = "pixi",
+        install_timeout: int = DEFAULT_INSTALL_TIMEOUT,
+    ) -> None:
         self._pixi = pixi
+        self._install_timeout = install_timeout
         self._pixi_path = pixi_path
         self._envs: EnvSurface | None = None
 
@@ -138,7 +144,12 @@ class ProcessRuntime:
             self._envs = (
                 DisabledEnvs()
                 if self._pixi is None
-                else EnvStore(self._pixi, LocalExecutor(), self._pixi_path)
+                else EnvStore(
+                    self._pixi,
+                    LocalExecutor(),
+                    self._pixi_path,
+                    self._install_timeout,
+                )
             )
         return self._envs
 
@@ -172,10 +183,11 @@ def build_runtime(
     *,
     pixi: PixiLayout | None = None,
     pixi_path: str = "pixi",
+    install_timeout: int = DEFAULT_INSTALL_TIMEOUT,
 ) -> ExecRuntime:
     """Build the `ExecRuntime` called `name`, `microvm` needing `vm` and `cap`."""
     if name == "unsafe-process":
-        return ProcessRuntime(pixi, pixi_path)
+        return ProcessRuntime(pixi, pixi_path, install_timeout)
     if name == "disabled":
         return DisabledRuntime()
     if name != "microvm":

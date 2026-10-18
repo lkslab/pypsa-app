@@ -409,13 +409,13 @@ jobs:
       working-directory: e2e
       run: npx playwright install --with-deps chromium
 
-    # Persists pixi/rattler's package cache (PIXI_CACHE_DIR in compose.yaml)
+    # Persists pixi/rattler's package cache (under VM_PIXI_DIR)
     # across runs, so the fixture workflow's conda env installs from a warm
     # cache instead of downloading packages every time.
     - name: Cache pixi packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: data-exec/runner/pixi-cache
+        path: data-exec/runner/pixi/cache
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 
@@ -492,13 +492,13 @@ jobs:
     - name: Install dependencies
       run: uv sync --extra dev --extra server
 
-    # Persists pixi/rattler's package cache (PIXI_CACHE_DIR in compose.yaml)
+    # Persists pixi/rattler's package cache (under VM_PIXI_DIR)
     # across runs, so the fixture workflow's conda env installs from a warm
     # cache instead of downloading packages every time.
     - name: Cache pixi packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: data-exec/runner/pixi-cache
+        path: data-exec/runner/pixi/cache
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 

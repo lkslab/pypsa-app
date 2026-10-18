@@ -61,8 +61,8 @@ class RunnerConfig(BaseModel):
     vm: VmSettings | None = Field(
         default=None,
         description=(
-            "VM host configuration. Required, with vm.image and "
-            "vm.image set, when local_runtime is 'microvm'."
+            "VM host configuration. Required, with vm.image set, when "
+            "local_runtime is 'microvm'."
         ),
     )
     pixi: PixiLayout | None = Field(

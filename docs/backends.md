@@ -165,7 +165,7 @@ alternatives, and the check line follows the install line. A setup
 failure ends the run as failed with one of these reasons:
 
 - `pixi <version> could not be installed under the cluster account (see the run log)`
-- `the workflow has no pixi.lock; the slurm-ssh backend installs environments from the lockfile only`
+- `the workflow has no pixi.lock; environments are installed from the lockfile only`
 - `pixi install --locked exited with code <n> in the environment install job (see the run log)`
 - `the freshly installed environment was not usable from the login node within <n> seconds after the install job (see the run log)`
 

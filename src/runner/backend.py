@@ -20,6 +20,7 @@ from runner.envstore import EnvStore
 from runner.models import HealthResponse, JobStatusResponse, TailResponse
 from runner.percall.executor import LocalExecutor
 from runner.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from runner.settings import VmSettings
 from runner.snakemake_args import SnakemakeArgsError, merge, parse, render
 from runner.transports.process import ProcessTransport
 from runner.vmhost import host_memory_mib
@@ -30,7 +31,6 @@ if TYPE_CHECKING:
     from runner.control import Stream
     from runner.envstore import EnvRef, EnvSurface
     from runner.models import JobCreate, JobState
-    from runner.settings import VmSettings
     from runner.transport import Transport
     from runner.vmlifecycle import VmCap
 
@@ -513,4 +513,9 @@ def build_backend(
 def _process_envs(config: RunnerConfig) -> EnvSurface | None:
     if config.pixi is None:
         return None
-    return EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
+    return EnvStore(
+        config.pixi,
+        LocalExecutor(),
+        config.pixi_path,
+        VmSettings().install_timeout,
+    )
