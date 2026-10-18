@@ -14,6 +14,7 @@ from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
+from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.context import load_tree
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.events import TurnEvent
@@ -170,6 +171,13 @@ async def _script(
         yield {0: DeltaToolCall(name="ping", json_args="{}")}
     else:
         yield "all done"
+
+
+@pytest.fixture(autouse=True)
+def _declare_helper_effects(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Declare the plain-registered helper tools, restoring `TOUCHES` after."""
+    for name in ("look", "call_helper", "call_helpers", "call_helper_forever", "ping"):
+        monkeypatch.setitem(effects.TOUCHES, name, frozenset())
 
 
 @pytest.fixture(autouse=True)
