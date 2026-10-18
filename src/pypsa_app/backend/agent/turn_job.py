@@ -8,9 +8,7 @@ the row is gone. A task cancelled past the drain grace settles `interrupted`.
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from pydantic_ai.messages import ModelMessagesTypeAdapter
@@ -23,25 +21,14 @@ from pypsa_app.backend.agent.compaction import (
 from pypsa_app.backend.agent.deps import JobRef, JobSignals, wait_for
 from pypsa_app.backend.agent.loop import to_history, turn_deps, turn_events
 from pypsa_app.backend.agent.title import title_turn
-from pypsa_app.backend.schemas.agent import ChartPart, ReportRefPart, ToolCallPart
 from pypsa_app.backend.schemas.turn import SummaryEntry
-from pypsa_app.backend.schemas.turn_events import (
-    FailureEvent,
-    TextDeltaEvent,
-    ToolResultEvent,
-    UsageEvent,
-    WireEvent,
-)
+from pypsa_app.backend.schemas.turn_events import FailureEvent, TextDeltaEvent
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.agent.turn_sink import (
     Compacted,
-    DelegationEnd,
     History,
-    NewPart,
-    TitleProposed,
-    TurnSignal,
     TurnSink,
     fail_turn,
 )
@@ -57,112 +44,6 @@ logger = logging.getLogger(__name__)
 TITLE_TIMEOUT = 15.0
 # Bounds the summarising.
 COMPACTION_TIMEOUT = 60.0
-
-
-def _now() -> datetime:
-    return datetime.now(UTC).replace(tzinfo=None)
-
-
-def _as_naive_utc(value: Any) -> datetime:
-    """A naive UTC datetime from an ISO string or epoch number, now if unusable."""
-    if isinstance(value, str):
-        try:
-            parsed = datetime.fromisoformat(value)
-        except ValueError:
-            return _now()
-        return parsed.astimezone(UTC).replace(tzinfo=None) if parsed.tzinfo else parsed
-    if isinstance(value, int | float):
-        return datetime.fromtimestamp(value, UTC).replace(tzinfo=None)
-    return _now()
-
-
-def _failure(data: dict[str, Any]) -> FailureEvent:
-    return FailureEvent(
-        kind="budget" if data.get("kind") == "budget" else "provider",
-        message=data.get("message", ""),
-        status=data.get("status"),
-    )
-
-
-def _tool_call(data: dict[str, Any]) -> NewPart:
-    return NewPart(
-        ToolCallPart(
-            type="tool-call",
-            id=data.get("id", ""),
-            name=data.get("name", ""),
-            args=data.get("args", {}),
-            agent=data.get("agent"),
-            parent_id=data.get("parent_id"),
-        )
-    )
-
-
-def _chart(data: dict[str, Any]) -> NewPart:
-    fields = {k: data[k] for k in ("project_id", "definition", "title", "directive")}
-    return NewPart(ChartPart.model_validate({"type": "chart", **fields}))
-
-
-def _report_ref(data: dict[str, Any]) -> NewPart:
-    return NewPart(
-        ReportRefPart.model_validate(
-            {"type": "report-ref", "report_id": data["report_id"], "name": data["name"]}
-        )
-    )
-
-
-def _usage(data: dict[str, Any]) -> UsageEvent:
-    return UsageEvent(
-        input_tokens=data.get("input_tokens") or 0,
-        output_tokens=data.get("output_tokens") or 0,
-        cache_read_tokens=data.get("cache_read_tokens") or 0,
-        cache_write_tokens=data.get("cache_write_tokens") or 0,
-    )
-
-
-def _delegation_end(data: dict[str, Any]) -> DelegationEnd:
-    usage = data.get("usage") or {}
-    return DelegationEnd(
-        call_id=data.get("id", ""),
-        agent=data.get("agent", ""),
-        parent_call_id=data.get("parent_id", ""),
-        input=data.get("input") or {},
-        output=data.get("output"),
-        status=data.get("status", "failed"),
-        error=data.get("error"),
-        requests=usage.get("requests", 0),
-        input_tokens=usage.get("input_tokens", 0),
-        output_tokens=usage.get("output_tokens", 0),
-        cache_read_tokens=usage.get("cache_read_tokens", 0),
-        cache_write_tokens=usage.get("cache_write_tokens", 0),
-        started_at=_as_naive_utc(data.get("started_at")),
-    )
-
-
-# Producer event name -> its typed event. `delegation-start` and `done` are dropped.
-_TYPED: dict[str, Callable[[dict[str, Any]], WireEvent | TurnSignal]] = {
-    "text-delta": lambda d: TextDeltaEvent(delta=d.get("delta", "")),
-    "usage": _usage,
-    "error": _failure,
-    "tool-call": _tool_call,
-    "chart": _chart,
-    "report-ref": _report_ref,
-    "tool-result": lambda d: ToolResultEvent(
-        id=d.get("id", ""), summary=d.get("summary", ""), touched=[]
-    ),
-    "compaction": lambda d: Compacted(d["summary"]),
-    "title": lambda d: TitleProposed(d.get("session_title"), d.get("project_name")),
-    "history": lambda d: History(d["messages"]),
-    "delegation-end": _delegation_end,
-}
-
-
-def _typed(name: str, data: dict[str, Any]) -> WireEvent | TurnSignal | None:
-    """The typed event of one producer tuple, None for those that are dropped.
-
-    Transitional: Task 5 has the agent yield typed events and deletes this.
-    """
-    build = _TYPED.get(name)
-    return build(data) if build is not None else None
 
 
 class _Run:
@@ -187,16 +68,17 @@ async def _forward(
     try:
         async with asyncio.timeout(turn.timeout):
             async with contextlib.aclosing(turn_events(turn, deps)) as events:
-                async for event, data in events:
-                    if event == "error":
-                        run.outcome = "error"
-                    elif event == "history":
-                        run.messages = data["messages"]
-                    elif event == "text-delta" and "agent" not in data:
-                        run.text.append(str(data.get("delta", "")))
-                    typed = _typed(event, data)
-                    if typed is not None:
-                        sink.put(typed)
+                async for event in events:
+                    match event:
+                        case History():
+                            run.messages = event.messages
+                        case FailureEvent():
+                            run.outcome = "error"
+                        case TextDeltaEvent():
+                            run.text.append(event.delta)
+                        case _:
+                            pass
+                    sink.put(event)
     except TimeoutError:
         run.outcome = "error"
         sink.put(FailureEvent(kind="timeout", message="Turn timed out"))
@@ -207,18 +89,16 @@ async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
     text = "".join(run.text).strip()
     if turn.title is None or not text:
         return
-    proposals = None
+    proposed = None
     try:
-        proposals = await asyncio.wait_for(
+        proposed = await asyncio.wait_for(
             title_turn(turn.title, turn.roles, text, session_id=str(turn.session_id)),
             TITLE_TIMEOUT,
         )
     except TimeoutError:
         logger.warning("Title timed out", extra={"session_id": str(turn.session_id)})
-    if proposals is not None:
-        sink.put(
-            TitleProposed(proposals.get("session_title"), proposals.get("project_name"))
-        )
+    if proposed is not None:
+        sink.put(proposed)
 
 
 async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:

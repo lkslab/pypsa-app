@@ -157,7 +157,7 @@ The assistant loop for pypsa-app.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `effects.py`: Tool effects declared at registration.
-- `events.py`: The turn event vocabulary and the node streamer that produces it.
+- `events.py`: The turn event union and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
@@ -513,7 +513,6 @@ The worker: claims jobs from the ``jobs`` table and runs each in a child process
 
 The knowledge loader, until #299 deletes this package.
 
-- `events.py`: The turn and cell run event vocabulary the agent emits and the sinks persist.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
 
 ## src/runner

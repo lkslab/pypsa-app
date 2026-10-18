@@ -13,6 +13,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.diagnostician import Diagnosis
+from pypsa_app.backend.agent.events import TurnEvent
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.agent.subagents import REGISTRY, SALVAGE_PROMPT
 from pypsa_app.backend.agent.tools import agent
@@ -30,17 +31,26 @@ from pypsa_app.backend.schemas.turn import (
     ModelConfig,
     ProjectDirInfo,
 )
+from pypsa_app.backend.schemas.turn_events import ToolResultEvent
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.results import (
     AgentLiveRunResponse,
     AgentRunStatusResponse,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.agent.turn_sink import DelegationEnd
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import ExecResult
 from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
-from tests.helpers.agent import bare_deps, make_turn, tool_description, tool_names
+from tests.helpers.agent import (
+    bare_deps,
+    make_turn,
+    of,
+    tool_calls,
+    tool_description,
+    tool_names,
+)
 from tests.helpers.agent_services import stub_service
 
 USER_ID = uuid.UUID("0000beef-0000-0000-0000-000000000000")
@@ -283,7 +293,7 @@ def _serve_run(
     stub_service(monkeypatch, turn_actions, "session_live_run", returns=IDLE)
 
 
-async def _events(turn: TurnInput, executor: RecordingExecutor) -> list:
+async def _events(turn: TurnInput, executor: RecordingExecutor) -> list[TurnEvent]:
     deps = turn_deps(turn, executor=executor, registry=BackendRegistry())
     return [e async for e in turn_events(turn, deps)]
 
@@ -296,14 +306,20 @@ def _reset() -> None:
 
 async def _run(
     workdir: Path, executor: RecordingExecutor, monkeypatch: pytest.MonkeyPatch
-) -> list[tuple[str, dict[str, Any]]]:
+) -> list[TurnEvent]:
     _serve_run(monkeypatch)
     with agent.override(model=FunctionModel(stream_function=_model)):
         return await _events(_request(workdir), executor)
 
 
-def _results(events: list[tuple[str, dict[str, Any]]], name: str) -> list[dict]:
-    return [d for n, d in events if n == "tool-result" and d["name"] == name]
+def _results(events: list[TurnEvent], name: str) -> list[ToolResultEvent]:
+    """The results of every call to the tool `name`, matched by call id."""
+    ids = {c.id for c in tool_calls(events) if c.name == name}
+    return [r for r in of(events, ToolResultEvent) if r.id in ids]
+
+
+def _ends(events: list[TurnEvent]) -> list[DelegationEnd]:
+    return of(events, DelegationEnd)
 
 
 async def test_parent_result_summary_carries_the_diagnosis(
@@ -311,13 +327,13 @@ async def test_parent_result_summary_carries_the_diagnosis(
 ) -> None:
     events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
-    (result,) = [d for d in _results(events, "delegate") if "agent" not in d]
-    assert CAUSE in result["summary"]
-    assert "resource-kill" in result["summary"]
-    (end,) = [d for n, d in events if n == "delegation-end"]
-    assert end["status"] == "succeeded"
-    assert end["partial"] is False
-    assert end["output"]["dry_run_ok"] is True
+    (result,) = _results(events, "delegate")
+    assert CAUSE in result.summary
+    assert "resource-kill" in result.summary
+    (end,) = _ends(events)
+    assert end.status == "succeeded"
+    assert end.output is not None
+    assert end.output["dry_run_ok"] is True
     assert "partial" not in SCRIPT.returned
 
 
@@ -327,8 +343,9 @@ async def test_child_get_run_status_result_carries_the_run(
     events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
     (status,) = _results(events, "get_run_status")
-    assert '"status": "FAILED"' in status["summary"]
-    assert status["agent"] == "diagnostician"
+    assert '"status": "FAILED"' in status.summary
+    call = next(c for c in tool_calls(events) if c.id == status.id)
+    assert call.agent == "diagnostician"
 
 
 async def test_edit_file_writes_through_the_executor(
@@ -358,14 +375,10 @@ async def test_child_events_are_tagged_under_the_delegate_call(
 ) -> None:
     events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
-    call = next(d for n, d in events if n == "tool-call" and d["name"] == "delegate")
-    child = [
-        d
-        for n, d in events
-        if n in {"tool-call", "tool-result"} and d.get("agent") == "diagnostician"
-    ]
-    assert {d["name"] for d in child} == {"get_run_status", "edit_file", "dry_run"}
-    assert all(d["parent_id"] == call["id"] for d in child)
+    call = next(c for c in tool_calls(events) if c.name == "delegate")
+    child = [c for c in tool_calls(events) if c.agent == "diagnostician"]
+    assert {c.name for c in child} == {"get_run_status", "edit_file", "dry_run"}
+    assert all(c.parent_id == call.id for c in child)
 
 
 async def test_a_child_cut_short_yields_a_partial_diagnosis(
@@ -374,11 +387,10 @@ async def test_a_child_cut_short_yields_a_partial_diagnosis(
     SCRIPT.child = "loop"
     events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
-    (end,) = [d for n, d in events if n == "delegation-end"]
-    assert end["status"] == "succeeded"
-    assert end["partial"] is True
+    (end,) = _ends(events)
+    assert end.status == "succeeded"
     limit = REGISTRY["diagnostician"].request_limit
-    assert end["usage"]["requests"] == limit + 1
+    assert end.requests == limit + 1
     assert SCRIPT.returned["partial"] is True
     assert SCRIPT.returned["cause"]
     assert SCRIPT.returned["fix"] is None
@@ -392,8 +404,8 @@ async def test_a_failed_salvage_yields_a_failed_delegation(
     SCRIPT.salvage = "text"
     events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
-    (end,) = [d for n, d in events if n == "delegation-end"]
-    assert end["status"] == "failed"
+    (end,) = _ends(events)
+    assert end.status == "failed"
     assert SCRIPT.returned["status"] == "failed"
     assert SCRIPT.returned["reason"]
     assert "partial" not in SCRIPT.returned
@@ -416,10 +428,11 @@ async def test_a_live_run_yields_not_diagnosable_from_the_child(
     with agent.override(model=FunctionModel(stream_function=_model)):
         events = await _events(_request(workdir), executor)
 
-    (end,) = [d for n, d in events if n == "delegation-end"]
-    assert end["status"] == "succeeded"
-    assert end["output"]["outcome"] == "not_diagnosable"
-    assert end["output"]["status"] == "RUNNING"
+    (end,) = _ends(events)
+    assert end.status == "succeeded"
+    assert end.output is not None
+    assert end.output["outcome"] == "not_diagnosable"
+    assert end.output["status"] == "RUNNING"
     assert SCRIPT.returned["outcome"] == "not_diagnosable"
 
 
@@ -429,19 +442,19 @@ async def test_an_unknown_agent_errors_without_delegating(
     SCRIPT.agent = "nobody"
     events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
-    (result,) = [d for d in _results(events, "delegate") if "agent" not in d]
-    assert "unknown agent nobody" in result["summary"]
-    assert "diagnostician" in result["summary"]
-    assert not [n for n, _ in events if n == "delegation-start"]
+    (result,) = _results(events, "delegate")
+    assert "unknown agent nobody" in result.summary
+    assert "diagnostician" in result.summary
+    assert not _ends(events)
 
 
-async def test_delegation_start_carries_the_brief(
+async def test_delegation_end_carries_the_brief(
     workdir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
-    (start,) = [d for n, d in events if n == "delegation-start"]
-    assert start["input"] == {"brief": BRIEF}
+    (end,) = _ends(events)
+    assert end.input == {"brief": BRIEF}
 
 
 async def test_the_delegate_description_lists_the_catalog(tmp_path: Path) -> None:

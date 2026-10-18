@@ -21,6 +21,7 @@ from pypsa_app.backend.agent.title import (
     title_turn,
 )
 from pypsa_app.backend.schemas.turn import ModelConfig, TitlePlan
+from pypsa_app.backend.services.agent.turn_sink import TitleProposed
 
 
 def _model_config() -> ModelConfig:
@@ -179,7 +180,7 @@ async def test_title_turn_first_names_the_session() -> None:
     ):
         proposals = await title_turn(plan, _roles(), "It depends.")
 
-    assert proposals == {"session_title": "Storage Needs", "project_name": None}
+    assert proposals == TitleProposed("Storage Needs", None)
 
 
 async def test_title_turn_first_with_project_names_both() -> None:
@@ -192,10 +193,7 @@ async def test_title_turn_first_with_project_names_both() -> None:
     ):
         proposals = await title_turn(plan, _roles(), "It depends.")
 
-    assert proposals == {
-        "session_title": "Storage Needs",
-        "project_name": "Storage Study",
-    }
+    assert proposals == TitleProposed("Storage Needs", "Storage Study")
 
 
 @pytest.mark.parametrize(
@@ -221,7 +219,7 @@ async def test_title_turn_drift_retitles_only_above_the_threshold(
 
     assert (proposals is not None) is retitled
     if proposals is not None:
-        assert proposals == {"session_title": "Wind Study", "project_name": None}
+        assert proposals == TitleProposed("Wind Study", None)
     (request,) = seen
     assert request.state.startswith("Title: Solar\nuser: hi\nassistant: xxx")
     assert request.state.endswith("x" * 1500)
@@ -254,7 +252,7 @@ async def test_title_turn_keeps_the_session_title_when_only_the_project_fails(
     ):
         proposals = await title_turn(plan, _roles(), "It depends.", session_id="s1")
 
-    assert proposals == {"session_title": "Storage Needs", "project_name": None}
+    assert proposals == TitleProposed("Storage Needs", None)
     assert [
         r.session_id
         for r in caplog.records

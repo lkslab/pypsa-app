@@ -20,6 +20,7 @@ from pydantic_ai.models.test import TestModel
 from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.agent.tools import agent
 from pypsa_app.backend.schemas.turn import ModelConfig
+from pypsa_app.backend.schemas.turn_events import DoneEvent, FailureEvent, UsageEvent
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from tests.helpers.agent import collect_events, make_turn
 
@@ -153,10 +154,8 @@ async def test_raising_model_marks_turn_span_error_and_stream_still_ends() -> No
     with agent.override(model=FunctionModel(stream_function=boom)):
         events = await _drain(_request())
 
-    names = [n for n, _ in events]
-    assert names[-1] == "done"
-    assert names.count("done") == 1
-    assert "error" in names
+    assert isinstance(events[-1], FailureEvent)
+    assert not [e for e in events if isinstance(e, DoneEvent)]
     spans = _finished(exporter)
     turn = _by_name(spans, telemetry.TURN_SPAN_NAME)
     assert turn.status.status_code == StatusCode.ERROR
@@ -173,7 +172,7 @@ async def test_env_unset_configures_nothing_and_leaves_no_recording_span() -> No
     with agent.override(model=FunctionModel(stream_function=capturing)):
         events = await _drain(_request())
 
-    assert events[-1][0] == "done"
+    assert isinstance(events[-1], UsageEvent)
     assert captured["recording"] is False
 
 

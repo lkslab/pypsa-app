@@ -3,6 +3,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from pypsa_app.backend.agent.context import load_tree
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.events import TurnEvent
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.agent.subagents import (
     SALVAGE_PROMPT,
@@ -25,11 +27,19 @@ from pypsa_app.backend.agent.subagents import (
     run_subagent,
 )
 from pypsa_app.backend.agent.tools import agent
+from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn import ModelConfig
+from pypsa_app.backend.schemas.turn_events import (
+    DoneEvent,
+    FailureEvent,
+    ToolResultEvent,
+    UsageEvent,
+)
 from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.agent.turn_sink import DelegationEnd, History, NewPart
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import LocalExecutor
-from tests.helpers.agent import make_turn
+from tests.helpers.agent import make_turn, of, tool_calls
 
 FIXTURES = Path(__file__).parent / "fixtures" / "context"
 
@@ -195,91 +205,88 @@ async def _run(
     parent: str = "call_helper",
     child: str = "answer",
     roles: dict[str, ModelConfig] | None = None,
-) -> list[tuple[str, dict]]:
+) -> list[TurnEvent]:
     PROBE.parent = parent
     PROBE.child = child
     with _model():
         return [e async for e in _events(_request(roles))]
 
 
-def _named(events: list[tuple[str, dict]], name: str) -> list[dict]:
-    return [d for n, d in events if n == name]
+def _named[T](events: list[TurnEvent], kind: type[T]) -> list[T]:
+    return of(events, kind)
+
+
+def _calls(events: list[TurnEvent]) -> list[ToolCallPart]:
+    return tool_calls(events)
+
+
+def _call(events: list[TurnEvent], name: str) -> ToolCallPart:
+    return next(c for c in _calls(events) if c.name == name)
+
+
+def _result(events: list[TurnEvent], name: str) -> ToolResultEvent:
+    """The result of the first call to the tool `name`, matched by call id."""
+    call_id = _call(events, name).id
+    return next(r for r in of(events, ToolResultEvent) if r.id == call_id)
 
 
 async def test_child_tool_events_are_tagged_and_precede_the_parent_result() -> None:
     events = await _run()
 
-    call = next(d for n, d in events if n == "tool-call" and d["name"] == "call_helper")
-    child = [
-        (i, n, d)
-        for i, (n, d) in enumerate(events)
-        if d.get("agent") == "helper" and n in {"tool-call", "tool-result"}
-    ]
-    assert [(n, d["name"]) for _, n, d in child] == [
-        ("tool-call", "look"),
-        ("tool-result", "look"),
-    ]
-    assert all(d["parent_id"] == call["id"] for _, _, d in child)
-    parent_result = next(
-        i
-        for i, (n, d) in enumerate(events)
-        if n == "tool-result" and d["name"] == "call_helper"
+    call = _call(events, "call_helper")
+    child = [c for c in _calls(events) if c.agent == "helper"]
+    assert [c.name for c in child] == ["look"]
+    assert all(c.parent_id == call.id for c in child)
+    assert all(c.agent is None for c in _calls(events) if c.name == "call_helper")
+    child_result = _result(events, "look")
+    parent_result = _result(events, "call_helper")
+    assert (
+        events.index(NewPart(child[0]))
+        < events.index(child_result)
+        < events.index(parent_result)
     )
-    assert all(i < parent_result for i, _, _ in child)
-    assert not [d for d in _named(events, "tool-call") if d["name"] == "final_result"]
-    assert not [d for d in _named(events, "tool-result") if d["name"] == "final_result"]
+    assert "final_result" not in {c.name for c in _calls(events)}
 
 
 async def test_result_summary_carries_the_typed_output() -> None:
     events = await _run()
 
-    result = next(
-        d for n, d in events if n == "tool-result" and d["name"] == "call_helper"
-    )
-    assert "found" in result["summary"]
-    (end,) = _named(events, "delegation-end")
-    assert end["status"] == "succeeded"
-    assert end["output"] == {"answer": "found"}
-    assert end["error"] is None
-    assert end["partial"] is False
-    assert end["usage"]["requests"] == 2
+    assert "found" in _result(events, "call_helper").summary
+    (end,) = _named(events, DelegationEnd)
+    assert end.status == "succeeded"
+    assert end.output == {"answer": "found"}
+    assert end.error is None
+    assert end.requests == 2
 
 
-async def test_one_start_and_one_end_with_matching_ids() -> None:
+async def test_one_delegation_end_with_typed_fields_and_no_start() -> None:
     events = await _run()
 
-    (start,) = _named(events, "delegation-start")
-    (end,) = _named(events, "delegation-end")
-    call = next(d for n, d in events if n == "tool-call" and d["name"] == "call_helper")
-    assert start["id"] == end["id"]
-    assert start["agent"] == "helper"
-    assert start["parent_id"] == call["id"]
-    assert start["input"] == {"brief": "dig"}
-    assert end["agent"] == "helper"
-    assert end["parent_id"] == call["id"]
-    assert end["input"] == {"brief": "dig"}
-    assert end["started_at"]
-    order = [n for n, _ in events]
-    assert order.index("delegation-start") < order.index("delegation-end")
+    (end,) = _named(events, DelegationEnd)
+    call = _call(events, "call_helper")
+    assert end.agent == "helper"
+    assert end.parent_call_id == call.id
+    assert end.input == {"brief": "dig"}
+    assert end.call_id
+    assert isinstance(end.started_at, datetime)
+    # The child's tool call precedes the end, which precedes the parent's result.
+    assert events.index(NewPart(_call(events, "look"))) < events.index(end)
+    assert events.index(end) < events.index(_result(events, "call_helper"))
 
 
 async def test_request_limit_exhaustion_salvages_a_partial_output() -> None:
     events = await _run(child="loop")
 
-    (end,) = _named(events, "delegation-end")
-    assert end["status"] == "succeeded"
-    assert end["partial"] is True
-    assert end["output"] == {"answer": "partly"}
-    assert end["error"] is None
-    assert end["usage"]["requests"] == 11
+    (end,) = _named(events, DelegationEnd)
+    assert end.status == "succeeded"
+    assert end.output == {"answer": "partly"}
+    assert end.error is None
+    assert end.requests == 11
     assert PROBE.salvaged == 1
-    result = next(
-        d for n, d in events if n == "tool-result" and d["name"] == "call_helper"
-    )
-    assert "partly" in result["summary"]
-    (usage,) = _named(events, "usage")
-    assert usage["input_tokens"] >= end["usage"]["input_tokens"] > 0
-    assert len(_named(events, "done")) == 1
+    assert "partly" in _result(events, "call_helper").summary
+    (usage,) = _named(events, UsageEvent)
+    assert usage.input_tokens >= end.input_tokens > 0
+    assert not _named(events, DoneEvent)
 
 
 async def test_a_salvage_without_output_fails_the_delegation() -> None:
@@ -287,17 +294,13 @@ async def test_a_salvage_without_output_fails_the_delegation() -> None:
 
     events = await _run(child="loop")
 
-    (end,) = _named(events, "delegation-end")
-    assert end["status"] == "failed"
-    assert end["partial"] is False
-    assert end["output"] is None
-    assert end["error"]
-    assert end["usage"]["requests"] > 10
-    result = next(
-        d for n, d in events if n == "tool-result" and d["name"] == "call_helper"
-    )
-    assert "failed" in result["summary"]
-    assert len(_named(events, "done")) == 1
+    (end,) = _named(events, DelegationEnd)
+    assert end.status == "failed"
+    assert end.output is None
+    assert end.error
+    assert end.requests > 10
+    assert "failed" in _result(events, "call_helper").summary
+    assert not _named(events, DoneEvent)
 
 
 async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
@@ -307,11 +310,12 @@ async def test_tree_budget_fails_the_child_and_the_turn_still_ends(
 
     events = await _run(child="loop")
 
-    (end,) = _named(events, "delegation-end")
-    assert end["status"] == "failed"
-    assert "Request budget of 5" in end["error"]
+    (end,) = _named(events, DelegationEnd)
+    assert end.status == "failed"
+    assert end.error is not None
+    assert "Request budget of 5" in end.error
     assert PROBE.salvaged == 0
-    assert len(_named(events, "done")) == 1
+    assert _named(events, UsageEvent)
 
 
 async def test_fan_out_never_runs_more_than_four_children_at_once() -> None:
@@ -319,42 +323,41 @@ async def test_fan_out_never_runs_more_than_four_children_at_once() -> None:
 
     assert PROBE.peak == 4
     assert PROBE.entered == 6
-    assert len(_named(events, "delegation-start")) == 6
-    ends = _named(events, "delegation-end")
+    ends = _named(events, DelegationEnd)
     assert len(ends) == 6
-    assert {e["status"] for e in ends} == {"succeeded"}
-    assert {e["id"] for e in ends} == {
-        d["id"] for d in _named(events, "delegation-start")
-    }
+    assert {e.status for e in ends} == {"succeeded"}
+    assert len({e.call_id for e in ends}) == 6
 
 
 async def test_plain_text_child_is_a_failure() -> None:
     events = await _run(child="text")
 
-    (end,) = _named(events, "delegation-end")
-    assert end["status"] == "failed"
-    assert end["error"]
-    assert len(_named(events, "done")) == 1
+    (end,) = _named(events, DelegationEnd)
+    assert end.status == "failed"
+    assert end.error
+    assert not _named(events, DoneEvent)
 
 
 async def test_raising_child_model_is_a_failure_with_its_message() -> None:
     events = await _run(child="raise")
 
-    (end,) = _named(events, "delegation-end")
-    assert end["status"] == "failed"
-    assert "child model exploded" in end["error"]
-    result = next(
-        d for n, d in events if n == "tool-result" and d["name"] == "call_helper"
-    )
-    assert "child model exploded" in result["summary"]
+    (end,) = _named(events, DelegationEnd)
+    assert end.status == "failed"
+    assert end.error is not None
+    assert "child model exploded" in end.error
+    assert "child model exploded" in _result(events, "call_helper").summary
 
 
 async def test_closing_the_stream_cancels_the_childs_tool() -> None:
     PROBE.parent = "call_helper_forever"
     with _model():
         stream = _events(_request())
-        async for name, data in stream:
-            if name == "tool-call" and data["name"] == "look":
+        async for event in stream:
+            if (
+                isinstance(event, NewPart)
+                and isinstance(event.part, ToolCallPart)
+                and event.part.name == "look"
+            ):
                 break
         await stream.aclose()
     await asyncio.sleep(0)
@@ -368,17 +371,17 @@ async def test_history_holds_the_delegating_call_and_not_the_childs_transcript()
 ):
     events = await _run()
 
-    (history,) = _named(events, "history")
+    (history,) = _named(events, History)
     tool_names = {
         part["tool_name"]
-        for message in history["messages"]
+        for message in history.messages
         for part in message["parts"]
         if part["part_kind"] in {"tool-call", "tool-return"}
     }
     assert "call_helper" in tool_names
     assert "look" not in tool_names
     assert "final_result" not in tool_names
-    assert "found" in json.dumps(history["messages"])
+    assert "found" in json.dumps(history.messages)
 
 
 async def test_children_past_the_default_request_limit_do_not_trip_the_parent() -> None:
@@ -387,12 +390,11 @@ async def test_children_past_the_default_request_limit_do_not_trip_the_parent() 
 
     events = await _run(parent="call_helpers")
 
-    ends = _named(events, "delegation-end")
+    ends = _named(events, DelegationEnd)
     assert len(ends) == 30
-    assert {e["status"] for e in ends} == {"succeeded"}
-    assert sum(e["usage"]["requests"] for e in ends) > 50
-    assert len(_named(events, "done")) == 1
-    assert not _named(events, "error")
+    assert {e.status for e in ends} == {"succeeded"}
+    assert sum(e.requests for e in ends) > 50
+    assert not _named(events, FailureEvent)
 
 
 async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -> None:
@@ -402,10 +404,9 @@ async def test_child_tool_calls_do_not_count_against_the_parents_tool_budget() -
     events = await _run(parent="call_helpers")
 
     assert PROBE.entered == 30
-    assert {e["status"] for e in _named(events, "delegation-end")} == {"succeeded"}
-    assert [d["name"] for n, d in events if n == "tool-result"].count("ping") == 1
-    assert len(_named(events, "done")) == 1
-    assert not _named(events, "error")
+    assert {e.status for e in _named(events, DelegationEnd)} == {"succeeded"}
+    assert [c.name for c in _calls(events)].count("ping") == 1
+    assert not _named(events, FailureEvent)
 
 
 async def test_an_assigned_subagent_role_builds_the_childs_model(
@@ -428,8 +429,8 @@ async def test_an_assigned_subagent_role_builds_the_childs_model(
     events = await _run(roles={"subagent:helper": role})
 
     assert built == [role]
-    (end,) = _named(events, "delegation-end")
-    assert end["output"] == {"answer": "role"}
+    (end,) = _named(events, DelegationEnd)
+    assert end.output == {"answer": "role"}
 
 
 async def test_without_a_subagent_role_the_child_runs_on_the_parent_model(
@@ -442,5 +443,5 @@ async def test_without_a_subagent_role_the_child_runs_on_the_parent_model(
 
     events = await _run(roles={"title": ModelConfig(model="t", base_url="http://t/")})
 
-    (end,) = _named(events, "delegation-end")
-    assert end["output"] == {"answer": "found"}
+    (end,) = _named(events, DelegationEnd)
+    assert end.output == {"answer": "found"}
