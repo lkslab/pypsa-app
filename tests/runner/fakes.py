@@ -144,7 +144,9 @@ def write_fake_pixi(
     argument it received, followed by a final
     `SNAKEMAKE_OUTPUT_CACHE=<value or empty>` line, to that path.
     `pixi --version` prints `pixi <version>`. `pixi install ...` logs its argv
-    (one line, space-joined) to `argv_log` when given and exits
+    (one line, space-joined) to `argv_log` when given, followed by
+    `PIXI_CACHE_DIR=<value>` and `INSTALL_PWD=<cwd>` lines when the cache
+    variable is set, and exits
     `install_exit_code`.
     """
     echo_lines = "\n".join(f"echo {shlex.quote(line)}" for line in lines) or ":"
@@ -174,7 +176,13 @@ if [ -n "$manifest" ]; then
         f"echo {shlex.quote(python_stderr)} >&2" if python_stderr is not None else ":"
     )
     log_install = (
-        f'echo "$*" >> {shlex.quote(str(argv_log))}' if argv_log is not None else ":"
+        f"""echo "$*" >> {shlex.quote(str(argv_log))}
+    if [ -n "${{PIXI_CACHE_DIR:-}}" ]; then
+        echo "PIXI_CACHE_DIR=$PIXI_CACHE_DIR" >> {shlex.quote(str(argv_log))}
+        echo "INSTALL_PWD=$PWD" >> {shlex.quote(str(argv_log))}
+    fi"""
+        if argv_log is not None
+        else ":"
     )
     script = f"""\
 #!/bin/bash

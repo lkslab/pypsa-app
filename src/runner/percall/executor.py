@@ -29,9 +29,10 @@ from runner.percall.policy import (
 __all__ = ["ExecutorError", "WriteRefusedError"]
 
 # "dryrun" jobs run in the runner image with network and the shared pixi
-# cache. "tool" jobs stay isolated with no network. Only MicroVMExecutor
-# tells the two apart.
-JobClass = Literal["tool", "dryrun"]
+# cache. "install" jobs do too, and may also write the shared environment
+# store. "tool" jobs stay isolated with no network. Only MicroVMExecutor
+# tells the classes apart.
+JobClass = Literal["tool", "dryrun", "install"]
 
 # a single stdout line over this many bytes truncates the stream instead of
 # growing an unbounded buffer waiting for a newline that may never come
