@@ -1,9 +1,10 @@
-"""The one writer moving an agent message off ``streaming``.
+"""The one writer moving an agent message off an open status.
 
 ``settle_message`` is a guarded conditional UPDATE that only wins from
-``streaming``, so a late writer (a turn finishing after a Stop settled it, a
-second terminal path) can never rewrite a settled row. The streaming insert
-in ``turn_open.open_spec`` is the only other status write.
+``queued`` or ``streaming``, so a late writer (a turn finishing after a Stop
+settled it, a second terminal path) can never rewrite a settled row. The
+insert in ``turn_open.open_spec`` and ``turn_begin``'s queued-to-streaming move
+are the only other status writes.
 
 ``reap_stale_turns`` is the reaper's bulk form for turns whose agent stopped
 pushing.
@@ -26,6 +27,8 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
+OPEN_STATUSES = frozenset({MessageStatus.QUEUED, MessageStatus.STREAMING})
+"""A row in one of these is not settled: queued waits for the worker, streaming runs."""
 TURN_STALE_AFTER = timedelta(seconds=30)
 """A streaming turn whose last push is older than this is interrupted."""
 TURN_BACKSTOP_SLACK = timedelta(seconds=120)
@@ -38,19 +41,19 @@ def settle_message(
     to: MessageStatus,
     **fields: object,
 ) -> bool:
-    """Move a streaming message to ``to``, writing ``fields`` alongside.
+    """Move an open message to ``to``, writing ``fields`` alongside.
 
     True when this call won. False when the row is gone or already settled,
     in which case nothing is written. Never commits.
     """
-    if to is MessageStatus.STREAMING:
-        msg = "settle_message() never moves a message to streaming"
+    if to in OPEN_STATUSES:
+        msg = "settle_message() only moves a message to a settled status"
         raise ValueError(msg)
     result = db.execute(
         update(AgentMessage)
         .where(
             AgentMessage.id == message_id,
-            AgentMessage.status == MessageStatus.STREAMING,
+            AgentMessage.status.in_(OPEN_STATUSES),
         )
         .values(status=to, completed_at=utcnow(), **fields)
         .execution_options(synchronize_session=False)

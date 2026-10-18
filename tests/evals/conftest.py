@@ -4,7 +4,7 @@ Nothing here is exercised without a real LLM behind it: `EVAL_MODEL_URL`,
 `EVAL_MODEL_KEY` and `EVAL_MODEL` name an OpenAI-compatible endpoint, a key
 and a model id, wired into the in-process app's runtime settings store (the
 same one a local-mode user edits from Settings) so a session's turn resolves
-straight to that provider through `services/agent/turn_spec.py::_model_block`.
+straight to that provider through `services/agent/turn_input.py::_model_block`.
 
 Everything collected under this directory is marked ``eval`` by the hook at
 the bottom, the same pattern `tests/integration/conftest.py` uses for its
@@ -42,8 +42,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
-from pypsa_app.backend.settings import API_V1_PREFIX
+from pypsa_app.backend.settings import API_V1_PREFIX, LOCAL_APP_URL_ENV
 from tests.evals.exec_cases import seed_exec_project
 
 if TYPE_CHECKING:
@@ -140,7 +139,7 @@ async def live_base_url(
     fixture's own loop is busy running the test.
 
     Local mode resolves the turn's own `app_base_url` from
-    `PYPSA_APP_LOCAL_APP_URL` (`services/agent/turn_spec.py::resolve_app_url`),
+    `PYPSA_APP_LOCAL_APP_URL` (`services/agent/turn_input.py::resolve_app_url`),
     not from this fixture's return value, so it is repinned here to the
     actual bound port -- the global test default (conftest's `_local_app_url`)
     names a fixed, unbound port 8000 that nothing here listens on.

@@ -75,7 +75,7 @@ from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.workflows.profile import PROFILES
 from runner.models import JobStatusResponse, TailResponse
-from tests.helpers.agent import capture_turn_specs
+from tests.helpers.agent import capture_opened_turns
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
@@ -1052,7 +1052,7 @@ def test_post_message_delivers_a_fired_monitor_inline_and_clears_it(
     turn's own prompt row, so the outcome reaches the model right away and
     the monitor drops out of the session's `monitors` list for good instead
     of showing "pending" forever."""
-    specs = capture_turn_specs(monkeypatch)
+    specs = capture_opened_turns(monkeypatch)
 
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
@@ -1765,7 +1765,7 @@ def test_session_list_filters_by_project(agent_client, db: Session) -> None:
 def test_post_message_starts_turn(
     agent_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
-    specs = capture_turn_specs(monkeypatch)
+    specs = capture_opened_turns(monkeypatch)
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     r = agent_client.post(
@@ -1783,7 +1783,7 @@ def test_post_message_starts_turn(
 
 @pytest.fixture
 def stub_turn(monkeypatch) -> None:
-    capture_turn_specs(monkeypatch)
+    capture_opened_turns(monkeypatch)
 
 
 def _default_session(agent_client, project_id: str) -> str:
@@ -1937,7 +1937,7 @@ def test_custom_session_name_survives_first_message(
 def test_post_message_passes_session_instructions_to_start_turn(
     agent_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
-    calls = capture_turn_specs(monkeypatch)
+    calls = capture_opened_turns(monkeypatch)
     project = _add_project(db, _caller(db))
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/",
@@ -1971,7 +1971,7 @@ def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
 def test_second_message_while_streaming_conflicts(
     agent_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
-    capture_turn_specs(monkeypatch)
+    capture_opened_turns(monkeypatch)
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     agent_client.post(

@@ -39,7 +39,6 @@ from pypsa_app.backend.services.agent.turn_open import (
     open_interactive_turn,
     start_turn,
 )
-from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.users import add_project, admin_user
@@ -102,7 +101,7 @@ def _status(message_id: uuid.UUID) -> MessageStatus | None:
 
 
 def _opener(session_id: uuid.UUID, opened: list[uuid.UUID] | None = None):
-    def open_fn(message_id: uuid.UUID) -> TurnSpec:
+    def open_fn(message_id: uuid.UUID) -> bool:
         if opened is not None:
             opened.append(message_id)
         with new_session() as db:
@@ -138,11 +137,11 @@ async def test_a_cancelled_caller_still_hands_the_committed_turn_over(
     message_ids: list[uuid.UUID] = []
     opener = _opener(session_id, message_ids)
 
-    def gated(message_id: uuid.UUID) -> TurnSpec:
-        spec = opener(message_id)
+    def gated(message_id: uuid.UUID) -> bool:
+        opened = opener(message_id)
         committed.set()
         release.wait(WAIT)
-        return spec
+        return opened
 
     started = asyncio.create_task(start_turn(app.state.turn_log, gated))
     assert await asyncio.to_thread(committed.wait, WAIT)
@@ -172,7 +171,7 @@ async def test_a_turn_that_fails_to_open_hands_nothing_over(
 async def test_a_nothing_to_open_returns_none(
     app: FastAPI, handed: list[TurnRequest]
 ) -> None:
-    assert await start_turn(app.state.turn_log, lambda _id: None) is None
+    assert await start_turn(app.state.turn_log, lambda _id: False) is None
     assert handed == []
 
 

@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
     from pypsa_app.backend.services.agent.monitors import Delivery
     from pypsa_app.backend.services.agent.turn_log import TurnLog
-    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -95,8 +94,8 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
     }
 
 
-def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | None:
-    """Build the event message and turn-opening spec for one delivery,
+def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> bool:
+    """Open the event message and its streaming reply for one delivery,
     ``start_turn``'s open step, run in a thread.
 
     Once the core succeeds, stamps ``delivered_message_id`` on every claimed
@@ -104,19 +103,18 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | N
     the pending list (``active_monitors``) drops a monitor exactly here, not
     merely on settling.
 
-    Returns None when the session was deleted in the window between claiming
-    and this call, when a streaming row already occupies it (a user message
+    Returns False when the session was deleted in the window between claiming
+    and this call, or when a streaming row already occupies it (a user message
     opened its own turn in that same window, caught by the core's own
-    ``TurnInProgressError``), or when building the turn's context fails. The
-    core only flushes, never commits, so either failure leaves nothing
-    committed here to clean up beyond un-claiming the monitors. A failure
-    before the core is even reached propagates instead, for
+    ``TurnInProgressError``). The core only flushes, never commits, so either
+    leaves nothing committed here to clean up beyond un-claiming the monitors.
+    A failure before the core is even reached propagates instead, for
     ``start_resume_turn``'s own catch to un-claim.
     """
     with new_session() as db:
         session = db.get(AgentSession, delivery.session_id)
         if session is None:
-            return None
+            return False
 
         delivered_monitors = db.scalars(
             select(AgentMonitor).where(AgentMonitor.id.in_(delivery.monitor_ids))
@@ -135,22 +133,22 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | N
             parts={"version": 1, "parts": parts},
         )
         try:
-            spec = open_spec(db, session, event_row, prompt=text, message_id=message_id)
+            open_spec(db, session, event_row, message_id=message_id)
         except TurnInProgressError:
             db.rollback()
             reset_delivered(db, delivery.monitor_ids)
             db.commit()
-            return None
+            return False
         except Exception:
             logger.warning(
-                "Delivery context build failed for session %s, un-claiming",
+                "Delivery could not open for session %s, un-claiming",
                 delivery.session_id,
                 exc_info=True,
             )
             db.rollback()
             reset_delivered(db, delivery.monitor_ids)
             db.commit()
-            return None
+            return False
 
         if not stamp_delivered(db, [monitor.id for monitor in ordered], event_row.id):
             # Not un-claimed: another instance may hold the monitors now.
@@ -160,9 +158,9 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> TurnSpec | N
                 extra={"session_id": str(delivery.session_id)},
             )
             db.rollback()
-            return None
+            return False
         db.commit()
-        return spec
+        return True
 
 
 async def start_resume_turn(delivery: Delivery, log: TurnLog) -> None:

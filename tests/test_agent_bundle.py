@@ -61,7 +61,7 @@ from pypsa_app.backend.services.agent.bundle import (
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent import capture_turn_specs
+from tests.helpers.agent import capture_opened_turns
 from tests.helpers.bundle import (
     MODEL,
     bundle_run,
@@ -1027,7 +1027,7 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
         message="watching the bundle run",
     )
 
-    calls = capture_turn_specs(monkeypatch)
+    calls = capture_opened_turns(monkeypatch)
 
     asyncio.run(monitors_module.evaluate_monitors())
     deliveries = monitors_module.claim_deliveries()

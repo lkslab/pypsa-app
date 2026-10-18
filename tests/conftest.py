@@ -27,9 +27,8 @@ from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.settings import LOCAL_APP_URL_ENV, settings
 from pypsa_app.worker.loop import Worker
 from runner.settings import VmSettings
 from runner.vmhost import kvm_available

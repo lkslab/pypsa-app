@@ -2,13 +2,11 @@
 
 ``open_spec`` is what every turn opener -- the interactive chat route and
 the resume path -- funnels through. It inserts the new
-prompt/assistant message pair and assembles a fresh ``TurnSpec`` from the
-session alone (history, monitor context, project fields). It
-only flushes, never commits -- each caller owns its own commit, alongside
-whatever else that opener's transaction needs. ``open_interactive_turn``
-layers the ordinary chat route's own pre-checks and first-message titling on
-top of it and commits. ``start_turn`` runs either opener, then hands the
-turn to the agent.
+prompt/assistant message pair. It only flushes, never commits -- each caller
+owns its own commit, alongside whatever else that opener's transaction needs.
+``open_interactive_turn`` layers the ordinary chat route's own pre-checks and
+first-message titling on top of it and commits. ``start_turn`` runs either
+opener, then hands the committed row's turn to the agent.
 """
 
 from __future__ import annotations
@@ -18,14 +16,13 @@ import logging
 import uuid
 from collections.abc import Callable
 from functools import partial
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import IntegrityError
 
 from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
@@ -40,25 +37,16 @@ from pypsa_app.backend.services.agent.errors import (
     NotLastReplyError,
     TurnInProgressError,
 )
-from pypsa_app.backend.services.agent.history import build_history
-from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.session import derive_title
 from pypsa_app.backend.services.agent.skills import invoke_skill
-from pypsa_app.backend.services.agent.turn_ingest import fail_turn
-from pypsa_app.backend.services.agent.turn_spec import (
-    TurnRequest,
-    TurnSpec,
-    build_turn_request,
-)
-from pypsa_app.backend.services.agent.versions import (
-    last_prompt,
-    last_reply,
-    prompt_text,
-)
+from pypsa_app.backend.services.agent.turn_input import wire_request
+from pypsa_app.backend.services.agent.turn_sink import fail_turn
+from pypsa_app.backend.services.agent.versions import last_prompt, last_reply
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from agent_contract.schemas import TurnRequest
     from agent_contract.skills import SkillName
     from pypsa_app.backend.models import AgentSession
     from pypsa_app.backend.services.agent.turn_log import TurnLog
@@ -87,12 +75,11 @@ def open_spec(
     session: AgentSession,
     prompt_row: AgentMessage,
     *,
-    prompt: str,
     message_id: uuid.UUID,
     skill: str | None = None,
-) -> TurnSpec:
+) -> None:
     """Insert ``prompt_row`` and a fresh streaming assistant row under
-    ``message_id``, and build the ``TurnSpec`` that pair opens.
+    ``message_id``.
 
     Flushes only -- the caller commits, alongside whatever else its own
     transaction needs (an armed monitor, a titled session, a second message
@@ -103,8 +90,8 @@ def open_spec(
     A ``skill`` is invoked after the flush, so the session row locks after the
     message rows, as finalize does.
 
-    ``prompt_row.id`` is assigned up front, before ``monitor_context`` runs, so
-    any settled monitor it claims inline is stamped with that id as its
+    ``prompt_row.id`` is assigned up front, so the input built from the
+    committed row stamps any settled monitor it claims with that id as its
     ``delivered_message_id`` -- this turn's own prompt is what carries the
     outcome, there is no separate resume turn coming for it.
     """
@@ -120,20 +107,13 @@ def open_spec(
         heartbeat_at=db_now(),
     )
     db.add_all([prompt_row, assistant_row])
-    return _flush_and_assemble(
-        db, session, prompt_row.id, prompt, message_id, skill=skill
-    )
+    _flush_pending(db, session, skill=skill)
 
 
-def _flush_and_assemble(
-    db: Session,
-    session: AgentSession,
-    prompt_id: uuid.UUID,
-    prompt: str,
-    message_id: uuid.UUID,
-    skill: str | None = None,
-) -> TurnSpec:
-    """Flush the pending rows and build the spec for the turn they open.
+def _flush_pending(
+    db: Session, session: AgentSession, skill: str | None = None
+) -> None:
+    """Flush the pending rows, then invoke the turn's skill.
 
     The streaming index trips here when a concurrent turn won the race.
     """
@@ -146,24 +126,6 @@ def _flush_and_assemble(
     if skill is not None:
         invoke_skill(db, session.id, skill)
         db.flush()  # the refresh below would discard the pending mark
-    db.refresh(session)
-
-    project = session.project
-    return TurnSpec(
-        session_id=session.id,
-        message_id=message_id,
-        user_id=session.user_id,
-        prompt=prompt,
-        history=build_history(session),
-        project_id=session.project_id,
-        workflow_url=project.workflow_url,
-        workdir=project_dir(project),
-        model=session.model,
-        instructions=session.instructions,
-        skills=tuple(session.skills),
-        invoked_skills=tuple(session.invoked_skills),
-        monitors=monitor_context(db, session, delivered_message_id=prompt_id),
-    )
 
 
 def open_interactive_turn(
@@ -172,9 +134,9 @@ def open_interactive_turn(
     content: str,
     message_id: uuid.UUID,
     skill: str | None = None,
-) -> TurnSpec:
-    """The sync block of posting a chat message: validate, persist, and hand
-    back the spec the agent request is built from. ``start_turn``'s open step.
+) -> bool:
+    """The sync block of posting a chat message: validate and persist.
+    ``start_turn``'s open step, always opening.
 
     Refuses a disabled assistant or a session already mid-turn. Titles a
     still-default-named session from its first message, then defers to
@@ -195,21 +157,14 @@ def open_interactive_turn(
         role="user",
         parts={"version": 1, "parts": parts},
     )
-    spec = open_spec(
-        db,
-        session,
-        prompt_row,
-        prompt=prompt_text(prompt_row),
-        message_id=message_id,
-        skill=skill,
-    )
+    open_spec(db, session, prompt_row, message_id=message_id, skill=skill)
     db.commit()
-    return spec
+    return True
 
 
 def open_regenerate_turn(
     db: Session, session: AgentSession, target_id: uuid.UUID, message_id: uuid.UUID
-) -> TurnSpec:
+) -> bool:
     """Deactivate the last reply and open a new streaming reply to its prompt."""
     _require_ready(db)
     if any(m.status == MessageStatus.STREAMING for m in session.messages):
@@ -235,27 +190,26 @@ def open_regenerate_turn(
             heartbeat_at=db_now(),
         )
     )
-    spec = _flush_and_assemble(
-        db, session, prompt_row.id, prompt_text(prompt_row), message_id
-    )
+    _flush_pending(db, session)
     db.commit()
-    return spec
+    return True
 
 
-OpenFn = Callable[[uuid.UUID], TurnSpec | None]
+OpenFn = Callable[[uuid.UUID], bool]
 
 
-def _build_request(spec: TurnSpec) -> TurnRequest:
+def _build_request(message_id: uuid.UUID) -> TurnRequest:
     with new_session() as db:
-        return build_turn_request(db, spec)
+        request = wire_request(db, message_id)
+        db.commit()  # the monitors the input claimed
+        return request
 
 
-async def _hand_over(log: TurnLog, spec: TurnSpec) -> None:
+async def _hand_over(log: TurnLog, message_id: uuid.UUID) -> None:
     """Build the wire request and hand it to the agent, settling the committed
     row ERROR when either fails: nothing else would ever push for it."""
-    message_id = spec.message_id
     try:
-        request = await asyncio.to_thread(_build_request, spec)
+        request = await asyncio.to_thread(_build_request, message_id)
         await start_agent_turn(request)
     except AgentServiceError as e:
         await _fail_quietly(log, message_id, "service", e.detail)
@@ -285,27 +239,19 @@ async def _fail_quietly(
 
 async def _start(log: TurnLog, open_fn: OpenFn) -> uuid.UUID | None:
     message_id = uuid.uuid4()
-    spec = await asyncio.to_thread(open_fn, message_id)
-    if spec is None:
+    if not await asyncio.to_thread(open_fn, message_id):
         return None
-    await _hand_over(log, spec)
+    await _hand_over(log, message_id)
     return message_id
 
 
-@overload
-async def start_turn(
-    log: TurnLog, open_fn: Callable[[uuid.UUID], TurnSpec]
-) -> uuid.UUID: ...
-@overload
-async def start_turn(log: TurnLog, open_fn: OpenFn) -> uuid.UUID | None: ...
 async def start_turn(log: TurnLog, open_fn: OpenFn) -> uuid.UUID | None:
     """Open a turn and hand it to the agent, the one way every turn starts.
 
-    ``open_fn`` runs in a worker thread and commits the streaming row, or
-    returns None when there is nothing to open. The agent then runs the turn
-    detached and pushes its events back. A failure after the commit settles the
-    row ERROR through ``fail_turn``. Returns the assistant message id, None
-    when nothing opened.
+    ``open_fn`` runs in a worker thread, commits the streaming row and reports
+    whether it opened one. The agent then runs the turn detached and pushes its
+    events back. A failure after the commit settles the row ERROR through
+    ``fail_turn``. Returns the assistant message id, None when nothing opened.
 
     Shielded, so a cancelled caller cannot strand a committed row that never
     reached the agent.
@@ -325,6 +271,7 @@ async def start_interactive_turn(
     message_id = await start_turn(
         log, partial(open_interactive_turn, db, session, content, skill=skill)
     )
+    assert message_id is not None  # noqa: S101 - an interactive turn always opens
     return TurnStartedResponse(message_id=message_id)
 
 
@@ -335,6 +282,7 @@ async def start_regenerate_turn(
     new_id = await start_turn(
         log, partial(open_regenerate_turn, db, session, message_id)
     )
+    assert new_id is not None  # noqa: S101 - a regenerate always opens
     return TurnStartedResponse(message_id=new_id)
 
 

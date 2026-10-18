@@ -30,10 +30,13 @@ from pypsa_app.backend.services.agent.turn_open import (
     AssistantUnavailableError,
     TurnInProgressError,
     open_interactive_turn,
-    open_regenerate_turn,
 )
 from pypsa_app.backend.settings import settings
-from tests.helpers.agent import seed_first_exchange_session
+from tests.helpers.agent import (
+    open_interactive,
+    open_regenerate,
+    seed_first_exchange_session,
+)
 from tests.helpers.agent_llm import stub_models_fetch
 
 
@@ -171,9 +174,7 @@ def test_open_interactive_turn_titles_session_history_ends_with_user_message(
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)
 
-    spec = open_interactive_turn(
-        db, session, "  What is\n the peak   load?  ", uuid.uuid4()
-    )
+    spec = open_interactive(db, session, "  What is\n the peak   load?  ")
 
     assert session.name == "What is the peak load?"
     # The new pair's own user message is the prompt, not history: the very
@@ -184,7 +185,7 @@ def test_open_interactive_turn_titles_session_history_ends_with_user_message(
         message.status = "complete"
     db.commit()
 
-    spec_again = open_interactive_turn(db, session, "and now?", uuid.uuid4())
+    spec_again = open_interactive(db, session, "and now?")
 
     assert session.name == "What is the peak load?", "only the first message titles"
     assert spec_again.history[-1] == {
@@ -353,7 +354,7 @@ def test_a_skill_post_loads_and_marks_the_skill_on_session_and_spec(
 ) -> None:
     session = _session(db, _user(db))
 
-    spec = open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
+    spec = open_interactive(db, session, "hi", skill="study")
 
     assert session.skills == ["study"]
     assert session.invoked_skills == ["study"]
@@ -367,7 +368,7 @@ def test_a_later_plain_turn_still_carries_the_skill_and_its_mark(db: Session) ->
     open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
     _settle_rows(db)
 
-    spec = open_interactive_turn(db, session, "and now?", uuid.uuid4())
+    spec = open_interactive(db, session, "and now?")
 
     assert spec.skills == ("study",)
     assert spec.invoked_skills == ("study",)
@@ -378,7 +379,7 @@ def test_the_user_row_stores_the_skill_part_and_a_blank_invocation_prompts_slash
 ) -> None:
     session = _session(db, _user(db))
 
-    spec = open_interactive_turn(db, session, "  ", uuid.uuid4(), skill="study")
+    spec = open_interactive(db, session, "  ", skill="study")
 
     assert spec.prompt == "/study"
     assert _user_row(db).parts["parts"] == [{"type": "skill", "name": "study"}]
@@ -400,7 +401,7 @@ def test_a_blank_invocation_is_history_as_slash_study(db: Session) -> None:
     open_interactive_turn(db, session, "", uuid.uuid4(), skill="study")
     _settle_rows(db)
 
-    spec = open_interactive_turn(db, session, "next", uuid.uuid4())
+    spec = open_interactive(db, session, "next")
 
     assert spec.history[0] == {"kind": "text", "role": "user", "content": "/study"}
 
@@ -420,7 +421,7 @@ def test_regenerating_an_invocation_keeps_the_prompt(db: Session) -> None:
     db.refresh(session)
     reply = next(m for m in session.messages if m.role == "assistant")
 
-    spec = open_regenerate_turn(db, session, reply.id, uuid.uuid4())
+    spec = open_regenerate(db, session, reply.id)
 
     assert spec.prompt == "/study"
     assert spec.invoked_skills == ("study",)
@@ -450,7 +451,7 @@ def test_close_study_clears_both_lists(db: Session) -> None:
 def test_invoking_an_already_loaded_skill_only_adds_the_mark(db: Session) -> None:
     session = _session(db, _user(db), skills=["study"])
 
-    spec = open_interactive_turn(db, session, "hi", uuid.uuid4(), skill="study")
+    spec = open_interactive(db, session, "hi", skill="study")
 
     assert session.skills == ["study"]
     assert spec.invoked_skills == ("study",)

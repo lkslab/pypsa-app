@@ -57,7 +57,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent import capture_turn_specs
+from tests.helpers.agent import capture_opened_turns
 from tests.helpers.jobs import drain_jobs
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
@@ -264,7 +264,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     # evaluate_monitors/outcome_text never start a turn themselves, but a
     # delivery that did would otherwise try to reach a real agent. Stubbed
     # defensively.
-    capture_turn_specs(monkeypatch)
+    capture_opened_turns(monkeypatch)
 
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)

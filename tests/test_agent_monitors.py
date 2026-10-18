@@ -21,13 +21,14 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.services.agent.turn_spec import TurnSpec
+    from tests.helpers.agent import OpenedTurn
 
 from pypsa_app.backend.liveness import as_instance, current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
+    MessageStatus,
     MonitorKind,
     MonitorState,
     Project,
@@ -54,7 +55,7 @@ from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     LogHandler,
     LogHandlerSettings,
 )
-from tests.helpers.agent import capture_turn_specs
+from tests.helpers.agent import capture_opened_turns, open_interactive
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.networks import add_network as _add_network
@@ -96,8 +97,8 @@ def add_network(*, project: Project, run: Run, name: str) -> str:
 
 def _capture_start_turn(
     app: FastAPI, monkeypatch: pytest.MonkeyPatch
-) -> list[TurnSpec]:
-    return capture_turn_specs(monkeypatch)
+) -> list[OpenedTurn]:
+    return capture_opened_turns(monkeypatch)
 
 
 def _make_ready(db: Session) -> None:
@@ -856,14 +857,14 @@ async def test_start_resume_turn_session_gone_returns_without_writing(
     assert db.query(AgentMessage).count() == 0
 
 
-async def test_start_resume_turn_context_failure_leaves_unrelated_monitor_unclaimed(
+async def test_start_resume_turn_input_failure_leaves_unrelated_monitor_unclaimed(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``monitor_context`` claims settled monitors inline as it builds
-    notes, committing only once it finishes the whole batch. A raise partway
-    through must not let this delivery's own cleanup commit on top of that
-    pending, unrelated claim, or that monitor is marked delivered with its
-    outcome never actually carried anywhere."""
+    """``monitor_context`` claims settled monitors as the turn's input is built,
+    committing only once it finishes the whole batch. A raise partway through
+    settles the opened turn ERROR but must not commit that pending, unrelated
+    claim, or that monitor is marked delivered with its outcome never actually
+    carried anywhere."""
     calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     project = add_project(db, user)
@@ -912,11 +913,14 @@ async def test_start_resume_turn_context_failure_leaves_unrelated_monitor_unclai
     assert calls == []
     with_msgs = db.get(AgentSession, session.id)
     db.refresh(with_msgs)
-    assert [m.role for m in with_msgs.messages] == []
+    assert [(m.role, m.status) for m in with_msgs.messages] == [
+        ("event", MessageStatus.COMPLETE),
+        ("assistant", MessageStatus.ERROR),
+    ]
 
     refreshed_target = db.get(AgentMonitor, target.id)
     db.refresh(refreshed_target)
-    assert refreshed_target.delivered_at is None
+    assert refreshed_target.delivered_at is not None
     refreshed_other = db.get(AgentMonitor, other.id)
     db.refresh(refreshed_other)
     assert refreshed_other.delivered_at is None
@@ -1001,7 +1005,7 @@ async def test_open_interactive_turn_stamps_a_cleared_note_delivered(
     assert cleared.state == MonitorState.CLEARED
     assert cleared.delivered_at is None
 
-    opened = open_interactive_turn(db, session, "hi", uuid.uuid4())
+    opened = open_interactive(db, session, "hi")
 
     assert opened.monitors["armed"] == [
         {
@@ -1023,7 +1027,7 @@ async def test_open_interactive_turn_stamps_a_cleared_note_delivered(
         message.status = "complete"
     db.commit()
 
-    opened_again = open_interactive_turn(db, session, "and now?", uuid.uuid4())
+    opened_again = open_interactive(db, session, "and now?")
 
     assert opened_again.monitors["notes"] == []
     assert opened_again.monitors["armed"] == opened.monitors["armed"]
@@ -1051,7 +1055,7 @@ async def test_open_interactive_turn_deleted_run_note_says_deleted_not_cancelled
     assert monitor.state == MonitorState.CLEARED
     assert monitor.outcome == {"status": "deleted"}
 
-    opened = open_interactive_turn(db, session, "hi", uuid.uuid4())
+    opened = open_interactive(db, session, "hi")
 
     assert opened.monitors["notes"] == [monitors_module.outcome_text(db, monitor)]
     assert "deleted" in opened.monitors["notes"][0]
@@ -1107,7 +1111,7 @@ async def test_open_interactive_turn_fired_monitor_becomes_a_note_not_redelivere
     assert monitor.state == MonitorState.FIRED
     assert monitor.delivered_at is None
 
-    opened = open_interactive_turn(db, session, "hi", uuid.uuid4())
+    opened = open_interactive(db, session, "hi")
 
     assert len(opened.monitors["notes"]) == 1
     assert opened.monitors["notes"][0] == monitors_module.outcome_text(db, monitor)
@@ -1829,7 +1833,7 @@ def test_open_interactive_turn_stamps_the_heartbeat(app: FastAPI, db: Session) -
     project = add_project(db, user)
     session = add_session(db, user, project)
 
-    spec = open_interactive_turn(db, session, "hi", uuid.uuid4())
+    spec = open_interactive(db, session, "hi")
 
     row = db.get(AgentMessage, spec.message_id)
     assert row is not None

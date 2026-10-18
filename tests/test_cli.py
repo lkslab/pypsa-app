@@ -20,11 +20,15 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.services.projects.open_file import (
     open_network_file as real_open_network_file,
 )
-from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings, settings
+from pypsa_app.backend.settings import (
+    LOCAL_APP_URL_ENV,
+    SERVER_ONLY_FIELDS,
+    Settings,
+    settings,
+)
 from pypsa_app.cli import main
 from tests.helpers.git import mark_checkout
 

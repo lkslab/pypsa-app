@@ -1,13 +1,10 @@
-"""The frozen turn-opening spec and the enrichment that fills it into a wire request.
+"""The turn's input, assembled from its assistant message row alone.
 
-``TurnSpec`` is what a turn's opener (``turn_open.py``'s ``open_spec`` and its
-three thin callers) can build from a session alone, with no I/O beyond the
-one DB transaction that inserts the prompt/assistant row pair. ``build_turn_request``
-adds what the spec still lacks -- the resolved model and API key, a freshly
-minted turn token, the app's own base URL, the exec and knowledge blocks --
-and returns the typed ``agent_contract.schemas.TurnRequest`` the agent service's wire
-contract defines. This module is a leaf. It must not import ``monitors``,
-``history``, ``runs.dispatch``, or anything reaching ``pypsa_app.backend.tasks``.
+``build_turn_input`` is what the worker calls once it claims a turn: the
+prompt, history, monitors, resolved model roles (with their API key), exec,
+project and knowledge blocks, backends and title plan. ``wire_request`` is the
+transitional glue that adds a minted token and the app URL for the HTTP
+hand-over to the agent service.
 """
 
 from __future__ import annotations
@@ -15,18 +12,32 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from agent_contract.schemas import TurnRequest
+from pydantic import TypeAdapter
+
+from agent_contract.schemas import AppConfig, TurnRequest
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
-from pypsa_app.backend.kernel.workdir import live_run
-from pypsa_app.backend.models import AgentSession, Project, User
+from pypsa_app.backend.kernel.workdir import live_run, project_dir
+from pypsa_app.backend.models import AgentMessage, AgentSession, Project, User
+from pypsa_app.backend.schemas.turn import (
+    BackendInfo,
+    HistoryEntry,
+    KnowledgeConfig,
+    ModelConfig,
+    MonitorContext,
+    ProjectDirInfo,
+    TitlePlan,
+)
 from pypsa_app.backend.services.agent.errors import AgentServiceError
+from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.llm import (
     allowed_models,
     decision_model,
     resolve_connection,
 )
+from pypsa_app.backend.services.agent.monitors import monitor_context
 from pypsa_app.backend.services.agent.retitle import title_plan
 from pypsa_app.backend.services.agent.stage import session_stage
+from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.networks.store import (
     optional_network,
     scan_project_networks,
@@ -35,10 +46,10 @@ from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
 from pypsa_app.backend.settings import LOCAL_APP_URL_ENV, settings
 from pypsa_app.backend.workflows.profile import resolve_workflow
+from runner.percall.models import ExecConfig
 
 if TYPE_CHECKING:
     import uuid
-    from pathlib import Path
 
     from sqlalchemy.orm import Session
 
@@ -62,27 +73,32 @@ def resolve_app_url() -> str:
 
 
 @dataclass(frozen=True)
-class TurnSpec:
-    """Everything a turn's opener knows before enrichment fills in the rest.
+class TurnInput:
+    """Everything a turn runs on, assembled from its message row alone.
 
-    Built once, from a session alone, by ``turn_open.py``'s ``open_spec``.
-    ``monitors`` is always the ``monitor_context`` shape. Carries no secrets and no
-    tokens. ``build_turn_request`` mints those itself from ``user_id``/``message_id``.
+    Carries no token and no app URL: the worker runs the turn in process with
+    the turn's own ``Access``, and ``wire_request`` adds the two for the
+    transitional HTTP hand-over.
     """
 
     session_id: uuid.UUID
     message_id: uuid.UUID
     user_id: uuid.UUID
-    prompt: str
-    history: list[dict[str, Any]]
     project_id: uuid.UUID
-    workflow_url: str | None
-    workdir: Path
-    model: str | None
+    prompt: str
+    history: list[HistoryEntry]
     instructions: str | None
     skills: tuple[str, ...]
     invoked_skills: tuple[str, ...]
-    monitors: dict[str, Any]
+    monitors: MonitorContext
+    roles: dict[str, ModelConfig]
+    exec: ExecConfig | None
+    project: ProjectDirInfo
+    knowledge: KnowledgeConfig | None
+    backends: list[BackendInfo]
+    local_mode: bool
+    timeout: float
+    title: TitlePlan | None
 
 
 def _model_block(model: str | None, db: Session) -> dict[str, Any]:
@@ -173,67 +189,116 @@ def backends_payload(db: Session, user_id: uuid.UUID) -> list[dict[str, Any]]:
     ]
 
 
-def build_turn_request(db: Session, spec: TurnSpec) -> TurnRequest:
-    """Enrich ``spec`` into the full wire request the agent service takes.
+_HISTORY = TypeAdapter(list[HistoryEntry])
 
-    Adds the resolved model block (with its API key), a turn token minted for
-    ``spec.user_id``/``spec.message_id``, this app's own base URL, the exec
-    config, the project's present networks, the user's backends, and the
-    knowledge root -- every field a ``TurnSpec`` itself has no business
-    carrying.
+
+def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
+    """Assemble the input of the turn ``message`` (its assistant row) opens.
+
+    Reads the prompt row, the history before it, the armed monitors, the
+    resolved model roles, exec config, project block, knowledge root, the
+    user's backends and the title plan. Claims any settled monitor the prompt
+    does not carry yet, stamped with the prompt's id, so the caller commits.
     """
-    session = db.get(AgentSession, spec.session_id)
+    session = db.get(AgentSession, message.session_id)
     if session is None:
         msg = "Session not found"
         raise AgentServiceError(404, msg)
-    project = db.get(Project, spec.project_id)
-    workflow = resolve_workflow(spec.workflow_url or default_workflow_url())
+    project = db.get(Project, session.project_id)
+    prompt_row = db.get(AgentMessage, message.prompt_id) if message.prompt_id else None
+    workflow_url = project.workflow_url if project is not None else None
+    workflow = resolve_workflow(workflow_url or default_workflow_url())
     profile = workflow.profile
     knowledge_model = profile.knowledge_model if profile is not None else None
-    return TurnRequest(
-        session_id=str(spec.session_id),
-        message_id=str(spec.message_id),
-        user_id=str(spec.user_id),
-        prompt=spec.prompt,
-        history=spec.history,
-        instructions=spec.instructions,
-        skills=list(spec.skills),
-        invoked_skills=list(spec.invoked_skills),
-        monitors=spec.monitors,
-        roles=_roles_block(spec.model, db),
-        app={
-            "base_url": resolve_app_url(),
-            "turn_token": mint_scoped_credential(
-                spec.user_id, session.project_id, spec.message_id, kind="turn"
-            ),
+    exec_config = exec_payload()
+    return TurnInput(
+        session_id=session.id,
+        message_id=message.id,
+        user_id=session.user_id,
+        project_id=session.project_id,
+        prompt=prompt_text(prompt_row) if prompt_row is not None else "",
+        history=_HISTORY.validate_python(build_history(session)),
+        instructions=session.instructions,
+        skills=tuple(session.skills),
+        invoked_skills=tuple(session.invoked_skills),
+        monitors=MonitorContext.model_validate(
+            monitor_context(db, session, delivered_message_id=message.prompt_id)
+        ),
+        roles={
+            name: ModelConfig.model_validate(config)
+            for name, config in _roles_block(session.model, db).items()
         },
-        exec=exec_payload(),
-        project={
-            "project_id": str(spec.project_id),
-            "workflow_url": spec.workflow_url,
-            "workflow_model": (workflow.model_id if spec.workflow_url else None),
-            "profiled": spec.workflow_url is not None and profile is not None,
-            "workdir": str(spec.workdir),
-            "networks": project_networks_payload(project) if project else [],
-            "live_run_id": live_run_id(db, spec.project_id),
-            "stage": session_stage(db, session),
-        },
-        knowledge={"root": str(settings.knowledge_path), "model": knowledge_model},
-        backends=backends_payload(db, spec.user_id),
+        exec=ExecConfig.model_validate(exec_config) if exec_config else None,
+        project=ProjectDirInfo.model_validate(
+            {
+                "project_id": str(session.project_id),
+                "workflow_url": workflow_url,
+                "workflow_model": (workflow.model_id if workflow_url else None),
+                "profiled": workflow_url is not None and profile is not None,
+                "workdir": str(project_dir(project)) if project is not None else "",
+                "networks": project_networks_payload(project) if project else [],
+                "live_run_id": live_run_id(db, session.project_id),
+                "stage": session_stage(db, session),
+            }
+        ),
+        knowledge=KnowledgeConfig(
+            root=str(settings.knowledge_path), model=knowledge_model
+        ),
+        backends=[
+            BackendInfo.model_validate(b) for b in backends_payload(db, session.user_id)
+        ],
         local_mode=settings.backends_editable,
         timeout=float(settings.agent_turn_timeout),
         title=title_plan(db, session),
     )
 
 
+def wire_request(db: Session, message_id: uuid.UUID) -> TurnRequest:
+    """The input of ``message_id``'s turn plus a minted token and the app URL.
+
+    The glue the HTTP hand-over uses until the worker runs turns in process.
+    """
+    message = db.get(AgentMessage, message_id)
+    if message is None:
+        msg = "Turn not found"
+        raise AgentServiceError(404, msg)
+    turn = build_turn_input(db, message)
+    return TurnRequest(
+        session_id=str(turn.session_id),
+        message_id=str(turn.message_id),
+        user_id=str(turn.user_id),
+        prompt=turn.prompt,
+        history=turn.history,
+        instructions=turn.instructions,
+        skills=list(turn.skills),
+        invoked_skills=list(turn.invoked_skills),
+        monitors=turn.monitors,
+        roles=turn.roles,
+        app=AppConfig(
+            base_url=resolve_app_url(),
+            turn_token=mint_scoped_credential(
+                turn.user_id, turn.project_id, turn.message_id, kind="turn"
+            ),
+        ),
+        exec=turn.exec,
+        project=turn.project,
+        knowledge=turn.knowledge,
+        backends=turn.backends,
+        local_mode=turn.local_mode,
+        timeout=turn.timeout,
+        title=turn.title,
+    )
+
+
 __all__ = [
     "LOCAL_APP_URL_ENV",
+    "TurnInput",
     "TurnRequest",
-    "TurnSpec",
     "backends_payload",
-    "build_turn_request",
+    "build_turn_input",
     "exec_payload",
     "live_run_id",
     "project_networks_payload",
     "resolve_app_url",
+    "wire_request",
 ]

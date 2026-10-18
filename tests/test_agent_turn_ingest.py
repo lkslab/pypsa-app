@@ -1,4 +1,4 @@
-"""Push ingestion: the log, the heartbeat, the fold, and the final settle."""
+"""Push ingestion: the log, the heartbeat, the ack, and the final settle."""
 
 from __future__ import annotations
 
@@ -25,14 +25,10 @@ from pypsa_app.backend.models import (
     TitleSource,
 )
 from pypsa_app.backend.schemas.agent import AgentMessageParts
-from pypsa_app.backend.services.agent import turn_ingest
+from pypsa_app.backend.services.agent import turn_sink
 from pypsa_app.backend.services.agent.errors import TurnGoneError
-from pypsa_app.backend.services.agent.turn_ingest import (
-    fail_turn,
-    fold_parts,
-    ingest_push,
-)
-from pypsa_app.backend.services.agent.turn_log import LogEntry, MemoryTurnLog
+from pypsa_app.backend.services.agent.turn_ingest import ingest_push
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent_monitors import add_session
 from tests.helpers.users import add_project, add_user, bearer_identity
@@ -286,7 +282,7 @@ async def test_a_final_batch_carries_a_change_card_before_done(
     turn: _Turn, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     card = {"type": "change-card", "files": [], "from_tree": "a", "to_tree": "b"}
-    monkeypatch.setattr(turn_ingest, "snapshot_turn", lambda *_a: card)
+    monkeypatch.setattr(turn_sink, "snapshot_turn", lambda *_a: card)
 
     await ingest_push(log, turn.id, _batch(_delta(1, "x"), final="complete"))
 
@@ -444,31 +440,6 @@ async def test_a_deleted_row_raises_gone(
         await ingest_push(log, uuid.uuid4(), _batch(_delta(1, "x")))
 
 
-async def test_fail_turn_settles_error_and_logs_error_then_done(
-    turn: _Turn, log: MemoryTurnLog
-) -> None:
-    await ingest_push(log, turn.id, _batch(_delta(1, "x")))
-
-    await fail_turn(log, turn.id, "start", "no agent")
-
-    assert turn.row().status == MessageStatus.ERROR
-    entries = await log.read_after(turn.id, 1)
-    assert [(e.seq, e.event) for e in entries] == [(2, "error"), (3, "done")]
-    assert entries[0].data == {"kind": "start", "message": "no agent"}
-
-
-async def test_fail_turn_leaves_a_settled_row_alone(
-    turn: _Turn, log: MemoryTurnLog
-) -> None:
-    await ingest_push(log, turn.id, _batch(_delta(1, "x"), final="complete"))
-    logged = await _events(log, turn)
-
-    await fail_turn(log, turn.id, "start", "late")
-
-    assert turn.row().status == MessageStatus.COMPLETE
-    assert await _events(log, turn) == logged
-
-
 async def test_a_compaction_event_sets_the_summary_and_a_bare_marker_part(
     turn: _Turn, log: MemoryTurnLog
 ) -> None:
@@ -503,98 +474,6 @@ async def test_a_resent_compaction_batch_does_not_double_the_part(
 
     row = turn.row()
     assert [p["type"] for p in row.parts["parts"]] == ["text", "compaction"]
-
-
-# The pure fold.
-
-
-def _fold(*events: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    return fold_parts([], [LogEntry(i + 1, e, d) for i, (e, d) in enumerate(events)])
-
-
-def test_fold_does_not_mutate_its_input() -> None:
-    parts = [{"type": "text", "text": "a"}]
-
-    out = fold_parts(parts, [LogEntry(1, "text-delta", {"delta": "b"})])
-
-    assert parts == [{"type": "text", "text": "a"}]
-    assert out == [{"type": "text", "text": "ab"}]
-
-
-def test_fold_ignores_a_figure_event() -> None:
-    data = {
-        "figure_id": "abc123.png",
-        "name": "Chart",
-        "caption": "a caption",
-        "media_type": "image/png",
-    }
-
-    out = _fold(("text-delta", {"delta": "before"}), ("figure", data))
-
-    assert out == [{"type": "text", "text": "before"}]
-
-
-def test_fold_chart_event_into_a_chart_part() -> None:
-    definition = {
-        "source": "statistics",
-        "form": "bar",
-        "query": {"metric": "optimal_capacity"},
-        "networks": ["n1"],
-    }
-    data = {
-        "project_id": "11111111-1111-1111-1111-111111111111",
-        "definition": definition,
-        "title": "Capacity",
-        "directive": '::chart{source="statistics" networks=\'["n1"]\'}',
-        "lint": {"x": "carrier"},
-    }
-
-    out = _fold(("chart", data), ("chart", {**data, "title": "Again"}))
-
-    expected = {k: v for k, v in data.items() if k != "lint"}
-    assert out == [{"type": "chart", **expected, "title": "Again"}]
-
-
-def test_chart_part_validates_the_definition() -> None:
-    from pypsa_app.backend.schemas.agent import ChartPart
-
-    part = ChartPart.model_validate(
-        {
-            "type": "chart",
-            "project_id": "11111111-1111-1111-1111-111111111111",
-            "definition": {
-                "source": "statistics",
-                "form": "bar",
-                "query": {},
-                "networks": ["n1"],
-            },
-            "title": "t",
-            "directive": "::chart{}",
-        }
-    )
-    assert part.definition.source == "statistics"
-
-
-def test_fold_merges_text_and_fills_tool_summaries_by_id() -> None:
-    out = _fold(
-        ("text-delta", {"delta": "a"}),
-        ("text-delta", {"delta": "b"}),
-        ("tool-call", {"id": "c1", "name": "t", "args": {"x": 1}, "agent": "sub"}),
-        ("tool-result", {"id": "c1", "summary": "done"}),
-        ("text-delta", {"delta": "c"}),
-        ("change-card", {"files": [], "from_tree": "a", "to_tree": "b"}),
-    )
-
-    assert [p["type"] for p in out] == ["text", "tool-call", "text", "change-card"]
-    assert out[0]["text"] == "ab"
-    assert out[1] == {
-        "type": "tool-call",
-        "id": "c1",
-        "name": "t",
-        "args": {"x": 1},
-        "summary": "done",
-        "agent": "sub",
-    }
 
 
 # The HTTP surface.

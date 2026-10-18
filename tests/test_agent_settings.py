@@ -159,7 +159,7 @@ def test_create_app_and_settings_agree_on_the_secret() -> None:
 
 def test_resolve_app_url_503s_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     from pypsa_app.backend.services.agent.errors import AgentServiceError
-    from pypsa_app.backend.services.agent.turn_spec import resolve_app_url
+    from pypsa_app.backend.services.agent.turn_input import resolve_app_url
     from pypsa_app.backend.settings import LOCAL_APP_URL_ENV
     from tests.helpers.settings import settings_override
 

@@ -43,7 +43,7 @@ from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
 )
 from pypsa_app.backend.tasks import tick
-from tests.helpers.agent import capture_turn_specs
+from tests.helpers.agent import capture_opened_turns
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -361,7 +361,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         message="watching",
     )
 
-    turn_calls = capture_turn_specs(monkeypatch)
+    turn_calls = capture_opened_turns(monkeypatch)
 
     await _ticks()
 
