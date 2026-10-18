@@ -2,13 +2,9 @@
 instruction the model reads.
 
 The tree lives under `src/pypsa_app/backend/agent/context/`, shipped as package
-data. It has a root `SYSTEM.md`, agent configs under `agents/*.md` (each frontmatter
-plus body), skill capabilities under `skills/<name>/SKILL.md`, and composable text
-fragments under `fragments/*.md`. `load_tree` parses and validates a tree
-directory into a `ContextTree`. `TREE` is the packaged tree, loaded eagerly
-so a malformed tree fails at import time rather than at first use. Tests
-point `load_tree` at fixture trees instead, so the validation rules below
-are exercised without touching the packaged content.
+data. It has a root `SYSTEM.md`, agent configs under `agents/*.md`, skills under
+`skills/<name>/SKILL.md` and text fragments under `fragments/*.md`. `TREE` is the
+packaged tree, loaded eagerly so a malformed tree fails at import time.
 
 The tree holds exactly one primary agent. A skill is loaded mid-turn through
 the `load_skill` tool (`agent.skill_tools`), which widens the toolsets named by

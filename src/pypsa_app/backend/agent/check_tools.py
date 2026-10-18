@@ -1,10 +1,7 @@
 """The check_artifacts tool, a read-only self-check over specs.yaml.
 
-Thin wrapper over the artifacts check service. Visible only to an
-agent whose context-tree config names the `check` toolset (today just
-study), gated through `tools.TOOLSETS`'s `_visible` filter alone, the same
-as the artifact and bundle tools. Returns a flat fix list built from the
-specs verdict's FAIL findings.
+Thin wrapper over the artifacts check service, returning a flat fix list built
+from the specs verdict's FAIL findings.
 """
 
 from typing import Any

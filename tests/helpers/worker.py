@@ -36,8 +36,7 @@ async def serving_worker(
     """Run a `Worker` of ``kinds`` with the agent's runners until the block ends.
 
     Claims every 50 ms and renews in-loop leases every 100 ms, so a cancel flag
-    reaches a runner within a tick. Leaving the block stops the worker and waits
-    for its tasks.
+    reaches a runner quickly.
     """
     worker = Worker(
         kinds=kinds,

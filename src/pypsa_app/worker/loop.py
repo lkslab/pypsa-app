@@ -1,25 +1,22 @@
 """The worker loop that claims jobs, runs each in a child process or in-loop task and
 keeps the leases alive.
 
-Each pass starts the tick as its own task when its interval elapsed and the previous
-tick finished, renews held leases every ``HEARTBEAT_INTERVAL`` (every
-``INLOOP_HEARTBEAT_INTERVAL`` for in-loop tasks), reaps exited children and claims jobs
-while a kind has free capacity. Every database call runs in a worker
-thread on its own short session, and a claim opens its session with no transaction
-begun.
+Each pass starts the tick when its interval elapsed and the previous tick finished,
+renews held leases every ``HEARTBEAT_INTERVAL`` (``INLOOP_HEARTBEAT_INTERVAL`` for
+in-loop tasks), reaps exited children and claims jobs while a kind has free capacity.
+Every database call runs in a worker thread on its own short session.
 
-A renewal that returns None means the job is done (the child is sending its callback and
-is left to exit), the lease lapsed on a row still this instance's (re-acquired, child
-kept), or another instance re-claimed it (child terminated). A child that exits with its
-job open has its lease released for the next claim to re-run or adopt, and a failed
-spawn leaves the lease to expire.
+A renewal that returns None means the job is done (the child is left to exit), the
+lease lapsed on a row still this instance's (re-acquired), or another instance
+re-claimed it (child terminated). A child that exits with its job open has its lease
+released for the next claim, and a failed spawn leaves the lease to expire.
 
 ``run`` and ``task`` jobs run in a child process. ``turn`` and ``cell_run`` jobs
 (``INLOOP_KINDS``) run as an asyncio task of a ``runners`` entry, which gets the job and
-its ``JobSignals``: ``cancel`` is set when a renewal sees the cancel flag, ``stop`` when
+its ``JobSignals``. ``cancel`` is set when a renewal sees the cancel flag, ``stop`` when
 the worker stops. A worker without a runner for an in-loop kind never claims it. A
-runner that raises is logged and its handle dropped; the job row is left to the reaper.
-A lost lease cancels the task.
+runner that raises is logged and its job row is left to the reaper. A lost lease
+cancels the task.
 
 ``request_stop`` stops claiming, terminates every child, releases every held lease at
 once as a handover (the claim's attempt is given back) and waits for the children, so
@@ -70,8 +67,7 @@ INLOOP_KINDS: frozenset[JobKind] = frozenset({"turn", "cell_run"})
 STOP_GRACE = 12.0
 # How long a terminated child gets before it is killed, and a killed one to be reaped.
 KILL_AFTER = 5.0
-# How long a stop waits for in-loop tasks to finish after ``JobSignals.stop`` before
-# cancelling them, run in parallel with the child wait, and then for the cancelled ones.
+# How long a stop waits for in-loop tasks before cancelling them.
 # With BACKGROUND_GRACE the whole stop stays under 25 s.
 TURN_STOP_GRACE = 18.0
 TASK_CANCEL_WAIT = 0.5

@@ -507,11 +507,8 @@ class AgentSession(Base):
 class MessageStatus(enum.StrEnum):
     """An ``AgentMessage``'s status, stored as a plain string.
 
-    QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``): a
-    queued row waits for the worker's ``begin_turn``, which moves it to
-    streaming. Every move off an open status goes through
-    ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
-    a stopped instance, settled by the reaper.
+    QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every
+    move off an open status goes through ``services/agent/status.py``.
     """
 
     COMPLETE = "complete"
@@ -532,9 +529,7 @@ class AgentMessage(Base):
 
     __tablename__ = "agent_messages"
     __table_args__ = (
-        # At most one open (queued or streaming) row per session, so a second
-        # turn opening (or resume delivery) while one is open hits this instead
-        # of a Python scan. Same dialect split as `uq_agent_models_default`.
+        # At most one open row per session, so a concurrent turn open hits this index.
         Index(
             "uq_agent_messages_streaming",
             "session_id",

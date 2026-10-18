@@ -196,12 +196,9 @@ def resolve_workflow_selection(
 ) -> tuple[str, str | None]:
     """The (url, ref) a `workflow`/`ref` request pair resolves to.
 
-    The one choke point every clone path routes through, so the project
-    route, the agent tools and local registration all validate
-    identically. `default_workflow_ref` only applies to a raw URL that reached
-    here via the default substitution, never to a catalog id or a
-    caller-supplied URL. Anything unresolvable raises `WorkflowRequestError`
-    (422).
+    The one choke point every clone path routes through. `default_workflow_ref`
+    only applies to a URL that came from the default substitution. Anything
+    unresolvable raises `WorkflowRequestError` (422).
     """
     selection = workflow
     from_default = False
@@ -245,9 +242,8 @@ async def prepare_workflow_clone(
 ) -> tuple[str, str | None]:
     """Validate a workflow-clone request, resolving it to a (url, ref) pair.
 
-    The one choke point for the project route and the agent tools. A registered
-    project refuses, as do a ready workflow and a clone in progress, with a code the
-    agent branches on (`WORKFLOW_READY`, `WORKFLOW_NOT_READY`).
+    A registered project, a ready workflow and a clone in progress all refuse, with
+    a code the agent branches on (`WORKFLOW_READY`, `WORKFLOW_NOT_READY`).
     """
     if project.path is not None:
         raise WorkflowRequestError(409, "registered projects use their own checkout")

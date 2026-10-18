@@ -1,12 +1,9 @@
 """The shared turn-opening core, and the interactive chat opener built on it.
 
-``open_spec`` is what every turn opener -- the interactive chat route and
-the resume path -- funnels through. It inserts the new prompt/assistant message
-pair, the assistant row QUEUED, and the `turn` job the worker claims it by. It
-only flushes, never commits -- each caller owns its own commit, alongside
-whatever else that opener's transaction needs. ``open_interactive_turn`` layers
-the ordinary chat route's own pre-checks and first-message titling on top of it
-and commits. ``start_turn`` runs either opener inline.
+``open_spec`` is what the chat route and the resume path both go through. It
+inserts the prompt and QUEUED assistant rows and the `turn` job the worker claims
+it by, flushing only. ``open_interactive_turn`` adds the chat route's pre-checks
+and titling and commits.
 """
 
 from __future__ import annotations
@@ -87,19 +84,11 @@ def open_spec(
     """Insert ``prompt_row`` and a fresh queued assistant row under
     ``message_id``, with the `turn` job the worker claims it by.
 
-    Flushes only -- the caller commits, alongside whatever else its own
-    transaction needs (an armed monitor, a titled session, a second message
-    pair). A concurrent turn already open in this session hits the
-    partial unique index on this flush, mapped here to ``TurnInProgressError``
-    after a rollback. The caller never sees a raw ``IntegrityError``.
+    Flushes only, the caller commits. A concurrent open turn trips the partial
+    unique index and raises ``TurnInProgressError`` after a rollback.
 
     A ``skill`` is invoked after the flush, so the session row locks after the
     message rows, as finalize does.
-
-    ``prompt_row.id`` is assigned up front, so the input built from the
-    committed row stamps any settled monitor it claims with that id as its
-    ``delivered_message_id`` -- this turn's own prompt is what carries the
-    outcome, there is no separate resume turn coming for it.
     """
     if prompt_row.id is None:
         prompt_row.id = uuid.uuid4()
@@ -133,12 +122,9 @@ def open_interactive_turn(
     message_id: uuid.UUID,
     skill: str | None = None,
 ) -> bool:
-    """The sync block of posting a chat message: validate and persist.
-    ``start_turn``'s open step, always opening.
+    """Validate and persist a chat message, ``start_turn``'s open step, always opening.
 
-    Refuses a disabled assistant or a session already mid-turn. Titles a
-    still-default-named session from its first message, then defers to
-    ``open_spec`` for the shared insert-and-assemble core, and commits.
+    Refuses a disabled assistant or a session already mid-turn.
     """
     _require_ready(db)
 
@@ -189,9 +175,8 @@ OpenFn = Callable[[uuid.UUID], bool]
 def start_turn(open_fn: OpenFn) -> uuid.UUID | None:
     """Open a turn, the one way every turn starts.
 
-    ``open_fn`` commits the queued row and its job, and reports whether it
-    opened one; the worker claims the job and runs the turn. Returns the
-    assistant message id, None when nothing opened.
+    ``open_fn`` commits the queued row and its job and reports whether it opened one.
+    Returns the assistant message id, None when nothing opened.
     """
     message_id = uuid.uuid4()
     return message_id if open_fn(message_id) else None

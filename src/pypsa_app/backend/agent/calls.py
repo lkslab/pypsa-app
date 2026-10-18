@@ -1,14 +1,9 @@
 """How an agent tool reaches the app: a service call over the turn's own `Access`.
 
 Each call opens its own session and re-resolves the turn user's `Access`, so a
-user disabled or removed mid-turn is refused on the next call. Every refusal
-comes back as an `{"error": ...}` result rather than raised, since a tool's
-default `retries=1` would otherwise fail the whole turn. A 422 is a refusal like
-any other and returns its detail, so the model reads it and decides for itself
-whether to change its arguments. A failure (a `DomainError` of 500 or above, or
-anything unexpected) is reported the same way. A `workflow_not_ready` refusal
-becomes `workflow_not_ready`'s own result. A caller that branches on a refusal
-catches `CallRefusal` around `call`/`acall` instead of going through `result`.
+user disabled or removed mid-turn is refused on the next call. Refusals and
+failures come back as an `{"error": ...}` result instead of raising, since a
+tool's default `retries=1` would otherwise fail the whole turn.
 """
 
 from __future__ import annotations
@@ -41,9 +36,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The fixed name `clone_session_workflow` gives the workflow clone's own task
-# monitor, so a not-ready site can pick it out of deps.monitors.armed instead of
-# treating any armed task monitor as it.
+# Names the clone's task monitor so a not-ready site can find it in `deps.monitors`.
 WORKFLOW_CLONE_TASK_NAME = "workflow clone"
 
 
@@ -54,7 +47,7 @@ class CallError(Exception):
 
 
 class CallRefusal(CallError):  # noqa: N818 named for its pair
-    """A refusal the service meant: a `DomainError` below 500, an invalid argument."""
+    """A `DomainError` below 500 or an invalid argument."""
 
     def __init__(
         self,
@@ -71,7 +64,7 @@ class CallRefusal(CallError):  # noqa: N818 named for its pair
 
 
 class CallFailure(CallError):  # noqa: N818 named for its pair
-    """A `DomainError` of 500 or above or an unexpected exception: no meant answer."""
+    """A `DomainError` of 500 or above, or an unexpected exception."""
 
 
 def _from_domain(error: DomainError) -> CallRefusal:
@@ -179,11 +172,7 @@ async def error_result(deps: TurnDeps, error: CallError) -> dict[str, Any]:
 async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
     """The shared not-ready result, read live off the project's workflow status.
 
-    `failed` names the last clone attempt's error and points back at
-    clone_workflow. `cloning` with an armed clone-task monitor in
-    `deps.monitors` halts the turn, the session resumes once that monitor
-    fires. With no such monitor it just says a clone is already running.
-    `absent` just points at clone_workflow, nothing to wait on yet.
+    `cloning` with an armed clone-task monitor halts the turn until it fires.
     """
     try:
         status = await acall(
@@ -204,9 +193,7 @@ async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
             f"workflow clone failed: {status.error}. Call clone_workflow to retry."
         )
     elif status.status == "ready":
-        # The clone can land between a caller's own not-ready refusal and
-        # this follow-up read, so `ready` is reachable here too: tell the
-        # model to retry its call instead of re-cloning.
+        # The clone can land between the caller's refusal and this read.
         message = "workflow clone just landed, retry the call"
     elif status.status == "cloning" and task_monitor is not None:
         halt_turn(deps, f"monitor {task_monitor.id} armed on task {task_monitor.name}")

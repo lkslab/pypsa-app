@@ -14,12 +14,10 @@ from pydantic_ai.providers.openai import OpenAIProvider
 
 from pypsa_app.backend.schemas.turn import ModelConfig
 
-# A stalled provider fails the call instead of holding a worker slot: the read
-# bound is the longest silence between streamed chunks.
+# The read bound is the longest silence between streamed chunks.
 LLM_REQUEST_TIMEOUT = httpx.Timeout(connect=10.0, read=180.0, write=30.0, pool=10.0)
 
-# One client per event loop, so a turn's calls share a connection pool and a
-# loop that is gone never leaves a pooled connection behind for the next.
+# One client per event loop, so a gone loop never leaves a pooled connection behind.
 _clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
     weakref.WeakKeyDictionary()
 )

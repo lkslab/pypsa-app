@@ -1,12 +1,8 @@
 """The worker's `turn` runner: claim the message row, run the turn, persist it.
 
-`run_turn` is an in-loop runner (`agent.deps.InLoopRunner`). It claims the row
-through `begin_turn`, runs `turn_events` as a forward task into a `TurnSink`
-under the turn timeout, and ends the turn on one of three outcomes: the run's own
-(`complete` or `error`), `cancelled` when the job's cancel flag is seen, and no
-write at all once the row is gone. The worker's stop lets the turn finish within
-the grace; a task cancelled past it settles `interrupted` with its parts kept.
-Title and compaction run only after a `complete` turn.
+`run_turn` is an in-loop runner (`agent.deps.InLoopRunner`). The turn ends as
+`complete`, `error`, `cancelled` on the job's cancel flag, or with no write once
+the row is gone. A task cancelled past the drain grace settles `interrupted`.
 """
 
 import asyncio
@@ -38,9 +34,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Bounds the titling that delays the turn's end.
+# Bounds the titling.
 TITLE_TIMEOUT = 15.0
-# Bounds the summarising that delays the turn's end.
+# Bounds the summarising.
 COMPACTION_TIMEOUT = 60.0
 
 
@@ -101,8 +97,7 @@ async def _title(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
 async def _compact(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
     """Put the `compaction` event when the turn ended over `COMPACT_AT_TOKENS`.
 
-    Summarises only the history the turn received, so the turn itself stays the
-    raw tail. A timeout puts nothing and the next turn retries.
+    A timeout puts nothing and the next turn retries.
     """
     if run.messages is None or all(
         isinstance(entry, SummaryEntry) for entry in turn.history
@@ -144,11 +139,7 @@ async def _extras(turn: TurnInput, run: _Run, sink: TurnSink) -> None:
 async def _extras_until_stop(
     turn: TurnInput, run: _Run, sink: TurnSink, stop: asyncio.Event
 ) -> None:
-    """Run the extras, dropped as soon as the worker starts draining.
-
-    The turn is already complete, so a drain must not hold it for the title or
-    the summary and risk the grace cancelling it into INTERRUPTED.
-    """
+    """Run the extras, dropped once the worker drains."""
     extras = asyncio.create_task(_extras(turn, run, sink))
     stopped = asyncio.create_task(stop.wait())
     try:
@@ -178,8 +169,7 @@ async def _drive(
         )
         run.outcome = "error"
         sink.put("error", {"kind": "provider", "message": "Turn failed"})
-    # A turn finishing while the worker drains skips the optional extras, and a
-    # drain starting meanwhile ends them.
+    # A drain skips the optional extras, or ends them if it starts meanwhile.
     if waited == "finished" and run.outcome == "complete" and not signals.stop.is_set():
         waited = await wait_for(
             asyncio.create_task(_extras_until_stop(turn, run, sink, signals.stop)),
@@ -204,9 +194,7 @@ async def run_turn(
 ) -> None:
     """Claim and run the turn of ``job.ref_id``, the `turn` kind's in-loop runner.
 
-    A drain past the worker's grace cancels this task: the turn then settles
-    INTERRUPTED with its parts kept, shielded so a second cancel cannot cut the
-    write short, and the cancellation propagates.
+    A drain past the grace settles the turn INTERRUPTED under shield, then re-raises.
     """
     begun = await asyncio.to_thread(begin_turn, job.ref_id)
     if begun is None:

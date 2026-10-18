@@ -1,8 +1,6 @@
 """The turn's input, assembled from its assistant message row alone.
 
-``build_turn_input`` is what the worker calls once it claims a turn: the
-prompt, history, monitors, resolved model roles (with their API key), exec,
-project and knowledge blocks, backends and title plan.
+``build_turn_input`` is what the worker calls once it claims a turn.
 """
 
 from __future__ import annotations
@@ -172,10 +170,7 @@ _HISTORY = TypeAdapter(list[HistoryEntry])
 def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
     """Assemble the input of the turn ``message`` (its assistant row) opens.
 
-    Reads the prompt row, the history before it, the armed monitors, the
-    resolved model roles, exec config, project block, knowledge root, the
-    user's backends and the title plan. Claims any settled monitor the prompt
-    does not carry yet, stamped with the prompt's id, so the caller commits.
+    Claims any settled monitor the prompt does not carry yet, so the caller commits.
     """
     session = db.get(AgentSession, message.session_id)
     if session is None:

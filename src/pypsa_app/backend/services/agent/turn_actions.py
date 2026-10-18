@@ -1,9 +1,7 @@
 """What a turn's tools do to the session's project, as services over its ``Access``.
 
-Each function is a service body the agent
-calls directly with the turn's own ``Access`` and session. Writes open with
-the editor requirement. Run, workflow and bundle starts arm the session's monitor
-over what they started.
+Writes open with the editor requirement, and run, workflow and bundle starts arm
+the session's monitor over what they started.
 """
 
 from __future__ import annotations
@@ -117,9 +115,8 @@ def save_report_action(
 ) -> AgentReportSaved:
     """Save the whole document as the session's own report ("Findings").
 
-    One report per session, created by its first write and updated by every later
-    one. Once the session has a report, ``expected`` must match its current
-    ``updated_at``: a missing or stale token is a conflict carrying the current report.
+    Once the session has a report, ``expected`` must match its ``updated_at``, else
+    the conflict carries the current report.
     """
     require(access, ProjectRole.EDITOR)
     _check_text("markdown", markdown, longest=REPORT_TEXT_MAX)
@@ -167,8 +164,7 @@ async def start_session_run(  # noqa: PLR0913 - the run tool's own arguments
     """
     require(access, ProjectRole.EDITOR)
     _check_text("configfile", configfile, shortest=1, longest=CONFIGFILE_MAX)
-    # JobCreate has no targets field, so targets ride the tail of snakemake_args,
-    # behind a "--" so no preceding nargs flag such as --configfile eats them.
+    # JobCreate has no targets field, so targets ride snakemake_args behind a "--".
     args = ((snakemake_args or []) + (["--", *targets] if targets else [])) or None
     run_backend, workflow = resolve_run_target(
         db,
@@ -212,9 +208,7 @@ def session_run_view(
 ) -> AgentRunStatusResponse:
     """Status of a run on the session's project, read from the DB only.
 
-    The run's own flow keeps the row fresh (with the reconcile loop as crash
-    net), so this never calls the backend. A run on another project is a 404,
-    same as a missing one, to not leak it.
+    Never calls the backend. A run on another project is a 404, as a missing one is.
     """
     run = get_project_run(db, access.project, run_id)
     return build_run_view(run, session_id=session.id, log_lines=log_lines)
@@ -225,9 +219,8 @@ def cancel_session_run_action(
 ) -> AgentRunCancelResponse:
     """Cancel a run this session dispatched, a 403 for any other run.
 
-    A run a worker holds only gets the cancel flag and answers ``cancelled: true,
-    cancelling: true``, a settled run answers ``cancelled: false``. A cancel that
-    settled the row stops the backend job and sends the completion callback inline.
+    A run a worker holds only gets the cancel flag and answers ``cancelling``.
+    A cancel that settles the row stops the backend job and sends the callback inline.
     """
     require(access, ProjectRole.EDITOR)
     run = get_project_run(db, access.project, run_id)

@@ -1,24 +1,16 @@
 """The assistant agent and its tools.
 
 Most tools call a pypsa-app service through `agent.calls`, over the turn's own
-access. The exec tools additionally run commands through the executor seam
-inside the session's project directory, and are hidden unless the turn carries
-both an exec config and a project. clone_workflow only calls a service, so it
-needs just a project.
+access. The exec tools also run commands through the executor seam and need
+both an exec config and a project.
 
 A model-facing tool must meet the typed-tool criterion in docs/agent.md;
 anything else is skill text plus exec.
 
-`TOOLSETS` maps every `TOOLSET_NAMES` entry to its toolset object. `_visible`
-is the one gate every toolset is wrapped in, folding the halt check and the
-toolsets in effect (the primary's own plus those of every loaded skill) into a
-single filter. Instructions are composed from the packaged context tree
-(`pypsa_app.backend.agent.context.TREE`) instead of a Python string constant.
-`agent_instructions` renders the primary's root prose plus the skill catalog,
-`skill_instructions` the body of each loaded skill, and
-`project_instructions` and `monitor_notice` render the tree's fragments around
-the values only code has (paths, workflow urls, monitor state). The `load_skill`
-tool (`agent.skill_tools`) adds a skill to the turn, behind a halt-only gate.
+`TOOLSETS` maps every `TOOLSET_NAMES` entry to its toolset object, and `_visible`
+is the one gate every toolset is wrapped in. Instructions are composed from the
+packaged context tree (`TREE`), with code filling in only the values it alone
+has (paths, workflow urls, monitor state).
 """
 
 import logging

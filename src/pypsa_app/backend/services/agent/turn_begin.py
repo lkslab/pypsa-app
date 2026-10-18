@@ -1,8 +1,7 @@
 """The worker's claim of a turn: validate the row, resolve access, build the input.
 
-``begin_turn`` is one transaction on its own session. It settles every
-refusal itself, so the caller either runs the returned ``TurnInput`` or has
-nothing left to do.
+``begin_turn`` settles every refusal itself, so the caller either runs the
+returned ``TurnInput`` or has nothing left to do.
 """
 
 from __future__ import annotations
@@ -49,11 +48,9 @@ def _refuse(db: Session, message_id: uuid.UUID, detail: str) -> TurnRefused:
 def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
     """Claim ``message_id``'s turn for the worker.
 
-    None when there is nothing to run: the row is gone or settled (the job is
-    marked done), or it was STREAMING, an expired lease re-claimed, and is now
-    interrupted with its parts kept. A QUEUED row whose user lost the editor
-    role, or whose input cannot be built, settles ERROR and returns
-    ``TurnRefused``. Otherwise the row moves to STREAMING and the input returns.
+    None when there is nothing to run, a re-claimed STREAMING row being settled
+    interrupted. A QUEUED row that cannot run settles ERROR and returns
+    ``TurnRefused``, otherwise the row moves to STREAMING and the input returns.
     """
     with new_session() as db:
         row = db.get(AgentMessage, message_id)

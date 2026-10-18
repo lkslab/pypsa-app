@@ -173,11 +173,10 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
             run = asyncio.create_task(worker.run())
         message_id = await post_message(client, session_id, "!hold 60")
         await _streaming(a, message_id)
-        # Only parts through a boundary are on the row; the open text is in the log.
+        # Only parts through a boundary are on the row, the open text is in the log.
         kept = _row(message_id).parts
 
-        # A kill: the loop dies without its shutdown, and so does the turn task,
-        # without the settling write the process would never have made.
+        # A kill: the loop and the turn task die without a settling write.
         turns = [h.task for h in worker._held.values()]
         with (
             mock.patch.object(Worker, "_shutdown", mock.AsyncMock()),

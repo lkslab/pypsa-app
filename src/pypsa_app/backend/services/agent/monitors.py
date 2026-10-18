@@ -541,11 +541,8 @@ def reap_stale_claims(db: Session) -> int:
 def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:
     """A cheap pre-filter: whether ``session_id`` has any open row.
 
-    Not the guard against a colliding resume turn, that is the partial
-    unique index on ``agent_messages`` (``_prepare_delivery``'s commit hits
-    it and defers). This only spares an obviously-live session the cost of
-    building its delivery, without loading every message's stored
-    transcript the way scanning ``session.messages`` would.
+    The partial unique index on ``agent_messages`` is the real guard against a
+    colliding resume turn.
     """
     return (
         db.scalar(

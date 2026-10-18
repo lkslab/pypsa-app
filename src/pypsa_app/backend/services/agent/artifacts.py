@@ -1,9 +1,7 @@
 """Artifact service: specs.yaml and bundle.yaml (session-dir files).
 
-Each artifact is read, written, and edited through this service. Every
-write runs the matching referee check, so the returned Verdict tells the
-caller whether the file it just wrote passes -- the write itself persists
-even on a failing verdict, so the agent can fix the file in a follow-up edit.
+Every write runs the matching referee check and returns its Verdict. The write
+persists even on a failing verdict, so the agent can fix the file in a follow-up edit.
 The one refusal is a specs.yaml write that rewrites the append-only `runs`.
 """
 

@@ -238,9 +238,7 @@ async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
 async def test_workflow_not_ready_surfaces_a_failed_status_read_as_error_dict(
     engine_db, exec_config: ExecConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed workflow status read must come back refusal-shaped, not raise,
-    since callers (including _require_project_dir) treat this as a regular
-    tool result."""
+    """A failed workflow status read comes back refusal-shaped instead of raising."""
     stub_service(
         monkeypatch,
         calls,
@@ -995,8 +993,7 @@ async def test_get_run_status_forwards_log_lines(
 async def test_get_run_status_noncanonical_id_still_matches_the_monitor(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The match keys off the run's own id, not the id the model passed in,
-    so a differently-cased id still halts on the armed monitor."""
+    """The match keys off the run's own id, so a differently-cased id still halts."""
     run_id = "11111111-2222-3333-4444-555555555555"
     noncanonical = run_id.upper()
     deps.monitors = MonitorContext(
@@ -1270,9 +1267,7 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
 async def test_clone_workflow_already_in_progress_then_landed_says_retry(
     deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The clone can land between the service's refusal and this follow-up
-    read: the model should be told to retry its call, not that nothing is ready
-    and not left waiting on a monitor that will never fire again."""
+    """A clone landing between the refusal and the follow-up read says to retry."""
     stub_service(
         monkeypatch,
         turn_actions,

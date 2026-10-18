@@ -93,21 +93,11 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
 
 
 def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> bool:
-    """Open the event message and its queued reply for one delivery,
-    ``start_turn``'s open step.
+    """Open the event message and queued reply of one delivery.
 
-    Once the core succeeds, stamps ``delivered_message_id`` on every claimed
-    monitor to the event row's own id, in the same commit that persists it --
-    the pending list (``active_monitors``) drops a monitor exactly here, not
-    merely on settling.
-
-    Returns False when the session was deleted in the window between claiming
-    and this call, or when an open row already occupies it (a user message
-    opened its own turn in that same window, caught by the core's own
-    ``TurnInProgressError``). The core only flushes, never commits, so either
-    leaves nothing committed here to clean up beyond un-claiming the monitors.
-    A failure before the core is even reached propagates instead, for
-    ``start_resume_turn``'s own catch to un-claim.
+    Stamps ``delivered_message_id`` on every claimed monitor in the same commit,
+    which is what drops it from ``active_monitors``. Returns False when the
+    session is gone or already has an open row.
     """
     with new_session() as db:
         session = db.get(AgentSession, delivery.session_id)
@@ -162,11 +152,9 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> bool:
 
 
 def start_resume_turn(delivery: Delivery) -> None:
-    """Carry ``delivery`` into its session through ``start_turn``, contained
-    so it cannot kill reconcile. Blocking, the tick runs it in a thread.
+    """Carry ``delivery`` into its session, never killing reconcile.
 
-    A raised failure happened before anything committed, so un-claiming the
-    monitors is all the cleanup there is.
+    A failure precedes any commit, so un-claiming the monitors is all the cleanup.
     """
     try:
         start_turn(partial(_prepare_delivery, delivery))

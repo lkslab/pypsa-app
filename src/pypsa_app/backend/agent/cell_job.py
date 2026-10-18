@@ -1,10 +1,8 @@
 """The worker's `cell_run` runner: claim the run row, run its cells, persist them.
 
-`run_cell_run` is an in-loop runner (`agent.deps.InLoopRunner`). It claims the
-row through `begin_cell_run`, runs the driver over the runtime's executor under
-the report-run timeout and lands each event through a `CellRunSink`. A cancel
-settles the row STOPPED, a failure or a drain cancelled past the grace ERROR, and
-a row that went away ends the run without a further write.
+`run_cell_run` is an in-loop runner (`agent.deps.InLoopRunner`). A cancel settles
+the row STOPPED, a failure or a drain cancelled past the grace ERROR, and a row
+that went away ends the run without a further write.
 """
 
 import asyncio
@@ -75,10 +73,9 @@ async def run_cell_run(
                 extra={"run_id": str(job.ref_id)},
                 exc_info=None if forward.cancelled() else forward.exception(),
             )
-        # Anything but a cancel leaves a row that never reported an outcome ERROR,
-        # a run is never resumed.
+        # A run is never resumed, so anything but a cancel settles ERROR.
         await sink.finish("cancelled" if waited == "cancelled" else "error")
     except asyncio.CancelledError:
-        # A drain past the grace: settle ERROR under shield, then propagate.
+        # A drain past the grace settles ERROR under shield, then propagates.
         await asyncio.shield(sink.finish("error"))
         raise

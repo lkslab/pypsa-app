@@ -174,8 +174,7 @@ def queue_turn(
 ) -> AgentMessage:
     """A prompt row and an assistant reply at ``status`` in ``session``, committed.
 
-    A queued reply is open, so the session takes one at a time; pass a settled
-    ``status`` to stack several replies in one session.
+    A queued reply is open, so pass a settled ``status`` to stack several.
     """
     prompt_row = AgentMessage(
         session_id=session.id,
@@ -337,8 +336,7 @@ def open_regenerate(
 class OpenedTurns(Sequence[OpenedTurn]):
     """The turns opened so far, read off the `turn` jobs in the order they queued.
 
-    Nothing hands a turn over any more, the worker claims its job, so each entry is
-    built from the committed rows on first access and kept.
+    Each entry is built from the committed rows on first access and kept.
     """
 
     def __init__(self) -> None:
@@ -371,10 +369,7 @@ class OpenedTurns(Sequence[OpenedTurn]):
 
 
 def capture_opened_turns(monkeypatch: pytest.MonkeyPatch) -> OpenedTurns:
-    """The turns opened from here on, to read their hand-over fields; no turn runs.
-
-    Nothing here claims a job, so no worker is needed.
-    """
+    """The turns opened from here on, to read their hand-over fields. No turn runs."""
     return OpenedTurns()
 
 

@@ -312,8 +312,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     text = monitors_module.outcome_text(db, monitor)
     assert "Bundle verdict: pass" in text
 
-    # the check carries the specs verdict alone: no report verdict, and a
-    # session with no report passes.
+    # The check carries the specs verdict alone, and a session with no report passes.
     post_run = await check_artifacts_impl(deps)
     assert post_run["stage"] == "post-oracle"
     assert "report" not in post_run

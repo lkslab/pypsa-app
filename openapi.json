@@ -3467,7 +3467,7 @@
     "type": "object"
    },
    "MessageStatus": {
-    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nQUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``): a\nqueued row waits for the worker's ``begin_turn``, which moves it to\nstreaming. Every move off an open status goes through\n``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by\na stopped instance, settled by the reaper.",
+    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nQUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every\nmove off an open status goes through ``services/agent/status.py``.",
     "enum": [
      "complete",
      "queued",
@@ -8999,7 +8999,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
    "get": {
-    "description": "Peek a session artifact, owner only, never scaffolding it.\n\nUnlike the model's own read, an observer leaves no trace.\nA fresh specs.yaml stays unwritten.",
+    "description": "Peek a session artifact, owner only, without scaffolding a fresh specs.yaml.",
     "operationId": "get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get",
     "parameters": [
      {
@@ -9210,7 +9210,7 @@
     ]
    },
    "post": {
-    "description": "Queue a turn for the message, the worker runs it.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
+    "description": "Queue a turn for the message, the worker runs it.\n\nDemands EDITOR on the session's project, so a demoted owner gets 403.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {

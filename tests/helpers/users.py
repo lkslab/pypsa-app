@@ -110,7 +110,6 @@ def editor_access(
 ) -> Access:
     """An ``Access`` holding ``role`` (editor by default) on ``project``.
 
-    Built directly rather than through ``effective_role``, with a throwaway
-    in-memory user when none is given.
+    Built directly, with a throwaway in-memory user when none is given.
     """
     return Access(user or User(username="access-user"), project, role=role)

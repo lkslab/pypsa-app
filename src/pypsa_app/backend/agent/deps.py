@@ -28,10 +28,7 @@ from runner.percall.models import ExecConfig
 
 
 class JobRef(Protocol):
-    """The part of a claimed worker job a runner reads: the row it was enqueued for.
-
-    The worker's `Job` satisfies it, so the agent never imports the model.
-    """
+    """The part of a claimed worker job a runner reads, without importing the model."""
 
     @property
     def ref_id(self) -> uuid.UUID: ...
@@ -39,10 +36,9 @@ class JobRef(Protocol):
 
 @dataclass
 class JobSignals:
-    """What the worker tells an in-loop runner: ``cancel`` the job or ``stop``.
+    """What the worker tells an in-loop runner, ``cancel`` or ``stop``.
 
-    ``stop`` only announces the drain: the runner keeps going and the worker
-    cancels its task once the grace lapses.
+    ``stop`` only announces the drain, the grace lapsing cancels the task.
     """
 
     cancel: asyncio.Event
@@ -59,8 +55,7 @@ async def wait_for(
 ) -> Waited:
     """Wait for `task` to end, or for the row to go or a cancel.
 
-    A task still running when one wins is cancelled and awaited. The worker's
-    stop is not a reason to end it: the drain grace is for finishing.
+    The worker's stop does not end it, the drain grace is for finishing.
     """
     watchers = [asyncio.create_task(event.wait()) for event in (gone, signals.cancel)]
     try:
@@ -71,16 +66,13 @@ async def wait_for(
     finally:
         for pending in (task, *watchers):
             pending.cancel()
-        # gather, not a bare await: it still raises when this task itself is
-        # cancelled meanwhile, where suppressing would swallow that.
+        # gather still raises if this task is cancelled meanwhile.
         await asyncio.gather(task, *watchers, return_exceptions=True)
 
 
 @dataclass
 class TurnDeps:
-    """What a turn's tools run on: who it is for, the services' registry and
-    the per-turn config. Tools reach the app through `calls`, never over HTTP.
-    """
+    """What a turn's tools run on, reaching the app through `calls`, never over HTTP."""
 
     user_id: uuid.UUID
     project_id: uuid.UUID

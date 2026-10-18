@@ -1,8 +1,7 @@
 """The one writer moving an agent message off an open status.
 
 ``settle_message`` is a guarded conditional UPDATE that only wins from
-``queued`` or ``streaming``, so a late writer (a turn finishing after a Stop
-settled it, a second terminal path) can never rewrite a settled row. The
+``queued`` or ``streaming``, so a late writer never rewrites a settled row. The
 insert in ``turn_open.open_spec`` and ``turn_begin``'s queued-to-streaming move
 are the only other status writes.
 
@@ -66,11 +65,8 @@ def reap_stale_turns(db: Session) -> int:
     """Settle open turns whose worker stopped heartbeating to interrupted.
 
     A turn is stale once its job's heartbeat is older than ``TURN_STALE_AFTER``,
-    or once its row outlives ``agent_turn_timeout`` plus ``TURN_BACKSTOP_SLACK``
-    whatever its heartbeat says, which also covers a row no worker ever
-    claimed. A stranded open row would otherwise make ``claim_deliveries`` skip
-    that session for good. Persisted parts stay untouched and the job closes.
-    Caller commits. Returns the count reaped.
+    or once its row outlives ``agent_turn_timeout`` plus ``TURN_BACKSTOP_SLACK``,
+    which also covers a row no worker claimed. Caller commits. Returns the count reaped.
     """
     backstop = db_now(
         -(timedelta(seconds=settings.agent_turn_timeout) + TURN_BACKSTOP_SLACK)

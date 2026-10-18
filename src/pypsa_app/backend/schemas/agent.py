@@ -289,9 +289,7 @@ class ActiveVersionRequest(BaseModel):
 
 
 class AgentReportResponse(BaseModel):
-    """The session's bound report as the tools hand it to the model,
-    ``updated_at`` doubling as the optimistic-concurrency token a later
-    ``save_report`` call must echo back."""
+    """The session's bound report, ``updated_at`` being the ``save_report`` token."""
 
     report_id: UUID
     name: str

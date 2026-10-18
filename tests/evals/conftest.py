@@ -5,8 +5,7 @@ Nothing here is exercised without a real LLM behind it: `EVAL_MODEL_URL`,
 and a model id, wired into the in-process app's runtime settings store (the
 same one a local-mode user edits from Settings) so a session's turn resolves
 straight to that provider through `services/agent/turn_input.py::_model_block`.
-A posted message is a `turn` job, so a worker runs in the test's own loop on
-the app's turn log, with the unconfined process runtime for `run_python`.
+A worker runs in the test's own loop, with the process runtime for `run_python`.
 
 Everything collected under this directory is marked ``eval`` by the hook at
 the bottom, the same pattern `tests/integration/conftest.py` uses for its
@@ -89,9 +88,8 @@ def app(app_factory) -> "FastAPI":
 
     The bundled knowledge tree is package data a bare checkout may not carry;
     every other in-process agent test points at this fixture tree instead.
-    The projects router is mounted too, with the charts router, so a case can
-    re-render a created chart's definition to check what it draws.
-    `agent_exec_python` is this interpreter so exec (`run_python`) has pypsa.
+    The projects and charts routers are mounted so a case can re-render a created chart.
+    `agent_exec_python` is this interpreter so `run_python` has pypsa.
     """
     app = app_factory(
         (agent_router, AGENT_PREFIX),
@@ -139,10 +137,7 @@ class _ReadySignalServer(uvicorn.Server):
 async def live_base_url(app: "FastAPI", eval_worker: None) -> AsyncIterator[str]:
     """Serve `app` on a real loopback socket, its URL as the base for the client.
 
-    The eval drives the same HTTP and SSE surface a browser does, so the client
-    needs a bound port. Runs in a background thread with its own event loop,
-    `uvicorn.Server.serve` being a blocking `asyncio.run` and this fixture's own
-    loop busy running the test.
+    Runs in a background thread with its own event loop, since the test's loop is busy.
     """
     config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
     ready = threading.Event()

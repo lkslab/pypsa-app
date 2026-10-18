@@ -1,10 +1,8 @@
 """The api's half of titling: which plan, if any, a turn's request carries.
 
-The worker does the model work after the turn and puts its proposals on the turn's sink
-(which applies them through the guarded writers). Here the database
-alone decides whether this turn is a session's first exchange (``first``) or
-lands a drift check (``drift``) every ``RETITLE_CADENCE`` answered turns after
-a generated title.
+The database alone decides whether this turn is a session's first exchange
+(``first``) or lands a drift check (``drift``) every ``RETITLE_CADENCE`` answered
+turns after a generated title.
 """
 
 from sqlalchemy import select

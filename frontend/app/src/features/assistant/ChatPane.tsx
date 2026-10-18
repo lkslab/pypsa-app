@@ -99,8 +99,7 @@ export function ChatPane({
   // This is the only turn-discovery path besides the immediate
   // TurnStartedResponse.message_id startTurn arms below. When the session
   // detail names no live turn, fall back to the open (queued or streaming)
-  // assistant row in the messages cache. A reload, a switch back to this session, or a reveal after
-  // the frame hid the chat can find the cached session detail still saying null.
+  // assistant row in the messages cache.
   // A stale streaming row for a finished turn self-corrects, the events route
   // replays the settled log and ends in `done`, and the handover refetches.
   useEffect(() => {

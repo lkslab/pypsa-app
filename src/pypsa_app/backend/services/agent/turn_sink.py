@@ -1,10 +1,8 @@
 """The in-process half of a turn: the event fold, the sink and the terminal writes.
 
-``TurnSink`` numbers a turn's events, appends them to the turn log (what viewers
-tail), folds closed parts into the message row at part boundaries and settles
-the row with its job on ``finish``. ``fold_parts`` is the pure event-to-parts
-fold. ``fail_turn`` is the terminal path for a turn that never started and
-``interrupt_turn`` the one for a turn whose worker died mid-stream.
+``TurnSink`` numbers a turn's events, appends them to the turn log and folds
+closed parts into the message row. ``fail_turn`` settles a turn that never
+started and ``interrupt_turn`` one whose worker died mid-stream.
 """
 
 from __future__ import annotations
@@ -388,10 +386,8 @@ class _Flushed:
 class TurnSink:
     """Numbers a turn's events and persists them until ``finish``.
 
-    ``put`` is called from the turn's coroutine and never blocks: a flush task
-    drains the queue every ``window`` seconds, appending to the log and folding
-    into the row. ``gone`` is set when a flush finds the row deleted or settled
-    by someone else (a Stop), the signal for the turn to stop.
+    ``put`` never blocks, a flush task drains the queue every ``window`` seconds.
+    ``gone`` is set when a flush finds the row deleted or settled by someone else.
     """
 
     def __init__(
@@ -402,8 +398,7 @@ class TurnSink:
         self._window = window
         self._entries: list[LogEntry] = []
         self._flushed = 0
-        # Highest seq a flush has taken, set before it awaits, so text merges
-        # only above it, never into an in-flight event.
+        # Set before a flush awaits, so text merges only above it.
         self._sent_max = 0
         self._lock = asyncio.Lock()
         self._stop = asyncio.Event()
@@ -499,8 +494,7 @@ class TurnSink:
     ) -> _Flushed | None:
         """The locked transaction of one flush. None when the row is gone or settled.
 
-        ``tail`` is the batch's loggable events from the first title on, appended
-        after the commit since the log's seq order would otherwise drop the title.
+        ``tail`` is the loggable events from the first title on, logged after commit.
         """
         last_seq = entries[-1].seq if entries else 0
         with new_session() as db:
@@ -551,8 +545,7 @@ def interrupt_turn(db: Session, message_id: uuid.UUID) -> bool:
 def _fail(message_id: uuid.UUID, kind: str, message: str) -> list[LogEntry]:
     with new_session() as db:
         row = _lock_row(db, message_id)
-        # A row already ERROR was settled by the claim that refused it, which
-        # left the log for this to fill.
+        # A row already ERROR was settled by a refusing claim, which left the log empty.
         already_error = row is not None and row.status == MessageStatus.ERROR
         won = row is not None and settle_message(db, message_id, MessageStatus.ERROR)
         if not won:
@@ -573,9 +566,8 @@ async def fail_turn(
 ) -> None:
     """Settle a turn ERROR through the guard, close its job and tell its viewers.
 
-    The error and ``done`` take seqs 1 and 2 and reach the log only once the
-    row has committed. A row already settled (other than ERROR, which a refusing
-    claim settled without logging) or gone is left alone.
+    The error and ``done`` take seqs 1 and 2 and reach the log after the commit.
+    A gone row, or one settled other than by a refusing claim, is left alone.
     """
     entries = await asyncio.to_thread(_fail, message_id, kind, message)
     if entries:

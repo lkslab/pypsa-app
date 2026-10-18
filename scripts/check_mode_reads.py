@@ -1,10 +1,8 @@
 """Fail when backend code reads the deployment mode outside the assembly modules.
 
 Reports ``path:line: rule`` for ``is-local-read`` (any ``.is_local`` attribute)
-and ``mode-compare`` (``==``/``!=`` against ``settings.mode``). Mode is resolved
-into capability properties in ``Settings``; ``settings.py``, ``boot.py`` and
-``main.py`` at the backend root are exempt. Scans ``src/pypsa_app`` (minus the
-knowledge submodule) by default. Stdlib only.
+and ``mode-compare`` (``==``/``!=`` against ``settings.mode``). ``settings.py``,
+``boot.py`` and ``main.py`` at the backend root are exempt.
 """
 
 from __future__ import annotations

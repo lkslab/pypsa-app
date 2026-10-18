@@ -1,14 +1,7 @@
 """Tools over the session's artifacts: specs.yaml, bundle.yaml.
 
-Thin wrappers over the artifact services. A write or edit call
-returns the referee's verdict for the file the model just changed, a list of
-pass/warn/fail/skip findings. Any finding at level fail ([FAIL]) must be
-fixed before the artifact is considered done. Warn findings are advisory.
-
-Visible only to an agent whose context-tree config names the `artifact`
-toolset (today just study), independent of exec being enabled, so artifacts
-work in server mode with code execution off. Gated solely through
-`tools.TOOLSETS`' `_visible` filter, not a prepare hook of its own.
+Thin wrappers over the artifact services. Visible only to an agent whose
+context-tree config names the `artifact` toolset, independent of exec being enabled.
 """
 
 from typing import Any

@@ -1,13 +1,9 @@
 """The submit_bundle and close_study tools, the turn's way to run a verified
 bundle and to end the study over its results.
 
-`submit_bundle` takes no parameters. Model, variant and every input the run needs
-come from the session's own `bundle.yaml` and `specs.yaml`. Visible only
-to an agent whose context-tree config names the `bundle` toolset (today
-just study), and only from the pre-bundle stage on (`bundle_ready`),
-through `tools.TOOLSETS`'s `_visible` filter. The call is a service call, so
-the gate and the run happen in the services. `close_study` is gated by
-`results_ready`: under the study it shows only at post-oracle.
+`submit_bundle` takes no parameters, every input comes from the session's own
+`bundle.yaml` and `specs.yaml`. It shows from the pre-bundle stage on
+(`bundle_ready`), `close_study` once `results_ready`.
 """
 
 from typing import Any
@@ -26,11 +22,7 @@ bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
 
 async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
-    """Submit the session's bundle for execution, returning the created run.
-
-    Halts the turn on success, since submission always arms a monitor over
-    the freshly dispatched run, so the caller never polls it back.
-    """
+    """Submit the session's bundle, halting the turn on the monitor it arms."""
     try:
         submitted = await calls.acall(
             deps,

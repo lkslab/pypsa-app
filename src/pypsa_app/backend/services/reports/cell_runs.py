@@ -265,10 +265,9 @@ def _stop_running(
 ) -> None:
     """End the report's running row, flagging its job to cancel.
 
-    A job no worker holds closes at once and its row settles at ``status``. A
-    held job is left to its worker, which sees the flag, stops and settles the
-    row, unless ``settle_held`` settles the row now and leaves only the job to the
-    worker. The caller commits.
+    A job no worker holds closes at once and its row settles at ``status``. A held
+    job is left to its worker to settle, unless ``settle_held`` settles the row now.
+    The caller commits.
     """
     running = db.scalars(
         select(ReportCellRun.id).where(
@@ -341,9 +340,8 @@ class BegunCellRun:
 def begin_cell_run(run_id: uuid.UUID) -> BegunCellRun | None:
     """Claim ``run_id``'s cell run for the worker, rebuilding its request from the row.
 
-    None when there is nothing to run, the job marked done: the row is gone or
-    no longer RUNNING, exec went off instance-wide, or this is a second attempt
-    (a cell run is never re-run, its first worker died) and the row settles ERROR.
+    None when there is nothing to run, the job marked done. A second attempt
+    settles the row ERROR, since a cell run is never re-run.
     """
     with new_session() as db:
         row = db.get(ReportCellRun, run_id)
@@ -385,10 +383,8 @@ def begin_cell_run(run_id: uuid.UUID) -> BegunCellRun | None:
 def start_run(db: Session, report: Report, upto: int | None) -> ReportRun:
     """Start a fresh run up to cell `upto` (all when None), superseding any running one.
 
-    Fences the report, supersedes, inserts the row and enqueues its `cell_run` job,
-    seeds the sidecar, and commits. The worker claims the job and runs the cells.
-    The guarded write on the report row is the fence, so starts on one report
-    serialise.
+    Inserts the row and its `cell_run` job and commits. The guarded write on the
+    report row fences, so starts on one report serialise.
     """
     if exec_payload() is None:
         raise ReportExecDisabledError
@@ -411,8 +407,7 @@ def start_run(db: Session, report: Report, upto: int | None) -> ReportRun:
             ReportCellRun.status != ReportRunStatus.RUNNING,
         )
     )
-    # The old run leaves RUNNING now, whatever its worker does with the flag, so
-    # the one-running-row index admits the new row.
+    # The old run leaves RUNNING now so the one-running-row index admits the new row.
     _stop_running(db, report_id, status=ReportRunStatus.SUPERSEDED, settle_held=True)
     run_id = uuid.uuid4()
     row = ReportCellRun(

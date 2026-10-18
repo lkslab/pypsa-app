@@ -39,8 +39,7 @@ services:
     # Live backend source for --reload.
     - ../src:/app/src
     - ../alembic.ini:/app/alembic.ini:ro
-    # The one project tree, shared with the worker so a run's outputs
-    # are visible in place. A named volume here would not be shared across containers.
+    # The one project tree, shared with the worker so a run's outputs are visible in place.
     - ../data/projects:/data/projects
     - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
     depends_on:
@@ -87,11 +86,9 @@ services:
       # slurm-ssh run fails at launch.
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
       EXEC_HOST_URL: http://exec-host:8000
-      # Assistant turns this worker runs at once. They mostly wait on the model.
+      # Assistant turns this worker runs at once.
       WORKER_TURNS: "20"
-      # The worker runs the turn loop, so it alone exports assistant traces. An empty
-      # passthrough counts as unset, leaving tracing off unless a real OTLP/HTTP
-      # endpoint is set on the host.
+      # Only the worker runs the turn loop, so only it exports assistant traces.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
     # on src changes, matching the API's --reload. Its --sigint-timeout stays just

@@ -175,11 +175,7 @@ def get_session_artifact(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> ArtifactContent:
-    """Peek a session artifact, owner only, never scaffolding it.
-
-    Unlike the model's own read, an observer leaves no trace.
-    A fresh specs.yaml stays unwritten.
-    """
+    """Peek a session artifact, owner only, without scaffolding a fresh specs.yaml."""
     return peek_artifact(get_own_session(db, user, session_id), name)
 
 
@@ -191,9 +187,7 @@ def post_message(
 ) -> TurnStartedResponse:
     """Queue a turn for the message, the worker runs it.
 
-    Starting a turn demands EDITOR on the session's project, not just
-    ownership. A caller demoted to viewer since the session was created still
-    owns the session but gets 403 here."""
+    Demands EDITOR on the session's project, so a demoted owner gets 403."""
     return start_interactive_turn(db, session, body.content, skill=body.skill)
 
 

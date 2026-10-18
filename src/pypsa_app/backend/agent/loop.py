@@ -1,7 +1,6 @@
 """Translate one PydanticAI run into the turn event protocol.
 
-`turn_events` yields `(event, data)` pairs as they are produced; the worker's
-turn runner (`agent/turn_job.py`) persists them.
+`turn_events` yields `(event, data)` pairs for the worker's turn runner to persist.
 """
 
 import asyncio
@@ -132,10 +131,7 @@ async def _pump(run: AgentRun[Any, Any], deps: TurnDeps) -> None:
 async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEvent]:
     """Run one turn and yield `(event, data)` pairs, ending with exactly one `done`.
 
-    Building the model from the per-turn config runs inside the try along with the
-    run itself, so a bad config (e.g. no API key) becomes an `error` event instead of
-    an unhandled exception on the stream. `deps` carries the executor and the
-    registry, see `turn_deps`.
+    A bad config (no API key, say) becomes an `error` event, not an exception.
     """
     telemetry.configure()
     with telemetry.turn_span(str(turn.session_id), str(turn.message_id)) as span:
@@ -151,7 +147,7 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEve
                 message_history=history,
                 usage_limits=UsageLimits(
                     tool_calls_limit=TOOL_CALL_BUDGET,
-                    # the tree budget is the only request cap across delegations
+                    # The tree budget is the only request cap across delegations.
                     request_limit=None,
                 ),
             ) as run:
@@ -161,9 +157,7 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEve
                         yield item
                     await pump
                 except GeneratorExit:
-                    # pydantic-ai's `iter` awaits its run task while
-                    # unwinding, which a GeneratorExit cannot do; leave
-                    # the block through an ordinary exception instead.
+                    # `iter` awaits while unwinding, which GeneratorExit cannot do.
                     raise _StreamClosed from None
                 except UsageLimitExceeded as exc:
                     budget_message = (
@@ -186,9 +180,7 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEve
                     pump.cancel()
                     await asyncio.gather(pump, return_exceptions=True)
             usage = run.usage
-            # Persisted even on the error-status row a budget exceedance
-            # produces: build_history only replays a complete assistant
-            # row's blob, so the mid-tool-call one here is never replayed.
+            # build_history never replays an error row's blob.
             yield ("history", {"messages": json.loads(run.new_messages_json())})
             yield usage_event(usage)
             if budget_message is not None:

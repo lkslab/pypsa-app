@@ -492,10 +492,7 @@ export interface paths {
         };
         /**
          * Get Session Artifact
-         * @description Peek a session artifact, owner only, never scaffolding it.
-         *
-         *     Unlike the model's own read, an observer leaves no trace.
-         *     A fresh specs.yaml stays unwritten.
+         * @description Peek a session artifact, owner only, without scaffolding a fresh specs.yaml.
          */
         get: operations["get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get"];
         put?: never;
@@ -569,9 +566,7 @@ export interface paths {
          * Post Message
          * @description Queue a turn for the message, the worker runs it.
          *
-         *     Starting a turn demands EDITOR on the session's project, not just
-         *     ownership. A caller demoted to viewer since the session was created still
-         *     owns the session but gets 403 here.
+         *     Demands EDITOR on the session's project, so a demoted owner gets 403.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
         delete?: never;
@@ -3182,11 +3177,8 @@ export interface components {
          * MessageStatus
          * @description An ``AgentMessage``'s status, stored as a plain string.
          *
-         *     QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``): a
-         *     queued row waits for the worker's ``begin_turn``, which moves it to
-         *     streaming. Every move off an open status goes through
-         *     ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
-         *     a stopped instance, settled by the reaper.
+         *     QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every
+         *     move off an open status goes through ``services/agent/status.py``.
          * @enum {string}
          */
         MessageStatus: "complete" | "queued" | "streaming" | "error" | "cancelled" | "interrupted";

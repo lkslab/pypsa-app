@@ -56,10 +56,8 @@ async def turn_sse(
 ) -> AsyncIterator[str]:
     """Yield the turn's SSE frames until ``done``.
 
-    ``last_event_id`` is the cursor a reconnecting client sends. Without one,
-    an open (queued or streaming) row opens with a ``snapshot`` of its folded
-    parts, and a settled row replays the log after its folded parts, or a bare ``done``
-    when the log is gone.
+    Without a ``last_event_id`` cursor, an open row opens with a ``snapshot`` of its
+    folded parts and a settled row replays the log after them, or a bare ``done``.
     """
     cursor = last_event_id
     if cursor is None:

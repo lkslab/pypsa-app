@@ -125,8 +125,7 @@ def apply_generated_title(
 def request_cancel(db: Session, session: AgentSession) -> AgentCancelResponse:
     """Flag the cancel on ``session``'s open turn's job.
 
-    A job no worker holds is settled CANCELLED here and closed; a held one is
-    left to its worker, which sees the flag within seconds.
+    A job no worker holds is settled CANCELLED here, a held one is left to its worker.
     """
     open_ids = db.scalars(
         select(AgentMessage.id).where(
@@ -146,11 +145,7 @@ def request_cancel(db: Session, session: AgentSession) -> AgentCancelResponse:
 
 
 def delete_agent_session(session: AgentSession, db: Session) -> None:
-    """Delete a session. The project directory is untouched.
-
-    ORM cascades take care of its messages and monitors. A turn still running
-    for it ends on the worker's next flush, which finds the row gone.
-    """
+    """Delete a session, leaving the project directory."""
     db.delete(session)
     db.commit()
 
@@ -197,9 +192,7 @@ def live_message_ids(
     """Each of ``session_ids`` currently open (queued or streaming) assistant
     message id, for the session response's ``live_message_id``.
 
-    The partial unique index on ``agent_messages`` guarantees at most one open
-    row per session, so the mapping is unambiguous; a session with no open row
-    is simply absent from the result.
+    At most one row per session is open, so the mapping is unambiguous.
     """
     if not session_ids:
         return {}

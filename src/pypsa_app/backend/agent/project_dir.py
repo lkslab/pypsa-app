@@ -64,8 +64,7 @@ async def project_present(
     """Hide list_networks, clone_workflow, run_config, monitor,
     list_chart_sources and create_chart unless the turn has a project.
 
-    Each reaches a project-scoped service and needs no exec config, unlike
-    the exec tools.
+    Each reaches a project-scoped service and needs no exec config.
     """
     return tool_def if ctx.deps.project is not None else None
 

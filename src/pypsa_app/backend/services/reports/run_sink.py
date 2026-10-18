@@ -115,8 +115,7 @@ class CellRunSink:
 
     def _put(self, event: str, data: dict[str, Any]) -> bool:
         with new_session() as db:
-            # The guarded write fences first: it takes the row lock before any read,
-            # and pins a column since it has nothing of its own to write.
+            # The guarded write takes the row lock before any read.
             fenced = cast(
                 "CursorResult[Any]",
                 db.execute(
@@ -146,9 +145,7 @@ class CellRunSink:
             return True
 
     async def finish(self, outcome: str) -> None:
-        """Settle a row still running (``cancelled`` is STOPPED, anything else an
-        error that reported no outcome) and close its job.
-        """
+        """Settle a running row (STOPPED if ``cancelled``, else ERROR) and its job."""
         await asyncio.to_thread(self._finish, outcome)
 
     def _finish(self, outcome: str) -> None:
