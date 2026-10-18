@@ -19,6 +19,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+def test_logger_unavailable_reason_names_the_python_floor() -> None:
+    assert "Python 3.12" in REASON_LOGGER_UNAVAILABLE
+
+
 class TestBuildWrapperScript:
     def _build(self, **overrides):
         kwargs = {
@@ -243,6 +247,38 @@ class TestBuildWrapperScript:
         assert "--unlock" not in argv
         assert "--rerun-incomplete" not in argv
 
+    def test_available_plugin_reaches_the_main_call_with_the_cache_root_flag(
+        self, tmp_path: Path
+    ) -> None:
+        control_dir = tmp_path / "ctl"
+        control_dir.mkdir()
+        pixi_home = tmp_path / "pixi_home"
+        pixi_home.mkdir()
+        argv_log = tmp_path / "argv.log"
+        pixi = write_fake_pixi(pixi_home, has_plugin=True, argv_log=argv_log)
+        script = build_wrapper_script(
+            pixi_path=str(pixi),
+            control_dir=str(control_dir),
+            configfile=None,
+            snakemake_args=[],
+            job_id="job-1",
+            cache_dir=str(tmp_path / "cache"),
+        )
+        script_path = control_dir / "run.sh"
+        script_path.write_text(script)
+        script_path.chmod(0o755)
+
+        subprocess.run([str(script_path)], cwd=tmp_path, check=False, timeout=30)
+
+        argv = argv_log.read_text().splitlines()
+        assert f"import {PLUGIN_MODULE}" in argv
+        assert argv.index("--logger-pypsa-app-cache-root") < argv.index(
+            "--rerun-incomplete"
+        )
+        assert argv[argv.index("--logger-pypsa-app-cache-root") + 1] == str(
+            tmp_path / "cache" / "output-cache"
+        )
+
     def test_probe_failure_at_runtime_fails_fast_with_the_reason(
         self, tmp_path: Path
     ) -> None:
@@ -364,6 +400,14 @@ class TestBuildWrapperScriptWithCache:
             "'/data/with space/cache/output-cache'" in script
         )
         assert "--local-storage-prefix '/data/with space/cache/storage/job-1'" in script
+
+    def test_cache_root_flag_carries_the_quoted_output_cache_path(self):
+        script = self._build(cache_dir="/data/with space/cache")
+        logger_args = script[script.index("LOGGER_ARGS=(") : script.index(")\n")]
+        assert (
+            "    --logger-pypsa-app-cache-root '/data/with space/cache/output-cache'\n"
+            in logger_args
+        )
 
     def test_removes_the_storage_prefix_after_snakemake_exits(self):
         script = self._build()

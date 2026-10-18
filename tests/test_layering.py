@@ -17,6 +17,7 @@ requiring its optional dependencies to be installed) under test.
 from __future__ import annotations
 
 import ast
+import shutil
 import sys
 from pathlib import Path
 
@@ -26,7 +27,7 @@ BACKEND_ROOT = SRC_ROOT / "pypsa_app" / "backend"
 RUNNER_ROOT = SRC_ROOT / "runner"
 
 
-def imports_of(path: Path) -> set[str]:
+def imports_of(path: Path, *, include_relative: bool = True) -> set[str]:
     """The dotted module names `path` imports, via `import` and `from ... import`.
 
     Returns the module named in the statement itself (`import a.b` -> `"a.b"`,
@@ -41,7 +42,11 @@ def imports_of(path: Path) -> set[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
+        elif (
+            isinstance(node, ast.ImportFrom)
+            and node.module
+            and (include_relative or node.level == 0)
+        ):
             modules.add(node.module)
             modules.update(f"{node.module}.{alias.name}" for alias in node.names)
     return modules
@@ -235,22 +240,47 @@ def test_agent_messages_are_created_only_by_turn_openers() -> None:
     assert not offenders, offenders
 
 
-def test_plugin_module_is_standalone() -> None:
-    """The logger plugin is copied into a run's control directory and
-    imported by Snakemake under the workflow's own pixi environment, which
-    may not have `pypsa_app` or even the app's Python version on it. It may
-    import only the standard library and `snakemake_interface_logger_plugins`.
-    """
-    plugin_path = RUNNER_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app.py"
+_PLUGIN_DIR = RUNNER_ROOT / "plugin" / "snakemake_logger_plugin_pypsa_app"
+
+
+def _non_standalone_imports(package_dir: Path) -> dict[str, set[str]]:
     allowed_top_level = set(sys.stdlib_module_names) | {
         "snakemake_interface_logger_plugins"
     }
-    offenders = {
-        module
-        for module in imports_of(plugin_path)
-        if module.split(".")[0] not in allowed_top_level
+    return {
+        path.name: offenders
+        for path in sorted(package_dir.glob("*.py"))
+        for offenders in [
+            {
+                module
+                for module in imports_of(path, include_relative=False)
+                if module.split(".")[0] not in allowed_top_level
+            }
+        ]
+        if offenders
     }
-    assert not offenders, offenders
+
+
+def test_plugin_package_is_standalone(tmp_path: Path) -> None:
+    """Plugin files import only the stdlib, the logger interface and each other."""
+    assert list(_PLUGIN_DIR.glob("*.py"))
+    assert not _non_standalone_imports(_PLUGIN_DIR)
+
+    planted = tmp_path / "plugin"
+    shutil.copytree(_PLUGIN_DIR, planted)
+    with (planted / "events.py").open("a") as f:
+        f.write("\nimport pydantic\n")
+    assert _non_standalone_imports(planted) == {"events.py": {"pydantic"}}
+
+
+def test_plugin_package_targets_python_312() -> None:
+    import tomllib
+
+    config = tomllib.loads((SRC_ROOT.parent / "pyproject.toml").read_text())
+    targets = config["tool"]["ruff"]["per-file-target-version"]
+    assert targets["src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py"] == (
+        "py312"
+    )
 
 
 def _import_contracts() -> dict[str, dict[str, object]]:

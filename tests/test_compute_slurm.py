@@ -37,6 +37,7 @@ from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from pypsa_app.backend.settings import settings
 from runner import control
 from runner.models import JobCreate
+from runner.plugin import plugin_files
 from tests.helpers.git import git
 from tests.helpers.slurm_shim import write_slurm_profile, write_slurm_shims
 from tests.runner.fakes import write_fake_pixi
@@ -359,6 +360,19 @@ def test_create_pushes_the_snakefile_and_runs_pixi_in_the_mirror(
     assert final.exit_code == 0
     tail = backend.tail(JOB_ID, str(workdir), "console", 0)
     assert "ran-in-mirror" in tail.data
+
+
+def test_create_stages_the_plugin_package_in_the_hub_control_dir(
+    make_backend: Callable[..., SlurmSshComputeBackend], workdir: Path
+) -> None:
+    backend = make_backend(sleep=0.1)
+
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
+    _wait_for_exit(backend, JOB_ID, str(workdir))
+
+    hctl = Path(control.control_dir(str(workdir), JOB_ID))
+    for relpath, text in plugin_files().items():
+        assert (hctl / control.PLUGIN_DIR / relpath).read_text() == text
 
 
 def test_status_is_running_while_heartbeat_is_fresh_then_exited_with_code(

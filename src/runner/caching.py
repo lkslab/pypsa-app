@@ -5,12 +5,11 @@
 unit, before `--configfile`. The subdirs named here (`output-cache`, `storage`)
 under one `cache_dir` are the layout the runner's backend, wrapper, per-call
 VM runtime and exec-host settings share, as does the app's `kernel/workdir.py`,
-which imports `SNAKEMAKE_CACHE_DIRNAME`. The logger plugin cannot import
-`runner`, so it duplicates `OUTPUT_CACHE_ENV` instead. `output-cache` is
-shared across every run. `storage` is scoped one level deeper, per `job_id`,
-so a cancelled run's leftovers (and its `.snakemake/incomplete` markers under
-the old shared prefix) can never leak into the next one. The wrapper owns
-removing its own subdirectory once the run exits.
+which imports `SNAKEMAKE_CACHE_DIRNAME`. `output-cache` is shared across every
+run. `storage` is scoped one level deeper, per `job_id`, so a cancelled run's
+leftovers (and its `.snakemake/incomplete` markers under the old shared prefix)
+can never leak into the next one. The wrapper owns removing its own
+subdirectory once the run exits.
 """
 
 from __future__ import annotations
