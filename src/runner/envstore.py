@@ -3,15 +3,20 @@
 `EnvStore.ensure_env` installs the environment a workdir's lock describes
 into `<envs_dir>/<hash>` once and returns where its manifest lives. Concurrent
 callers coordinate through a `<hash>.lock` directory (`mkdir` is atomic on
-every filesystem the store sits on): the winner installs, the others poll
-until the `ready` marker appears. A lock older than the install timeout is
-taken to be orphaned and is taken over.
+every filesystem the store sits on): the winner writes an owner token into
+it and installs, the others poll until the `ready` marker appears. A lock
+older than the install timeout plus a grace is taken to be orphaned; a waiter
+takes it over by renaming it to a unique tombstone, which only one waiter can
+win. The holder only ever removes a lock that still carries its own token.
 """
 
 import asyncio
+import contextlib
 import logging
+import os
 import shutil
 import time
+import uuid
 from pathlib import Path
 from typing import Protocol
 
@@ -35,6 +40,7 @@ POLL_INTERVAL = 2.0
 # how long past the install timeout a waiter keeps polling a live install
 DEADLINE_GRACE = 60
 _FAILURE_TAIL = 2000
+OWNER_FILE = "owner"
 
 
 class EnvRef(BaseModel):
@@ -68,11 +74,12 @@ def discard_project_env(workdir: Path) -> None:
     if pixi_dir.is_symlink():
         logger.warning("not removing %s: it is a symlink", pixi_dir)
     elif pixi_dir.is_dir():
-        shutil.rmtree(pixi_dir, ignore_errors=True)
+        _rmtree(pixi_dir)
 
 
 def _rmtree(path: Path) -> None:
-    shutil.rmtree(path, ignore_errors=True)
+    with contextlib.suppress(FileNotFoundError):
+        shutil.rmtree(path)
 
 
 class EnvStore:
@@ -111,12 +118,12 @@ class EnvStore:
         deadline = time.monotonic() + self._install_timeout + DEADLINE_GRACE
         while time.monotonic() < deadline:
             try:
-                await asyncio.to_thread(lock.mkdir, parents=True)
+                token = await asyncio.to_thread(self._acquire, lock)
             except FileExistsError:
                 if await asyncio.to_thread(ready.exists):
                     return await finish()
                 if await asyncio.to_thread(self._is_stale, lock):
-                    await asyncio.to_thread(_rmtree, lock)
+                    await asyncio.to_thread(self._take_over, lock, envs, digest)
                     continue
                 await asyncio.sleep(POLL_INTERVAL)
                 continue
@@ -124,23 +131,80 @@ class EnvStore:
                 # another installer may have finished between our ready check
                 # and winning the lock
                 if not await asyncio.to_thread(ready.exists):
-                    await self._install(source, env_dir, ready, digest)
+                    await self._install(source, env_dir, ready, digest, lock, token)
             finally:
-                await asyncio.to_thread(_rmtree, lock)
+                await asyncio.to_thread(self._release, lock, token)
             return await finish()
         msg = "another install of this environment did not finish in time"
         raise EnvInstallError(msg)
 
+    @staticmethod
+    def _acquire(lock: Path) -> str:
+        lock.mkdir(parents=True)
+        token = uuid.uuid4().hex
+        (lock / OWNER_FILE).write_text(token)
+        return token
+
+    @staticmethod
+    def _owns(lock: Path, token: str) -> bool:
+        try:
+            return (lock / OWNER_FILE).read_text() == token
+        except OSError:
+            return False
+
+    def _release(self, lock: Path, token: str) -> None:
+        if self._owns(lock, token):
+            _rmtree(lock)
+
+    def _stale_after(self) -> float:
+        return self._install_timeout + DEADLINE_GRACE
+
     def _is_stale(self, lock: Path) -> bool:
         try:
-            return time.time() - lock.stat().st_mtime > self._install_timeout
+            return time.time() - lock.stat().st_mtime > self._stale_after()
         except FileNotFoundError:
             return False
 
+    def _take_over(self, lock: Path, envs: Path, digest: str) -> None:
+        """Claim a stale lock by renaming it away; losers of the race return."""
+        tombstone = envs / f"{digest}.lock.stale-{uuid.uuid4().hex}"
+        try:
+            lock.rename(tombstone)
+        except OSError:
+            return
+        if not self._is_stale(tombstone):
+            # a fresh lock appeared between the stale check and the rename
+            try:
+                tombstone.rename(lock)
+            except OSError:
+                _rmtree(tombstone)
+            return
+        _rmtree(tombstone)
+
     async def _install(
-        self, source: Path, env_dir: Path, ready: Path, digest: str
+        self,
+        source: Path,
+        env_dir: Path,
+        ready: Path,
+        digest: str,
+        lock: Path,
+        token: str,
+    ) -> None:
+        try:
+            await self._run_install(source, env_dir, lock, token)
+            await asyncio.to_thread(ready.write_text, digest)
+        except BaseException:
+            if await asyncio.to_thread(self._owns, lock, token):
+                await asyncio.to_thread(_rmtree, env_dir)
+            raise
+
+    async def _run_install(
+        self, source: Path, env_dir: Path, lock: Path, token: str
     ) -> None:
         await asyncio.to_thread(self._prepare, source, env_dir)
+        # the lock's age counts from here: executor boot and drain come on top
+        # of the install timeout
+        await asyncio.to_thread(os.utime, lock)
         result = await self._executor.run(
             [
                 "env",
@@ -154,8 +218,10 @@ class EnvStore:
             INSTALL_OUTPUT_CAP,
             job="install",
         )
+        if not await asyncio.to_thread(self._owns, lock, token):
+            msg = "lost the install lock of this environment before it finished"
+            raise EnvInstallError(msg)
         if result.exit_code != 0 or result.timed_out:
-            await asyncio.to_thread(_rmtree, env_dir)
             how = (
                 f"timed out after {self._install_timeout} s"
                 if result.timed_out
@@ -167,11 +233,10 @@ class EnvStore:
                 f"({how}): {tail}"
             )
             raise EnvInstallError(msg)
-        await asyncio.to_thread(ready.write_text, digest)
 
     @staticmethod
     def _prepare(source: Path, env_dir: Path) -> None:
-        shutil.rmtree(env_dir, ignore_errors=True)
+        _rmtree(env_dir)
         env_dir.mkdir(parents=True)
         for name in LOCK_FILES:
             if (source / name).is_file():
