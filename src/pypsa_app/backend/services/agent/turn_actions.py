@@ -37,7 +37,10 @@ from pypsa_app.backend.services.agent.bundle import (
     read_manifest,
     submit_bundle,
 )
-from pypsa_app.backend.services.agent.errors import NoSessionReportError
+from pypsa_app.backend.services.agent.errors import (
+    InvalidTurnArgumentError,
+    NoSessionReportError,
+)
 from pypsa_app.backend.services.agent.monitors import (
     arm_by_subject,
     arm_monitor,
@@ -70,6 +73,16 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
+
+CONFIGFILE_MAX = 512
+REPORT_TEXT_MAX = 200_000
+MONITOR_TIMEOUT_MAX = 7200
+
+
+def _check_text(name: str, value: str, *, longest: int, shortest: int = 0) -> None:
+    if not shortest <= len(value) <= longest:
+        msg = f"{name} must be {shortest} to {longest} characters, got {len(value)}"
+        raise InvalidTurnArgumentError(msg)
 
 
 def _report_response(report: Report) -> AgentReportResponse:
@@ -108,6 +121,8 @@ def save_report_action(
     one. Once the session has a report, ``expected`` must match its current
     ``updated_at``: a missing or stale token is a conflict carrying the current report.
     """
+    require(access, ProjectRole.EDITOR)
+    _check_text("markdown", markdown, longest=REPORT_TEXT_MAX)
     report = save_session_report(
         db, access, session, expected=expected, markdown=markdown
     )
@@ -124,6 +139,9 @@ def edit_report_action(
     db: Session, access: Access, session: AgentSession, old: str, new: str
 ) -> AgentReportResponse:
     """Replace one unique snippet of the session's report, no token needed."""
+    require(access, ProjectRole.EDITOR)
+    _check_text("old_string", old, longest=REPORT_TEXT_MAX)
+    _check_text("new_string", new, longest=REPORT_TEXT_MAX)
     report = edit_session_report(db, access, session, old, new)
     logger.info(
         "Agent report edited",
@@ -148,6 +166,7 @@ async def start_session_run(  # noqa: PLR0913 - the run tool's own arguments
     project, and arm the session's monitor over it.
     """
     require(access, ProjectRole.EDITOR)
+    _check_text("configfile", configfile, shortest=1, longest=CONFIGFILE_MAX)
     # JobCreate has no targets field, so targets ride the tail of snakemake_args,
     # behind a "--" so no preceding nargs flag such as --configfile eats them.
     args = ((snakemake_args or []) + (["--", *targets] if targets else [])) or None
@@ -305,6 +324,9 @@ def arm_session_monitor(
     caller queued in an earlier turn. ``timeout`` is in seconds.
     """
     require(access, ProjectRole.EDITOR)
+    if timeout is not None and not 1 <= timeout <= MONITOR_TIMEOUT_MAX:
+        msg = f"timeout must be 1 to {MONITOR_TIMEOUT_MAX} seconds, got {timeout}"
+        raise InvalidTurnArgumentError(msg)
     monitor = arm_by_subject(
         db,
         access=access,

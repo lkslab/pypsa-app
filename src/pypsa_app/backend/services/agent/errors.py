@@ -41,6 +41,12 @@ class ReportConflictError(DomainError):
         return {**super().body(), "current": self.current}
 
 
+class InvalidTurnArgumentError(DomainError):
+    """Refused: a tool argument the assistant sent is out of range."""
+
+    status_code = 422
+
+
 class NotLastReplyError(DomainError):
     """Refused: the target is not the session's active last reply, so it is
     superseded, mid-thread or frozen behind a newer prompt."""

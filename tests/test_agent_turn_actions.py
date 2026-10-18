@@ -29,10 +29,12 @@ from pypsa_app.backend.policy import Access, RoleRequiredError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.errors import (
+    InvalidTurnArgumentError,
     NoSessionReportError,
     ReportConflictError,
 )
 from pypsa_app.backend.services.agent.run_view import RunNotFoundError
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.control import RunNotCancellableError
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.users import add_project, add_user, editor_access
@@ -531,3 +533,53 @@ def test_report_actions_refuse_a_viewer(engine_db: Session, turn: _Turn) -> None
         )
     with pytest.raises(RoleRequiredError):
         turn_actions.edit_report_action(engine_db, turn.viewer, turn.session, "", "x")
+
+
+# argument limits
+
+
+@pytest.mark.parametrize("timeout", [0, 7201])
+def test_arm_monitor_refuses_a_timeout_out_of_range(
+    engine_db: Session, turn: _Turn, timeout: int
+) -> None:
+    with pytest.raises(InvalidTurnArgumentError, match="timeout"):
+        turn_actions.arm_session_monitor(
+            engine_db,
+            turn.access,
+            turn.session,
+            subject_id=uuid.uuid4(),
+            timeout=timeout,
+        )
+
+    assert _monitors(engine_db, turn) == []
+
+
+@pytest.mark.parametrize("configfile", ["", "x" * 513])
+async def test_start_run_refuses_a_configfile_out_of_range(
+    engine_db: Session, turn: _Turn, configfile: str
+) -> None:
+    with pytest.raises(InvalidTurnArgumentError, match="configfile"):
+        await turn_actions.start_session_run(
+            engine_db,
+            turn.access,
+            turn.session,
+            BackendRegistry(),
+            configfile=configfile,
+            targets=None,
+            snakemake_args=None,
+            pull=None,
+            backend=None,
+        )
+
+
+def test_report_actions_refuse_text_past_the_limit(
+    engine_db: Session, turn: _Turn
+) -> None:
+    long = "x" * (turn_actions.REPORT_TEXT_MAX + 1)
+
+    with pytest.raises(InvalidTurnArgumentError, match="markdown"):
+        turn_actions.save_report_action(
+            engine_db, turn.access, turn.session, expected=None, markdown=long
+        )
+    with pytest.raises(InvalidTurnArgumentError, match="new_string"):
+        turn_actions.edit_report_action(engine_db, turn.access, turn.session, "", long)
