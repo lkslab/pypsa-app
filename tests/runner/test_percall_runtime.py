@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from runner.envstore import DisabledEnvs, EnvStore
 from runner.percall.executor import ExecutorError, LocalExecutor
 from runner.percall.runtime import (
     DisabledExecutor,
@@ -15,6 +16,7 @@ from runner.percall.runtime import (
     RuntimeUnavailableError,
     build_runtime,
 )
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 from tests.helpers.streaming_asgi import exec_host_runtime
 
@@ -48,7 +50,7 @@ async def test_build_runtime_microvm_raises_when_vm_import_fails(
     monkeypatch.delitem(sys.modules, "runner.percall.vm", raising=False)
     monkeypatch.delattr("runner.percall.vm", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", None)
-    vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
+    vm = VmSettings(image="ghcr.io/x/runner:1", pixi_dir="/cache/pixi")
     with pytest.raises(RuntimeUnavailableError):
         build_runtime("microvm", vm, _CAP)
 
@@ -62,7 +64,7 @@ async def test_build_runtime_microvm_propagates_a_broken_vm_import(
     monkeypatch.delitem(sys.modules, "runner.percall.vm", raising=False)
     monkeypatch.delattr("runner.percall.vm", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", types.ModuleType("microsandbox"))
-    vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
+    vm = VmSettings(image="ghcr.io/x/runner:1", pixi_dir="/cache/pixi")
     with pytest.raises(ImportError) as excinfo:
         build_runtime("microvm", vm, _CAP)
     assert not isinstance(excinfo.value, ModuleNotFoundError)
@@ -142,3 +144,23 @@ async def test_a_tool_call_reaches_the_exec_host_and_returns_its_stdout(
         )
     assert result.exit_code == 0
     assert "from-the-host" in result.stdout
+
+
+def test_process_runtime_without_pixi_has_disabled_envs() -> None:
+    assert isinstance(ProcessRuntime().envs(), DisabledEnvs)
+
+
+def test_process_runtime_with_pixi_returns_an_env_store() -> None:
+    runtime = ProcessRuntime(pixi=PixiLayout.from_root("/p"))
+    assert isinstance(runtime.envs(), EnvStore)
+
+
+def test_build_runtime_forwards_pixi_to_the_process_runtime() -> None:
+    runtime = build_runtime(
+        "unsafe-process", None, None, pixi=PixiLayout.from_root("/p")
+    )
+    assert isinstance(runtime.envs(), EnvStore)
+
+
+def test_disabled_runtime_has_disabled_envs() -> None:
+    assert isinstance(DisabledRuntime().envs(), DisabledEnvs)

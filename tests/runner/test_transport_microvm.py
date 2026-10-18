@@ -341,6 +341,17 @@ class TestRunVolumes:
         volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
         assert len(volumes) == 5
 
+    def test_env_store_is_read_only_with_exec_and_the_package_cache_is_absent(
+        self, tmp_path: Path
+    ) -> None:
+        config = _config()
+        volumes = microvm.run_volumes(WORKDIR, JOB_ID, config, tmp_path / "shadow")
+        envs = volumes[f"{CACHE}/pixi/envs"]
+        assert envs.bind == f"{CACHE}/pixi/envs"
+        assert envs.readonly is True
+        assert envs.noexec is not True
+        assert f"{CACHE}/pixi/cache" not in volumes
+
     def test_every_entry_is_bind_mirror_with_no_override_uid(
         self, tmp_path: Path
     ) -> None:
@@ -380,14 +391,13 @@ class TestRunVolumes:
 
 
 class TestRunEnv:
-    def test_exactly_five_keys(self) -> None:
+    def test_exactly_four_guest_keys(self) -> None:
         config = _config(vm_pixi_dir=f"{CACHE}/pixi")
         env = microvm.run_env(config)
         assert env == {
             "HOME": vmguest.GUEST_HOME,
             "PATH": "/usr/local/bin:/usr/bin:/bin",
             "LANG": "C.UTF-8",
-            "PIXI_CACHE_DIR": f"{CACHE}/pixi/cache",
             "PYTHONUNBUFFERED": "1",
         }
 
@@ -398,6 +408,7 @@ class TestRunEnv:
         )
         env = microvm.run_env(config)
         assert env["GRB_LICENSE_FILE"] == "/lic"
+        assert len(env) == 5
         assert env["PATH"] == "/usr/local/bin:/usr/bin:/bin"
 
 

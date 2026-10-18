@@ -548,12 +548,12 @@ async def microvm_runtime(
     from runner.percall.vm import MicroVMRuntime
     from runner.vmlifecycle import VmCap
 
-    pixi_cache_dir = tmp_path_factory.mktemp("pixi-cache")
+    pixi_dir = tmp_path_factory.mktemp("pixi")
     vm = VmSettings(
         tool_cpus=1,
         tool_memory_mib=1024,
         image=guest_image,
-        pixi_cache_dir=str(pixi_cache_dir),
+        pixi_dir=str(pixi_dir),
         dryrun_cpus=1,
         dryrun_memory_mib=1024,
     )

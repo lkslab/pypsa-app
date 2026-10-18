@@ -5,7 +5,7 @@ needs a *second* OS process holding a live `MicroVMTransport` to kill, since
 killing the test process itself would also end the test. Run as:
 
     python -m tests.helpers.microvm_child --workdir W --image I \\
-        --pixi-cache P --cache C --job-id J
+        --pixi-dir P --cache C --job-id J
 
 It builds the same kind of backend the test itself would, launches one job in
 it, prints ``READY <pid>`` once `create` returns (so the parent test knows the
@@ -33,7 +33,7 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workdir", required=True)
     parser.add_argument("--image", required=True)
-    parser.add_argument("--pixi-cache", required=True)
+    parser.add_argument("--pixi-dir", required=True)
     parser.add_argument("--cache", required=True)
     parser.add_argument("--job-id", required=True)
     return parser.parse_args()
@@ -45,7 +45,7 @@ async def _main() -> None:
         local_runtime="microvm",
         pixi_path=f"{args.workdir}/pixi",
         cache_dir=args.cache,
-        pixi=PixiLayout.from_legacy_cache(args.pixi_cache),
+        pixi=PixiLayout.from_root(args.pixi_dir),
         vm=VmSettings(
             image=args.image,
             run_cpus=1,

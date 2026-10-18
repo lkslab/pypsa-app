@@ -54,6 +54,7 @@ from runner.vmguest import (
     STOP_TIMEOUT,
     cache_mount,
     download_cache_mounts,
+    env_store_mounts,
     guest_env,
     isolated_workdir_mounts,
 )
@@ -74,6 +75,7 @@ from runner.vmlifecycle import (
 
 if TYPE_CHECKING:
     from runner.config import RunnerConfig
+    from runner.pixi import PixiLayout
     from runner.settings import VmSettings
     from runner.vmimage import PreparedImage
 
@@ -109,15 +111,15 @@ def _vm_settings(config: RunnerConfig) -> VmSettings:
     return config.vm
 
 
-def _pixi_cache_dir(config: RunnerConfig) -> str:
-    """`config.pixi.cache_dir`, guaranteed set. Required whenever a
+def _pixi_layout(config: RunnerConfig) -> PixiLayout:
+    """`config.pixi`, guaranteed set. Required whenever a
     `MicroVMTransport` exists (`RunnerConfig` enforces it for
     `local_runtime == "microvm"`, the only runtime this transport serves).
     """
     if config.pixi is None:
         msg = "pixi is required for the microvm runtime"
         raise LaunchError(msg)
-    return config.pixi.cache_dir
+    return config.pixi
 
 
 def run_volumes(
@@ -145,8 +147,7 @@ def run_volumes(
         quota_mib=_CONTROL_DIR_QUOTA_MIB,
         host_permissions=HostPermissions.MIRROR,
     )
-    pixi_cache_dir = _pixi_cache_dir(config)
-    volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, vm.cache_quota_mib)
+    volumes.update(env_store_mounts(_pixi_layout(config).envs_dir, vm.cache_quota_mib))
     if config.cache_dir is not None:
         volumes[config.cache_dir] = cache_mount(config.cache_dir, vm.cache_quota_mib)
     volumes.update(download_cache_mounts(vm.download_cache_dir, vm.cache_quota_mib))
@@ -158,7 +159,7 @@ def run_env(config: RunnerConfig) -> dict[str, str]:
     guest's own keys. Nothing is inherited from the runner's own process.
     """
     vm = _vm_settings(config)
-    return {**vm.run_env, **guest_env(_pixi_cache_dir(config))}
+    return {**vm.run_env, **guest_env()}
 
 
 def _make_run_bind_dirs(shadow_root: Path, config: RunnerConfig) -> None:

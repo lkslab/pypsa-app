@@ -116,18 +116,18 @@ def _backend(
 
     vm_overrides.setdefault("run_cpus", 1)
     vm_overrides.setdefault("run_memory_mib", 1024)
-    # The pixi cache is an operator-warmed host mount in a real deployment (a
-    # compose bind mount), so it exists before any run; mirror that here since
-    # a microVM bind mount requires its host path to exist. The output cache
+    # The pixi dir is an operator-provided host directory in a real deployment,
+    # so it exists before any run; mirror that here since a microVM bind mount
+    # requires its host path to exist. The output cache
     # (`cache_dir`) is deliberately left absent: the transport creates it.
-    pixi_cache_dir = tmp_path / "pixi-cache"
-    pixi_cache_dir.mkdir(exist_ok=True)
+    pixi_dir = tmp_path / "pixi"
+    pixi_dir.mkdir(exist_ok=True)
     vm = VmSettings(image=guest_image, **vm_overrides)  # type: ignore[arg-type]
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=str(pixi),
         cache_dir=str(tmp_path / "cache"),
-        pixi=PixiLayout.from_legacy_cache(str(pixi_cache_dir)),
+        pixi=PixiLayout.from_root(str(pixi_dir)),
         vm=vm,
         **({"max_vms": max_vms} if max_vms is not None else {}),
     )
@@ -703,8 +703,8 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
     share the same microsandbox state under `$HOME`.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
-    pixi_cache_dir = tmp_path / "pixi-cache"
-    pixi_cache_dir.mkdir(exist_ok=True)
+    pixi_dir = tmp_path / "pixi"
+    pixi_dir.mkdir(exist_ok=True)
     cache_dir = tmp_path / "cache"
 
     child = subprocess.Popen(  # noqa: ASYNC220 a real, separate OS process
@@ -716,8 +716,8 @@ async def test_runner_sigkill_and_a_new_backend_reattaches_and_can_cancel(
             str(workdir),
             "--image",
             guest_image,
-            "--pixi-cache",
-            str(pixi_cache_dir),
+            "--pixi-dir",
+            str(pixi_dir),
             "--cache",
             str(cache_dir),
             "--job-id",

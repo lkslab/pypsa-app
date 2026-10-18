@@ -4,13 +4,14 @@ One of the few modules allowed to import `microsandbox` (the
 `only-runner-imports-microsandbox` contract keeps `pypsa_app` and `agent`
 off it), behind the `microvm` extra. One ephemeral libkrun microVM per call,
 booting the one
-guest image (`VM_IMAGE`, the Dockerfile's `guest` stage) in one of two job
+guest image (`VM_IMAGE`, the Dockerfile's `guest` stage) in one of three job
 classes. `tool` (every tool call but the snakemake dry-run) has no network and
 runs with `runner.vmguest.tool_env`, which puts the image's baked `/opt/tools`
 pixi env ahead of the base guest PATH; `dryrun` (the snakemake dry-run) has
-the PUBLIC network profile instead, with the shared pixi cache bind-mounted
-in so it resolves the project's own `pixi.lock` environment, and never sees
-`/opt/tools`. Both share the same workdir isolation. The workdir is
+the PUBLIC network profile instead and sees the shared pixi env store
+read-only, never `/opt/tools`; `install` (the shared env installer) has the
+PUBLIC profile and only the pixi root, read-write. Tool and dry-run share
+the same workdir isolation. The workdir is
 bind-mounted at its real host path so file paths round-trip unchanged, and a
 throwaway empty directory is bind-mounted over `<workdir>/.pypsa-app` to hide
 the app-owned state directory -- the guest sees it empty and writable, its
@@ -52,6 +53,7 @@ from microsandbox import (
 
 from runner.caching import output_cache_path
 from runner.control import APP_DIR
+from runner.envstore import EnvStore
 from runner.percall.executor import (
     ExecResult,
     ExecutorError,
@@ -76,6 +78,7 @@ from runner.vmguest import (
     GIT_DIR,
     cache_mount,
     download_cache_mounts,
+    env_store_mounts,
     guest_env,
     isolated_workdir_mounts,
     readonly_mount,
@@ -95,18 +98,18 @@ from runner.vmlifecycle import (
 )
 
 if TYPE_CHECKING:
+    from runner.pixi import PixiLayout
     from runner.settings import VmSettings
     from runner.vmimage import PreparedImage
 
 logger = logging.getLogger(__name__)
 
 
-def _dryrun_pixi_cache_dir(vm: "VmSettings") -> str:
-    """`vm.pixi_cache_dir`, required by both the dry-run env and its mount
-    table.
+def _pixi_layout(vm: "VmSettings") -> "PixiLayout":
+    """`vm.pixi_layout`, required by every mount table.
 
     `MicroVMRuntime.start()` enforces this whenever `exec_runtime ==
-    "microvm"`, the only runtime that ever builds either, so the raise below
+    "microvm"`, the only runtime that ever builds one, so the raise below
     never actually fires; it is a `VmStartError` rather than
     `RuntimeUnavailableError` (a bare `RuntimeError`) so a call that somehow
     reaches it anyway still fails the one call through `_run_exec`'s `except
@@ -116,23 +119,19 @@ def _dryrun_pixi_cache_dir(vm: "VmSettings") -> str:
     if layout is None:  # pragma: no cover - start() enforces this
         msg = "VM_PIXI_DIR is required when AGENT_EXEC_RUNTIME=microvm"
         raise VmStartError(msg)
-    return layout.cache_dir
+    return layout
 
 
-def dryrun_env(vm: "VmSettings") -> dict[str, str]:
-    """The dry-run VM's whole guest environment.
-
-    Nothing is inherited from the agent process. Unlike `tool_env`, this
-    depends on `vm.pixi_cache_dir`, so it is built per call rather than held
-    as a module constant.
-    """
-    return guest_env(_dryrun_pixi_cache_dir(vm))
+def dryrun_env() -> dict[str, str]:
+    """The dry-run VM's whole guest environment, nothing inherited from the
+    agent process."""
+    return guest_env()
 
 
 def tool_volumes(
     cwd: Path,
     shadow_root: Path,
-    workdir_quota_mib: int,
+    vm: "VmSettings",
     policy: MountPolicy = MountPolicy(),
 ) -> dict[str, MountConfig]:
     """The tool-call VM's mount table for one call, creating the scratch
@@ -154,14 +153,15 @@ def tool_volumes(
     already relies on nested binds working the same way.
 
     `policy.workdir_readonly` (a run on the project is live) binds the workdir
-    read-only, leaving `.pixi` and `.snakemake` read-write sub-binds so a
-    dry-run (which only needs `.snakemake`) still works; both host dirs are
-    created when missing, since a slurm run leaves no local `.pixi`. The
-    guest cannot create the `.pypsa-app` and `.git` mountpoints through a
-    read-only share, so those are created host-side too (the same empty
+    read-only, leaving a `.snakemake` read-write sub-bind so a dry-run
+    still works; the host dir is created when missing. The shared env store
+    (`vm.pixi_layout.envs_dir`) is bound read-only. The guest cannot create
+    the `.pypsa-app` and `.git` mountpoints through a read-only share, so
+    those are created host-side too (the same empty
     dirs the guest would otherwise leave). `policy.writable_paths` are extra
     read-write binds (a call's host scratch dir).
     """
+    quota = vm.workdir_quota_mib
     app_dir_shadow = make_app_dir_shadow(shadow_root)
     git_dir = cwd / GIT_DIR
     if not git_dir.is_dir():
@@ -171,9 +171,10 @@ def tool_volumes(
         str(cwd),
         app_dir_shadow,
         str(git_dir),
-        workdir_quota_mib,
+        quota,
         readonly=policy.workdir_readonly,
     )
+    volumes.update(env_store_mounts(_pixi_layout(vm).envs_dir, vm.cache_quota_mib))
     if policy.workdir_readonly:
         for name in (APP_DIR, GIT_DIR):
             with contextlib.suppress(FileExistsError):
@@ -187,9 +188,9 @@ def tool_volumes(
                 msg = f"{name} in the project is not a plain directory"
                 raise ExecutorError(msg)
             # Each sub-bind carries the full quota, so total writes can reach ~3x.
-            volumes[str(sub)] = workdir_mount(str(sub), workdir_quota_mib)
+            volumes[str(sub)] = workdir_mount(str(sub), quota)
     for scratch in map(Path, policy.writable_paths):
-        volumes[str(scratch)] = workdir_mount(str(scratch), workdir_quota_mib)
+        volumes[str(scratch)] = workdir_mount(str(scratch), quota)
     for record_path in map(Path, policy.readonly_paths):
         volumes[str(record_path)] = readonly_mount(str(record_path))
     return volumes
@@ -201,8 +202,8 @@ def dryrun_volumes(
     vm: "VmSettings",
     policy: MountPolicy = MountPolicy(),
 ) -> dict[str, MountConfig]:
-    """The dry-run VM's mount table, `tool_volumes` plus the shared pixi
-    cache (and, when set, the shared download and output caches).
+    """The dry-run VM's mount table, `tool_volumes` plus (when set) the
+    shared download and output caches.
 
     The output cache (`output_cache_path(vm.cache_dir)`) is bound read-only
     at its real host path: the run VM stores a cacheable rule's output there
@@ -212,14 +213,7 @@ def dryrun_volumes(
     (`vm.cache_dir` is `None`) skips the bind entirely, the same as an unset
     download cache.
     """
-    volumes = tool_volumes(
-        cwd,
-        shadow_root,
-        vm.workdir_quota_mib,
-        policy,
-    )
-    pixi_cache_dir = _dryrun_pixi_cache_dir(vm)
-    volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, vm.cache_quota_mib)
+    volumes = tool_volumes(cwd, shadow_root, vm, policy)
     volumes.update(download_cache_mounts(vm.download_cache_dir, vm.cache_quota_mib))
     if vm.cache_dir is not None:
         output_cache_dir = output_cache_path(vm.cache_dir)
@@ -229,6 +223,14 @@ def dryrun_volumes(
     return volumes
 
 
+def install_volumes(env_dir: Path, vm: "VmSettings") -> dict[str, MountConfig]:
+    """The install VM's mount table: the pixi root read-write and nothing
+    else. `env_dir` lies inside it, so it is reachable at its host path."""
+    del env_dir
+    layout = _pixi_layout(vm)
+    return {layout.root: cache_mount(layout.root, vm.cache_quota_mib)}
+
+
 def _job_volumes(
     cwd: Path,
     shadow_root: Path,
@@ -236,21 +238,13 @@ def _job_volumes(
     job: JobClass,
     policy: MountPolicy = MountPolicy(),
 ) -> dict[str, MountConfig]:
-    """`dryrun_volumes` for the `dryrun` job class, `tool_volumes` otherwise -
-    the one call `_run_locked` and `_stream_locked` share."""
+    """The mount table of the job class: install, dry-run or tool - the one
+    call `_run_locked` and `_stream_locked` share."""
+    if job == "install":
+        return install_volumes(cwd, vm)
     if job == "dryrun":
-        return dryrun_volumes(
-            cwd,
-            shadow_root,
-            vm,
-            policy,
-        )
-    return tool_volumes(
-        cwd,
-        shadow_root,
-        vm.workdir_quota_mib,
-        policy,
-    )
+        return dryrun_volumes(cwd, shadow_root, vm, policy)
+    return tool_volumes(cwd, shadow_root, vm, policy)
 
 
 class MicroVMRuntime:
@@ -263,6 +257,7 @@ class MicroVMRuntime:
         self.vm = vm
         self.image: PreparedImage | None = None
         self.cap = cap
+        self._envs: EnvStore | None = None
 
     @property
     def image_digest(self) -> str | None:
@@ -320,6 +315,18 @@ class MicroVMRuntime:
 
     def executor(self) -> "MicroVMExecutor":
         return MicroVMExecutor(self)
+
+    def envs(self) -> "EnvStore":
+        """The shared env store, installing through this runtime's executor
+        (the `install` job class). Built once, on first use."""
+        if self._envs is None:
+            self._envs = EnvStore(
+                _pixi_layout(self.vm),
+                MicroVMExecutor(self),
+                "pixi",
+                self.vm.install_timeout,
+            )
+        return self._envs
 
 
 async def _create_vm(
@@ -491,12 +498,7 @@ class MicroVMExecutor:
         started = loop.time()
         try:
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
-            volumes = tool_volumes(
-                cwd,
-                shadow_root,
-                runtime.vm.workdir_quota_mib,
-                policy,
-            )
+            volumes = tool_volumes(cwd, shadow_root, runtime.vm, policy)
             guest = await _create_vm(vm_name, spec, cwd, volumes, _WRITE_TEXT_TIMEOUT)
             try:
                 await _stage_into_guest(guest, cwd, {path: content})
@@ -523,7 +525,7 @@ class MicroVMExecutor:
             await _destroy_vm(guest, shadow_root, vm_name)
 
     def _vm_spec(self, job: JobClass) -> "VmSpec":
-        """The per-job-class inputs to `create_vm`. Both job classes boot the
+        """The per-job-class inputs to `create_vm`. Every job class boot the
         same `runtime.image`; only sizing, network and env vary. Everything
         else (admission, workdir lock, ephemeral, max_duration, exec_stream,
         output cap, destroy in `finally`) is shared by every job class."""
@@ -535,6 +537,15 @@ class MicroVMExecutor:
             # out.
             msg = "The guest image is not available"
             raise VmStartError(msg)
+        if job == "install":
+            return VmSpec(
+                image=image,
+                cpus=vm.install_cpus,
+                memory_mib=vm.install_memory_mib,
+                rootfs_mib=vm.install_rootfs_mib,
+                network=Network.from_profiles(NetworkProfile.PUBLIC),
+                env=guest_env(),
+            )
         if job == "dryrun":
             return VmSpec(
                 image=image,
@@ -542,7 +553,7 @@ class MicroVMExecutor:
                 memory_mib=vm.dryrun_memory_mib,
                 rootfs_mib=vm.dryrun_rootfs_mib,
                 network=Network.from_profiles(NetworkProfile.PUBLIC),
-                env=dryrun_env(vm),
+                env=dryrun_env(),
             )
         return VmSpec(
             image=image,

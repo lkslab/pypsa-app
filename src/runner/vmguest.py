@@ -42,7 +42,7 @@ GIT_DIR = ".git"
 STOP_TIMEOUT = 30.0
 
 
-def guest_env(pixi_cache_dir: str) -> dict[str, str]:
+def guest_env() -> dict[str, str]:
     """The whole guest environment for a pixi-backed VM (the run transport's
     run VM and the agent's dry-run runner). Nothing is inherited from the
     host process.
@@ -51,7 +51,6 @@ def guest_env(pixi_cache_dir: str) -> dict[str, str]:
         "HOME": GUEST_HOME,
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
-        "PIXI_CACHE_DIR": pixi_cache_dir,
         "PYTHONUNBUFFERED": "1",
     }
 
@@ -133,6 +132,12 @@ def cache_mount(
         readonly=readonly,
         host_permissions=HostPermissions.MIRROR,
     )
+
+
+def env_store_mounts(envs_dir: str, quota_mib: int) -> dict[str, MountConfig]:
+    """The shared pixi env store bound onto itself read-only, exec allowed
+    since the envs' binaries run from it. Creates `envs_dir` if missing."""
+    return {envs_dir: cache_mount(envs_dir, quota_mib, readonly=True)}
 
 
 def isolated_workdir_mounts(
