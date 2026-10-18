@@ -56,12 +56,14 @@ from pypsa_app.backend.services.runs.status import (
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.scope import job_scope
-from runner.events import parse_events
+from runner.events import SCHEMA_VERSION, parse_events
 from runner.models import JobCreate
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from sqlalchemy.orm import Session
 
     from pypsa_app.backend.services.runs.compute import ComputeBackend
     from runner.control import Stream
@@ -313,12 +315,31 @@ def _drain(
             return "".join(parts), offset
 
 
+def _apply_event_text(
+    db: Session, run: Run, backend: ComputeBackend, spec: RunSpec, text: str
+) -> tuple[int, bool]:
+    """Apply a drained events chunk, returning (parsed count, schema mismatch)."""
+    events = parse_events(text)
+    applied = apply_events(db, run, events)
+    enrich_failed_jobs(backend, str(spec.workdir), applied.failures)
+    if applied.schema_mismatch is None:
+        return len(events), False
+    logger.warning(
+        "run %s events carry schema version %d, this worker reads %d; telemetry stops",
+        spec.run_id,
+        applied.schema_mismatch,
+        SCHEMA_VERSION,
+    )
+    return len(events), True
+
+
 @dataclass(frozen=True)
 class MonitorResult:
     """What `monitor` hands back: the job's final status and its event count."""
 
     status: JobStatusResponse
     events_seen: int  # parsed events across every tick of this monitor
+    schema_mismatch: bool = False  # the header carried another schema version
     cancel_requested: bool = False  # the job row carried the cancel flag
 
 
@@ -346,10 +367,13 @@ def monitor(
     any other `ComputeError` propagates.
 
     The console drain is persisted before the events drain, so a transient error in the
-    events drain never re-fetches or loses it.
+    events drain never re-fetches or loses it. An events header with another schema
+    version stops the events drain for the rest of the run, console and status carrying
+    on.
     """
     consecutive_errors = 0
     events_seen = 0
+    events_stopped = False
     cancel_requested = False
     stop_deadline: float | None = None
     while True:
@@ -360,7 +384,11 @@ def monitor(
             )
             if console_text:
                 storage.append_console(spec.run_id, console_text)
-            events_text, events_offset = _drain(backend, spec, "events", events_offset)
+            events_text = ""
+            if not events_stopped:
+                events_text, events_offset = _drain(
+                    backend, spec, "events", events_offset
+                )
         except ComputeError as exc:
             # A permanent ComputeError (JobNotFoundError included) propagates, only a
             # transient one is retried in place.
@@ -370,7 +398,9 @@ def monitor(
             if consecutive_errors >= _MAX_CONSECUTIVE_MONITOR_ERRORS:
                 raise _BackendUnreachableError from exc
             if stop_deadline is not None and time.monotonic() >= stop_deadline:
-                return MonitorResult(status, events_seen, cancel_requested)
+                return MonitorResult(
+                    status, events_seen, events_stopped, cancel_requested
+                )
             time.sleep(MONITOR_INTERVAL)
             continue
 
@@ -387,10 +417,11 @@ def monitor(
                 job is not None and job.cancel_requested
             )
             if events_text:
-                events = parse_events(events_text)
-                events_seen += len(events)
-                applied = apply_events(db, run, events)
-                enrich_failed_jobs(backend, str(spec.workdir), applied.failures)
+                parsed, mismatch = _apply_event_text(
+                    db, run, backend, spec, events_text
+                )
+                events_seen += parsed
+                events_stopped = events_stopped or mismatch
             apply_backend_status(db, run, status)
             db.commit()
 
@@ -402,9 +433,9 @@ def monitor(
             _best_effort_cancel(spec, backend)
             stop_deadline = time.monotonic() + _SETTLED_EXIT_TIMEOUT
         if status.state == "exited":
-            return MonitorResult(status, events_seen, cancel_requested)
+            return MonitorResult(status, events_seen, events_stopped, cancel_requested)
         if stop_deadline is not None and time.monotonic() >= stop_deadline:
-            return MonitorResult(status, events_seen, cancel_requested)
+            return MonitorResult(status, events_seen, events_stopped, cancel_requested)
         time.sleep(MONITOR_INTERVAL)
 
 
@@ -469,7 +500,8 @@ class _Outcome:
     # A push could have happened (a fresh run reached `launch`, or the job was
     # adopted), so the outputs are pulled back.
     pull: bool = True
-    # Set only for a job-reported ending, True when monitor parsed no events.
+    # Set only for a job-reported ending, True when monitor parsed no events or the
+    # stream's schema version was not the one this worker reads.
     telemetry_missing: bool | None = None
 
     @classmethod
@@ -478,7 +510,7 @@ class _Outcome:
         if result.cancel_requested:
             return cls(RunStatus.CANCELLED)
         status = result.status
-        missing = result.events_seen == 0
+        missing = result.events_seen == 0 or result.schema_mismatch
         if status.exit_code == 0:
             return cls(
                 RunStatus.COMPLETED,

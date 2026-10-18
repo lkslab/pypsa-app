@@ -109,7 +109,10 @@ events, the app-side backstop for a stream the wrapper contract could not guard.
 
 The event stream is mandatory. The run wrapper probes that the Snakemake logger plugin loads in the
 workflow environment before snakemake starts, and a run whose environment cannot load it fails with
-that reason instead of running blind. Snakemake 9 is the floor. The local backends run
+that reason instead of running blind. Snakemake 9 is the floor. The stream is a versioned typed
+contract that the plugin and the backend share. A header with another schema version stops
+telemetry for that run and marks it `telemetry_missing` while the run finishes on its exit code, and
+the parser logs and skips a single invalid line. The local backends run
 `pixi install` once per run before the probe (an install failure ends the run with its own install
 reason), slurm-ssh installs through its setup fragment, and every `pixi run` in the wrapper is
 `--no-install`, so nothing after the install step mutates the environment.

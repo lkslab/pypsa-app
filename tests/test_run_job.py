@@ -52,7 +52,7 @@ from pypsa_app.backend.services.runs.status import (
 )
 from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.tasks.run_job import execute_run
-from runner.events import JobError
+from runner.events import SCHEMA_VERSION, JobError, WorkflowStarted
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers import evidence
 from tests.helpers.compute import (
@@ -227,6 +227,101 @@ def test_exit_zero_with_no_events_is_completed_but_flagged_telemetry_missing(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.COMPLETED
     assert row.telemetry_missing is True
+
+
+def _header(version: int = SCHEMA_VERSION) -> WorkflowStarted:
+    return WorkflowStarted(ts=TS, schema_version=version)
+
+
+def _run_with_events(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    events: list[str],
+    *,
+    adopt: bool = False,
+) -> tuple[Run, FakeComputeBackend]:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = (
+        _running_run(db, project, backend_row)
+        if adopt
+        else _queued_run(db, project, backend_row)
+    )
+    fake = FakeComputeBackend(
+        statuses=[
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ],
+        events=events,
+    )
+    install_fake_backend(monkeypatch, fake)
+    if adopt:
+        _adopt(run)
+    else:
+        _execute(run)
+    db.expire_all()
+    return db.get(Run, run.id), fake
+
+
+def _events_tail_calls(fake: FakeComputeBackend) -> int:
+    return sum(1 for stream, _ in fake.tail_calls if stream == "events")
+
+
+@pytest.mark.parametrize("adopt", [False, True])
+def test_schema_mismatch_stops_telemetry_and_marks_the_run_missing(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    adopt: bool,
+) -> None:
+    caplog.set_level("WARNING", logger=run_job.logger.name)
+    row, fake = _run_with_events(
+        db,
+        monkeypatch,
+        [jsonl(_header(SCHEMA_VERSION + 1), job_info(1)), jsonl(job_info(2))],
+        adopt=adopt,
+    )
+
+    assert row.status is RunStatus.COMPLETED
+    assert row.telemetry_missing is True
+    assert job_rows(db, row.id) == []
+    assert _events_tail_calls(fake) == 1
+    warnings = [r for r in caplog.records if "telemetry stops" in r.getMessage()]
+    assert len(warnings) == 1
+    assert f"schema version {SCHEMA_VERSION + 1}" in warnings[0].getMessage()
+
+
+def test_matching_header_keeps_telemetry(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row, fake = _run_with_events(
+        db, monkeypatch, [jsonl(_header(), job_info(1)), jsonl(job_started(1))]
+    )
+
+    assert row.telemetry_missing is False
+    assert len(job_rows(db, row.id)) == 1
+    assert _events_tail_calls(fake) > 1
+
+
+def test_one_invalid_line_is_skipped_and_the_rest_applied(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("WARNING")
+    text = (
+        jsonl(job_info(1))
+        + '{"event": "job_info", "jobid": "x"}\n'
+        + jsonl(job_info(2))
+    )
+    row, _ = _run_with_events(db, monkeypatch, [text])
+
+    assert row.telemetry_missing is False
+    assert len(job_rows(db, row.id)) == 2
+    assert any("line 2" in r.getMessage() for r in caplog.records)
 
 
 def test_exited_nonzero_fails_the_row_and_raises(
