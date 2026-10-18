@@ -425,6 +425,54 @@ async def test_fail_turn_leaves_a_settled_row_alone(
     assert await _events(log, turn) == logged
 
 
+async def test_fail_turn_closes_the_job_of_a_settled_row(
+    turn: _Turn, engine_db: Session, log: MemoryTurnLog
+) -> None:
+    assert settle_message(engine_db, turn.id, MessageStatus.COMPLETE)
+    engine_db.commit()
+    assert not turn.job_done(engine_db)
+
+    await fail_turn(log, turn.id, "start", "late")
+
+    assert turn.row(engine_db).status == MessageStatus.COMPLETE
+    assert turn.job_done(engine_db)
+
+
+async def test_fail_turn_closes_the_job_of_a_gone_row(
+    turn: _Turn, engine_db: Session, log: MemoryTurnLog
+) -> None:
+    engine_db.delete(turn.row(engine_db))
+    engine_db.commit()
+
+    await fail_turn(log, turn.id, "start", "late")
+
+    assert turn.job_done(engine_db)
+
+
+async def test_a_flush_folds_only_the_entries_it_took(
+    turn: _Turn, engine_db: Session
+) -> None:
+    class _PutsDuringAppend(MemoryTurnLog):
+        seen = False
+
+        async def append(self, turn_id: uuid.UUID, entries: Any) -> None:
+            if not self.seen:
+                self.seen = True
+                sink.put("text-delta", {"delta": "late"})
+            await super().append(turn_id, entries)
+
+    log = _PutsDuringAppend()
+    sink = TurnSink(log, turn.id, window=WINDOW)
+    sink.put("tool-call", {"id": "c1", "name": "t", "args": {}})
+    sink.put("title", {"session_title": "T", "project_name": None})
+    await _settle_window()
+
+    row = turn.row(engine_db)
+    assert row.parts_seq == 2
+    assert [p["type"] for p in row.parts["parts"]] == ["tool-call"]
+    await sink.aclose()
+
+
 def test_interrupt_turn_keeps_the_parts_and_closes_the_job(
     turn: _Turn, engine_db: Session
 ) -> None:

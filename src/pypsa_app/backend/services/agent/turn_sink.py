@@ -485,7 +485,7 @@ class TurnSink:
         await self._log.append(self._message_id, head)
 
         flushed = await asyncio.to_thread(
-            self._commit, list(self._entries), batch, tail, outcome
+            self._commit, self._entries[:taken], batch, tail, outcome
         )
         if flushed is None:
             self.gone.set()
@@ -550,10 +550,11 @@ def interrupt_turn(db: Session, message_id: uuid.UUID) -> bool:
 def _fail(message_id: uuid.UUID, kind: str, message: str) -> list[LogEntry]:
     with new_session() as db:
         row = _lock_row(db, message_id)
-        if row is None:
-            return []
-        if not settle_message(db, message_id, MessageStatus.ERROR):
+        if row is None or not settle_message(db, message_id, MessageStatus.ERROR):
+            # Gone or settled elsewhere: the turn is over, its job still closes.
             db.rollback()
+            jobs.mark_done(db, "turn", message_id)
+            db.commit()
             return []
         jobs.mark_done(db, "turn", message_id)
         db.commit()
