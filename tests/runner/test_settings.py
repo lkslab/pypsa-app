@@ -153,14 +153,16 @@ class TestPixiLayout:
 
         assert layout == PixiLayout(root="/p", cache_dir="/p/cache", envs_dir="/p/envs")
 
-    def test_legacy_cache_dir_derives_envs_beside_it_and_warns(
+    def test_legacy_cache_dir_nests_envs_inside_it_and_warns(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         with caplog.at_level(logging.WARNING):
             layout = VmSettings(pixi_cache_dir="/d/pixi-cache").pixi_layout
 
         assert layout == PixiLayout(
-            root="/d", cache_dir="/d/pixi-cache", envs_dir="/d/envs"
+            root="/d/pixi-cache",
+            cache_dir="/d/pixi-cache",
+            envs_dir="/d/pixi-cache/envs",
         )
         assert [
             r.getMessage()

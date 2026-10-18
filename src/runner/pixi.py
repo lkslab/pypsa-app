@@ -10,7 +10,6 @@ Assets are named `pixi-<arch>-unknown-linux-musl.tar.gz` under `<base>/v<version
 from __future__ import annotations
 
 import hashlib
-import posixpath
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
@@ -66,6 +65,9 @@ class PixiLayout(BaseModel):
 
     @classmethod
     def from_legacy_cache(cls, cache_dir: str) -> PixiLayout:
-        """The layout for a bare `VM_PIXI_CACHE_DIR`: `envs` beside it."""
-        root = posixpath.dirname(cache_dir)
-        return cls(root=root, cache_dir=cache_dir, envs_dir=f"{root}/envs")
+        """The layout for a bare `VM_PIXI_CACHE_DIR`: the store nests in it.
+
+        The install VM binds `root` read-write, and the old cache dir's parent
+        holds unrelated host data, so the root is the cache dir itself.
+        """
+        return cls(root=cache_dir, cache_dir=cache_dir, envs_dir=f"{cache_dir}/envs")

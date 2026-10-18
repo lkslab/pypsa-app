@@ -525,7 +525,7 @@ class MicroVMExecutor:
             await _destroy_vm(guest, shadow_root, vm_name)
 
     def _vm_spec(self, job: JobClass) -> "VmSpec":
-        """The per-job-class inputs to `create_vm`. Every job class boot the
+        """The per-job-class inputs to `create_vm`. Every job class boots the
         same `runtime.image`; only sizing, network and env vary. Everything
         else (admission, workdir lock, ephemeral, max_duration, exec_stream,
         output cap, destroy in `finally`) is shared by every job class."""

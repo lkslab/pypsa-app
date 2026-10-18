@@ -212,8 +212,8 @@ async def test_start_raises_when_pixi_dir_missing(
 async def test_start_checks_pixi_dir_ahead_of_the_image(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A missing pixi cache dir is reported even when the image is also
-    missing, so the operator sees the cache dir problem without first fixing
+    """A missing VM_PIXI_DIR is reported even when the image is also
+    missing, so the operator sees the pixi dir problem without first fixing
     the image setting and re-running to discover the next one."""
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
     runtime = MicroVMRuntime(_vm(image=None, pixi_dir=None), _cap())
@@ -625,6 +625,18 @@ def test_install_volumes_are_exactly_the_pixi_root_read_write(tmp_path: Path) ->
     assert root.bind == str(tmp_path / "pixi")
     assert root.readonly is not True
     assert root.quota_mib == vm.cache_quota_mib
+
+
+def test_install_volumes_for_a_legacy_cache_dir_bind_only_that_dir(
+    tmp_path: Path,
+) -> None:
+    legacy = tmp_path / "data" / "pixi-cache"
+    vm = _vm(pixi_dir=None, pixi_cache_dir=str(legacy))
+
+    volumes = vm_module.install_volumes(legacy / "envs" / "abc", vm)
+
+    assert list(volumes) == [str(legacy)]
+    assert volumes[str(legacy)].readonly is not True
 
 
 def test_every_job_class_table_binds_host_path_to_itself_with_mirror(
