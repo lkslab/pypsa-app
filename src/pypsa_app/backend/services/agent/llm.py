@@ -81,15 +81,12 @@ class ProbeResult:
     ok: bool
     message: str | None
     checked_at: datetime
-    # The HTTP status of the answer, None on a transport error.
-    status_code: int | None = None
 
 
 @dataclass(frozen=True)
 class ConnectionTest:
-    outcome: Literal["unreachable", "key_rejected", "no_model", "ok"]
+    outcome: Literal["unreachable", "key_rejected", "ok"]
     model_count: int | None
-    probed_model: str | None
     status_code: int | None
     message: str | None
 
@@ -144,8 +141,10 @@ def connection_settings(db: Session) -> tuple[str, bool, bool]:
     return base_url, has_api_key, configured
 
 
-def save_connection(db: Session, updates: dict[str, str | None]) -> None:
+def save_connection(db: Session, updates: dict[str, str | None]) -> bool:
     """Apply the given overrides, keys absent from `updates` stay untouched.
+
+    Returns whether the resolved API key changed.
 
     The keys are `base_url`, `api_key` and `decision_model`.
 
@@ -159,6 +158,7 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
     (or vice versa).
     """
     before = _resolved_base_url(db).rstrip("/")
+    key_before = _resolved_api_key(db)
     if "base_url" in updates:
         runtime_settings.set_value(
             db, runtime_settings.KEY_BASE_URL, updates["base_url"], commit=False
@@ -183,7 +183,9 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
             (updates["decision_model"] or "").strip() or None,
             commit=False,
         )
+    key_changed = _resolved_api_key(db) != key_before
     db.commit()
+    return key_changed
 
 
 def decision_model(db: Session) -> str | None:
@@ -277,22 +279,18 @@ def probe_model(connection: Connection, model_id: str) -> ProbeResult:
         "max_tokens": 1,
     }
     ok = False
-    status_code: int | None = None
     message: str | None
     try:
         with httpx.Client(timeout=10.0) as client:
             resp = client.post(url, headers=headers, json=body)
         ok = resp.is_success
-        status_code = resp.status_code
         message = None if ok else _refusal_text(resp.text)[:_PROBE_MESSAGE_LIMIT]
         if not ok and not message:
             message = f"HTTP {resp.status_code}"
     except Exception as exc:
         logger.warning("Could not probe model %s at %s", model_id, url, exc_info=True)
         message = f"Could not reach the endpoint: {type(exc).__name__}"
-    return ProbeResult(
-        ok=ok, message=message, checked_at=utcnow(), status_code=status_code
-    )
+    return ProbeResult(ok=ok, message=message, checked_at=utcnow())
 
 
 def _redact(message: str | None, api_key: str | None) -> str | None:
@@ -302,19 +300,13 @@ def _redact(message: str | None, api_key: str | None) -> str | None:
     return message.replace(api_key, "***")
 
 
-def _transport_name(result: ProbeResult) -> str | None:
-    """The bare exception class name of a probe that never got a response."""
-    prefix = "Could not reach the endpoint: "
-    message = result.message
-    return message.removeprefix(prefix) if message else message
-
-
 def test_connection(
     db: Session, base_url: str | None, api_key: str | None
 ) -> ConnectionTest:
-    """Check a connection without writing anything or touching the cache.
+    """List the endpoint's models without writing anything or touching the cache.
 
-    Probes one model after listing, as a provider may list publicly yet reject the key.
+    Sends no completion, so `ok` means reachable, not that the key was
+    accepted: some providers serve the listing without checking it.
     """
     url = base_url.strip() if base_url and base_url.strip() else None
     key = api_key.strip() if api_key and api_key.strip() else None
@@ -326,51 +318,42 @@ def test_connection(
     fetched, label, status = _list_endpoint_models(
         connection.base_url, connection.api_key
     )
-    if fetched is None:
-        if status in (401, 403):
-            return ConnectionTest(
-                "key_rejected", None, None, status, _redact(label, connection.api_key)
-            )
-        message = f"HTTP {status}" if status is not None else label
-        return ConnectionTest(
-            "unreachable", None, None, status, _redact(message, connection.api_key)
-        )
-    if not fetched:
-        return ConnectionTest("no_model", 0, None, None, None)
-
-    listed = [model_id for model_id, _ in fetched]
-    default_id = db.scalar(select(AgentModel.id).where(AgentModel.is_default.is_(True)))
-    probed = default_id if default_id in listed else listed[0]
-    result = probe_model(connection, probed)
-    if result.ok:
-        return ConnectionTest("ok", len(listed), probed, result.status_code, None)
+    if fetched is not None:
+        return ConnectionTest("ok", len(fetched), None, None)
     outcome: Literal["key_rejected", "unreachable"] = (
-        "key_rejected" if result.status_code is not None else "unreachable"
+        "key_rejected" if status in (401, 403) else "unreachable"
     )
-    message = (
-        result.message if result.status_code is not None else _transport_name(result)
-    )
-    return ConnectionTest(
-        outcome,
-        len(listed),
-        probed,
-        result.status_code,
-        _redact(message, connection.api_key),
-    )
+    return ConnectionTest(outcome, None, status, _redact(label, connection.api_key))
 
 
 def save_and_test(db: Session, updates: dict[str, str | None]) -> ConnectionTest | None:
-    """Save the overrides, then test the resolved connection, if there is one."""
-    save_connection(db, updates)
-    return (
-        test_connection(db, None, None) if resolve_connection(db) is not None else None
-    )
+    """Save the overrides, then test the resolved connection, if there is one.
+
+    A new key re-probes the starred default, so its badge describes the key
+    chat will use. A refused probe is stored on the row and never fails the save.
+    """
+    key_changed = save_connection(db, updates)
+    connection = resolve_connection(db)
+    if connection is None:
+        return None
+    if key_changed:
+        _reprobe_default(db, connection)
+    return test_connection(db, None, None)
 
 
 def _apply_probe(row: AgentModel, result: ProbeResult) -> None:
     row.probe_status = "ok" if result.ok else "refused"
     row.probe_message = result.message
     row.probe_checked_at = result.checked_at
+
+
+def _reprobe_default(db: Session, connection: Connection) -> None:
+    """Probe the starred row and store the result, a no-op without one."""
+    row = db.scalar(select(AgentModel).where(AgentModel.is_default.is_(True)))
+    if row is None:
+        return
+    _apply_probe(row, probe_model(connection, row.id))
+    db.commit()
 
 
 def _stored_refusal(db: Session) -> BootstrapRefusal | None:
@@ -444,12 +427,9 @@ def _fetch_and_bootstrap(
     fetched, error = _fetch_models(
         connection.base_url, connection.api_key, refresh=refresh
     )
-    default_row = db.scalar(select(AgentModel).where(AgentModel.is_default.is_(True)))
-    if refresh and default_row is not None:
-        _apply_probe(default_row, probe_model(connection, default_row.id))
-        db.commit()
-    else:
-        _bootstrap(db, connection, fetched, refresh=refresh)
+    if refresh:
+        _reprobe_default(db, connection)
+    _bootstrap(db, connection, fetched, refresh=refresh)
     return fetched, error
 
 

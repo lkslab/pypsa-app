@@ -20,7 +20,6 @@ def _test_result(result: llm.ConnectionTest) -> AgentConnectionTestResult:
     return AgentConnectionTestResult(
         outcome=result.outcome,
         model_count=result.model_count,
-        probed_model=result.probed_model,
         status_code=result.status_code,
         message=result.message,
     )
