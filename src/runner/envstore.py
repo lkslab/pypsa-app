@@ -2,23 +2,21 @@
 
 `EnvStore.ensure_env` installs the environment a workdir's lock describes
 into `<envs_dir>/<hash>` once and returns where its manifest lives. Concurrent
-callers coordinate through a `<hash>.lock` directory (`mkdir` is atomic on
-every filesystem the store sits on): the winner writes an owner token into
-it and installs, the others poll until the `ready` marker appears. A lock
-older than the install timeout plus a grace is taken to be orphaned; a waiter
-takes it over by renaming it to a unique tombstone, which only one waiter can
-win. The holder only ever removes a lock that still carries its own token.
+callers coordinate through an `flock` on a persistent `<hash>.lock` file: the
+holder installs, the others poll until they get the lock or the `ready` marker
+appears. The kernel drops the lock together with a crashed holder, so a
+crashed install never blocks the hash and there is no stale lock to take over.
+The lock file itself is never deleted.
 """
 
 import asyncio
 import contextlib
+import fcntl
 import logging
-import os
 import shutil
 import time
-import uuid
 from pathlib import Path
-from typing import Protocol
+from typing import IO, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -40,7 +38,6 @@ POLL_INTERVAL = 2.0
 # how long past the install timeout a waiter keeps polling a live install
 DEADLINE_GRACE = 60
 _FAILURE_TAIL = 2000
-OWNER_FILE = "owner"
 
 
 class EnvRef(BaseModel):
@@ -117,94 +114,58 @@ class EnvStore:
 
         deadline = time.monotonic() + self._install_timeout + DEADLINE_GRACE
         while time.monotonic() < deadline:
-            try:
-                token = await asyncio.to_thread(self._acquire, lock)
-            except FileExistsError:
+            fd = await asyncio.to_thread(self._try_lock, lock)
+            if fd is None:
                 if await asyncio.to_thread(ready.exists):
                     return await finish()
-                if await asyncio.to_thread(self._is_stale, lock):
-                    await asyncio.to_thread(self._take_over, lock, envs, digest)
-                    continue
                 await asyncio.sleep(POLL_INTERVAL)
                 continue
             try:
-                # another installer may have finished between our ready check
-                # and winning the lock
+                # another holder may have finished before we got the lock
                 if not await asyncio.to_thread(ready.exists):
-                    await self._install(source, env_dir, ready, digest, lock, token)
+                    await self._install(source, env_dir, ready, digest)
             finally:
-                await asyncio.to_thread(self._release, lock, token)
+                await asyncio.to_thread(self._unlock, fd)
             return await finish()
         msg = "another install of this environment did not finish in time"
         raise EnvInstallError(msg)
 
     @staticmethod
-    def _acquire(lock: Path) -> str:
-        lock.mkdir(parents=True)
-        token = uuid.uuid4().hex
-        (lock / OWNER_FILE).write_text(token)
-        return token
+    def _try_lock(lock: Path) -> IO[str] | None:
+        """Take the exclusive lock without blocking; None if someone holds it."""
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        # a fresh open file description per attempt: flock conflicts between
+        # descriptions, also inside one process
+        handle = lock.open("a")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.close()
+            return None
+        except BaseException:
+            handle.close()
+            raise
+        return handle
 
     @staticmethod
-    def _owns(lock: Path, token: str) -> bool:
+    def _unlock(handle: IO[str]) -> None:
         try:
-            return (lock / OWNER_FILE).read_text() == token
-        except OSError:
-            return False
-
-    def _release(self, lock: Path, token: str) -> None:
-        if self._owns(lock, token):
-            _rmtree(lock)
-
-    def _stale_after(self) -> float:
-        return self._install_timeout + DEADLINE_GRACE
-
-    def _is_stale(self, lock: Path) -> bool:
-        try:
-            return time.time() - lock.stat().st_mtime > self._stale_after()
-        except FileNotFoundError:
-            return False
-
-    def _take_over(self, lock: Path, envs: Path, digest: str) -> None:
-        """Claim a stale lock by renaming it away; losers of the race return."""
-        tombstone = envs / f"{digest}.lock.stale-{uuid.uuid4().hex}"
-        try:
-            lock.rename(tombstone)
-        except OSError:
-            return
-        if not self._is_stale(tombstone):
-            # a fresh lock appeared between the stale check and the rename
-            try:
-                tombstone.rename(lock)
-            except OSError:
-                _rmtree(tombstone)
-            return
-        _rmtree(tombstone)
+            fcntl.flock(handle, fcntl.LOCK_UN)
+        finally:
+            handle.close()
 
     async def _install(
-        self,
-        source: Path,
-        env_dir: Path,
-        ready: Path,
-        digest: str,
-        lock: Path,
-        token: str,
+        self, source: Path, env_dir: Path, ready: Path, digest: str
     ) -> None:
         try:
-            await self._run_install(source, env_dir, lock, token)
+            await self._run_install(source, env_dir)
             await asyncio.to_thread(ready.write_text, digest)
         except BaseException:
-            if await asyncio.to_thread(self._owns, lock, token):
-                await asyncio.to_thread(_rmtree, env_dir)
+            await asyncio.to_thread(_rmtree, env_dir)
             raise
 
-    async def _run_install(
-        self, source: Path, env_dir: Path, lock: Path, token: str
-    ) -> None:
+    async def _run_install(self, source: Path, env_dir: Path) -> None:
         await asyncio.to_thread(self._prepare, source, env_dir)
-        # the lock's age counts from here: executor boot and drain come on top
-        # of the install timeout
-        await asyncio.to_thread(os.utime, lock)
         result = await self._executor.run(
             [
                 "env",
@@ -218,9 +179,6 @@ class EnvStore:
             INSTALL_OUTPUT_CAP,
             job="install",
         )
-        if not await asyncio.to_thread(self._owns, lock, token):
-            msg = "lost the install lock of this environment before it finished"
-            raise EnvInstallError(msg)
         if result.exit_code != 0 or result.timed_out:
             how = (
                 f"timed out after {self._install_timeout} s"

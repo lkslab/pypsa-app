@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import shutil
-import time
+import contextlib
+import fcntl
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -127,69 +127,90 @@ async def test_pyproject_manifest_when_no_pixi_toml(
     assert ref.manifest_path.endswith(f"{ref.hash}/pyproject.toml")
 
 
-async def test_stale_lock_is_taken_over(tmp_path: Path, layout: PixiLayout) -> None:
+def _lock_path(tmp_path: Path, project: Path) -> Path:
+    return tmp_path / "pixi" / "envs" / f"{lock_hash(project)}.lock"
+
+
+async def test_leftover_lock_file_without_holder_does_not_block(
+    tmp_path: Path, layout: PixiLayout
+) -> None:
     a = _project(tmp_path, "a")
-    lock = tmp_path / "pixi" / "envs" / f"{lock_hash(a)}.lock"
-    lock.mkdir(parents=True)
-    old = time.time() - 100
-    os.utime(lock, (old, old))
+    lock = _lock_path(tmp_path, a)
+    lock.parent.mkdir(parents=True)
+    lock.write_text("")
     ex = RecordingExecutor()
     await EnvStore(layout, ex, install_timeout=10).ensure_env(str(a))
     assert len(ex.calls) == 1
-    assert not lock.exists()
 
 
-async def test_two_waiters_on_one_stale_lock_install_once(
-    tmp_path: Path, layout: PixiLayout
-) -> None:
-    a, b = _project(tmp_path, "a"), _project(tmp_path, "b")
-    envs = tmp_path / "pixi" / "envs"
-    lock = envs / f"{lock_hash(a)}.lock"
-    lock.mkdir(parents=True)
-    old = time.time() - 1000
-    os.utime(lock, (old, old))
-    ex = RecordingExecutor(delay=0.2)
-    store = EnvStore(layout, ex, install_timeout=10)
-    ref_a, ref_b = await asyncio.gather(
-        store.ensure_env(str(a)), store.ensure_env(str(b))
-    )
-    assert len(ex.calls) == 1
-    assert ref_a == ref_b
-    assert sorted(p.name for p in envs.iterdir()) == [ref_a.hash]
-
-
-async def test_holder_that_lost_its_lock_leaves_the_new_owner_alone(
-    tmp_path: Path, layout: PixiLayout
-) -> None:
-    a = _project(tmp_path, "a")
-    envs = tmp_path / "pixi" / "envs"
-    lock = envs / f"{lock_hash(a)}.lock"
-
-    def steal() -> None:
-        shutil.rmtree(lock)
-        lock.mkdir()
-        (lock / "owner").write_text("someone-else")
-
-    ex = RecordingExecutor(_failed(stderr="boom"), on_run=steal)
-    with pytest.raises(EnvInstallError):
-        await EnvStore(layout, ex).ensure_env(str(a))
-    assert (lock / "owner").read_text() == "someone-else"
-    assert (envs / lock_hash(a)).is_dir()
-
-
-async def test_fresh_orphan_lock_blocks_until_deadline(
+async def test_lock_held_by_another_fd_blocks_until_deadline(
     tmp_path: Path, layout: PixiLayout, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     a = _project(tmp_path, "a")
-    lock = tmp_path / "pixi" / "envs" / f"{lock_hash(a)}.lock"
-    lock.mkdir(parents=True)
-    future = time.time() + 1000  # never stale, so only the deadline ends the wait
-    os.utime(lock, (future, future))
+    lock = _lock_path(tmp_path, a)
+    lock.parent.mkdir(parents=True)
     ex = RecordingExecutor()
     monkeypatch.setattr(envstore, "DEADLINE_GRACE", 0)
-    with pytest.raises(EnvInstallError, match="did not finish in time"):
-        await EnvStore(layout, ex, install_timeout=1).ensure_env(str(a))
+    with lock.open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with pytest.raises(EnvInstallError, match="did not finish in time"):
+            await EnvStore(layout, ex, install_timeout=1).ensure_env(str(a))
     assert ex.calls == []
+
+
+async def test_waiter_returns_when_holder_finishes_the_env(
+    tmp_path: Path, layout: PixiLayout
+) -> None:
+    a = _project(tmp_path, "a")
+    lock = _lock_path(tmp_path, a)
+    lock.parent.mkdir(parents=True)
+    env_dir = lock.parent / lock_hash(a)
+    ex = RecordingExecutor()
+    with lock.open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        task = asyncio.create_task(EnvStore(layout, ex).ensure_env(str(a)))
+        await asyncio.sleep(0.05)
+        assert not task.done()
+        env_dir.mkdir()
+        (env_dir / "pixi.toml").write_text("")
+        (env_dir / ENV_READY_FILE).write_text("x")
+    ref = await task
+    assert ref.hash == lock_hash(a)
+    assert ex.calls == []
+
+
+async def test_crashed_holder_process_does_not_block_the_hash(
+    tmp_path: Path, layout: PixiLayout
+) -> None:
+    a = _project(tmp_path, "a")
+    lock = _lock_path(tmp_path, a)
+    lock.parent.mkdir(parents=True)
+    code = (
+        "import fcntl, sys, time\n"
+        "f = open(sys.argv[1], 'a')\n"
+        "fcntl.flock(f, fcntl.LOCK_EX)\n"
+        "print('locked', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", code, str(lock), stdout=asyncio.subprocess.PIPE
+    )
+    try:
+        assert proc.stdout is not None
+        assert (await proc.stdout.readline()).strip() == b"locked"
+        ex = RecordingExecutor()
+        task = asyncio.create_task(EnvStore(layout, ex).ensure_env(str(a)))
+        await asyncio.sleep(0.05)
+        assert not task.done()
+        assert ex.calls == []
+        proc.kill()
+        await proc.wait()
+        await asyncio.wait_for(task, timeout=5)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+        await proc.wait()
+    assert len(ex.calls) == 1
 
 
 async def test_cancelled_install_leaves_no_half_built_env(
@@ -203,7 +224,7 @@ async def test_cancelled_install_leaves_no_half_built_env(
     with pytest.raises(asyncio.CancelledError):
         await task
     envs = tmp_path / "pixi" / "envs"
-    assert list(envs.iterdir()) == []
+    assert not (envs / lock_hash(a)).exists()
 
 
 async def test_edited_manifest_installs_again(
@@ -258,7 +279,6 @@ async def test_failed_install_leaves_nothing(
     assert "pixi install --locked failed" in err.value.detail
     envs = tmp_path / "pixi" / "envs"
     assert not (envs / digest).exists()
-    assert not (envs / f"{digest}.lock").exists()
 
 
 async def test_missing_lockfile_raises(tmp_path: Path, layout: PixiLayout) -> None:
