@@ -474,30 +474,22 @@ def launch_entry(
     raise SystemExit(msg)
 
 
-def running_instances() -> list[Instance]:
-    """Local-mode `pypsa-app` processes on this machine, from `ps`."""
-    try:
-        out = subprocess.run(
-            ["ps", "-eo", "pid=,lstart=,args="],  # noqa: S607 ps from PATH
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=30,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return []
+def parse_ps(out: str) -> list[Instance]:
+    """Local-mode `pypsa-app` processes in `ps -eo pid=,lstart=,args=` output."""
     found: list[Instance] = []
     for line in out.splitlines():
         fields = line.split(maxsplit=6)
         if len(fields) < 7:  # noqa: PLR2004 pid, five lstart words, args
             continue
         pid_s, lstart, args = fields[0], " ".join(fields[1:6]), fields[6]
-        if "pypsa-app" not in args or "--port" not in args or "preflight" in args:
-            continue
         parts = args.split()
-        port = next(
-            (int(parts[i + 1]) for i, a in enumerate(parts[:-1]) if a == "--port"), None
+        if not any(Path(p).name == "pypsa-app" for p in parts) or "preflight" in args:
+            continue
+        port_s = next(
+            (parts[i + 1] for i, a in enumerate(parts[:-1]) if a == "--port"), None
         )
+        if port_s is None:
+            continue
         data_dir = next(
             (Path(parts[i + 1]) for i, a in enumerate(parts[:-1]) if a == "--data-dir"),
             None,
@@ -507,8 +499,25 @@ def running_instances() -> list[Instance]:
             started = time.mktime(time.strptime(lstart, "%a %b %d %H:%M:%S %Y"))
         except ValueError:
             started = 0.0
+        port = int(port_s) if port_s.isdigit() else None
         found.append(Instance(int(pid_s), port, data_dir, started))
     return found
+
+
+def running_instances() -> list[Instance]:
+    """Local-mode `pypsa-app` processes on this machine, from `ps`."""
+    try:
+        out = subprocess.run(
+            ["ps", "-eo", "pid=,lstart=,args="],  # noqa: S607 ps from PATH
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+            env={**os.environ, "LC_ALL": "C"},
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return parse_ps(out)
 
 
 def fetch_json(url: str, timeout: float = 3.0) -> dict[str, Any] | None:
@@ -544,7 +553,7 @@ def check_fork(ctx: Ctx) -> None:
         f"gitlink {FORK_REL} == profiles/pypsa-eur.yaml pinned_ref",
         f"gitlink {short(link)}, pinned_ref {short(pin)}",
         ""
-        if link == pin
+        if link and link == pin
         else "bump one of them: the gitlink and `pinned_ref` ship together",
     )
     head = git(["rev-parse", "HEAD"], fork)

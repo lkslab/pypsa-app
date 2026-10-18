@@ -38,6 +38,7 @@ from scripts.preflight import (
     main,
     parse_earth_anchor,
     parse_eur_anchor,
+    parse_ps,
     pin_trio,
     provider_state,
     read_dotenv,
@@ -402,3 +403,22 @@ def test_check_knowledge_anchor_caps_the_cards_it_names(tmp_path: Path) -> None:
     assert "-  topics/broken.yaml" in row.actual
     assert row.actual.count("topics/stale-") == 5
     assert row.actual.endswith(" …; 2 cards at 29489d3b")
+
+
+def test_parse_ps_reads_local_mode_instances() -> None:
+    out = (
+        "  101 Wed Oct  8 09:05:01 2026 /x/.venv/bin/python /x/.venv/bin/pypsa-app"
+        " --port 8010 --data-dir /tmp/z3\n"
+        "  102 Wed Oct  8 09:05:01 2026 node /x/pypsa-app.wt/vite --port 5173\n"
+        "  103 Wed Oct  8 09:05:01 2026 uv run python scripts/preflight.py"
+        " pypsa-app --port 1\n"
+        "  104 Wed Oct  8 09:05:01 2026 pypsa-app --port $PORT\n"
+    )
+
+    found = parse_ps(out)
+
+    assert [(i.pid, i.port, i.data_dir) for i in found] == [
+        (101, 8010, Path("/tmp/z3")),
+        (104, None, None),
+    ]
+    assert time.localtime(found[0].started)[:6] == (2026, 10, 8, 9, 5, 1)

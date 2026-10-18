@@ -56,7 +56,9 @@ The fork pin and knowledge anchor rows apply the pin-trio rule that
 `tests/test_preflight_real_tree.py` enforces in CI: the profile's `pinned_ref`, the
 `workflows/pypsa-eur` gitlink, the knowledge `EUR_ANCHOR` and every eur topic and carrier card's
 `version_anchor.ref` name one commit. A fork bump therefore ships with the knowledge re-anchor
-(the recipe in the knowledge tree's `CLAUDE.md`).
+(the recipe in the knowledge tree's `CLAUDE.md`). The test reads the bundled submodule while the
+preflight honours `KNOWLEDGE_DIR`. Both read the gitlink from `HEAD`, so commit a fork bump
+before trusting the row.
 
 ## Previews (dev.pypsa.org)
 
