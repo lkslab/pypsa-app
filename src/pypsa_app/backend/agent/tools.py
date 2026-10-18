@@ -24,8 +24,6 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
 
-from agent_contract.errors import ErrorCode
-from agent_contract.skills import LOAD_TOOL_NAME
 from pypsa_app.backend.agent import (
     calls,
 )
@@ -67,9 +65,13 @@ from pypsa_app.backend.agent.subagents import (
     toolset_tool_names,
     verify_registry,
 )
+from pypsa_app.backend.errors import ErrorCode
+from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME
 from pypsa_app.backend.schemas.turn import ArmedMonitor, BackendInfo, MonitorContext
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
 from pypsa_app.backend.tasks.conversions import list_networks as list_project_networks
+from pypsa_app.backend.utils.refs import network_ref
 
 logger = logging.getLogger(__name__)
 
@@ -192,15 +194,6 @@ def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
     return f"{TREE.prompt(TREE.default)}\n" + "\n".join(lines)
 
 
-# Matches `network_ref` in backend/utils/refs.py.
-_REF_ESCAPES = {"%": "%25", '"': "%22", "\n": "%0A"}
-
-
-def _network_ref(path: str) -> str:
-    escaped = "".join(_REF_ESCAPES.get(ch, ch) for ch in path)
-    return f':network{{id="{escaped}"}}'
-
-
 @core_toolset.tool(prepare=_project_present)
 async def list_networks(
     ctx: RunContext[TurnDeps],
@@ -230,7 +223,7 @@ async def list_networks(
             if entry.get(key) is not None:
                 item[key] = entry[key]
         if entry["state"] == "ready":
-            item["ref"] = _network_ref(entry["path"])
+            item["ref"] = network_ref(entry["path"])
         result.append(item)
     return result
 
@@ -371,7 +364,7 @@ async def clone_workflow_impl(
             id=str(body["monitor_id"]),
             kind="task",
             subject_id=str(body["task_id"]),
-            name=calls.WORKFLOW_CLONE_TASK_NAME,
+            name=WORKFLOW_CLONE_TASK_NAME,
             started_at=datetime.now(tz=UTC).isoformat(),
         )
     )

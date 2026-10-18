@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from agent_contract.causes import CAUSE_CLASSES
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     Project,
@@ -24,6 +23,7 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
 )
+from pypsa_app.backend.referee.verdict import CAUSE_CLASSES
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.services.runs.cause import VERDICT_HEADER
 from pypsa_app.backend.services.runs.failures import failed_jobs_block

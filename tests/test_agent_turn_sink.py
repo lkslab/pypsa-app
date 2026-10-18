@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy import select
 
-from agent_contract.skills import LOAD_TOOL_NAME
 from pypsa_app.backend import jobs
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -20,7 +19,7 @@ from pypsa_app.backend.models import (
     Project,
     TitleSource,
 )
-from pypsa_app.backend.schemas.agent import AgentMessageParts
+from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, AgentMessageParts
 from pypsa_app.backend.services.agent import turn_sink
 from pypsa_app.backend.services.agent.status import settle_message
 from pypsa_app.backend.services.agent.turn_log import LogEntry, MemoryTurnLog

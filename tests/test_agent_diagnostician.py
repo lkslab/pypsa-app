@@ -25,16 +25,16 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.schemas.agent import (
-    AgentLiveRunResponse,
-    AgentRunStatusResponse,
-)
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.schemas.turn import (
     ModelConfig,
     ProjectDirInfo,
 )
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.agent.results import (
+    AgentLiveRunResponse,
+    AgentRunStatusResponse,
+)
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import ExecResult

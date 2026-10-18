@@ -15,14 +15,7 @@ from pypsa_app.backend.agent.tools import TurnDeps
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import WorkflowNotReadyError
 from pypsa_app.backend.models import User, UserStatus
-from pypsa_app.backend.schemas.agent import (
-    AgentLiveRunResponse,
-    AgentRunCancelResponse,
-    AgentRunCreatedResponse,
-    AgentRunStatusResponse,
-    AgentWorkflowClonedResponse,
-    MonitorResponse,
-)
+from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import (
@@ -31,6 +24,13 @@ from pypsa_app.backend.schemas.turn import (
     ProjectDirInfo,
 )
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.agent.results import (
+    AgentLiveRunResponse,
+    AgentRunCancelResponse,
+    AgentRunCreatedResponse,
+    AgentRunStatusResponse,
+    AgentWorkflowClonedResponse,
+)
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from runner.percall.executor import (
     ExecResult,

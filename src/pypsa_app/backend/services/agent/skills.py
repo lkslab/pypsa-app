@@ -8,7 +8,6 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from agent_contract.skills import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -20,6 +19,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.policy import Access, require
 from pypsa_app.backend.referee.specs import settled_value
+from pypsa_app.backend.schemas.agent import LOAD_TOOL_NAME, SKILL_NAMES, STUDY_SKILL
 from pypsa_app.backend.services.agent.artifacts import (
     ArtifactNotFoundError,
     peek_artifact,

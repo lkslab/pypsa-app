@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project, Run, RunJobStatus
-from pypsa_app.backend.schemas.agent import AgentRunJob, AgentRunStatusResponse
+from pypsa_app.backend.services.agent.results import AgentRunJob, AgentRunStatusResponse
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import status_failed_jobs
 

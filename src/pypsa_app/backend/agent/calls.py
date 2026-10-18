@@ -16,13 +16,13 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
 
-from agent_contract.errors import ErrorCode
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
-from pypsa_app.backend.errors import DomainError, recordstats_status
+from pypsa_app.backend.errors import DomainError, ErrorCode, recordstats_status
 from pypsa_app.backend.services.agent.access import (
     load_turn_session,
     turn_scope,
 )
+from pypsa_app.backend.services.agent.turn_actions import WORKFLOW_CLONE_TASK_NAME
 from pypsa_app.backend.services.projects.workflow import workflow_status
 from recordstats.errors import RecordStatsError
 
@@ -35,9 +35,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.agent.access import TurnSession
 
 logger = logging.getLogger(__name__)
-
-# Names the clone's task monitor so a not-ready site can find it in `deps.monitors`.
-WORKFLOW_CLONE_TASK_NAME = "workflow clone"
 
 
 class CallError(Exception):

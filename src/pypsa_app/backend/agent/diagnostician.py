@@ -6,7 +6,6 @@ from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent_contract.causes import CauseClass
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.exec_tools import (
     edit_file_impl,
@@ -21,6 +20,7 @@ from pypsa_app.backend.agent.subagents import (
     define,
     register,
 )
+from pypsa_app.backend.referee.verdict import CauseClass
 
 
 class Fix(BaseModel):

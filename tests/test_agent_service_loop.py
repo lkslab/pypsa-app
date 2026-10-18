@@ -27,13 +27,6 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
-from pypsa_app.backend.schemas.agent import (
-    AgentBundleSubmitResponse,
-    AgentReportResponse,
-    AgentReportSaved,
-    AgentRunCreatedResponse,
-    AgentWorkflowClonedResponse,
-)
 from pypsa_app.backend.schemas.charts import (
     ChartDefinition,
     ChartLint,
@@ -51,6 +44,13 @@ from pypsa_app.backend.schemas.turn import (
 )
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.errors import ReportConflictError
+from pypsa_app.backend.services.agent.results import (
+    AgentBundleSubmitResponse,
+    AgentReportResponse,
+    AgentReportSaved,
+    AgentRunCreatedResponse,
+    AgentWorkflowClonedResponse,
+)
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.runs.access import RunRequestError
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry

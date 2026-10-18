@@ -1,8 +1,8 @@
 """The one exception type every client-facing refusal is expressed through."""
 
+from enum import StrEnum
 from typing import Any, ClassVar
 
-from agent_contract.errors import ErrorCode
 from recordstats.errors import (
     ComponentNotFoundError,
     CorruptRecordError,
@@ -22,6 +22,15 @@ __all__ = [
     "SharingDisabledError",
     "UnsupportedSourceError",
 ]
+
+
+class ErrorCode(StrEnum):
+    """A refusal the agent branches on, sent as `code` beside `detail`."""
+
+    WORKFLOW_NOT_READY = "workflow_not_ready"
+    WORKFLOW_READY = "workflow_ready"
+    REPORT_CONFLICT = "report_conflict"
+    RUN_IN_PROGRESS = "run_in_progress"
 
 
 class DomainError(Exception):

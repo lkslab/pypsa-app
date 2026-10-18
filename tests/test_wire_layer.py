@@ -50,7 +50,6 @@ _ORIGINS = (
     "pypsa_app.backend.schemas.",
     "pypsa_app.backend.models",
     "recordstats.vocabulary",
-    "agent_contract.",
     "pypsa_app.backend.referee.verdict",
 )
 

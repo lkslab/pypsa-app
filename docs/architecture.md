@@ -323,6 +323,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `model_profile.py`: Generic mechanics of a bundle run's targets, verify networks and config.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
+- `results.py`: Result shapes the agent's session actions and tools return.
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `retitle.py`: The api's half of titling: which plan, if any, a turn's request carries.
 - `run_view.py`: Project-scoped run view for the assistant: status, live jobs, console tail.
@@ -507,13 +508,10 @@ The worker: claims jobs from the ``jobs`` table and runs each in a child process
 
 ### src/agent_contract
 
-The vocabulary the agent layer and the backend agree on.
+The knowledge loader, until #299 deletes this package.
 
-- `causes.py`: The cause classes a failed job is filed under.
-- `errors.py`: The codes a service refusal carries when its status alone is ambiguous.
 - `events.py`: The turn and cell run event vocabulary the agent emits and the sinks persist.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
-- `skills.py`: The skill names both sides agree on.
 
 ## src/runner
 
