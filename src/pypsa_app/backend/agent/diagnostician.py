@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
+from pypsa_app.backend.agent import effects
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.exec_tools import (
     edit_file_impl,
@@ -59,25 +60,25 @@ class NotDiagnosable(BaseModel):
 diagnostician_toolset: FunctionToolset[SubagentDeps] = FunctionToolset()
 
 
-@diagnostician_toolset.tool
+@effects.tool(diagnostician_toolset, touches=frozenset())
 async def get_run_status(ctx: RunContext[SubagentDeps], run_id: str) -> dict[str, Any]:
     """A run's status, error and failed jobs with their tracebacks."""
     return await get_run_status_impl(ctx.deps.turn, run_id, passive=True)
 
 
-@diagnostician_toolset.tool
+@effects.tool(diagnostician_toolset, touches=frozenset())
 async def read_file(ctx: RunContext[SubagentDeps], path: str) -> str:
     """Read a project-dir file."""
     return await read_file_impl(ctx.deps.turn, path)
 
 
-@diagnostician_toolset.tool
+@effects.tool(diagnostician_toolset, touches=frozenset({"workdir", "networks"}))
 async def run_shell(ctx: RunContext[SubagentDeps], command: str) -> dict[str, Any]:
     """Run a shell command in the project dir (git status, git diff, grep)."""
     return await run_shell_impl(ctx.deps.turn, command)
 
 
-@diagnostician_toolset.tool
+@effects.tool(diagnostician_toolset, touches=frozenset({"workdir"}))
 async def edit_file(
     ctx: RunContext[SubagentDeps],
     path: str,
@@ -88,7 +89,7 @@ async def edit_file(
     return await edit_file_impl(ctx.deps.turn, path, old_string, new_string)
 
 
-@diagnostician_toolset.tool
+@effects.tool(diagnostician_toolset, touches=frozenset())
 async def dry_run(
     ctx: RunContext[SubagentDeps],
     targets: list[str] | None = None,

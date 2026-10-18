@@ -11,7 +11,7 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent import calls, effects
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps, halt_turn
 from pypsa_app.backend.agent.project_dir import bundle_ready, results_ready
@@ -38,7 +38,11 @@ async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
     return body
 
 
-@bundle_toolset.tool(prepare=bundle_ready)
+@effects.tool(
+    bundle_toolset,
+    touches=frozenset({"runs", "session", "project-contents"}),
+    prepare=bundle_ready,
+)
 async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Submit the session's bundle.yaml for execution as a run.
 
@@ -67,7 +71,7 @@ async def close_study_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
     return {"closed": True, "run_id": run_id}
 
 
-@bundle_toolset.tool(prepare=results_ready)
+@effects.tool(bundle_toolset, touches=frozenset(), prepare=results_ready)
 async def close_study(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
     """End the study once its results are in.
 

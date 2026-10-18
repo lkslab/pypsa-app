@@ -24,7 +24,7 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent_contract.knowledge import CarrierBook, KnowledgeError, Model
-from pypsa_app.backend.agent import projections
+from pypsa_app.backend.agent import effects, projections
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.registry import RegistryError
 
@@ -129,7 +129,7 @@ async def get_data_quality_impl(
         return projections.data_quality_card(root, model, country)
 
 
-@knowledge_toolset.tool(prepare=_knowledge_enabled)
+@effects.tool(knowledge_toolset, touches=frozenset(), prepare=_knowledge_enabled)
 async def list_topics(
     ctx: RunContext[TurnDeps], model: Model | None = None
 ) -> list[dict[str, str]]:
@@ -144,7 +144,7 @@ async def list_topics(
     return await list_topics_impl(ctx.deps, _model(ctx.deps, model))
 
 
-@knowledge_toolset.tool(prepare=_knowledge_enabled)
+@effects.tool(knowledge_toolset, touches=frozenset(), prepare=_knowledge_enabled)
 async def get_topic_card(
     ctx: RunContext[TurnDeps], topic_id: str, model: Model | None = None
 ) -> dict[str, Any]:
@@ -161,7 +161,7 @@ async def get_topic_card(
     return await get_topic_card_impl(ctx.deps, _model(ctx.deps, model), topic_id)
 
 
-@knowledge_toolset.tool(prepare=_knowledge_enabled)
+@effects.tool(knowledge_toolset, touches=frozenset(), prepare=_knowledge_enabled)
 async def list_carriers(
     ctx: RunContext[TurnDeps], model: Model | None = None
 ) -> dict[CarrierBook, list[dict[str, str]]]:
@@ -176,7 +176,7 @@ async def list_carriers(
     return await list_carriers_impl(ctx.deps, _model(ctx.deps, model))
 
 
-@knowledge_toolset.tool(prepare=_knowledge_enabled)
+@effects.tool(knowledge_toolset, touches=frozenset(), prepare=_knowledge_enabled)
 async def get_carrier(
     ctx: RunContext[TurnDeps],
     carrier_id: str,
@@ -197,7 +197,7 @@ async def get_carrier(
     return await get_carrier_impl(ctx.deps, _model(ctx.deps, model), carrier_id, book)
 
 
-@knowledge_toolset.tool(prepare=_knowledge_enabled)
+@effects.tool(knowledge_toolset, touches=frozenset(), prepare=_knowledge_enabled)
 async def get_method(
     ctx: RunContext[TurnDeps], method_id: str, model: Model | None = None
 ) -> dict[str, Any]:
@@ -213,7 +213,7 @@ async def get_method(
     return await get_method_impl(ctx.deps, _model(ctx.deps, model), method_id)
 
 
-@knowledge_toolset.tool(prepare=_knowledge_enabled)
+@effects.tool(knowledge_toolset, touches=frozenset(), prepare=_knowledge_enabled)
 async def get_data_quality(
     ctx: RunContext[TurnDeps], country: str, model: Model | None = None
 ) -> dict[str, Any]:

@@ -26,6 +26,7 @@ from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
 
 from pypsa_app.backend.agent import (
     calls,
+    effects,
 )
 from pypsa_app.backend.agent import (
     diagnostician as _diagnostician,  # noqa: F401 registers the subagent
@@ -127,9 +128,12 @@ _DELEGATE_DESCRIPTION = (
     'returns `{"error": ...}` listing the known agents. Agents:\n'
     + "\n".join(f"- {spec.name}: {spec.description}" for spec in TREE.subagents())
 )
-core_toolset.add_function(
-    delegate, prepare=_exec_enabled, description=_DELEGATE_DESCRIPTION
-)
+effects.tool(
+    core_toolset,
+    touches=frozenset(),
+    prepare=_exec_enabled,
+    description=_DELEGATE_DESCRIPTION,
+)(delegate)
 
 
 def _every_tool_name() -> set[str]:
@@ -138,6 +142,18 @@ def _every_tool_name() -> set[str]:
         names |= toolset_tool_names(toolset)
     return names
 
+
+effects.verify_touches(
+    _every_tool_name()
+    | toolset_tool_names(skill_toolset)
+    | set().union(
+        *(
+            toolset_tool_names(toolset)
+            for spec in REGISTRY.values()
+            for toolset in spec.agent.toolsets
+        )
+    )
+)
 
 if LOAD_TOOL_NAME in _every_tool_name():
     msg = f"a toolset tool is named {LOAD_TOOL_NAME!r}, the skill loader's name"
@@ -194,7 +210,7 @@ def agent_instructions(ctx: RunContext[TurnDeps]) -> str:
     return f"{TREE.prompt(TREE.default)}\n" + "\n".join(lines)
 
 
-@core_toolset.tool(prepare=_project_present)
+@effects.tool(core_toolset, touches=frozenset(), prepare=_project_present)
 async def list_networks(
     ctx: RunContext[TurnDeps],
 ) -> list[dict[str, Any]] | dict[str, Any]:
@@ -410,7 +426,7 @@ def _parse_timestamp(value: str | None) -> datetime | None:
         ) from e
 
 
-@core_toolset.tool
+@effects.tool(core_toolset, touches=frozenset())
 async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Read the session's bound report, its markdown and the `updated_at`
     token save_report needs to save over it, or {"error": "No report yet"}
@@ -435,7 +451,7 @@ async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     return report.model_dump(mode="json")
 
 
-@core_toolset.tool
+@effects.tool(core_toolset, touches=frozenset({"reports", "project-contents"}))
 async def save_report(
     ctx: RunContext[TurnDeps],
     markdown: str,
@@ -476,7 +492,7 @@ async def save_report(
     return saved.model_dump(mode="json")
 
 
-@core_toolset.tool
+@effects.tool(core_toolset, touches=frozenset({"reports", "project-contents"}))
 async def edit_report(
     ctx: RunContext[TurnDeps], old_string: str, new_string: str
 ) -> dict[str, Any]:
@@ -503,7 +519,9 @@ async def edit_report(
     )
 
 
-@core_toolset.tool(prepare=_project_present)
+@effects.tool(
+    core_toolset, touches=frozenset({"workflow", "session"}), prepare=_project_present
+)
 async def clone_workflow(
     ctx: RunContext[TurnDeps],
     model: str | None = None,
@@ -518,7 +536,11 @@ async def clone_workflow(
     return await clone_workflow_impl(ctx.deps, model, url, ref)
 
 
-@core_toolset.tool(prepare=_project_present)
+@effects.tool(
+    core_toolset,
+    touches=frozenset({"runs", "session", "project-contents"}),
+    prepare=_project_present,
+)
 async def run_config(
     ctx: RunContext[TurnDeps], configfile: str, backend: str | None = None
 ) -> dict[str, Any]:
@@ -535,7 +557,7 @@ async def run_config(
     return await run_config_impl(ctx.deps, configfile, backend)
 
 
-@core_toolset.tool(prepare=_project_present)
+@effects.tool(core_toolset, touches=frozenset({"session"}), prepare=_project_present)
 async def monitor(
     ctx: RunContext[TurnDeps],
     subject_id: str,
@@ -553,19 +575,27 @@ async def monitor(
     return await monitor_impl(ctx.deps, subject_id, timeout)
 
 
-@core_toolset.tool(prepare=_exec_enabled)
+@effects.tool(
+    core_toolset, touches=frozenset({"workdir", "networks"}), prepare=_exec_enabled
+)
 async def run_python(ctx: RunContext[TurnDeps], script: str) -> dict[str, Any]:
     """Run a Python script in the project dir. Returns stdout, stderr and exit code."""
     return await run_python_impl(ctx.deps, script)
 
 
-@core_toolset.tool(prepare=_exec_enabled)
+@effects.tool(
+    core_toolset, touches=frozenset({"workdir", "networks"}), prepare=_exec_enabled
+)
 async def run_shell(ctx: RunContext[TurnDeps], command: str) -> dict[str, Any]:
     """Run a shell command in the project dir. Returns stdout, stderr and exit code."""
     return await run_shell_impl(ctx.deps, command)
 
 
-@core_toolset.tool(prepare=_exec_enabled)
+@effects.tool(
+    core_toolset,
+    touches=frozenset({"runs", "session", "project-contents"}),
+    prepare=_exec_enabled,
+)
 async def snakemake(
     ctx: RunContext[TurnDeps],
     targets: list[str] | None = None,
@@ -595,7 +625,7 @@ async def snakemake(
     )
 
 
-@core_toolset.tool(prepare=_exec_enabled)
+@effects.tool(core_toolset, touches=frozenset(), prepare=_exec_enabled)
 async def get_run_status(
     ctx: RunContext[TurnDeps],
     run_id: str,
@@ -610,7 +640,7 @@ async def get_run_status(
     return await get_run_status_impl(ctx.deps, run_id, log_lines=log_lines)
 
 
-@core_toolset.tool(prepare=_exec_enabled)
+@effects.tool(core_toolset, touches=frozenset(), prepare=_exec_enabled)
 async def cancel_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
     """Cancel a run you started in this session by its id.
 
@@ -622,13 +652,13 @@ async def cancel_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
     return await cancel_run_impl(ctx.deps, run_id)
 
 
-@core_toolset.tool(prepare=_exec_enabled)
+@effects.tool(core_toolset, touches=frozenset(), prepare=_exec_enabled)
 async def read_file(ctx: RunContext[TurnDeps], path: str) -> str:
     """Read a file from the project dir. The path is relative to its root."""
     return await read_file_impl(ctx.deps, path)
 
 
-@core_toolset.tool(prepare=_exec_enabled)
+@effects.tool(core_toolset, touches=frozenset({"workdir"}), prepare=_exec_enabled)
 async def write_file(
     ctx: RunContext[TurnDeps], path: str, content: str
 ) -> dict[str, Any]:
@@ -636,7 +666,7 @@ async def write_file(
     return await write_file_impl(ctx.deps, path, content)
 
 
-@core_toolset.tool(prepare=_exec_enabled)
+@effects.tool(core_toolset, touches=frozenset({"workdir"}), prepare=_exec_enabled)
 async def edit_file(
     ctx: RunContext[TurnDeps], path: str, old_string: str, new_string: str
 ) -> dict[str, Any]:

@@ -156,6 +156,7 @@ The assistant loop for pypsa-app.
 - `decide.py`: Structured decisions over a state: named questions in, typed answers out.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
+- `effects.py`: Tool effects declared at registration.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.

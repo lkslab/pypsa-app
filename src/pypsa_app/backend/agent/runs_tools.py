@@ -10,7 +10,7 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent import calls, effects
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.policy import Access
 from pypsa_app.backend.services.agent.backends import add_backend as register_backend
@@ -53,7 +53,7 @@ async def add_backend_impl(
     return await calls.result(deps, calls.call(deps, register, action="add_backend"))
 
 
-@runs_toolset.tool(prepare=_local_mode_only)
+@effects.tool(runs_toolset, touches=frozenset(), prepare=_local_mode_only)
 async def add_backend(
     ctx: RunContext[TurnDeps],
     alias: str,
