@@ -48,15 +48,15 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
 
 ## Deployment modes
 
-- **local**: single-user, SQLite, auth off, ephemeral Prefect; the assistant runs as a subprocess
-  the backend supervises. Non-local settings are rejected with "is a server-mode setting".
-- **server**: multi-user Docker stack with PostgreSQL, Redis, auth and five services: `api`,
-  `prefect-worker`, `agent`, `exec-host`, `prefect-server`.
+- **local**: single-user, SQLite, auth off, the worker loop inside the api process; the assistant runs as a
+  subprocess the backend supervises. Non-local settings are rejected with "is a server-mode setting".
+- **server**: multi-user Docker stack with PostgreSQL, Redis, auth and four services around
+  them: `api`, `worker`, `agent`, `exec-host`.
 - `exec-host` runs jobs and tool calls (`EXEC_RUNTIME`), alone holds `/dev/kvm`, no DB or agent
   credentials; the others call it with `EXEC_HOST_SECRET`. Local mode runs both in process.
 
 Mode is resolved in `Settings` once. Code reads capability properties (`redis_enabled`,
-`prefect_embedded`, `backends_editable`, `data_dir_confined`, `agent_enabled`, ...), never
+`backends_editable`, `data_dir_confined`, `agent_enabled`, ...), never
 `is_local`, outside `settings.py`, `boot.py` and `main.py`. `mode` may be read only to report it.
 `scripts/check_mode_reads.py` enforces this.
 
@@ -91,16 +91,15 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
   the one stateful tier.
 - Every status change of an existing run row goes through `transition()` in
   `services/runs/status.py`.
-- Concurrency slots are explicit leases in `services/runs/limits.py`, never Prefect's
-  `concurrency()` context manager.
-- A fresh-heartbeat QUEUED run row is alive; only the flow's own launch step promotes it to RUNNING.
+- Work is a `jobs` row claimed by `claims.claim_job`; lease and heartbeat writes belong to
+  `backend/jobs.py`.
+- A claimed QUEUED run is alive; only the run job's own launch promotes it to RUNNING.
 - Registered project directories are guest dirs: never mutate their git state
   ([docs/workdirs.md](docs/workdirs.md)).
 
 ## Tests
 
 - Plain `pytest` skips the `integration`, `eval`, `scale` and `benchmark` markers; `-m` re-selects one.
-- Tests that submit or execute Prefect flows carry `pytest.mark.prefect`.
 - Parametrize ids are deterministic (no `uuid4()`); tests sharing an external resource carry the
   same `pytest.mark.xdist_group`.
 - `BOOTSTRAP_USER` (`tests/integration/conftest.py`) and `E2E_USER` (`e2e/helpers/api.ts`) hold

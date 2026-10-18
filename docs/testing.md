@@ -21,8 +21,6 @@ benchmark'"`, so a plain `uv run pytest` skips those four. A command-line `-m` r
 | Marker | Meaning | Needs |
 |---|---|---|
 | `integration` | talks to the running compose stack | `make test-stack-up`; excluded by default |
-| `prefect` | submits or executes Prefect flows, or reads flow-run state through the API | the shared session harness, booted lazily |
-| `prefect_serve` | drives the real serve loop instead of the eager test seam | the Prefect harness |
 | `eval` | runs a real model | `EVAL_MODEL_URL`; excluded by default |
 | `kvm` | boots microVMs | `/dev/kvm` and a guest image |
 | `knowledge` | reads the real zygon-knowledge submodule | the submodule fetched |
@@ -42,9 +40,10 @@ times. Each case prints `[eval] exec <case id> r<i>: pass=<bool> exec_calls=<n> 
 tools=<ordered names>`. `tests/test_eval_exec_cases.py` runs each case's reference script against its truth
 in the default suite, with no model.
 
-**Prefect.** Tests that submit or execute flows carry `pytest.mark.prefect` (usually a file-level
-`pytestmark`), which lazily boots the shared session harness. Unmarked tests skip the ~4s boot, and
-a flow submission from one raises a RuntimeError telling you to add the marker.
+**Jobs.** `tests/helpers/jobs.py::drain_jobs` runs claimed jobs in-process, the stand-in for the
+worker loop; tests that enqueue a task or run call it instead of spawning a child. The jobs
+contract test (`tests/test_jobs_contract.py`) runs the claim and job primitives on both
+databases through `engine_db`: a `sqlite` leg and a `postgres` leg, which skips without `TEST_POSTGRES_URL`.
 
 **KVM.** Sandbox tests carry `pytest.mark.kvm` and are gated in `tests/conftest.py`: skipped
 without a usable `/dev/kvm` and a guest image, but `REQUIRE_KVM_TESTS=1` turns the skip into a

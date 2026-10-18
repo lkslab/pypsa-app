@@ -11,7 +11,7 @@ it exists (`services/runs/access.py::get_user_backends`, the allowlist).
 `BACKENDS_FILE` (setting `backends_file`) defaults to `backends.yaml` under `data_dir` in
 either deployment mode. The compose stack sets it explicitly to
 `/etc/pypsa-app/backends.yaml`, mounting `compose/backends.yaml` read-only into the `api`
-and `prefect-worker` containers at that path; local mode has no such override, so it reads
+and `worker` containers at that path; local mode has no such override, so it reads
 straight out of `data_dir/backends.yaml`. Pointing `BACKENDS_FILE` at a path that does not
 exist fails boot outright; leaving it unset and having no file at the default location does
 not, it just means zero backends configured (server mode with `EXEC_RUNTIME=disabled`) or
@@ -276,7 +276,7 @@ fetches).
 Boot never probes a configured backend: a `slurm-ssh` entry gets its `compute_backends`
 row from the file alone, appears in `GET /api/v1/runs/backends`, and a user with access to it
 can create a run against it, whether or not the login node is actually reachable right now.
-That run is accepted and queued; it only fails once the run flow actually reaches the host,
+That run is accepted and queued; it only fails once the run job actually reaches the host,
 and its first ssh call (a control-file `stat`) fails instead. `GET /health`'s `checks["exec_host"]`
 probes the exec host and reports its runtime (detail `unsafe-process` or `microvm <digest>`;
 `EXEC_RUNTIME`, pinned to `unsafe-process` in local mode, where it is not probed), not a probe of any backend -- a lying config fails the run
@@ -366,7 +366,7 @@ under the alias's resolved `HostName`, while a jump host's own key lives in the 
 ## Compose example
 
 A real cluster reaches a compose stack as one read-only directory mounted at the same path
-in `api` and `prefect-worker`, holding the backends file, the private key and the
+in `api` and `worker`, holding the backends file, the private key and the
 `known_hosts`, none of them in the repository. The persistent dev.pypsa.org stack does this
 in `compose/compose.dev.yaml`:
 
@@ -378,7 +378,7 @@ services:
     volumes:
     - /etc/pypsa-app/cluster:/etc/pypsa-app/cluster:ro
 
-  prefect-worker:
+  worker:
     environment:
       BACKENDS_FILE: /etc/pypsa-app/cluster/backends.yaml
     volumes:
@@ -408,7 +408,7 @@ the directory before the first deploy with the mount: Docker creates a missing b
 as an empty root-owned directory, and a `BACKENDS_FILE` naming a missing file refuses to
 boot.
 
-The run flow itself executes in `prefect-worker`, not `api`: it rebuilds the backend from
+The run body executes in the worker child, not `api`: it rebuilds the backend from
 `BACKENDS_FILE` independently at run start, so both containers need the same environment
 and mount, or every Slurm run fails on an unset `HPC_USER` or a missing key file even
 though `api` boots and lists the backend fine. `user` may equally be written literally.

@@ -30,11 +30,11 @@ bumped id makes an old one refuse to boot). Staging data is disposable.
 - Tests build settings with `settings_override(**overrides)` from `tests/helpers/settings.py`,
   the one way to get a validated, installed `Settings`. Attribute patches
   (`monkeypatch.setattr(settings, ...)`) are legacy (#309).
-- Server mode needs `EXEC_HOST_SECRET` (shared by `api`, `prefect-worker`, `agent` and `exec-host`) with
+- Server mode needs `EXEC_HOST_SECRET` (shared by `api`, `worker`, `agent` and `exec-host`) with
   `EXEC_HOST_URL` whenever `EXEC_RUNTIME` is not `disabled`; `compose/.env.local` sets a dev value.
 - Local mode's env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the
-  both-mode concurrency knobs (`WORKER_KINDS`, `WORKER_RUNS`, `WORKER_TASKS`); every other setting is
-  server-only and rejected with "is a server-mode setting".
+  both-mode `worker` knobs (the Worker settings: `WORKER_KINDS`, `WORKER_RUNS`,
+  `WORKER_TASKS`); every other setting is server-only and rejected with "is a server-mode setting".
 
 Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per model: the repo pin
 and retrieved inputs plus the result-path templates and specs rules. Adding a profiled model is a
@@ -107,7 +107,7 @@ everywhere except the per-file ignores in `pyproject.toml`: the `api/` top-level
 name (`deps.py`, `backchannel_deps.py`, `error_handlers.py`, since ruff's `*` crosses `/`),
 `api/utils/**`, `main.py`, `auth/**`, `ratelimit.py`, `src/runner/**` and `tests/**`.
 `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never
-`try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error`
+`try/except` a domain error to re-raise it as HTTP. Background jobs and `sanitize_task_error`
 render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the
 rule, never a filesystem path.
 
@@ -116,11 +116,11 @@ rule, never a filesystem path.
 1. cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed);
 2. a best-effort side effect whose failure must not fail the caller (cancel, callback, cache
    access, startup backend probe);
-3. fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds;
+3. fault isolation so the rest of a batch, loop, job wrapper, or referee check proceeds;
 4. a liveness probe whose `False` return is the whole report.
 
 Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or
-records the failure in the result the caller reads (a referee `Verdict`, a flow's error field).
+records the failure in the result the caller reads (a referee `Verdict`, a task row's error field).
 Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with
 `exc_info`, and every such noqa carries a trailing reason.
 

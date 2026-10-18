@@ -12,7 +12,7 @@ and custom integrations.
 The frontend is served from the host: run `npm run build` once, or `npm run dev` for hot
 reload. See [Frontend](#frontend) below.
 
-The backend stack runs in Docker (Postgres, Redis, Prefect server + worker, and the Python
+The backend stack runs in Docker (Postgres, Redis, a worker, and the Python
 API). Backend source is bind-mounted with `--reload`, so edits are live.
 
 **Requirements:** [Docker](https://docs.docker.com/get-docker/) with Compose
@@ -39,7 +39,7 @@ make test-stack-down   # tear it down (-v, so the next boot starts empty)
 
 Runs execute on the `exec-host` service (`EXEC_RUNTIME=unsafe-process` by default), so the runs
 feature is enabled out of the box (`compose/backends.yaml`, mounted into the `api` and
-`prefect-worker` containers and named by `BACKENDS_FILE` in `compose/compose.yaml`).
+`worker` containers and named by `BACKENDS_FILE` in `compose/compose.yaml`).
 
 ### Compute backends
 
@@ -50,8 +50,8 @@ gets for free: a `slurm-ssh` entry, a Slurm cluster's login node reached over th
 boot sync semantics, `${VAR}` expansion, the sync excludes, and a compose example.
 `compose/backends.yaml` carries a commented `slurm-ssh` example with every field.
 
-The server stack runs five services around the data stores: `api`, `prefect-worker`, `agent`,
-`exec-host` and `prefect-server`. The `exec-host` executes both the assistant's tool calls and
+The server stack runs four services around Postgres and Redis: `api`, `worker`, `agent` and
+`exec-host`. The `exec-host` executes both the assistant's tool calls and
 workflow runs, and the other three reach it over HTTP with `EXEC_HOST_SECRET`. By default they run
 unconfined (`EXEC_RUNTIME=unsafe-process` in `compose/.env.local`, one line feeding the `api` and
 `exec-host` containers). On a host with `/dev/kvm`, `compose/compose.microvm.yaml` is an opt-in
@@ -74,7 +74,7 @@ just run once with `EXEC_RUNTIME=unsafe-process` first. microsandbox's own state
 (`/home/appuser/.microsandbox` inside the `exec-host` container) is not persisted, so it dies with
 the container: restarting the `exec-host` container ends every run and call VM (an in-container process restart,
 the dev `watchfiles` reload, reattaches run VMs), while
-restarting `prefect-worker` or `agent` ends none. `EXEC_HOST_MAX_VMS` caps run and call VMs
+restarting `worker` or `agent` ends none. `EXEC_HOST_MAX_VMS` caps run and call VMs
 together on the host. See `AGENTS.md`'s Commands section for more.
 
 ### Local mode
