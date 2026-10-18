@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from pypsa_app.backend.audit import admin_override
-from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import Project, User
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import DomainError, NotFoundError
+from pypsa_app.backend.models import AgentSession, Project, User
 from pypsa_app.backend.policy import Access, effective_role
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from uuid import UUID
 
     from sqlalchemy.orm import Session
@@ -55,3 +58,28 @@ def resolve_turn_access(
     if access.via_admin and write:
         admin_override(user, project, action)
     return access
+
+
+@contextmanager
+def turn_scope(
+    user_id: UUID, project_id: UUID, *, action: str, write: bool = True
+) -> Iterator[tuple[Session, Access]]:
+    """A fresh session and the turn user's ``Access`` resolved on it right now.
+
+    The one door the agent opens a session through, so each of its calls
+    re-checks the user (disabled or removed mid-turn is refused).
+    """
+    with new_session() as db:
+        yield (
+            db,
+            resolve_turn_access(db, user_id, project_id, action=action, write=write),
+        )
+
+
+def load_turn_session(db: Session, session_id: UUID) -> AgentSession:
+    """The turn's agent session row, a 404 once it is deleted."""
+    session = db.get(AgentSession, session_id)
+    if session is None:
+        msg = "Session not found"
+        raise NotFoundError(msg)
+    return session

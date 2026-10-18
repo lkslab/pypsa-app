@@ -40,7 +40,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `pypsa_app.backend.api.routes`
 - Forbidden: `pypsa_app.backend.kernel`, `pypsa_app.backend.settings`, `pathlib`, `os`, `tempfile`
 - Ignored imports:
-  - `pypsa_app.backend.api.routes.agent.backchannel.reports -> pypsa_app.backend.kernel.workdir`
   - `pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings`
 
 ### record-doors

@@ -13,12 +13,19 @@ import uuid
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.kernel.workdir import SESSION_RUNS_DIR, live_run, run_label
+from pypsa_app.backend.kernel.workdir import (
+    SESSION_RUNS_DIR,
+    live_run,
+    read_report_file,
+    run_label,
+)
 from pypsa_app.backend.models import MonitorKind, ProjectRole
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.agent import (
     AgentBundleSubmitResponse,
     AgentLiveRunResponse,
+    AgentReportResponse,
+    AgentReportSaved,
     AgentRunCancelResponse,
     AgentRunCreatedResponse,
     AgentRunStatusResponse,
@@ -30,6 +37,7 @@ from pypsa_app.backend.services.agent.bundle import (
     read_manifest,
     submit_bundle,
 )
+from pypsa_app.backend.services.agent.errors import NoSessionReportError
 from pypsa_app.backend.services.agent.monitors import (
     arm_by_subject,
     arm_monitor,
@@ -37,6 +45,11 @@ from pypsa_app.backend.services.agent.monitors import (
     to_response,
 )
 from pypsa_app.backend.services.agent.run_view import build_run_view, get_project_run
+from pypsa_app.backend.services.agent.session_report import (
+    edit_session_report,
+    save_session_report,
+    session_report,
+)
 from pypsa_app.backend.services.projects.workflow import clone_project_workflow
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.access import get_user_backends, select_backend
@@ -48,13 +61,75 @@ from pypsa_app.backend.services.runs.dispatch import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import AgentSession
+    from pypsa_app.backend.models import AgentSession, Report
     from pypsa_app.backend.policy import Access
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
+
+
+def _report_response(report: Report) -> AgentReportResponse:
+    return AgentReportResponse(
+        report_id=report.id,
+        name=report.name,
+        markdown=read_report_file(report.project, report.id),
+        updated_at=report.updated_at,
+    )
+
+
+def read_report_action(
+    db: Session, access: Access, session: AgentSession
+) -> AgentReportResponse:
+    """The session's bound report, markdown plus the ``updated_at`` token a save
+    must echo back. ``NoSessionReportError`` before the session's first save.
+    """
+    require(access, ProjectRole.EDITOR)
+    report = session_report(db, session)
+    if report is None:
+        raise NoSessionReportError
+    return _report_response(report)
+
+
+def save_report_action(
+    db: Session,
+    access: Access,
+    session: AgentSession,
+    *,
+    expected: datetime | None,
+    markdown: str,
+) -> AgentReportSaved:
+    """Save the whole document as the session's own report ("Findings").
+
+    One report per session, created by its first write and updated by every later
+    one. Once the session has a report, ``expected`` must match its current
+    ``updated_at``: a missing or stale token is a conflict carrying the current report.
+    """
+    report = save_session_report(
+        db, access, session, expected=expected, markdown=markdown
+    )
+    logger.info(
+        "Agent report saved",
+        extra={"report_id": str(report.id), "created_by": access.user.username},
+    )
+    return AgentReportSaved(
+        report_id=report.id, name=report.name, updated_at=report.updated_at
+    )
+
+
+def edit_report_action(
+    db: Session, access: Access, session: AgentSession, old: str, new: str
+) -> AgentReportResponse:
+    """Replace one unique snippet of the session's report, no token needed."""
+    report = edit_session_report(db, access, session, old, new)
+    logger.info(
+        "Agent report edited",
+        extra={"report_id": str(report.id), "created_by": access.user.username},
+    )
+    return _report_response(report)
 
 
 async def start_session_run(  # noqa: PLR0913 - the run tool's own arguments

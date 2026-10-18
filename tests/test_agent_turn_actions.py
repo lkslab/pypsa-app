@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from pypsa_app.backend import jobs
+from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
@@ -27,12 +28,18 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.policy import Access, RoleRequiredError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.agent.errors import (
+    NoSessionReportError,
+    ReportConflictError,
+)
 from pypsa_app.backend.services.agent.run_view import RunNotFoundError
 from pypsa_app.backend.services.runs.control import RunNotCancellableError
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.users import add_project, add_user, editor_access
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sqlalchemy.orm import Session
 
 
@@ -50,6 +57,11 @@ class _Turn:
 @pytest.fixture
 def turn(engine_db: Session) -> _Turn:
     return _Turn(engine_db)
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
 
 
 def _monitors(db: Session, turn: _Turn) -> list[AgentMonitor]:
@@ -471,3 +483,51 @@ async def test_submit_bundle_refuses_a_viewer(engine_db: Session, turn: _Turn) -
         )
 
     assert _monitors(engine_db, turn) == []
+
+
+# report read, save and edit
+
+
+def test_report_actions_save_read_and_edit_the_sessions_report(
+    engine_db: Session, turn: _Turn, data_dir: None
+) -> None:
+    with pytest.raises(NoSessionReportError):
+        turn_actions.read_report_action(engine_db, turn.access, turn.session)
+
+    saved = turn_actions.save_report_action(
+        engine_db, turn.access, turn.session, expected=None, markdown="# A\nbody"
+    )
+    read = turn_actions.read_report_action(engine_db, turn.access, turn.session)
+    assert (read.report_id, read.markdown) == (saved.report_id, "# A\nbody")
+    assert read.updated_at == saved.updated_at
+
+    edited = turn_actions.edit_report_action(
+        engine_db, turn.access, turn.session, "body", "changed"
+    )
+    assert edited.markdown == "# A\nchanged"
+
+
+def test_a_stale_report_save_conflicts_with_the_current_report(
+    engine_db: Session, turn: _Turn, data_dir: None
+) -> None:
+    turn_actions.save_report_action(
+        engine_db, turn.access, turn.session, expected=None, markdown="one"
+    )
+
+    with pytest.raises(ReportConflictError) as conflict:
+        turn_actions.save_report_action(
+            engine_db, turn.access, turn.session, expected=None, markdown="two"
+        )
+
+    assert conflict.value.body()["current"]["markdown"] == "one"
+
+
+def test_report_actions_refuse_a_viewer(engine_db: Session, turn: _Turn) -> None:
+    with pytest.raises(RoleRequiredError):
+        turn_actions.read_report_action(engine_db, turn.viewer, turn.session)
+    with pytest.raises(RoleRequiredError):
+        turn_actions.save_report_action(
+            engine_db, turn.viewer, turn.session, expected=None, markdown="x"
+        )
+    with pytest.raises(RoleRequiredError):
+        turn_actions.edit_report_action(engine_db, turn.viewer, turn.session, "", "x")
