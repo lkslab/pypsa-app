@@ -6,12 +6,14 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from runner.events import (
+    SCHEMA_VERSION,
     Benchmark,
     Error,
     JobFinished,
     JobInfo,
     JobStarted,
     Progress,
+    WorkflowStarted,
     serialize,
 )
 
@@ -24,6 +26,10 @@ TS = datetime(2025, 1, 1, 10, 0, tzinfo=UTC)
 def jsonl(*events: RunEvent) -> str:
     """The events as the plugin writes them, one line each."""
     return "".join(serialize(event) + "\n" for event in events)
+
+
+def workflow_started(version: int = SCHEMA_VERSION) -> WorkflowStarted:
+    return WorkflowStarted(ts=TS, schema_version=version)
 
 
 def job_info(jobid: int, rule: str = "solve", **fields: Any) -> JobInfo:

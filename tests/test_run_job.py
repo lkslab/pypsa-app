@@ -52,7 +52,7 @@ from pypsa_app.backend.services.runs.status import (
 )
 from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.tasks.run_job import execute_run
-from runner.events import SCHEMA_VERSION, JobError, WorkflowStarted
+from runner.events import SCHEMA_VERSION, JobError
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers import evidence
 from tests.helpers.compute import (
@@ -66,6 +66,7 @@ from tests.helpers.events import (
     job_started,
     jsonl,
     progress,
+    workflow_started,
 )
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
@@ -229,10 +230,6 @@ def test_exit_zero_with_no_events_is_completed_but_flagged_telemetry_missing(
     assert row.telemetry_missing is True
 
 
-def _header(version: int = SCHEMA_VERSION) -> WorkflowStarted:
-    return WorkflowStarted(ts=TS, schema_version=version)
-
-
 def _run_with_events(
     db: Session,
     monkeypatch: pytest.MonkeyPatch,
@@ -281,7 +278,7 @@ def test_schema_mismatch_stops_telemetry_and_marks_the_run_missing(
     row, fake = _run_with_events(
         db,
         monkeypatch,
-        [jsonl(_header(SCHEMA_VERSION + 1), job_info(1)), jsonl(job_info(2))],
+        [jsonl(workflow_started(SCHEMA_VERSION + 1), job_info(1)), jsonl(job_info(2))],
         adopt=adopt,
     )
 
@@ -298,7 +295,7 @@ def test_matching_header_keeps_telemetry(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     row, fake = _run_with_events(
-        db, monkeypatch, [jsonl(_header(), job_info(1)), jsonl(job_started(1))]
+        db, monkeypatch, [jsonl(workflow_started(), job_info(1)), jsonl(job_started(1))]
     )
 
     assert row.telemetry_missing is False

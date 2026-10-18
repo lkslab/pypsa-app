@@ -137,7 +137,8 @@ class TestPluginRegistration:
         and skips anything where `not moduleinfo.ispkg`, so a flat
         `<module>.py` on `sys.path` is silently never registered — only the
         package shape `ShellBackend.create` deploys (`plugin_files`)
-        is discovered. Runs in a subprocess of this interpreter: the
+        is discovered. The deployed `events` module must also resolve from the
+        bare `sys.path` entry. Runs in a subprocess of this interpreter: the
         registry is a process-wide singleton, and a fresh process is cleaner
         than resetting `LoggerPluginRegistry._instance` in-process.
 
@@ -163,6 +164,8 @@ class TestPluginRegistration:
             "ns = parser.parse_args(['--logger-pypsa-app-events', '/tmp/x.jsonl',"
             " '--logger-pypsa-app-cache-root', '/tmp/c'])\n"
             "print(ns.logger_pypsa_app_events, ns.logger_pypsa_app_cache_root)\n"
+            "from snakemake_logger_plugin_pypsa_app.events import SCHEMA_VERSION\n"
+            "print(SCHEMA_VERSION)\n"
         )
         result = subprocess.run(
             [sys.executable, "-c", probe],
@@ -175,6 +178,7 @@ class TestPluginRegistration:
         stdout_lines = result.stdout.splitlines()
         assert stdout_lines[0] == "['pypsa-app']"
         assert stdout_lines[1] == "/tmp/x.jsonl /tmp/c"
+        assert stdout_lines[2] == str(SCHEMA_VERSION)
 
 
 def test_plugin_files_are_the_package_sources() -> None:

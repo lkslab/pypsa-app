@@ -31,7 +31,7 @@ from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBac
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from runner.backend import ShellBackend, build_backend
 from runner.config import RunnerConfig
-from runner.events import serialize
+from runner.events import parse_events
 from runner.models import JobCreate
 from runner.percall.runtime import ProcessRuntime
 from runner.settings import VmSettings
@@ -238,13 +238,13 @@ def test_create_is_idempotent_no_second_wrapper_spawn(
 def test_events_tail_returns_the_fakes_lines_and_advances_offset(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
-    backend = make_backend(events_lines=[serialize(progress(1, 2))], sleep=0.1)
+    backend = make_backend(events=[progress(1, 2)], sleep=0.1)
     backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     _wait_for_exit(backend, JOB_ID, str(workdir))
 
     tail = backend.tail(JOB_ID, str(workdir), "events", 0)
 
-    assert "progress" in tail.data
+    assert parse_events(tail.data) == [progress(1, 2)]
     assert tail.next_offset > 0
 
 

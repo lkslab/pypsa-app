@@ -38,7 +38,6 @@ from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from runner import control
 from runner.caching import output_cache_path, storage_prefix_path
-from runner.events import serialize
 from tests.helpers.events import TS, job_finished, job_info, job_started
 from tests.helpers.git import git
 from tests.helpers.jobs import drain_jobs
@@ -182,10 +181,10 @@ def test_local_run_completes_end_to_end_through_the_api(
     write_fake_pixi(
         pixi_bin,
         lines=["snakemake starting", "snakemake done"],
-        events_lines=[
-            serialize(job_info(1, "all")),
-            serialize(job_started(1)),
-            serialize(job_finished(1, ts=TS + timedelta(seconds=1))),
+        events=[
+            job_info(1, "all"),
+            job_started(1),
+            job_finished(1, ts=TS + timedelta(seconds=1)),
         ],
     )
     project = _project(db, workflow_url=str(origin_repo))
