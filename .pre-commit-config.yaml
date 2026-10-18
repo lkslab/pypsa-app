@@ -94,6 +94,12 @@ repos:
     language: system
     files: ^(src/pypsa_app/|scripts/dump_openapi\.py)
     pass_filenames: false
+  - id: generate-schema-types
+    name: schema.d.ts is current
+    entry: scripts/generate_schema_types.sh
+    language: system
+    files: ^(src/pypsa_app/|scripts/dump_openapi\.py|scripts/generate_schema_types\.sh|openapi\.json|frontend/app/src/lib/api/schema\.d\.ts)
+    pass_filenames: false
   - id: lint-imports
     name: import contracts hold
     entry: uv run lint-imports

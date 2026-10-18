@@ -2743,6 +2743,15 @@ export interface components {
             /** Path */
             path: string;
         };
+        /** DoneEvent */
+        DoneEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "done";
+            outcome: components["schemas"]["Outcome"];
+        };
         /**
          * Encoding
          * @description Which frame column sits on x, which splits series, and whether x is time.
@@ -2758,6 +2767,21 @@ export interface components {
             /** X */
             x?: string | null;
         };
+        /** FailureEvent */
+        FailureEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "failure";
+            kind: components["schemas"]["FailureKind"];
+            /** Message */
+            message: string;
+            /** Status */
+            status?: number | null;
+        };
+        /** @enum {string} */
+        FailureKind: "budget" | "provider" | "timeout" | "refused";
         /**
          * FeedbackAdminResponse
          * @description One feedback row as the admin listing sees it, with the rater's
@@ -3306,6 +3330,23 @@ export interface components {
              */
             url: string;
         };
+        /** @enum {string} */
+        Outcome: "complete" | "error" | "cancelled" | "interrupted";
+        /**
+         * PartEvent
+         * @description A part set at ``index``: appended when new, replaced when it exists.
+         */
+        PartEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "part";
+            /** Index */
+            index: number;
+            /** Part */
+            part: components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"];
+        };
         /**
          * PasswordChangeRequest
          * @description Body for a signed-in user changing their own password.
@@ -3781,6 +3822,8 @@ export interface components {
              */
             updated_at: string;
         };
+        /** @enum {string} */
+        Resource: "runs" | "session" | "project-contents" | "workflow" | "workdir" | "networks" | "reports";
         /**
          * RuleAggregate
          * @description Per-rule roll-up of a run's job rows.
@@ -4205,6 +4248,19 @@ export interface components {
             type: "skill";
         };
         /**
+         * SnapshotEvent
+         * @description The parts folded so far, sent first to a fresh joiner.
+         */
+        SnapshotEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "snapshot";
+            /** Parts */
+            parts: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["CompactionPart"])[];
+        };
+        /**
          * SnapshotWindow
          * @description A snapshot range to restrict a time metric to.
          *
@@ -4493,6 +4549,16 @@ export interface components {
             /** Total */
             total?: number | null;
         };
+        /** TextDeltaEvent */
+        TextDeltaEvent: {
+            /** Delta */
+            delta: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "text-delta";
+        };
         /** TextPart */
         TextPart: {
             /**
@@ -4505,6 +4571,23 @@ export interface components {
              * @enum {string}
              */
             type: "text";
+        };
+        /** TitleEvent */
+        TitleEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "title";
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Name */
+            project_name: string | null;
+            /** Session Title */
+            session_title: string | null;
         };
         /** ToolCallPart */
         ToolCallPart: {
@@ -4531,6 +4614,20 @@ export interface components {
              */
             type: "tool-call";
         };
+        /** ToolResultEvent */
+        ToolResultEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "tool-result";
+            /** Id */
+            id: string;
+            /** Summary */
+            summary: string;
+            /** Touched */
+            touched: components["schemas"]["Resource"][];
+        };
         /** TurnStartedResponse */
         TurnStartedResponse: {
             /**
@@ -4538,6 +4635,22 @@ export interface components {
              * Format: uuid
              */
             message_id: string;
+        };
+        /** UsageEvent */
+        UsageEvent: {
+            /** Cache Read Tokens */
+            cache_read_tokens: number;
+            /** Cache Write Tokens */
+            cache_write_tokens: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event: "usage";
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
         };
         /**
          * UserCreate
@@ -4681,6 +4794,7 @@ export interface components {
             /** Version */
             version: string;
         };
+        WireEvent: components["schemas"]["SnapshotEvent"] | components["schemas"]["TextDeltaEvent"] | components["schemas"]["PartEvent"] | components["schemas"]["ToolResultEvent"] | components["schemas"]["UsageEvent"] | components["schemas"]["TitleEvent"] | components["schemas"]["FailureEvent"] | components["schemas"]["DoneEvent"];
         /**
          * WorkdirEntryResponse
          * @description One child of a listed workdir directory, keyed by its relative path.
@@ -5700,7 +5814,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "text/event-stream": components["schemas"]["WireEvent"];
                 };
             };
             /** @description Validation Error */

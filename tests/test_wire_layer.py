@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import typing
 from enum import Enum
 from pathlib import Path
 
@@ -65,6 +66,17 @@ def _subclasses(base: type) -> set[type]:
     return seen
 
 
+def _alias_names() -> set[str]:
+    """Names of PEP 695 ``type X = ...`` aliases defined in wire-layer modules."""
+    return {
+        obj.__name__
+        for mod_name, mod in list(sys.modules.items())
+        if mod is not None and mod_name.startswith(_ORIGINS)
+        for obj in vars(mod).values()
+        if isinstance(obj, typing.TypeAliasType) and obj.__module__ == mod_name
+    }
+
+
 def test_every_openapi_component_originates_in_the_wire_layer(
     tmp_path: Path,
 ) -> None:
@@ -94,12 +106,10 @@ def test_every_openapi_component_originates_in_the_wire_layer(
         and not name.startswith("Body_")
     }
     loaded = _subclasses(BaseModel) | _subclasses(Enum)
-    stray = sorted(
-        name
-        for name in names
-        if not any(
-            cls.__name__ == name and cls.__module__.startswith(_ORIGINS)
-            for cls in loaded
-        )
-    )
+    origins = {
+        cls.__name__
+        for cls in loaded
+        if cls.__module__.startswith(_ORIGINS)
+    } | _alias_names()
+    stray = sorted(name for name in names if name not in origins)
     assert not stray, f"components defined outside the wire layer: {stray}"
