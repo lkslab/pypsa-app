@@ -156,12 +156,12 @@ The assistant loop for pypsa-app.
 - `decide.py`: Structured decisions over a state: named questions in, typed answers out.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
-- `effects.py`: Tool effects declared at registration.
+- `effects.py`: Tool effects declared at registration, carried on each `tool-result`.
 - `events.py`: The turn event union and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
-- `loop.py`: Translate one PydanticAI run into the turn event protocol.
+- `loop.py`: Translate one PydanticAI run into typed wire events and sink signals.
 - `policy_tools.py`: Policy registry tools over `agent.projections`.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
@@ -291,7 +291,7 @@ Pydantic schemas for API request/response models.
 - `statistics.py`: The statistics response, one tidy table.
 - `task.py`: Task response schemas
 - `turn.py`: Turn shapes shared by the turn input (services) and the agent's wire request.
-- `turn_events.py`: The turn stream's wire vocabulary: one model per SSE event, keyed by ``event``.
+- `turn_events.py`: The turn stream's wire vocabulary, one model per SSE event keyed by ``event``.
 - `version.py`: Version response schemas
 
 ### src/pypsa_app/backend/services
@@ -341,7 +341,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `turn_input.py`: The turn's input, assembled from its assistant message row alone.
 - `turn_log.py`: Per-turn event log with memory and Redis stream implementations.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
-- `turn_sink.py`: The in-process half of a turn: the sink, its signals and the terminal writes.
+- `turn_sink.py`: The in-process half of a turn, with its sink, signals and terminal writes.
 - `turn_stream.py`: The viewer's SSE stream of a turn, read from the turn log.
 - `versions.py`: The active thread of a session and the versions of its last reply.
 
@@ -425,7 +425,7 @@ Reports: report documents and the cell runs that execute their code.
 
 - `cell_runs.py`: Report cell runs: the fence extractor, the run rows, and the sidecar.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
-- `run_sink.py`: The in-process half of a report cell run: fold the driver's events into its row.
+- `run_sink.py`: The in-process half of a report cell run, folding driver events into its row.
 
 ### src/pypsa_app/backend/services/runs
 
@@ -554,8 +554,8 @@ The exec-host process, serving runner's job and call surfaces over HTTP.
 runner's per-call execution shape: ephemeral, one call, one executor.
 
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
-- `cell_events.py`: The events a report cell run yields: one started and one result per cell, then a terminal end.
-- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam. Yields a `CellStarted` as each cell begins, one `CellResult` per finished cell and a terminal `CellRunEnd`, so a caller can forward the stream without buffering the whole run.
+- `cell_events.py`: The events a report cell run yields, per-cell start and result then an end.
+- `cell_run.py`: Drives `cell_driver.py` through the generic `stream_script` seam.
 - `errors.py`: The base error of the executor seam, shared by the policy and the executors.
 - `executor.py`: Command execution seam for per-call execution.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.

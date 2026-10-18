@@ -3334,7 +3334,7 @@ export interface components {
         Outcome: "complete" | "error" | "cancelled" | "interrupted";
         /**
          * PartEvent
-         * @description A part set at ``index``: appended when new, replaced when it exists.
+         * @description A part set at ``index``, appended when new and replaced when it exists.
          */
         PartEvent: {
             /**
