@@ -488,8 +488,8 @@ def parse_ps(out: str) -> list[Instance]:
         port_s = next(
             (
                 a.removeprefix("--port=") if a != "--port" else parts[i + 1]
-                for i, a in enumerate(parts[:-1])
-                if a == "--port" or a.startswith("--port=")
+                for i, a in enumerate(parts)
+                if (a == "--port" and i + 1 < len(parts)) or a.startswith("--port=")
             ),
             None,
         )

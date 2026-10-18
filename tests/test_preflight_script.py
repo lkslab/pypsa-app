@@ -413,7 +413,7 @@ def test_parse_ps_reads_local_mode_instances() -> None:
         "  103 Wed Oct  8 09:05:01 2026 uv run python scripts/preflight.py"
         " pypsa-app --port 1\n"
         "  104 Wed Oct  8 09:05:01 2026 pypsa-app --port $PORT\n"
-        "  105 Wed Oct  8 09:05:01 2026 uv run pypsa-app --port=8020 --data-dir /d\n"
+        "  105 Wed Oct  8 09:05:01 2026 uv run pypsa-app --data-dir /d --port=8020\n"
     )
 
     found = parse_ps(out)
