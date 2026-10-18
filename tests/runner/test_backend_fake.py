@@ -439,7 +439,6 @@ class TestCancel:
 
         assert (JOB_ID, False) in transport.terminated
         assert (JOB_ID, True) in transport.terminated
-        assert any(cmd.startswith("scancel:") for cmd in transport.commands)
         assert result.state == "exited"
 
     async def test_is_a_no_op_once_already_exited(self) -> None:

@@ -2,7 +2,7 @@
 
 `MicroVMTransport` subclasses `ProcessTransport` for the host-side file
 operations (`run`, `write_file`, `read_range`, `file_size`, `list_dir`,
-`remove_tree`, `cancel_scheduler_jobs`). A run's control directory and
+`remove_tree`). A run's control directory and
 workdir are bind-mounted into the guest at their real host paths, so the
 runner process reads and writes them exactly as it would for a plain
 process run. Only the lifecycle methods (`spawn_detached`, `is_alive`,

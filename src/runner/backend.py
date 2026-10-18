@@ -397,7 +397,6 @@ class ShellBackend:
         if alive:
             await self._transport.terminate(job_id, workdir, force=True)
 
-        await self._transport.cancel_scheduler_jobs(workdir)
         await self._remove_storage_prefix(job_id)
         return await self.status(job_id, workdir)
 
