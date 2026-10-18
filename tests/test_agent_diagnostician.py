@@ -37,6 +37,7 @@ from pypsa_app.backend.schemas.turn import (
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from runner.envstore import EnvRef
 from runner.percall.executor import ExecResult
 from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
@@ -283,8 +284,15 @@ def _serve_run(
     stub_service(monkeypatch, turn_actions, "session_live_run", returns=IDLE)
 
 
+class _FakeEnvs:
+    async def ensure_env(self, workdir: str) -> EnvRef:
+        return EnvRef(hash="abc", manifest_path="/store/envs/abc/pixi.toml")
+
+
 async def _events(turn: TurnInput, executor: RecordingExecutor) -> list:
-    deps = turn_deps(turn, executor=executor, registry=BackendRegistry())
+    deps = turn_deps(
+        turn, executor=executor, registry=BackendRegistry(), envs=_FakeEnvs()
+    )
     return [e async for e in turn_events(turn, deps)]
 
 
@@ -348,8 +356,15 @@ async def test_dry_run_is_a_dryrun_job_of_snakemake_n(
     await _run(workdir, executor, monkeypatch)
 
     ((argv, job),) = executor.runs
-    assert argv[:4] == ["pixi", "run", "snakemake", "-n"]
-    assert argv[4:] == ["--configfile", "config/run.yaml"]
+    assert argv[:5] == [
+        "pixi",
+        "run",
+        "--manifest-path",
+        "/store/envs/abc/pixi.toml",
+        "--no-install",
+    ]
+    assert argv[5:8] == ["snakemake", "-n", "--configfile"]
+    assert argv[8:] == ["config/run.yaml"]
     assert job == "dryrun"
 
 

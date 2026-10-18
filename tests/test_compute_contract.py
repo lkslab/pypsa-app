@@ -181,12 +181,15 @@ def make_backend(
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
+        layout = PixiLayout.from_root(str(tmp_path / "pixi_store"))
         config = RunnerConfig(
             local_runtime="unsafe-process",
             pixi_path=str(pixi),
             launch_timeout=5.0,
+            pixi=layout,
         )
-        shell = ShellBackend(ProcessTransport(), config)
+        envs = EnvStore(layout, LocalExecutor(), config.pixi_path)
+        shell = ShellBackend(ProcessTransport(), config, envs)
         if kind == "http":
             return _http_backend(shell)
         return LocalComputeBackend(shell)

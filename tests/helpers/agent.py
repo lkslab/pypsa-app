@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import User
+    from runner.envstore import EnvSurface
 
 
 def make_turn(**fields: Any) -> TurnInput:
@@ -83,12 +84,14 @@ async def collect_events(
     *,
     executor: Executor | None = None,
     registry: BackendRegistry | None = None,
+    envs: EnvSurface | None = None,
 ) -> list[tuple[str, dict[str, Any]]]:
     """Every `(event, data)` pair the turn yields, run over a local executor."""
     deps = turn_deps(
         turn,
         executor=executor or LocalExecutor(),
         registry=registry or BackendRegistry(),
+        envs=envs,
     )
     return [event async for event in turn_events(turn, deps)]
 

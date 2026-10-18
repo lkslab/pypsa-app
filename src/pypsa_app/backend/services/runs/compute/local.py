@@ -153,6 +153,8 @@ class LocalComputeBackend:
             if not self._started:
                 self._loop.run_until_complete(self._shell.start())
                 self._started = True
+            # The client's job calls answer within 30 s, an install can take minutes.
+            self._loop.run_until_complete(self._shell.ensure_env(spec.workdir_path))
             status, _created = self._loop.run_until_complete(
                 self._shell.create(job_id, spec)
             )
