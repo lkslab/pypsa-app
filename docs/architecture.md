@@ -100,6 +100,9 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Open surface: `pypsa_app.backend`, `pypsa_app.cli`
 - Ignored imports:
   - `pypsa_app.backend.boot -> pypsa_app.worker.loop`
+  - `pypsa_app.backend.agent.turn_job -> pypsa_app.worker.loop`
+  - `pypsa_app.backend.agent.cell_job -> pypsa_app.worker.loop`
+  - `pypsa_app.backend.agent.runners -> pypsa_app.worker.loop`
 
 ### service-domains
 
@@ -148,6 +151,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `artifact_tools.py`: Tools over the session's artifacts: specs.yaml, bundle.yaml.
 - `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
+- `cell_job.py`: The worker's `cell_run` runner: claim the run row, run its cells, persist them.
 - `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
 - `chart_tools.py`: Chart tools: source discovery and chart creation over the app's chart services. A chart is a definition the app renders live, so neither tool needs an exec config, only a project.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
@@ -168,6 +172,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
 - `push.py`: Push a turn's events to the api: numbered, batched and retried.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
+- `runners.py`: The agent's in-loop runners, keyed by the job kinds the worker claims for them.
 - `runs_tools.py`: The `runs` toolset: `add_backend`, which registers a cluster from an ssh alias.
 - `settings.py`: The agent service's own environment configuration.
 - `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
@@ -175,6 +180,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
 - `title.py`: One-shot title generator, for both a session and a project. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls. `TitleRequest.kind` picks the instruction and the module-level `Agent` `generate_title` dispatches to: `"session"` (the default, `title_agent`, the context tree's `title` fragment) or `"project"` (`project_title_agent`, the `project-title` fragment).
 - `tools.py`: The assistant agent and its tools.
+- `turn_job.py`: The worker's `turn` runner: claim the message row, run the turn, persist it.
 
 ### src/pypsa_app/backend/api
 

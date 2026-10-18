@@ -290,5 +290,8 @@ def test_worker_import_contracts_are_declared() -> None:
     assert below["source_modules"] == ["pypsa_app.backend"]
     assert below["forbidden_modules"] == ["pypsa_app.worker"]
     assert below["ignore_imports"] == [
-        "pypsa_app.backend.boot -> pypsa_app.worker.loop"
+        "pypsa_app.backend.boot -> pypsa_app.worker.loop",
+        "pypsa_app.backend.agent.turn_job -> pypsa_app.worker.loop",
+        "pypsa_app.backend.agent.cell_job -> pypsa_app.worker.loop",
+        "pypsa_app.backend.agent.runners -> pypsa_app.worker.loop",
     ]
