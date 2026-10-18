@@ -10,7 +10,10 @@ Assets are named `pixi-<arch>-unknown-linux-musl.tar.gz` under `<base>/v<version
 from __future__ import annotations
 
 import hashlib
+import posixpath
 from typing import TYPE_CHECKING
+
+from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -41,3 +44,28 @@ def lock_hash(workdir: Path) -> str | None:
         if (workdir / name).is_file()
     )
     return hashlib.sha256(listing.encode()).hexdigest()
+
+
+class PixiLayout(BaseModel):
+    """Where the pixi package cache and the shared environments live.
+
+    `cache_dir` holds pixi's package cache, `envs_dir` one environment per
+    lock hash. Both sit under `root`, except for a legacy cache directory,
+    which keeps its own path.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    root: str
+    cache_dir: str
+    envs_dir: str
+
+    @classmethod
+    def from_root(cls, root: str) -> PixiLayout:
+        return cls(root=root, cache_dir=f"{root}/cache", envs_dir=f"{root}/envs")
+
+    @classmethod
+    def from_legacy_cache(cls, cache_dir: str) -> PixiLayout:
+        """The layout for a bare `VM_PIXI_CACHE_DIR`: `envs` beside it."""
+        root = posixpath.dirname(cache_dir)
+        return cls(root=root, cache_dir=cache_dir, envs_dir=f"{root}/envs")

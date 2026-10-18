@@ -10,7 +10,7 @@ name: pypsa-app
 # over ghcr image refs instead of local tarballs.
 x-vm-env: &vm-env
   VM_IMAGE: ghcr.io/lkslab/pypsa-app-vm:${SANDBOX_TAG:?short sha of the app image}
-  VM_PIXI_CACHE_DIR: /data/pixi-cache
+  VM_PIXI_DIR: /data/pixi
   VM_DOWNLOAD_CACHE_DIR: /data/download-cache
   VM_CACHE_DIR: /data/projects/.snakemake-cache
 

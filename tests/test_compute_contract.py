@@ -34,6 +34,7 @@ from runner.backend import ShellBackend, build_backend
 from runner.config import RunnerConfig
 from runner.models import JobCreate
 from runner.percall.runtime import ProcessRuntime
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 from runner.transports.process import ProcessTransport
 from tests.helpers.exec_host_asgi import exec_host_over_asgi, exec_host_settings
@@ -118,9 +119,9 @@ def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend
         cache_dir=str(tmp_path / "cache"),
         launch_timeout=60.0,
         max_vms=2,
+        pixi=PixiLayout.from_legacy_cache(str(pixi_cache_dir)),
         vm=VmSettings(
             image=guest_image,
-            pixi_cache_dir=str(pixi_cache_dir),
             run_cpus=1,
             run_memory_mib=1024,
         ),

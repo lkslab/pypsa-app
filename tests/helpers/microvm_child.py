@@ -24,6 +24,7 @@ import sys
 from runner.backend import build_backend
 from runner.config import RunnerConfig
 from runner.models import JobCreate
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 from runner.vmlifecycle import VmCap
 
@@ -44,9 +45,9 @@ async def _main() -> None:
         local_runtime="microvm",
         pixi_path=f"{args.workdir}/pixi",
         cache_dir=args.cache,
+        pixi=PixiLayout.from_legacy_cache(args.pixi_cache),
         vm=VmSettings(
             image=args.image,
-            pixi_cache_dir=args.pixi_cache,
             run_cpus=1,
             run_memory_mib=1024,
         ),

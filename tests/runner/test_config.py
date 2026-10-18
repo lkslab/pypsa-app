@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from runner.config import RunnerConfig
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 
 
@@ -22,13 +23,13 @@ class TestLocalRuntime:
         with pytest.raises(ValidationError):
             RunnerConfig(local_runtime="microvm")
 
-    def test_microvm_is_accepted_with_vm_image_and_pixi_cache_dir(self):
+    def test_microvm_is_accepted_with_vm_image_and_pixi(self):
         config = RunnerConfig(
             local_runtime="microvm",
             vm=VmSettings(
                 image="ghcr.io/example/runner:latest",
-                pixi_cache_dir="/data/pixi-cache",
             ),
+            pixi=PixiLayout.from_root("/data/pixi"),
         )
 
         assert config.local_runtime == "microvm"
@@ -67,28 +68,27 @@ class TestMicrovmRuntimeRequirements:
         with pytest.raises(ValidationError, match="image is required"):
             RunnerConfig(
                 local_runtime="microvm",
-                vm=VmSettings(pixi_cache_dir="/data/pixi-cache"),
+                vm=VmSettings(),
+                pixi=PixiLayout.from_root("/data/pixi"),
             )
 
-    def test_microvm_with_image_but_no_pixi_cache_dir_fails(self):
-        with pytest.raises(ValidationError, match="pixi_cache_dir is required"):
+    def test_microvm_with_image_but_no_pixi_fails(self):
+        with pytest.raises(ValidationError, match="pixi is required"):
             RunnerConfig(
                 local_runtime="microvm",
                 vm=VmSettings(image="ghcr.io/example/runner:latest"),
             )
 
-    def test_microvm_with_image_and_pixi_cache_dir_passes(self):
+    def test_microvm_with_image_and_pixi_passes(self):
         config = RunnerConfig(
             local_runtime="microvm",
-            vm=VmSettings(
-                image="ghcr.io/example/runner:latest",
-                pixi_cache_dir="/data/pixi-cache",
-            ),
+            vm=VmSettings(image="ghcr.io/example/runner:latest"),
+            pixi=PixiLayout.from_root("/data/pixi"),
         )
 
         assert config.vm is not None
         assert config.vm.image == "ghcr.io/example/runner:latest"
-        assert config.vm.pixi_cache_dir == "/data/pixi-cache"
+        assert config.pixi == PixiLayout.from_root("/data/pixi")
 
     def test_max_vms_below_one_fails(self):
         with pytest.raises(ValidationError):

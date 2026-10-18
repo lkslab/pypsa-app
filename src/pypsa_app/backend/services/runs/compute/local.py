@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.kernel.workdir import snakemake_cache_dir
+from pypsa_app.backend.kernel.workdir import pixi_store_dir, snakemake_cache_dir
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
     ComputeBusyError,
@@ -36,6 +36,7 @@ from runner.backend import (
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
 from runner.exechost.client import ExecHostClient
 from runner.percall.executor import ExecutorError, VmBusyError
+from runner.pixi import PixiLayout
 from runner.transport import TransportError
 from runner.vmhost import VmHostError, VmImageError
 
@@ -65,6 +66,7 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
         # Client args come after these, so an explicit --cores wins.
         default_snakemake_args=DEFAULT_SNAKEMAKE_ARGS,
         cache_dir=str(snakemake_cache_dir()),
+        pixi=PixiLayout.from_root(str(pixi_store_dir())),
     )
 
 

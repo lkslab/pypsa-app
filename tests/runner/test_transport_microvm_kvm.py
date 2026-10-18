@@ -50,6 +50,7 @@ from runner.backend import (
 )
 from runner.config import RunnerConfig
 from runner.models import JobCreate
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 from tests.helpers.git import git
 from tests.helpers.vm_env import NO_NESTED_EGRESS
@@ -121,13 +122,12 @@ def _backend(
     # (`cache_dir`) is deliberately left absent: the transport creates it.
     pixi_cache_dir = tmp_path / "pixi-cache"
     pixi_cache_dir.mkdir(exist_ok=True)
-    vm = VmSettings(
-        image=guest_image, pixi_cache_dir=str(pixi_cache_dir), **vm_overrides
-    )  # type: ignore[arg-type]
+    vm = VmSettings(image=guest_image, **vm_overrides)  # type: ignore[arg-type]
     config = RunnerConfig(
         local_runtime="microvm",
         pixi_path=str(pixi),
         cache_dir=str(tmp_path / "cache"),
+        pixi=PixiLayout.from_legacy_cache(str(pixi_cache_dir)),
         vm=vm,
         **({"max_vms": max_vms} if max_vms is not None else {}),
     )

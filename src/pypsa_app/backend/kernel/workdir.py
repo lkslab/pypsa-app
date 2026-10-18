@@ -156,6 +156,12 @@ def under_projects_root(path: Path) -> bool:
     return path.resolve().is_relative_to(settings.projects_path.resolve())
 
 
+def pixi_store_dir() -> Path:
+    """The local-mode pixi directory (not created here): package cache and
+    shared environments, dot-prefixed like `snakemake_cache_dir`."""
+    return settings.projects_path / ".pixi"
+
+
 def snakemake_cache_dir() -> Path:
     """The app-wide snakemake cache root (not created here).
 

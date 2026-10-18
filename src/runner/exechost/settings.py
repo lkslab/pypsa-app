@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from runner.config import DEFAULT_SNAKEMAKE_ARGS, RunnerConfig
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 
 _CATEGORY = "Exec host"
@@ -95,6 +96,7 @@ class ExecHostSettings(BaseSettings):
             pixi_path=self.pixi_path,
             launch_timeout=self.launch_timeout,
             cache_dir=vm.cache_dir or f"{self.projects_root}/{SNAKEMAKE_CACHE_DIRNAME}",
+            pixi=vm.pixi_layout or PixiLayout.from_root(f"{self.projects_root}/.pixi"),
             max_vms=self.max_vms,
             vm=vm if self.runtime == "microvm" else None,
         )

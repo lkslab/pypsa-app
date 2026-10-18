@@ -3,11 +3,13 @@ run-VM sizing defaults."""
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 import pytest
 from pydantic import ValidationError
 
+from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 
 if TYPE_CHECKING:
@@ -19,7 +21,13 @@ class TestEnvPrefix:
         vm = VmSettings()
 
         assert vm.image is None
+        assert vm.pixi_dir is None
         assert vm.pixi_cache_dir is None
+        assert vm.pixi_layout is None
+        assert vm.install_cpus == 2
+        assert vm.install_memory_mib == 4096
+        assert vm.install_rootfs_mib == 2048
+        assert vm.install_timeout == 1800
         assert vm.download_cache_dir is None
         assert vm.cache_dir is None
         assert vm.cache_quota_mib == 512000
@@ -60,14 +68,14 @@ class TestEnvFile:
 
 class TestAbsolutePathValidation:
     @pytest.mark.parametrize(
-        "field", ["cache_dir", "pixi_cache_dir", "download_cache_dir"]
+        "field", ["cache_dir", "pixi_dir", "pixi_cache_dir", "download_cache_dir"]
     )
     def test_relative_value_fails_naming_the_env_var(self, field: str) -> None:
         with pytest.raises(ValidationError, match=f"VM_{field.upper()} must be"):
             VmSettings(**{field: "relative/path"})
 
     @pytest.mark.parametrize(
-        "field", ["cache_dir", "pixi_cache_dir", "download_cache_dir"]
+        "field", ["cache_dir", "pixi_dir", "pixi_cache_dir", "download_cache_dir"]
     )
     def test_absolute_value_is_accepted(self, field: str) -> None:
         vm = VmSettings(**{field: f"/data/{field}"})
@@ -137,3 +145,39 @@ class TestResolvedRunMemoryMib:
         vm = VmSettings()
 
         assert vm.resolved_run_memory_mib(max_vms=2) == 65536 - 3072
+
+
+class TestPixiLayout:
+    def test_pixi_dir_derives_cache_and_envs(self) -> None:
+        layout = VmSettings(pixi_dir="/p").pixi_layout
+
+        assert layout == PixiLayout(root="/p", cache_dir="/p/cache", envs_dir="/p/envs")
+
+    def test_legacy_cache_dir_derives_envs_beside_it_and_warns(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.WARNING):
+            layout = VmSettings(pixi_cache_dir="/d/pixi-cache").pixi_layout
+
+        assert layout == PixiLayout(
+            root="/d", cache_dir="/d/pixi-cache", envs_dir="/d/envs"
+        )
+        assert [
+            r.getMessage()
+            for r in caplog.records
+            if "VM_PIXI_CACHE_DIR" in r.getMessage()
+        ]
+
+    def test_pixi_dir_wins_over_the_legacy_cache_dir_without_a_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.WARNING):
+            layout = VmSettings(pixi_dir="/p", pixi_cache_dir="/d/c").pixi_layout
+
+        assert layout is not None
+        assert layout.cache_dir == "/p/cache"
+        assert not caplog.records
+
+    def test_install_timeout_below_a_minute_fails(self) -> None:
+        with pytest.raises(ValidationError, match="install_timeout"):
+            VmSettings(install_timeout=59)

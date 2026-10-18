@@ -61,7 +61,7 @@ JOB_ID = "job-1"
 def _config(**overrides: object) -> RunnerConfig:
     """Build a `microvm`-runtime `RunnerConfig`.
 
-    `vm_*`-prefixed kwargs (`vm_image`, `vm_pixi_cache_dir`, ...) build the
+    `vm_*`-prefixed kwargs (`vm_image`, `vm_pixi_dir`, ...) build the
     nested `VmSettings`, stripped of that prefix; everything else is a
     `RunnerConfig` field. Fixed vCPUs/memory rather than host-resolved
     (`resolved_run_cpus`/`resolved_run_memory_mib` fall back to
@@ -74,11 +74,12 @@ def _config(**overrides: object) -> RunnerConfig:
         if key.startswith("vm_")
     }
     vm_overrides.setdefault("image", "runner:loaded")
-    vm_overrides.setdefault("pixi_cache_dir", f"{CACHE}/pixi")
+    vm_overrides.setdefault("pixi_dir", f"{CACHE}/pixi")
     vm_overrides.setdefault("run_cpus", 2)
     vm_overrides.setdefault("run_memory_mib", 2048)
     overrides.setdefault("local_runtime", "microvm")
-    overrides.setdefault("vm", VmSettings(**vm_overrides))  # type: ignore[arg-type]
+    vm = overrides.setdefault("vm", VmSettings(**vm_overrides))  # type: ignore[arg-type]
+    overrides.setdefault("pixi", vm.pixi_layout)  # type: ignore[attr-defined]
     return RunnerConfig(**overrides)  # type: ignore[arg-type]
 
 
@@ -380,19 +381,19 @@ class TestRunVolumes:
 
 class TestRunEnv:
     def test_exactly_five_keys(self) -> None:
-        config = _config(vm_pixi_cache_dir=f"{CACHE}/pixi")
+        config = _config(vm_pixi_dir=f"{CACHE}/pixi")
         env = microvm.run_env(config)
         assert env == {
             "HOME": vmguest.GUEST_HOME,
             "PATH": "/usr/local/bin:/usr/bin:/bin",
             "LANG": "C.UTF-8",
-            "PIXI_CACHE_DIR": f"{CACHE}/pixi",
+            "PIXI_CACHE_DIR": f"{CACHE}/pixi/cache",
             "PYTHONUNBUFFERED": "1",
         }
 
     def test_vm_env_added_but_never_overrides_guest_keys(self) -> None:
         config = _config(
-            vm_pixi_cache_dir=f"{CACHE}/pixi",
+            vm_pixi_dir=f"{CACHE}/pixi",
             vm_run_env={"GRB_LICENSE_FILE": "/lic", "PATH": "/evil"},
         )
         env = microvm.run_env(config)

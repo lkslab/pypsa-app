@@ -9,7 +9,7 @@ name: pypsa-app
 # VM_* env, on the exec-host only.
 x-vm-env: &vm-env
   VM_IMAGE: /data/guest-image/guest.tar
-  VM_PIXI_CACHE_DIR: /data/runner/pixi-cache
+  VM_PIXI_DIR: /data/runner/pixi
   VM_DOWNLOAD_CACHE_DIR: /data/runner/download-cache
   VM_CACHE_DIR: /data/projects/.snakemake-cache
 

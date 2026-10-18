@@ -88,12 +88,10 @@ from runner.vmlifecycle import (
     KIND_CALL,
     LABEL_KIND,
     VmCap,
-    VmConfigError,
     VmSpec,
     create_vm,
     make_app_dir_shadow,
     prepare_guest,
-    require_pixi_cache_dir,
 )
 
 if TYPE_CHECKING:
@@ -114,11 +112,11 @@ def _dryrun_pixi_cache_dir(vm: "VmSettings") -> str:
     reaches it anyway still fails the one call through `_run_exec`'s `except
     ExecutorError`, not the whole turn.
     """
-    try:
-        return require_pixi_cache_dir(vm.pixi_cache_dir)
-    except VmConfigError as e:  # pragma: no cover - start() enforces this
-        msg = "VM_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
-        raise VmStartError(msg) from e
+    layout = vm.pixi_layout
+    if layout is None:  # pragma: no cover - start() enforces this
+        msg = "VM_PIXI_DIR is required when AGENT_EXEC_RUNTIME=microvm"
+        raise VmStartError(msg)
+    return layout.cache_dir
 
 
 def dryrun_env(vm: "VmSettings") -> dict[str, str]:
@@ -279,7 +277,7 @@ class MicroVMRuntime:
         from the shared `runner.vmhost`/`vmimage` helpers) translate to
         `RuntimeUnavailableError` so app boot (which surfaces this message)
         tells the operator exactly what to fix. The boot probe's own failure
-        keeps its own message. A missing `VM_PIXI_CACHE_DIR` is checked here
+        keeps its own message. A missing `VM_PIXI_DIR` is checked here
         too, ahead of the image, since neither `dryrun_env`/`dryrun_volumes`
         would otherwise get a chance to name it until a dry-run call actually
         happens.
@@ -289,8 +287,8 @@ class MicroVMRuntime:
         except VmHostError as e:
             raise RuntimeUnavailableError(str(e)) from e
 
-        if self.vm.pixi_cache_dir is None:
-            msg = "VM_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
+        if self.vm.pixi_layout is None:
+            msg = "VM_PIXI_DIR is required when AGENT_EXEC_RUNTIME=microvm"
             raise RuntimeUnavailableError(msg)
 
         if self.vm.image is None:

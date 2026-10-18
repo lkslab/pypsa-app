@@ -66,12 +66,10 @@ from runner.vmlifecycle import (
     LABEL_WORKDIR,
     LIVE_STATUSES,
     VmCap,
-    VmConfigError,
     VmSpec,
     create_vm,
     make_app_dir_shadow,
     prepare_guest,
-    require_pixi_cache_dir,
 )
 
 if TYPE_CHECKING:
@@ -112,14 +110,14 @@ def _vm_settings(config: RunnerConfig) -> VmSettings:
 
 
 def _pixi_cache_dir(config: RunnerConfig) -> str:
-    """`config.vm.pixi_cache_dir`, guaranteed set. Required whenever a
+    """`config.pixi.cache_dir`, guaranteed set. Required whenever a
     `MicroVMTransport` exists (`RunnerConfig` enforces it for
     `local_runtime == "microvm"`, the only runtime this transport serves).
     """
-    try:
-        return require_pixi_cache_dir(_vm_settings(config).pixi_cache_dir)
-    except VmConfigError as e:
-        raise LaunchError(str(e)) from e
+    if config.pixi is None:
+        msg = "pixi is required for the microvm runtime"
+        raise LaunchError(msg)
+    return config.pixi.cache_dir
 
 
 def run_volumes(

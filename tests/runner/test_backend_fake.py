@@ -22,6 +22,7 @@ from runner.backend import (
 from runner.caching import storage_prefix_path
 from runner.config import RunnerConfig
 from runner.models import JobCreate
+from runner.pixi import PixiLayout
 from runner.plugin import DEPLOYED_PLUGIN_PATH
 from runner.settings import VmSettings
 from runner.transport import CommandResult
@@ -595,9 +596,9 @@ class TestHealth:
             RunnerConfig(
                 local_runtime="microvm",
                 max_vms=2,
+                pixi=PixiLayout.from_root("/data/pixi"),
                 vm=VmSettings(
                     image="ghcr.io/example/runner:latest",
-                    pixi_cache_dir="/data/pixi-cache",
                     run_cpus=4,
                     run_memory_mib=8192,
                 ),

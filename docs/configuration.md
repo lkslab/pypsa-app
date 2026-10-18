@@ -138,7 +138,12 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `VM_IMAGE` | Guest image booted for every microvm job class - a snakemake dry-run, a real run, and the assistant's tool-call VM - a tarball path or a registry reference. Required wherever a microvm runtime boots any of them. | - | vm |
-| `VM_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across every VM. Required wherever a microvm runtime is configured. | - | vm |
+| `VM_PIXI_DIR` | Absolute path to the pixi directory: `cache` holds the package cache shared across every VM, `envs` the one installed environment per lock hash. Required wherever a microvm runtime is configured. | - | vm |
+| `VM_PIXI_CACHE_DIR` | Deprecated, use VM_PIXI_DIR. | - | vm |
+| `VM_INSTALL_CPUS` | vCPUs allotted to each environment install VM. | `2` | vm |
+| `VM_INSTALL_MEMORY_MIB` | Memory in MiB allotted to each environment install VM. | `4096` | vm |
+| `VM_INSTALL_ROOTFS_MIB` | Root filesystem size in MiB for each environment install VM. | `2048` | vm |
+| `VM_INSTALL_TIMEOUT` | Seconds an environment install may take, also the age after which its lock is considered stale. | `1800` | vm |
 | `VM_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into every VM. | - | vm |
 | `VM_CACHE_DIR` | Absolute path to Snakemake's shared between-workflow output cache and local storage prefix (runner.caching's layout). Unset resolves to the app's own default cache root. | - | vm |
 | `VM_CACHE_QUOTA_MIB` | Quota in MiB for a VM's shared cache bind mounts. | `512000` | vm |

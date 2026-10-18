@@ -205,7 +205,7 @@ async def test_start_raises_when_pixi_cache_dir_missing(
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
     runtime = MicroVMRuntime(_vm(pixi_cache_dir=None), _cap())
 
-    with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
+    with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_DIR is required"):
         await runtime.start()
 
 
@@ -218,7 +218,7 @@ async def test_start_checks_pixi_cache_dir_ahead_of_the_image(
     monkeypatch.setattr(vm_module, "check_vm_host", lambda: None)
     runtime = MicroVMRuntime(_vm(image=None, pixi_cache_dir=None), _cap())
 
-    with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_CACHE_DIR is required"):
+    with pytest.raises(RuntimeUnavailableError, match="VM_PIXI_DIR is required"):
         await runtime.start()
 
 
