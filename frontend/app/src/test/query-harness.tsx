@@ -1,5 +1,5 @@
 /**
- * Minimal rig for exercising the hooks in lib/api/queries.ts: a QueryClient with
+ * Minimal rig for exercising the hooks in lib/api/queries/: a QueryClient with
  * retries off, and a fetch stub that records what was asked for. Tests assert on
  * the request that went out and on the cache keys that were invalidated, which
  * is where the interesting behaviour of that module lives.
