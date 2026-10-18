@@ -13,11 +13,12 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
-    Project,
+    ProjectRole,
     Run,
     RunStatus,
     utcnow,
 )
+from pypsa_app.backend.policy import Access, require
 from pypsa_app.backend.referee.specs import settled_value
 from pypsa_app.backend.services.agent.artifacts import (
     ArtifactNotFoundError,
@@ -153,12 +154,14 @@ def _specs_text(session: AgentSession) -> str:
         return ""
 
 
-def close_study_for_run(db: Session, project: Project, run_id: UUID) -> None:
+def close_study_for_run(db: Session, access: Access, run_id: UUID) -> None:
     """Close a completed bundle run's study once its session settled `solved_network`.
 
     The settled value must be a ready network in the project; the skill drop
     commits.
     """
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     run = db.get(Run, run_id)
     if run is None or run.project_id != project.id:
         raise RunNotInProjectError

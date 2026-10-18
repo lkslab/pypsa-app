@@ -26,6 +26,7 @@ from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
+from tests.helpers.users import editor_access
 
 
 @pytest.fixture
@@ -86,7 +87,7 @@ def test_cancel_running_settles_the_row_and_stops_the_job_only(
     run.callback_url = "https://example.invalid/hook"
     db.commit()
 
-    outcome = control.cancel_run(db, run)
+    outcome = control.cancel_run(db, editor_access(run.project), run)
 
     assert outcome is not None
     assert outcome.callback is not None
@@ -111,7 +112,7 @@ def test_cancel_queued_leaves_started_at_null(
     run.status = RunStatus.QUEUED
     db.commit()
 
-    assert control.cancel_run(db, run) is not None
+    assert control.cancel_run(db, editor_access(run.project), run) is not None
 
     row = _load(run.id)
     assert row.status == RunStatus.CANCELLED
@@ -126,7 +127,7 @@ def test_cancel_queued_settles_the_row_and_stops_the_job(
     run.status = RunStatus.QUEUED
     db.commit()
 
-    outcome = control.cancel_run(db, run)
+    outcome = control.cancel_run(db, editor_access(run.project), run)
 
     assert outcome is not None
     control.stop_job(run.id)
@@ -147,7 +148,10 @@ def test_cancel_and_follow_up_schedules_nothing_when_the_transition_is_lost(
     scheduled: list[tuple[object, ...]] = []
 
     response = control.cancel_and_follow_up(
-        db, run, add_task=lambda *args, **kwargs: scheduled.append(args)
+        db,
+        editor_access(run.project),
+        run,
+        add_task=lambda *args, **kwargs: scheduled.append(args),
     )
 
     assert response.message == "Run already finished"
@@ -162,7 +166,10 @@ def test_cancel_and_follow_up_schedules_the_stop_after_a_won_cancel(
     scheduled: list[tuple[object, ...]] = []
 
     control.cancel_and_follow_up(
-        db, run, add_task=lambda *args, **kwargs: scheduled.append(args)
+        db,
+        editor_access(run.project),
+        run,
+        add_task=lambda *args, **kwargs: scheduled.append(args),
     )
 
     assert scheduled == [(control.stop_job, run.id)]
@@ -180,7 +187,7 @@ def test_cancel_loses_to_a_terminal_write_from_another_session(
         row.status_reason = "boom"
         other.commit()
 
-    assert control.cancel_run(db, run) is None
+    assert control.cancel_run(db, editor_access(run.project), run) is None
 
     row = _load(run.id)
     assert row.status == RunStatus.FAILED
@@ -272,7 +279,10 @@ def test_cancel_of_an_unclaimed_queued_run_settles_it_and_schedules_the_stop(
     scheduled: list[tuple[object, ...]] = []
 
     response = control.cancel_and_follow_up(
-        db, run, add_task=lambda *args, **kwargs: scheduled.append(args)
+        db,
+        editor_access(run.project),
+        run,
+        add_task=lambda *args, **kwargs: scheduled.append(args),
     )
 
     assert response.message == "Run cancelled"
@@ -295,7 +305,10 @@ def test_cancel_of_a_held_run_only_flags_the_job(
     scheduled: list[tuple[object, ...]] = []
 
     response = control.cancel_and_follow_up(
-        db, run, add_task=lambda *args, **kwargs: scheduled.append(args)
+        db,
+        editor_access(run.project),
+        run,
+        add_task=lambda *args, **kwargs: scheduled.append(args),
     )
 
     assert response.message == "Run cancellation requested"
@@ -305,7 +318,7 @@ def test_cancel_of_a_held_run_only_flags_the_job(
     job = jobs.open_job(db, "run", run.id)
     assert job is not None
     assert job.cancel_requested is True
-    outcome = control.cancel_run(db, run)
+    outcome = control.cancel_run(db, editor_access(run.project), run)
     assert outcome == control.CancelOutcome(None, settled=False)
 
 
@@ -320,7 +333,7 @@ def test_cancel_of_a_run_with_an_expired_lease_settles_it(
     job.lease_until = job.created_at
     db.commit()
 
-    outcome = control.cancel_run(db, run)
+    outcome = control.cancel_run(db, editor_access(run.project), run)
 
     assert outcome is not None
     assert outcome.settled is True
@@ -337,7 +350,10 @@ def test_cancel_of_a_terminal_run_is_a_no_op(
     scheduled: list[tuple[object, ...]] = []
 
     response = control.cancel_and_follow_up(
-        db, run, add_task=lambda *args, **kwargs: scheduled.append(args)
+        db,
+        editor_access(run.project),
+        run,
+        add_task=lambda *args, **kwargs: scheduled.append(args),
     )
 
     assert response.message == "Run already finished"

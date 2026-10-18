@@ -1,6 +1,6 @@
 """Scoped-credential dependencies every agent back-channel route takes."""
 
-from typing import TYPE_CHECKING, Annotated, NamedTuple, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_db, load_project, resolve_access
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.models import AgentMessage, Project, ProjectRole, User
-from pypsa_app.backend.policy import Access, satisfies
+from pypsa_app.backend.policy import Access
 
 if TYPE_CHECKING:
     from pypsa_app.backend.auth.credentials import ScopedCredential
@@ -47,14 +47,3 @@ def get_turn_context(
         request=request,
     )
     return TurnContext(user, turn, cast("Project", project), access)
-
-
-def require_editor(
-    context: Annotated[TurnContext, Depends(get_turn_context)],
-) -> TurnContext:
-    """403 unless the credential's project access satisfies EDITOR."""
-    if not satisfies(context.access, ProjectRole.EDITOR):
-        raise HTTPException(
-            403, f"You need the {ProjectRole.EDITOR.value} role on this project."
-        )
-    return context

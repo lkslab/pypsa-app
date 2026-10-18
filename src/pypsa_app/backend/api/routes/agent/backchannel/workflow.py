@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
-    require_editor,
+    get_turn_context,
 )
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.models import MonitorKind
@@ -17,8 +17,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentWorkflowClonedResponse,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.projects.workflow import prepare_workflow_clone
-from pypsa_app.backend.services.tasks.queue import queue_task
+from pypsa_app.backend.services.projects.workflow import clone_project_workflow
 
 router = APIRouter()
 
@@ -27,20 +26,10 @@ router = APIRouter()
 async def create_agent_workflow_clone(
     body: AgentWorkflowClone,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(require_editor)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentWorkflowClonedResponse:
     """Clone the session project's workflow into its workdir in the background."""
-    project = context.project
-    url, ref = await prepare_workflow_clone(db, project, body.workflow, body.ref)
-    queued = await queue_task(
-        db,
-        kind="clone",
-        owner=context.user,
-        project=project,
-        label="Workflow clone",
-        payload={"project_id": str(project.id), "url": url, "ref": ref},
-        group_key=f"project:{project.id}",
-    )
+    queued = await clone_project_workflow(db, context.access, body.workflow, body.ref)
     monitor = arm_monitor(
         db,
         session=context.turn.session,

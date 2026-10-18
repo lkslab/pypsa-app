@@ -70,6 +70,7 @@ from tests.helpers.bundle import (
     registered_project,
     write_manifest,
 )
+from tests.helpers.users import editor_access
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -734,7 +735,7 @@ async def test_submit_bundle_dispatches_a_run(
     backend = _add_backend(db)
 
     run, index = await submit_bundle(
-        db, user=user, session=session, project=project, backend=backend
+        db, access=editor_access(project, user), session=session, backend=backend
     )
 
     assert index == 1
@@ -754,7 +755,7 @@ async def test_submit_bundle_dispatches_a_run(
     assert "variant" not in manifest
 
     second_run, second_index = await submit_bundle(
-        db, user=user, session=session, project=project, backend=backend
+        db, access=editor_access(project, user), session=session, backend=backend
     )
     assert second_index == 2
     assert second_run.id != run.id
@@ -775,7 +776,7 @@ async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
     backend = _add_backend(db)
 
     run, index = await submit_bundle(
-        db, user=user, session=session, project=project, backend=backend
+        db, access=editor_access(project, user), session=session, backend=backend
     )
 
     verify = [e["path"] for e in read_manifest(project, session.id, index)["verify"]]
@@ -798,7 +799,7 @@ async def test_submit_bundle_without_a_layout_file_pulls_everything(
     backend = _add_backend(db)
 
     run, _ = await submit_bundle(
-        db, user=user, session=session, project=project, backend=backend
+        db, access=editor_access(project, user), session=session, backend=backend
     )
 
     assert run.pull is None
@@ -818,7 +819,7 @@ async def test_submit_bundle_on_hpc_backend_raises(
 
     with pytest.raises(BundleError, match="local backend"):
         await submit_bundle(
-            db, user=user, session=session, project=project, backend=backend
+            db, access=editor_access(project, user), session=session, backend=backend
         )
 
 

@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
-    require_editor,
 )
 from pypsa_app.backend.api.deps import get_backend_registry, get_db
 from pypsa_app.backend.models import MonitorKind
@@ -39,7 +38,7 @@ router = APIRouter()
 async def create_agent_run(
     body: AgentRunCreate,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(require_editor)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> AgentRunCreatedResponse:
     """Dispatch a run in the session's project workdir, in place for a registered
@@ -69,9 +68,7 @@ async def create_agent_run(
         pull=body.pull,
         agent_session_id=session.id,
     )
-    run = await dispatch_run(
-        db, user=user, project=project, backend=backend, params=params
-    )
+    run = await dispatch_run(db, access=context.access, backend=backend, params=params)
     monitor = arm_monitor(
         db,
         session=session,
@@ -114,7 +111,7 @@ def cancel_agent_run(
     run_id: uuid.UUID,
     background_tasks: BackgroundTasks,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(require_editor)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentRunCancelResponse:
     """Cancel a run this session dispatched, a 403 for any other run.
 
@@ -122,7 +119,9 @@ def cancel_agent_run(
     cancelling: true``, a settled run answers ``cancelled: false``.
     """
     run = get_project_run(db, context.project, run_id)
-    outcome = control.cancel_session_run(db, run, context.turn.session.id)
+    outcome = control.cancel_session_run(
+        db, context.access, run, context.turn.session.id
+    )
     if outcome is not None:
         control.schedule_cancel_followup(background_tasks.add_task, run.id, outcome)
         message = (

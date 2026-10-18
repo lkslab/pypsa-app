@@ -9,10 +9,12 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
-    require_editor,
+    get_turn_context,
 )
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.kernel.workdir import read_report_file
+from pypsa_app.backend.models import ProjectRole
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.agent import (
     AgentReportEdit,
     AgentReportResponse,
@@ -46,10 +48,11 @@ def _report_response(report: "Report") -> AgentReportResponse:
 @router.get("/reports")
 def get_agent_report(
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(require_editor)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentReportResponse:
     """Read the session's bound report, markdown plus the ``updated_at``
     token a later ``POST`` must echo back."""
+    require(context.access, ProjectRole.EDITOR)
     report = session_report(db, context.turn.session)
     if report is None:
         raise NoSessionReportError
@@ -60,7 +63,7 @@ def get_agent_report(
 def save_agent_report(
     body: AgentReportSave,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(require_editor)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentReportSaved:
     """Save the whole document as the session's own report ("Findings").
 
@@ -70,7 +73,11 @@ def save_agent_report(
     token 409s with the current report instead of overwriting it.
     """
     report = save_session_report(
-        db, context.turn.session, expected=body.updated_at, markdown=body.markdown
+        db,
+        context.access,
+        context.turn.session,
+        expected=body.updated_at,
+        markdown=body.markdown,
     )
     logger.info(
         "Agent report saved",
@@ -85,11 +92,11 @@ def save_agent_report(
 def edit_agent_report(
     body: AgentReportEdit,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(require_editor)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentReportResponse:
     """Replace one unique snippet of the session's report, no token needed."""
     report = edit_session_report(
-        db, context.turn.session, body.old_string, body.new_string
+        db, context.access, context.turn.session, body.old_string, body.new_string
     )
     logger.info(
         "Agent report edited",

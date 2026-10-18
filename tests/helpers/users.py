@@ -22,6 +22,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
+from pypsa_app.backend.policy import Access
 
 if TYPE_CHECKING:
     import pytest
@@ -144,3 +145,14 @@ def add_member(
     db.commit()
     db.refresh(member)
     return member
+
+
+def editor_access(
+    project: Project, user: User | None = None, role: ProjectRole = ProjectRole.EDITOR
+) -> Access:
+    """An ``Access`` holding ``role`` (editor by default) on ``project``.
+
+    Built directly rather than through ``effective_role``, with a throwaway
+    in-memory user when none is given.
+    """
+    return Access(user or User(username="access-user"), project, role=role)

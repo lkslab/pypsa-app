@@ -58,7 +58,7 @@ from tests.helpers.agent import capture_turn_specs
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.networks import add_network as _add_network
-from tests.helpers.users import add_project, add_user
+from tests.helpers.users import add_project, add_user, editor_access
 
 
 @pytest.fixture(autouse=True)
@@ -432,9 +432,8 @@ def test_arm_by_subject_arms_a_task_of_the_turns_user_only(
 
     monitor = monitors_module.arm_by_subject(
         db,
+        access=editor_access(project, user),
         session=session,
-        user=user,
-        project=project,
         subject_id=mine.id,
         timeout=None,
     )
@@ -443,9 +442,8 @@ def test_arm_by_subject_arms_a_task_of_the_turns_user_only(
     with pytest.raises(monitors_module.MonitorSubjectNotFoundError):
         monitors_module.arm_by_subject(
             db,
+            access=editor_access(project, user),
             session=session,
-            user=user,
-            project=project,
             subject_id=theirs.id,
             timeout=None,
         )
@@ -1624,9 +1622,8 @@ async def test_arm_by_subject_row_gets_the_early_wake(
     run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
     monitor = monitors_module.arm_by_subject(
         db,
+        access=editor_access(project, user),
         session=session,
-        user=user,
-        project=project,
         subject_id=run.id,
         timeout=None,
     )

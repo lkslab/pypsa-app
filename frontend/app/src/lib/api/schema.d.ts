@@ -491,7 +491,7 @@ export interface paths {
         put?: never;
         /**
          * Create Agent Backend
-         * @description Register `alias` as a slurm-ssh backend, live at once. Needs no project role.
+         * @description Register `alias` as a slurm-ssh backend, live at once.
          */
         post: operations["create_agent_backend_api_v1_agent_backends_post"];
         delete?: never;
@@ -537,8 +537,8 @@ export interface paths {
         /**
          * Create Agent Monitor
          * @description Arm a watch over a project run the session did not start, or a task
-         *     the caller queued in an earlier turn. Either way, viewer access is
-         *     enough, arming only ever watches and never dispatches anything new.
+         *     the caller queued in an earlier turn. Either way the
+         *     editor role is needed.
          */
         post: operations["create_agent_monitor_api_v1_agent_monitors_post"];
         delete?: never;
@@ -608,12 +608,8 @@ export interface paths {
         put?: never;
         /**
          * Create Agent Run
-         * @description Dispatch a run in the session's project workdir.
-         *
-         *     A provisioned project runs its workflow checkout in place. A registered
-         *     project runs the user's checkout in place, like the runs route. One
-         *     creation path for every backend, ``dispatch_run`` queues the job that
-         *     executes it.
+         * @description Dispatch a run in the session's project workdir, in place for a registered
+         *     project.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
         delete?: never;
@@ -657,13 +653,10 @@ export interface paths {
         put?: never;
         /**
          * Cancel Agent Run
-         * @description Cancel a run this session dispatched.
+         * @description Cancel a run this session dispatched, a 403 for any other run.
          *
-         *     A run no worker holds is settled, its job stop and callback run after the
-         *     response. A held run only gets the cancel flag and answers
-         *     ``cancelled: true, cancelling: true``. A run already settled answers
-         *     ``cancelled: false``. A run the user or another session started is a 403,
-         *     the same 404 scope as the status read.
+         *     A run a worker holds only gets the cancel flag and answers ``cancelled: true,
+         *     cancelling: true``, a settled run answers ``cancelled: false``.
          */
         post: operations["cancel_agent_run_api_v1_agent_runs__run_id__cancel_post"];
         delete?: never;
@@ -1321,6 +1314,8 @@ export interface paths {
         /**
          * Close Project Study
          * @description End a completed bundle run's study once its specs settle `solved_network`.
+         *
+         *     The service demands EDITOR, so a viewer is refused there.
          */
         post: operations["close_project_study_api_v1_projects__project_id__close_study_post"];
         delete?: never;
@@ -1757,6 +1752,8 @@ export interface paths {
         /**
          * Clone Project Workflow
          * @description Clone the project's workflow into its workdir in the background.
+         *
+         *     The service demands EDITOR, so a viewer is refused there.
          */
         post: operations["clone_project_workflow_api_v1_projects__project_id__workflow_post"];
         delete?: never;
@@ -1902,13 +1899,9 @@ export interface paths {
         put?: never;
         /**
          * Create Run
-         * @description Submit a new run inside its project's workdir.
+         * @description Queue a run in its project's workdir, needing EDITOR on ``body.project_id``.
          *
-         *     Demands EDITOR on ``body.project_id``. A provisioned project runs its
-         *     pinned workflow, a registered one the user's own checkout in place. Inserts
-         *     the QUEUED row and its ``run`` job together and returns; a worker claims
-         *     the job and runs it (``tasks/run_job.py``) over the ``ComputeBackend``
-         *     resolved for it. The route never contacts a backend.
+         *     Inserts the QUEUED row and its ``run`` job together, a worker claims the job.
          */
         post: operations["create_run_api_v1_runs__post"];
         delete?: never;
@@ -1947,10 +1940,6 @@ export interface paths {
         /**
          * Get Run
          * @description Get run detail, read straight off the row.
-         *
-         *     Progress, job counts and status all come off the run's own job body
-         *     (``tasks/run_job.py``, with the reconcile sweep as crash net), so this
-         *     never refreshes anything live.
          */
         get: operations["get_run_api_v1_runs__run_id__get"];
         put?: never;
@@ -1976,11 +1965,10 @@ export interface paths {
         put?: never;
         /**
          * Cancel Run
-         * @description Cancel a run. Keeps the record visible.
+         * @description Cancel a run, keeping its record visible. The service demands EDITOR.
          *
-         *     A run no worker holds is settled CANCELLED here, the job stop and callback
-         *     run after the response. A held run only gets the cancel flag and reports
-         *     ``cancelling`` until its worker settles it.
+         *     A run a worker holds only gets the cancel flag and reports ``cancelling`` until the
+         *     worker settles it.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
         delete?: never;
@@ -2064,13 +2052,10 @@ export interface paths {
         };
         /**
          * Stream Run Logs
-         * @description Stream the run's app-side console log via SSE, or plain text with
-         *     ?format=text.
+         * @description Stream the run's console log via SSE, or plain text with ?format=text.
          *
-         *     Reads only ``services/runs/logs.py``'s tail over the log file the run job
-         *     itself appended to (``services/runs/storage.py``) plus the row's own
-         *     status; no backend involved. A run that has not launched
-         *     yet streams an empty file until its row turns terminal or lines land.
+         *     A run that has not launched yet streams an empty file until its row turns terminal
+         *     or lines land.
          */
         get: operations["stream_run_logs_api_v1_runs__run_id__logs_get"];
         put?: never;
@@ -2206,8 +2191,6 @@ export interface paths {
         /**
          * List Tasks
          * @description List the caller's own background tasks.
-         *
-         *     Inherently scoped to the caller, no separate access check needed.
          */
         get: operations["list_tasks_api_v1_tasks__get"];
         put?: never;
@@ -2258,10 +2241,9 @@ export interface paths {
         put?: never;
         /**
          * Cancel Task
-         * @description Cancel a background task the caller queued.
+         * @description Cancel a background task the caller queued, clearing any monitor armed on it.
          *
-         *     Idempotent. A terminal or already-pruned task still answers 200, and any
-         *     monitor the assistant armed on it is cleared so no resume turn fires for it.
+         *     Idempotent, a terminal or pruned task still answers 200.
          */
         post: operations["cancel_task_api_v1_tasks__task_id__cancel_post"];
         delete?: never;
@@ -4791,11 +4773,8 @@ export interface components {
         };
         /**
          * RunStatus
-         * @description Coarse run status, shared by every execution backend.
-         *
-         *     The backend's job state collapses onto these six members through the
-         *     mapping tables in ``services/runs/status.py``, rather than the app
-         *     tracking the backend's finer-grained states.
+         * @description Coarse run status shared by every execution backend, mapped from the backend's
+         *     states in ``services/runs/status.py``.
          * @enum {string}
          */
         RunStatus: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | "CRASHED";
@@ -5434,9 +5413,8 @@ export interface components {
          * WorkflowStatusResponse
          * @description A project's workflow clone status, derived from disk and the latest clone task.
          *
-         *     `failed` reports the last clone attempt's error text, a retry clears it
-         *     back to `absent` until the clone lands. `branch` is null once the
-         *     checkout is detached, and always null before `ready`.
+         *     `failed` carries the last clone attempt's error, and `branch` is null once the
+         *     checkout is detached and always before `ready`.
          */
         WorkflowStatusResponse: {
             /** Branch */

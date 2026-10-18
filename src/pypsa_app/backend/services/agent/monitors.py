@@ -36,6 +36,7 @@ from pypsa_app.backend.models import (
     MessageStatus,
     MonitorKind,
     MonitorState,
+    ProjectRole,
     Run,
     RunJob,
     RunJobStatus,
@@ -44,6 +45,7 @@ from pypsa_app.backend.models import (
     TaskStatus,
     utcnow,
 )
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.agent.bundle import (
     bundle_verdict,
@@ -58,7 +60,7 @@ from pypsa_app.backend.services.tasks.queue import task_status, tasks_by_ids
 from pypsa_app.backend.utils.refs import network_ref
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.models import Project, User
+    from pypsa_app.backend.policy import Access
 
 logger = logging.getLogger(__name__)
 
@@ -150,9 +152,8 @@ class MonitorSubjectNotFoundError(DomainError):
 def arm_by_subject(
     db: Session,
     *,
+    access: Access,
     session: AgentSession,
-    user: User,
-    project: Project,
     subject_id: uuid.UUID,
     timeout: timedelta | None,
 ) -> AgentMonitor:
@@ -162,6 +163,8 @@ def arm_by_subject(
     The kind is resolved from the id alone, a run in the turn's project or a task the
     turn's user queued, otherwise a 404.
     """
+    require(access, ProjectRole.EDITOR)
+    user, project = access.user, access.project
     run = db.scalar(
         select(Run).where(Run.id == subject_id, Run.project_id == project.id)
     )

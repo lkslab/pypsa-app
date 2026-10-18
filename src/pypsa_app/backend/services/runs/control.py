@@ -15,7 +15,8 @@ from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import project_dir
-from pypsa_app.backend.models import Run, RunStatus
+from pypsa_app.backend.models import ProjectRole, Run, RunStatus
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.services.runs.callback import send_pending
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import User
+    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
     from pypsa_app.backend.services.runs.callback import PendingCallback
 
@@ -73,12 +75,13 @@ class CancelOutcome(NamedTuple):
     settled: bool
 
 
-def cancel_run(db: Session, run: Run) -> CancelOutcome | None:
+def cancel_run(db: Session, access: Access, run: Run) -> CancelOutcome | None:
     """Cancel a run, None when the row was already terminal.
 
     A run whose job a worker holds only gets the cancel flag and the worker settles it,
     any other run is settled CANCELLED here.
     """
+    require(access, ProjectRole.EDITOR)
     target = jobs.request_cancel(db, "run", run.id)
     if target.held:
         db.commit()
@@ -104,10 +107,10 @@ def schedule_cancel_followup(
 
 
 def cancel_and_follow_up(
-    db: Session, run: Run, *, add_task: Callable[..., object]
+    db: Session, access: Access, run: Run, *, add_task: Callable[..., object]
 ) -> MessageResponse:
     """Cancel the run and queue the job stop and callback once it is settled."""
-    outcome = cancel_run(db, run)
+    outcome = cancel_run(db, access, run)
     if outcome is None:
         return MessageResponse(message="Run already finished")
     schedule_cancel_followup(add_task, run.id, outcome)
@@ -129,12 +132,13 @@ class RunNotCancellableError(DomainError):
 
 
 def cancel_session_run(
-    db: Session, run: Run, session_id: uuid.UUID
+    db: Session, access: Access, run: Run, session_id: uuid.UUID
 ) -> CancelOutcome | None:
     """Cancel a run only if this assistant session dispatched it."""
+    require(access, ProjectRole.EDITOR)
     if run.agent_session_id != session_id:
         raise RunNotCancellableError(run.id)
-    return cancel_run(db, run)
+    return cancel_run(db, access, run)
 
 
 def delete_run(db: Session, run: Run, registry: BackendRegistry) -> MessageResponse:

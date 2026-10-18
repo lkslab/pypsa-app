@@ -14,14 +14,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, object_session
 
+import pypsa_app.backend.services.projects.workflow as workflow_module
 from agent_contract.errors import ErrorCode
 from pypsa_app.backend import jobs
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.api.routes.agent.backchannel import (
-    workflow as agent_workflow_module,
-)
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
@@ -83,7 +81,7 @@ from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
-from tests.helpers.users import add_member, authenticate_as
+from tests.helpers.users import add_member, authenticate_as, editor_access
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -602,12 +600,12 @@ def test_concurrent_edits_on_different_snippets_both_persist(
     engine_db.flush()
     create_session_dir(project, session.id)
     engine_db.commit()
-    edit_session_report(engine_db, session, "", "one two")
+    edit_session_report(engine_db, editor_access(project, user), session, "", "one two")
 
     def work(old: str, new: str) -> None:
         with new_session() as db2:
             s2 = db2.get(AgentSession, session.id)
-            edit_session_report(db2, s2, old, new)
+            edit_session_report(db2, editor_access(s2.project, user), s2, old, new)
 
     with ThreadPoolExecutor(2) as pool:
         futures = [pool.submit(work, "one", "1"), pool.submit(work, "two", "2")]
@@ -2989,7 +2987,9 @@ def test_owner_peek_refuses_report_md_as_an_unknown_artifact(
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
     # Even with a bound Findings report, report.md is not an artifact name.
-    save_session_report(db, session, expected=None, markdown="x")
+    save_session_report(
+        db, editor_access(session.project), session, expected=None, markdown="x"
+    )
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
 
@@ -3003,7 +3003,7 @@ def test_owner_artifact_reads_back_exact_written_content(
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
     content = 'schema_version: "1"\nkeys: {}\n'
-    write_artifact(db, session, "specs.yaml", content)
+    write_artifact(db, editor_access(session.project), session, "specs.yaml", content)
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml")
 
@@ -3124,8 +3124,6 @@ def local_agent_client(
     network clone is out of scope.
     """
     import subprocess
-
-    from pypsa_app.backend.services.projects import workflow as workflow_module
 
     def _fake_clone(_url: str, dest: Path, _ref: str | None = None) -> None:
         dest.mkdir(parents=True, exist_ok=True)
@@ -3261,7 +3259,7 @@ def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
         calls.append({"kind": kind, **kwargs})
         return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
-    monkeypatch.setattr(agent_workflow_module, "queue_task", fake_queue_task)
+    monkeypatch.setattr(workflow_module, "queue_task", fake_queue_task)
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/workflow",
@@ -3322,7 +3320,7 @@ def test_agent_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
         msg = "submission failed"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(agent_workflow_module, "queue_task", boom_queue_task)
+    monkeypatch.setattr(workflow_module, "queue_task", boom_queue_task)
     client = TestClient(app, raise_server_exceptions=False)
 
     res = client.post(
@@ -3355,7 +3353,7 @@ def test_agent_workflow_response_carries_an_armed_task_monitor(
     async def fake_queue_task(db, *, kind, owner, project, **kwargs):
         return TaskQueuedResponse(task_id=fake_task_id, status_url="/fake")
 
-    monkeypatch.setattr(agent_workflow_module, "queue_task", fake_queue_task)
+    monkeypatch.setattr(workflow_module, "queue_task", fake_queue_task)
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/workflow",

@@ -1,7 +1,7 @@
 """FastAPI dependencies"""
 
 from collections.abc import Callable, Generator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Annotated, cast
 from uuid import UUID
 
@@ -190,7 +190,7 @@ class Authorized[T]:
 
     model: T
     user: User
-    access: Access = field(default_factory=lambda: Access(role=None, via_admin=False))
+    access: Access
 
 
 def load_project(db: Session, project_id: UUID) -> Project | None:

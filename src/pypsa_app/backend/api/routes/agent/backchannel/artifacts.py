@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.backchannel_deps import (
     TurnContext,
     get_turn_context,
-    require_editor,
 )
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.agent import AgentArtifactCheckResponse
@@ -57,10 +56,12 @@ def put_agent_artifact(
     name: str,
     body: ArtifactWrite,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(require_editor)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> ArtifactVerdict:
     """Write a session artifact and run its referee check. Persists regardless."""
-    verdict = write_artifact(db, context.turn.session, name, body.content)
+    verdict = write_artifact(
+        db, context.access, context.turn.session, name, body.content
+    )
     return ArtifactVerdict(name=name, verdict=verdict)
 
 
@@ -69,11 +70,12 @@ def edit_agent_artifact(
     name: str,
     body: ArtifactEdit,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(require_editor)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> ArtifactVerdict:
     """Replace the unique occurrence of old_string, then run the referee check."""
     verdict = edit_artifact(
         db,
+        context.access,
         context.turn.session,
         name,
         body.old_string,

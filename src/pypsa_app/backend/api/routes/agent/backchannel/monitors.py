@@ -28,14 +28,13 @@ def create_agent_monitor(
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> MonitorResponse:
     """Arm a watch over a project run the session did not start, or a task
-    the caller queued in an earlier turn. Either way, viewer access is
-    enough, arming only ever watches and never dispatches anything new.
+    the caller queued in an earlier turn. Either way the
+    editor role is needed.
     """
     monitor = arm_by_subject(
         db,
+        access=context.access,
         session=context.turn.session,
-        user=context.user,
-        project=context.project,
         subject_id=body.subject_id,
         timeout=timedelta(seconds=body.timeout) if body.timeout is not None else None,
     )

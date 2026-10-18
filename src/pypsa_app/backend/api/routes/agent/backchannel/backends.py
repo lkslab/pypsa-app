@@ -27,10 +27,10 @@ def create_agent_backend(
     context: Annotated[TurnContext, Depends(get_turn_context)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> AgentBackendCreatedResponse:
-    """Register `alias` as a slurm-ssh backend, live at once. Needs no project role."""
-    del context
+    """Register `alias` as a slurm-ssh backend, live at once."""
     result = add_backend(
         db,
+        context.access,
         registry,
         alias=body.alias,
         name=body.name,

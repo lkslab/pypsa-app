@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, object_session
 
-import pypsa_app.backend.api.routes.projects as projects_module
+import pypsa_app.backend.services.projects.workflow as workflow_module
 from agent_contract.errors import ErrorCode
 from pypsa_app.backend.api.routes.project_networks import (
     router as project_networks_router,
@@ -935,7 +935,7 @@ def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
         calls.append({"kind": kind, **kwargs})
         return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
 
-    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
+    monkeypatch.setattr(workflow_module, "queue_task", fake_queue_task)
 
     res = TestClient(app).post(f"/projects/{project.id}/workflow", json={})
 
@@ -971,7 +971,7 @@ def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
         calls.append({"kind": kind, **kwargs})
         return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
 
-    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
+    monkeypatch.setattr(workflow_module, "queue_task", fake_queue_task)
 
     res = TestClient(app).post(
         f"/projects/{project.id}/workflow",
@@ -1153,7 +1153,7 @@ def test_clone_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
         msg = "submission failed"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(projects_module, "queue_task", boom_queue_task)
+    monkeypatch.setattr(workflow_module, "queue_task", boom_queue_task)
     client = TestClient(app, raise_server_exceptions=False)
 
     res = client.post(

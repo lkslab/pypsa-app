@@ -20,7 +20,8 @@ from pypsa_app.backend.kernel.workdir import (
     has_workflow,
     read_workflow_layout,
 )
-from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
+from pypsa_app.backend.models import ComputeBackendRow, ProjectRole, Run, RunStatus
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.services.runs.access import (
     RunRequestError,
     get_user_backends,
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project, User
+    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.schemas.run import RunKind
     from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
@@ -126,12 +128,13 @@ def _insert_run(
 async def dispatch_run(
     db: Session,
     *,
-    user: User,
-    project: Project,
+    access: Access,
     backend: ComputeBackendRow,
     params: RunCreateParams,
 ) -> Run:
     """Insert the run row and its job for ``backend`` in one commit."""
+    require(access, ProjectRole.EDITOR)
+    user, project = access.user, access.project
     # First, so a denied or malformed flag refuses before any side effect.
     try:
         parse_client_args(params.snakemake_args)
