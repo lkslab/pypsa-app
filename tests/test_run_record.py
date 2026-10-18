@@ -337,6 +337,29 @@ class TestFailedJobLogs:
 
         assert [f.log_paths for f in applied.failures] == [["a.log"]]
 
+    def test_evidence_less_error_keeps_scheduler_id_and_exception_cause(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        apply_events(
+            db,
+            run,
+            [
+                _job_error(
+                    1,
+                    log=["a.log"],
+                    external_jobid="4242",
+                    exception="MemoryError: out of memory",
+                )
+            ],
+        )
+        db.commit()
+
+        job = _reload(db, run).jobs[0]
+        assert job.scheduler_job_id == "4242"
+        assert job.cause == "MemoryError: out of memory"
+        assert job.cause_class is not None
+
     def test_replay_keeps_an_enriched_row_and_does_not_list_it(
         self, db: Session
     ) -> None:

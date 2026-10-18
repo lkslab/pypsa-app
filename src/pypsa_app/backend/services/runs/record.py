@@ -179,6 +179,7 @@ class _EventProjector:
         row = self._row(event.jobid)
         row.status = RunJobStatus.FAILED
         row.finished_at = _naive(event.ts)
+        row.scheduler_job_id = event.external_jobid
         if event.traceback or event.sections or event.sacct is not None:
             self._apply_evidence(row, event)
             return
@@ -190,6 +191,13 @@ class _EventProjector:
             f"{event.exception}\n{event.message}" if event.exception else event.message
         )
         row.traceback = None
+        if event.exception:
+            # Kept when log enrichment later finds nothing to classify.
+            result = classify(
+                exception=event.exception, traceback=None, tails=[], verdict=None
+            )
+            row.cause = result.cause
+            row.cause_class = result.cause_class
         paths = list(dict.fromkeys(event.log))
         if not paths and row.log_path:
             paths = [row.log_path]
@@ -200,7 +208,6 @@ class _EventProjector:
 
         The job never enters `self._failed`: the plugin already read the logs.
         """
-        row.scheduler_job_id = event.external_jobid
         verdict = (
             SchedulerVerdict(
                 job_id=event.external_jobid or "",

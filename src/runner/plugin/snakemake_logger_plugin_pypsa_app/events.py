@@ -22,6 +22,10 @@ EXTERNAL_JOBID = re.compile(r"[0-9]+(_[0-9]+)?")
 EXTERNAL_JOBID_MAX = 64
 
 
+def is_external_jobid(value: str) -> bool:
+    return bool(EXTERNAL_JOBID.fullmatch(value)) and len(value) <= EXTERNAL_JOBID_MAX
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Event:
     ts: datetime
@@ -100,9 +104,8 @@ class JobError(_Event):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        if self.external_jobid is not None and not (
-            EXTERNAL_JOBID.fullmatch(self.external_jobid)
-            and len(self.external_jobid) <= EXTERNAL_JOBID_MAX
+        if self.external_jobid is not None and not is_external_jobid(
+            self.external_jobid
         ):
             msg = f"external_jobid {self.external_jobid!r} is not a scheduler job id"
             raise ValueError(msg)

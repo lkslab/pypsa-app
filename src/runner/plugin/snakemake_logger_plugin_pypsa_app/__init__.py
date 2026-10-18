@@ -31,8 +31,6 @@ from snakemake_interface_logger_plugins.base import LogHandlerBase
 from snakemake_interface_logger_plugins.settings import LogHandlerSettingsBase
 
 from .events import (
-    EXTERNAL_JOBID,
-    EXTERNAL_JOBID_MAX,
     SCHEMA_VERSION,
     Benchmark,
     Error,
@@ -45,6 +43,7 @@ from .events import (
     Sacct,
     Section,
     WorkflowStarted,
+    is_external_jobid,
     serialize,
 )
 
@@ -131,11 +130,7 @@ def _external_jobid(aux: object) -> str | None:
     if raw is None:
         return None
     external_jobid = str(raw)
-    if EXTERNAL_JOBID.fullmatch(external_jobid) and (
-        len(external_jobid) <= EXTERNAL_JOBID_MAX
-    ):
-        return external_jobid
-    return None
+    return external_jobid if is_external_jobid(external_jobid) else None
 
 
 def _job_error(record: LogRecord) -> JobError:
