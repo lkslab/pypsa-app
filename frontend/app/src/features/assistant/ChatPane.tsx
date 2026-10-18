@@ -140,7 +140,7 @@ export function ChatPane({
   // caught live through the tool-effects table inside useAgentTurn instead.
   useEffect(() => {
     if (!liveMessageId) return
-    if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
+    if (turn.status === "idle" || turn.status === "streaming") return
     finishedRef.current.add(liveMessageId)
     if (turn.error) liveErrorsRef.current.set(liveMessageId, { error: turn.error, configError: turn.configError })
     handoverPendingRef.current = true

@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { MessagePart } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries"
 import { AuthProvider } from "@/stores/auth-provider"
 import { clearChatDraft, sessionDraftKey } from "@/stores/chat-drafts"
@@ -54,6 +55,15 @@ afterEach(() => {
 })
 
 const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
+
+/** A tool-call part as the backend's `part` event carries it, still without a result. */
+const toolCall = (id: string, name: string, args: Record<string, unknown> = {}): MessagePart => ({
+  type: "tool-call",
+  id,
+  name,
+  args,
+  summary: "",
+})
 
 const isSend = (r: RecordedRequest) => r.method === "POST" && r.path === MESSAGES_PATH
 
@@ -427,8 +437,8 @@ describe("ChatPane tool calls", () => {
 
   it("counts the streamed calls in the tools group while the turn is still streaming", async () => {
     ScriptedEventSource.script = [
-      ["tool-call", { id: "t1", name: "list_networks", args: { limit: 5 } }],
-      ["tool-call", { id: "t2", name: "get_statistics", args: { metric: "capacity" } }],
+      { event: "part", index: 0, part: toolCall("t1", "list_networks", { limit: 5 }) },
+      { event: "part", index: 1, part: toolCall("t2", "get_statistics", { metric: "capacity" }) },
     ]
     setup({ messages: [streamingMessage] })
 
@@ -451,7 +461,7 @@ describe("ChatPane live turn", () => {
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
 
-    act(() => ScriptedEventSource.instances[0].emit("text-delta", { delta: "Two networks." }))
+    act(() => ScriptedEventSource.instances[0].emit({ event: "text-delta", delta: "Two networks." }))
     // The text and the spin start together.
     expect(await screen.findByText("Two networks.")).toBeTruthy()
     expect(screen.queryByRole("status", { name: "Thinking" })).toBeNull()
@@ -471,8 +481,8 @@ describe("ChatPane live turn", () => {
       200,
     )
     act(() => {
-      ScriptedEventSource.instances[0].emit("text-delta", { delta: "Done." })
-      ScriptedEventSource.instances[0].emit("done")
+      ScriptedEventSource.instances[0].emit({ event: "text-delta", delta: "Done." })
+      ScriptedEventSource.instances[0].emit({ event: "done", outcome: "complete" })
     })
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
     await act(async () => {
@@ -490,7 +500,7 @@ describe("ChatPane live turn", () => {
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
 
     act(() =>
-      ScriptedEventSource.instances[0].emit("tool-call", { id: "t1", name: "list_networks", args: {} }),
+      ScriptedEventSource.instances[0].emit({ event: "part", index: 0, part: toolCall("t1", "list_networks") }),
     )
     await screen.findByText("Tools used (1)")
     expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
@@ -512,7 +522,7 @@ describe("ChatPane live turn", () => {
   })
 
   it("offers a stop control while streaming and cancels the session with it", async () => {
-    ScriptedEventSource.script = [["text-delta", { delta: "Looking" }]]
+    ScriptedEventSource.script = [{ event: "text-delta", delta: "Looking" }]
     setup({ messages: [userMessage("hi"), streamingMessage] })
 
     const stop = await screen.findByRole("button", { name: "Stop" })
@@ -527,8 +537,31 @@ describe("ChatPane live turn", () => {
     )
   })
 
+  it("hands an interrupted live turn over and shows it as interrupted", async () => {
+    ScriptedEventSource.script = [
+      { event: "text-delta", delta: "Looking" },
+      { event: "done", outcome: "interrupted" },
+    ]
+    http.route(
+      MESSAGES_PATH,
+      [
+        userMessage("hi"),
+        assistantMessage({
+          id: "m2",
+          status: "interrupted",
+          parts: { version: 1, parts: [{ type: "text", text: "Looking" }] },
+        }),
+      ],
+      200,
+    )
+    setup({ messages: [userMessage("hi"), streamingMessage] })
+
+    expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
+  })
+
   it("clears a live turn the server answers it could not cancel", async () => {
-    ScriptedEventSource.script = [["text-delta", { delta: "Looking" }]]
+    ScriptedEventSource.script = [{ event: "text-delta", delta: "Looking" }]
     setup({ messages: [userMessage("hi"), streamingMessage] })
 
     const stop = await screen.findByRole("button", { name: "Stop" })
@@ -554,8 +587,8 @@ describe("ChatPane live turn", () => {
     expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
   })
 
-  // Which keys a dispatch/clone tool call invalidates is the tool-effects
-  // table's own concern, covered row by row in agent-stream.test.tsx; this
+  // Which keys a tool result invalidates is `effectKeys`' own concern, covered
+  // in tool-effects.test.ts and agent-stream.test.tsx; this
   // pane only needs to plumb a ctx through, which the regression coverage
   // under "ChatPane waiting on monitors" below exercises end to end.
 })
@@ -813,7 +846,7 @@ describe("ChatPane stream teardown", () => {
 
     // The turn ends, but the refetch behind the handover still answers
     // "streaming", so the resume effect sees a live candidate all over again.
-    act(() => ScriptedEventSource.instances[0].emit("done"))
+    act(() => ScriptedEventSource.instances[0].emit({ event: "done", outcome: "complete" }))
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     })
@@ -831,7 +864,10 @@ describe("ChatPane stream teardown", () => {
     // The server stores that the turn failed but not why, so only the client
     // still holds the named reason.
     http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })], 200)
-    act(() => ScriptedEventSource.instances[0].emit("error", { message: "Turn timed out" }))
+    act(() => {
+      ScriptedEventSource.instances[0].emit({ event: "failure", kind: "timeout", message: "Turn timed out" })
+      ScriptedEventSource.instances[0].emit({ event: "done", outcome: "error" })
+    })
 
     expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy()
     expect(screen.getByText("Turn timed out")).toBeTruthy()
@@ -845,13 +881,15 @@ describe("ChatPane stream teardown", () => {
     // The server emits the error event before it commits the row's terminal
     // status, so the refetch the handover triggers can still answer "streaming".
     http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "streaming" })], 200)
-    act(() =>
-      ScriptedEventSource.instances[0].emit("error", {
+    act(() => {
+      ScriptedEventSource.instances[0].emit({
+        event: "failure",
         kind: "provider",
         message: "status_code: 400, refused",
         status: 400,
-      }),
-    )
+      })
+      ScriptedEventSource.instances[0].emit({ event: "done", outcome: "error" })
+    })
     await waitFor(() => expect(messageGets()).toBeGreaterThanOrEqual(2))
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50))
@@ -868,9 +906,10 @@ describe("ChatPane stream teardown", () => {
       setup({ messages: [userMessage("hi"), streamingMessage], permissions })
       await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
       http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })], 200)
-      act(() =>
-        ScriptedEventSource.instances[0].emit("error", { kind: "provider", message: REFUSAL, status: 400 }),
-      )
+      act(() => {
+        ScriptedEventSource.instances[0].emit({ event: "failure", kind: "provider", message: REFUSAL, status: 400 })
+        ScriptedEventSource.instances[0].emit({ event: "done", outcome: "error" })
+      })
       await screen.findByText(REFUSAL)
     }
 
@@ -913,16 +952,18 @@ describe("ChatPane stream teardown", () => {
     setup({ messages: [userMessage("hi"), streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
     http.route(MESSAGES_PATH, [userMessage("hi"), assistantMessage({ id: "m2", status: "error" })], 200)
-    act(() =>
-      ScriptedEventSource.instances[0].emit("error", {
+    act(() => {
+      ScriptedEventSource.instances[0].emit({
+        event: "failure",
         kind: "provider",
-        message: "status_code: 503, body: {'x': 1}",
+        message: "The model provider is unavailable.",
         status: 503,
-      }),
-    )
+      })
+      ScriptedEventSource.instances[0].emit({ event: "done", outcome: "error" })
+    })
 
     expect(await screen.findByRole("button", { name: /retry/i })).toBeTruthy()
-    expect(screen.getByText("The assistant ran into an error. Please try again.")).toBeTruthy()
+    expect(screen.getByText("The model provider is unavailable.")).toBeTruthy()
     expect(screen.queryByText(/model settings/i)).toBeNull()
   })
 
@@ -946,7 +987,7 @@ describe("ChatPane stream teardown", () => {
   })
 
   it("hands a cancelled turn over to its persisted message", async () => {
-    ScriptedEventSource.script = [["text-delta", { delta: "Partial" }]]
+    ScriptedEventSource.script = [{ event: "text-delta", delta: "Partial" }]
     setup({ messages: [streamingMessage] })
 
     await screen.findByRole("button", { name: "Stop" })
@@ -962,9 +1003,7 @@ describe("ChatPane stream teardown", () => {
       ],
       200,
     )
-    act(() =>
-      ScriptedEventSource.instances[0].emit("error", { kind: "cancelled", message: "Cancelled" }),
-    )
+    act(() => ScriptedEventSource.instances[0].emit({ event: "done", outcome: "cancelled" }))
 
     expect(await screen.findByText("Partial, saved")).toBeTruthy()
     expect(screen.getByText("Stopped")).toBeTruthy()
@@ -1074,16 +1113,14 @@ describe("ChatPane turn controls", () => {
   })
 
   it("drops the footer from a stopped turn that only ran tools", async () => {
-    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "write_report", args: {} }]]
+    ScriptedEventSource.script = [{ event: "part", index: 0, part: toolCall("t1", "write_report") }]
     // Holding the handover back keeps the live turn on screen, which is the only
     // state with no text, no usage and no timestamp to footnote.
     holdBack(MESSAGES_PATH, 300)
     setup({ messages: [streamingMessage] })
 
     await screen.findByRole("button", { name: "Stop" })
-    act(() =>
-      ScriptedEventSource.instances[0].emit("error", { kind: "cancelled", message: "Cancelled" }),
-    )
+    act(() => ScriptedEventSource.instances[0].emit({ event: "done", outcome: "cancelled" }))
 
     expect(await screen.findByText("Stopped")).toBeTruthy()
     expect(document.querySelector('[data-slot="ai-turn-actions"]')).toBeNull()
@@ -1545,7 +1582,7 @@ describe("ChatPane waiting on monitors", () => {
   })
 
   it("keeps the card visible while a turn streams", async () => {
-    ScriptedEventSource.script = [["text-delta", { delta: "Looking" }]]
+    ScriptedEventSource.script = [{ event: "text-delta", delta: "Looking" }]
     setup({
       messages: [userMessage("hi"), streamingMessage],
       sessions: [session({ monitors: [runMonitor()], live_message_id: "m2" })],
@@ -1671,8 +1708,8 @@ describe("ChatPane waiting on monitors", () => {
       // The dispatch arms the monitor server-side; the turn is still live.
       http.route(SESSION_PATH, session({ monitors: [runMonitor()], live_message_id: "m-live" }), 200)
       act(() => {
-        live.emit("tool-call", { id: "t1", name: "snakemake", args: {} })
-        live.emit("tool-result", { id: "t1", name: "snakemake", summary: "dispatched" })
+        live.emit({ event: "part", index: 0, part: toolCall("t1", "snakemake") })
+        live.emit({ event: "tool-result", id: "t1", summary: "dispatched", touched: ["runs", "session"] })
       })
 
       // The snakemake row's own invalidation is what refetches the session
@@ -1693,7 +1730,7 @@ describe("ChatPane waiting on monitors", () => {
       // The turn ends; the server has since cleared its own live_message_id.
       http.route(SESSION_PATH, session({ monitors: [runMonitor()], live_message_id: null }), 200)
       act(() => {
-        live.emit("done")
+        live.emit({ event: "done", outcome: "complete" })
       })
 
       // The card stays put, and the now-idle session starts polling again.
@@ -1915,13 +1952,14 @@ describe("ChatPane live titles", () => {
 
     act(() => {
       const source = ScriptedEventSource.instances[0]
-      source.emit("text-delta", { delta: "Hello" })
-      source.emit("title", {
+      source.emit({ event: "text-delta", delta: "Hello" })
+      source.emit({
+        event: "title",
         session_title: "Nordic grid study",
         project_name: "Nordic Grid 2040",
         project_id: "p1",
       })
-      source.emit("done")
+      source.emit({ event: "done", outcome: "complete" })
     })
 
     // The caches are written directly on the event, before any refetch could
@@ -1942,7 +1980,7 @@ describe("ChatPane live titles", () => {
   })
 
   it("keeps status done and surfaces no error when done closes the stream with no title", async () => {
-    ScriptedEventSource.script = [["text-delta", { delta: "Hi" }], ["done"]]
+    ScriptedEventSource.script = [{ event: "text-delta", delta: "Hi" }, { event: "done", outcome: "complete" }]
     setup({ messages: [streamingMessage] })
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
 
@@ -1964,8 +2002,8 @@ describe("ChatPane live titles", () => {
 
     act(() => {
       const source = ScriptedEventSource.instances[0]
-      source.emit("title", { session_title: "Nordic grid study", project_name: null, project_id: "p1" })
-      source.emit("done")
+      source.emit({ event: "title", session_title: "Nordic grid study", project_name: null, project_id: "p1" })
+      source.emit({ event: "done", outcome: "complete" })
     })
 
     const current = client.getQueryData<AgentSession>(keys.agentSession("s1"))

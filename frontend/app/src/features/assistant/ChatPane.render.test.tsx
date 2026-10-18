@@ -115,7 +115,7 @@ describe("ChatPane render cost", () => {
 
     const source = ScriptedEventSource.instances[0]
     for (let i = 0; i < 5; i++) {
-      act(() => source.emit("text-delta", { delta: `chunk${i} ` }))
+      act(() => source.emit({ event: "text-delta", delta: `chunk${i} ` }))
       // One flush-timer tick (100ms) so the live turn actually re-renders.
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 120))

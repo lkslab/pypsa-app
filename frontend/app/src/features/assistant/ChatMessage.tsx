@@ -21,9 +21,8 @@ import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
-import type { AgentUsage } from "@/lib/api/agent-stream"
 import { ReferenceChip } from "@/components/references/ReferenceChip"
-import type { MessagePart } from "@/lib/api/client"
+import type { MessagePart, TokenUsage } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
 import { ChangeCard } from "@/features/changes"
@@ -37,7 +36,7 @@ import { SKILLS } from "./skills"
 import { partsText, type TurnView } from "./turn"
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
-function tokenTooltip(usage: AgentUsage): string {
+function tokenTooltip(usage: TokenUsage): string {
   const cached =
     usage.cache_read_tokens > 0 ? ` / ${compactTokens(usage.cache_read_tokens)} cached` : ""
   return (

@@ -1,9 +1,10 @@
 /**
  * useAgentTurn resumes by cursor: a reconnect keeps its state and folds only
- * the resumed events, a fresh mid-turn join starts from a snapshot. Its real
- * behaviour is invisible until a turn actually streams or a connection blips.
- * That covers folding events into ordered parts, resuming, and telling a
- * cancel apart from a failure and from a transport drop.
+ * the resumed events, a fresh mid-turn join starts from a snapshot. Every
+ * fixture is a complete `WireEvent`, so a renamed or dropped payload key fails
+ * `tsc -b` instead of silently passing. Covers the three generic folds
+ * (delta merge, part by index, tool-result patch by id), the outcomes, and
+ * telling a failure apart from a transport drop.
  */
 import { act, renderHook } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -11,9 +12,10 @@ import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { keys } from "./queries/keys"
 import { useAgentTurn } from "./agent-stream"
+import type { MessagePart, ToolCallPart, TurnOutcome, WireEvent } from "./client"
 import type { ToolEffectContext } from "./tool-effects"
 
-/** A fresh client per test — `useAgentTurn` reads it through context
+/** A fresh client per test: `useAgentTurn` reads it through context
  * (`useQueryClient`), not the app's module-level singleton, so a test can
  * spy on invalidations without touching shared state. */
 let queryClient: QueryClient
@@ -43,15 +45,23 @@ class MockEventSource {
     ;(this.listeners[type] ??= []).push(fn)
   }
 
-  emit(type: string, data?: unknown) {
-    // A raw string passes through unchanged, so a test can hand the hook malformed JSON.
-    const raw = data === undefined ? undefined : typeof data === "string" ? data : JSON.stringify(data)
-    const event = { data: raw } as MessageEvent
-    this.listeners[type]?.forEach((fn) => fn(event))
+  /** The SSE name comes from the event itself, as on the wire. */
+  emit(event: WireEvent) {
+    this.emitRaw(event.event, JSON.stringify(event))
+  }
+
+  /** A raw frame, for the malformed-JSON cases. */
+  emitRaw(type: string, text: string) {
+    this.listeners[type]?.forEach((fn) => fn({ data: text } as MessageEvent))
   }
 
   emitOpen() {
     this.onopen?.()
+  }
+
+  /** A transport drop: the browser fires `error` on the source, with no payload. */
+  emitTransportError() {
+    this.onerror?.()
   }
 
   close() {
@@ -62,6 +72,35 @@ class MockEventSource {
     return MockEventSource.instances.at(-1)!
   }
 }
+
+const delta = (d: string): WireEvent => ({ event: "text-delta", delta: d })
+const part = (index: number, p: MessagePart): WireEvent => ({ event: "part", index, part: p })
+const call = (id: string, name = "list_networks", extra: Partial<ToolCallPart> = {}): ToolCallPart => ({
+  type: "tool-call",
+  id,
+  name,
+  args: {},
+  summary: "",
+  ...extra,
+})
+const result = (
+  id: string,
+  summary: string,
+  touched: Extract<WireEvent, { event: "tool-result" }>["touched"] = [],
+): WireEvent => ({ event: "tool-result", id, summary, touched })
+const done = (outcome: TurnOutcome = "complete"): WireEvent => ({ event: "done", outcome })
+const failure = (
+  kind: Extract<WireEvent, { event: "failure" }>["kind"],
+  message: string,
+  status?: number | null,
+): WireEvent => ({ event: "failure", kind, message, status })
+const chart = (title: string): MessagePart => ({
+  type: "chart",
+  project_id: "p1",
+  title,
+  directive: '::chart{source="statistics"}',
+  definition: { source: "statistics", form: "bar", query: {}, networks: ["a.record"] },
+})
 
 beforeEach(() => {
   MockEventSource.instances = []
@@ -76,647 +115,329 @@ afterEach(() => {
 })
 
 describe("useAgentTurn", () => {
-  it("folds deltas and tool calls into ordered parts", () => {
+  function setup(ctx?: ToolEffectContext) {
     vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const hook = renderHook(() => useAgentTurn("s1", "m1", ctx), { wrapper })
     const source = MockEventSource.last()
+    act(() => source.emitOpen())
+    const flush = () => act(() => void vi.advanceTimersByTime(200))
+    return { hook, source, flush }
+  }
+
+  it("folds deltas and part events into ordered parts", () => {
+    const { hook, source, flush } = setup()
 
     act(() => {
-      source.emitOpen()
-      source.emit("text-delta", { delta: "Hel" })
-      source.emit("text-delta", { delta: "lo" })
-      source.emit("tool-call", { id: "t1", name: "list_networks", args: { limit: 5 } })
-      source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2 networks" })
-      source.emit("text-delta", { delta: "Done." })
-      vi.advanceTimersByTime(200)
+      source.emit(delta("Hel"))
+      source.emit(delta("lo"))
+      source.emit(part(1, call("t1", "list_networks", { args: { limit: 5 } })))
+      source.emit(result("t1", "2 networks"))
+      source.emit(delta("Done."))
     })
+    flush()
 
-    expect(result.current.parts).toEqual([
+    expect(hook.result.current.parts).toEqual([
       { type: "text", text: "Hello" },
       { type: "tool-call", id: "t1", name: "list_networks", args: { limit: 5 }, summary: "2 networks" },
       { type: "text", text: "Done." },
     ])
-    expect(result.current.status).toBe("streaming")
+    expect(hook.result.current.status).toBe("streaming")
   })
 
-  it("copies agent and parent_id onto a tagged tool-call part, and only then", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+  it("sets a part at an existing index in place, with no identity logic", () => {
+    const { hook, source, flush } = setup()
 
     act(() => {
-      source.emitOpen()
-      source.emit("tool-call", { id: "p1", name: "delegate", args: {} })
-      source.emit("tool-call", {
-        id: "c1",
-        name: "read_file",
-        args: {},
-        agent: "diagnostician",
-        parent_id: "p1",
-      })
-      vi.advanceTimersByTime(200)
+      source.emit(part(0, chart("Capacity")))
+      source.emit(delta("after"))
+      source.emit(part(0, chart("Capacity v2")))
     })
+    flush()
 
-    expect(result.current.parts).toEqual([
-      { type: "tool-call", id: "p1", name: "delegate", args: {}, summary: "" },
-      {
-        type: "tool-call",
-        id: "c1",
-        name: "read_file",
-        args: {},
-        summary: "",
-        agent: "diagnostician",
-        parent_id: "p1",
-      },
-    ])
-    expect(result.current.parts[0]).not.toHaveProperty("agent")
-    expect(result.current.parts[0]).not.toHaveProperty("parent_id")
+    expect(hook.result.current.parts).toEqual([chart("Capacity v2"), { type: "text", text: "after" }])
   })
 
-  it("folds a change-card event into a change-card part", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+  it("appends a part whose index is past the end", () => {
+    const { hook, source, flush } = setup()
+
+    act(() => source.emit(part(5, { type: "compaction" })))
+    flush()
+
+    expect(hook.result.current.parts).toEqual([{ type: "compaction" }])
+  })
+
+  it("patches each tool call's summary by id when results arrive out of order", () => {
+    const { hook, source, flush } = setup()
 
     act(() => {
-      source.emitOpen()
-      source.emit("change-card", {
-        type: "change-card",
-        files: [{ path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 }],
-        from_tree: "aaa",
-        to_tree: "bbb",
-      })
-      vi.advanceTimersByTime(200)
+      source.emit(part(0, call("t1")))
+      source.emit(part(1, call("t2", "get_statistics", { args: { metric: "capex" } })))
+      source.emit(result("t2", "3 rows"))
+      source.emit(result("t1", "2 networks"))
     })
+    flush()
 
-    expect(result.current.parts).toEqual([
-      {
-        type: "change-card",
-        files: [{ path: "config/config.yaml", status: "modified", additions: 3, deletions: 1 }],
-        from_tree: "aaa",
-        to_tree: "bbb",
-      },
+    expect(hook.result.current.parts).toEqual([
+      { type: "tool-call", id: "t1", name: "list_networks", args: {}, summary: "2 networks" },
+      { type: "tool-call", id: "t2", name: "get_statistics", args: { metric: "capex" }, summary: "3 rows" },
     ])
   })
 
-  it("folds a compaction event into a compaction part", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("compaction", { type: "compaction" })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([{ type: "compaction" }])
-  })
-
-  it("invalidates the project's workdir when a change-card event carries a project ctx", () => {
-    // A tool other than write_file/edit_file (run_shell, run_python, …) can
-    // still touch the tree, and only shows up as a change-card event.
-    vi.useFakeTimers()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    renderHook(() => useAgentTurn("s1", "m1", { sessionId: "s1", projectId: "p1" }), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("change-card", {
-        type: "change-card",
-        files: [{ path: "results/output.txt", status: "added", additions: 1, deletions: 0 }],
-        from_tree: "aaa",
-        to_tree: "bbb",
-      })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectWorkdirRoot("p1") })
-    invalidateSpy.mockRestore()
-  })
-
-  it("invalidates nothing for a change-card event without a project in ctx", () => {
-    vi.useFakeTimers()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    renderHook(() => useAgentTurn("s1", "m1", { sessionId: "s1" }), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("change-card", { type: "change-card", files: [], from_tree: "aaa", to_tree: "bbb" })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(invalidateSpy).not.toHaveBeenCalled()
-    invalidateSpy.mockRestore()
-  })
-
-  it("folds a chart event into a chart part, replacing a repeat of the same directive", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-    const definition = { source: "statistics", form: "bar", query: {}, networks: ["a.record"] }
-    const directive = '::chart{source="statistics" form="bar" networks=\'["a.record"]\'}'
-    const event = {
-      project_id: "p1",
-      definition,
-      title: "Capacity",
-      directive,
-      lint: null,
-    }
-
-    act(() => {
-      source.emitOpen()
-      source.emit("chart", event)
-      source.emit("chart", { ...event, title: "Capacity v2" })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([
-      { type: "chart", project_id: "p1", definition, title: "Capacity v2", directive },
-    ])
-  })
-
-  it("folds report-ref events into one chip per report_id and invalidates that report", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-
-    act(() => {
-      source.emitOpen()
-      source.emit("report-ref", { report_id: "r1", name: "Findings", markdown: "one", updated_at: "t1" })
-      vi.advanceTimersByTime(200)
-    })
-    act(() => {
-      source.emit("report-ref", { report_id: "r1", name: "Findings 2", markdown: "two", updated_at: "t2" })
-      source.emit("report-ref", { report_id: "r2", name: "Other", markdown: "x", updated_at: "t3" })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([
-      { type: "report-ref", report_id: "r1", name: "Findings 2" },
-      { type: "report-ref", report_id: "r2", name: "Other" },
-    ])
-    const calls = invalidateSpy.mock.calls.map(([f]) => f?.queryKey)
-    expect(calls).toContainEqual(keys.report("r1"))
-    invalidateSpy.mockRestore()
-  })
-
-  describe("tool-effects table", () => {
+  describe("tool effects", () => {
     const ctx: ToolEffectContext = { sessionId: "s1", projectId: "p1", boundReportId: "r1" }
 
-    /** Streams one tool-call/tool-result pair for `name` and returns every key
-     * `invalidateQueries` was called with, as plain arrays for `toEqual`. */
-    function fireTool(name: string, extraCtx: Partial<ToolEffectContext> = {}) {
-      vi.useFakeTimers()
+    it("invalidates the touched resources' keys when a tool-result lands", () => {
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-      renderHook(() => useAgentTurn("s1", "m1", { ...ctx, ...extraCtx }), { wrapper })
-      const source = MockEventSource.last()
+      const { source } = setup(ctx)
 
       act(() => {
-        source.emitOpen()
-        source.emit("tool-call", { id: "t1", name, args: {} })
-        source.emit("tool-result", { id: "t1", name, summary: "ok" })
-        vi.advanceTimersByTime(200)
+        source.emit(part(0, call("t1", "write_file")))
+        source.emit(result("t1", "ok", ["workdir", "session"]))
       })
 
-      const calls = invalidateSpy.mock.calls.map(([f]) => f?.queryKey)
-      invalidateSpy.mockRestore()
-      return calls
-    }
-
-    it("invalidates runs, admin runs, this session and the project's contents for a run-dispatch tool", () => {
-      expect(fireTool("snakemake")).toEqual([
-        keys.runs(),
-        keys.adminRuns(),
+      expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([
+        keys.projectWorkdirRoot("p1"),
         keys.agentSession("s1"),
-        keys.projectContents("p1"),
       ])
     })
 
-    it("invalidates the workflow status and this session for clone_workflow", () => {
-      expect(fireTool("clone_workflow")).toEqual([keys.workflowStatus("p1"), keys.agentSession("s1")])
-    })
-
-    it("invalidates the project's whole workdir for write_file and edit_file", () => {
-      expect(fireTool("write_file")).toEqual([keys.projectWorkdirRoot("p1")])
-      expect(fireTool("edit_file")).toEqual([keys.projectWorkdirRoot("p1")])
-    })
-
-    it("invalidates the project's workdir and networks list for run_python and run_shell", () => {
-      expect(fireTool("run_python")).toEqual([keys.projectWorkdirRoot("p1"), keys.projectNetworks("p1")])
-      expect(fireTool("run_shell")).toEqual([keys.projectWorkdirRoot("p1"), keys.projectNetworks("p1")])
-    })
-
-    it("invalidates nothing for run_python without a project", () => {
-      expect(fireTool("run_python", { projectId: undefined })).toEqual([])
-    })
-
-    it("invalidates the bound report, the reports list and the project's contents when save_report settles on a bound session", () => {
-      expect(fireTool("save_report")).toEqual([keys.report("r1"), keys.reports(), keys.projectContents("p1")])
-    })
-
-    it("invalidates the bound report, the reports list and the project's contents when edit_report settles", () => {
-      expect(fireTool("edit_report")).toEqual([
-        keys.report("r1"),
-        keys.reports(),
-        keys.projectContents("p1"),
-      ])
-    })
-
-    it("leaves report queries alone for write_artifact and edit_artifact", () => {
-      expect(fireTool("write_artifact")).toEqual([])
-      expect(fireTool("edit_artifact")).toEqual([])
-    })
-
-    it("invalidates the report root and the project's contents when save_report settles on an unbound session", () => {
-      expect(fireTool("save_report", { boundReportId: null })).toEqual([
-        keys.reportRoot(),
-        keys.reports(),
-        keys.projectContents("p1"),
-      ])
-    })
-
-    it("invalidates this session for monitor", () => {
-      expect(fireTool("monitor")).toEqual([keys.agentSession("s1")])
-    })
-
-    it("invalidates nothing for an unknown tool name", () => {
-      expect(fireTool("list_networks")).toEqual([])
+    it("invalidates nothing for an empty touched list", () => {
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      const { source } = setup(ctx)
+      act(() => {
+        source.emit(part(0, call("t1")))
+        source.emit(result("t1", "ok"))
+      })
+      expect(invalidateSpy).not.toHaveBeenCalled()
     })
 
     it("invalidates nothing without a ctx", () => {
-      vi.useFakeTimers()
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-      renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-      const source = MockEventSource.last()
-
+      const { source } = setup()
       act(() => {
-        source.emitOpen()
-        source.emit("tool-call", { id: "t1", name: "snakemake", args: {} })
-        source.emit("tool-result", { id: "t1", name: "snakemake", summary: "ok" })
-        vi.advanceTimersByTime(200)
+        source.emit(part(0, call("t1")))
+        source.emit(result("t1", "ok", ["runs"]))
       })
-
       expect(invalidateSpy).not.toHaveBeenCalled()
-      invalidateSpy.mockRestore()
     })
 
-    it("applies a tool-result's row only once when a resume redelivers it", () => {
-      vi.useFakeTimers()
+    it("fires once per id across a redelivery", () => {
       const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-      renderHook(() => useAgentTurn("s1", "m1", ctx), { wrapper })
-      const source = MockEventSource.last()
+      const { source } = setup(ctx)
 
       act(() => {
-        source.emitOpen()
-        source.emit("tool-call", { id: "t1", name: "edit_file", args: {} })
-        source.emit("tool-result", { id: "t1", name: "edit_file", summary: "ok" })
-        vi.advanceTimersByTime(200)
+        source.emit(part(0, call("t1", "write_file")))
+        source.emit(result("t1", "ok", ["workdir"]))
       })
       expect(invalidateSpy.mock.calls.map(([f]) => f?.queryKey)).toEqual([keys.projectWorkdirRoot("p1")])
       invalidateSpy.mockClear()
 
-      // A resume redelivers the result - the fired-ids set survives `onopen`,
-      // so the same call id must not invalidate again.
       act(() => {
         source.emitOpen()
-        source.emit("tool-result", { id: "t1", name: "edit_file", summary: "ok" })
-        vi.advanceTimersByTime(200)
+        source.emit(result("t1", "ok", ["workdir"]))
       })
       expect(invalidateSpy).not.toHaveBeenCalled()
-      invalidateSpy.mockRestore()
+    })
+
+    it("does not fire for a snapshot's finished calls", () => {
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+      const { source } = setup(ctx)
+      act(() => source.emit({ event: "snapshot", parts: [call("t1", "write_file", { summary: "ok" })] }))
+      expect(invalidateSpy).not.toHaveBeenCalled()
     })
   })
 
-  it("patches each tool call's summary by id when results arrive out of order", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+  it("surfaces the usage event's token counts without the event key", () => {
+    const { hook, source } = setup()
+    const counts = { input_tokens: 1200, output_tokens: 340, cache_read_tokens: 5, cache_write_tokens: 6 }
+
+    act(() => source.emit({ event: "usage", ...counts }))
+    expect(hook.result.current.usage).toEqual(counts)
+  })
+
+  it.each<TurnOutcome>(["complete", "cancelled", "interrupted"])("ends %s on done, publishing and closing", (outcome) => {
+    const { hook, source } = setup()
 
     act(() => {
-      source.emitOpen()
-      source.emit("tool-call", { id: "t1", name: "list_networks", args: {} })
-      source.emit("tool-call", { id: "t2", name: "get_statistics", args: { metric: "capex" } })
-      source.emit("tool-result", { id: "t2", summary: "3 rows" })
-      source.emit("tool-result", { id: "t1", summary: "2 networks" })
-      vi.advanceTimersByTime(200)
+      source.emit(delta("hi"))
+      source.emit(done(outcome))
     })
 
-    expect(result.current.parts).toEqual([
-      { type: "tool-call", id: "t1", name: "list_networks", args: {}, summary: "2 networks" },
-      {
-        type: "tool-call",
-        id: "t2",
-        name: "get_statistics",
-        args: { metric: "capex" },
-        summary: "3 rows",
-      },
-    ])
-  })
-
-  it("surfaces the usage event's token counts", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => source.emit("usage", { input_tokens: 1200, output_tokens: 340 }))
-    expect(result.current.usage).toEqual({ input_tokens: 1200, output_tokens: 340 })
-  })
-
-  it("reports a cancelled turn as cancelled rather than as a failure", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emit("error", { kind: "cancelled", message: "Cancelled" })
-      source.emit("done", {})
-    })
-
-    expect(result.current.status).toBe("cancelled")
-    expect(result.current.error).toBeNull()
-  })
-
-  /**
-   * The server's named `error` event and the transport-level connection error
-   * share the `error` type string, so the hook tells them apart by payload: a
-   * named error carries JSON data, a transport drop's event carries none. A
-   * payload-less drop only counts toward a reconnect cap, unless the source
-   * is already closed, then it errors out immediately.
-   */
-  it("ends a failed turn in error status, surviving the backend's terminal done", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("text-delta", { delta: "Look" })
-      source.emit("error", { kind: "provider", message: "boom" })
-      source.emit("done", {})
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.status).toBe("error")
-    expect(result.current.error).toBe("boom")
+    expect(hook.result.current.status).toBe(outcome)
+    expect(hook.result.current.parts).toEqual([{ type: "text", text: "hi" }])
+    expect(hook.result.current.error).toBeNull()
     expect(source.closed).toBe(true)
   })
 
-  it.each([400, 401, 403, 404, 422])(
-    "shows the trimmed provider message and flags a status-%i error as a model-settings problem",
-    (status) => {
-      vi.useFakeTimers()
-      const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-      const source = MockEventSource.last()
-
-      act(() => {
-        source.emitOpen()
-        source.emit("error", {
-          kind: "provider",
-          message: `  status_code: ${status}, model_name: x, body: {'error': 'no such model'}  `,
-          status,
-        })
-        source.emit("done", {})
-      })
-
-      expect(result.current.status).toBe("error")
-      expect(result.current.error).toBe(`status_code: ${status}, model_name: x, body: {'error': 'no such model'}`)
-      expect(result.current.configError).toBe(true)
-    },
-  )
-
-  it.each([429, 500, 503, null])("keeps the generic text and Retry for status %s", (status) => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+  it("keeps a failure's message through the terminal done {error}", () => {
+    const { hook, source, flush } = setup()
 
     act(() => {
-      source.emitOpen()
-      source.emit("error", { kind: "provider", message: "status_code: 500, body: {'x': 1}", status })
-      source.emit("done", {})
+      source.emit(delta("Look"))
+      source.emit(failure("provider", "boom", 500))
+      source.emit(done("error"))
     })
+    flush()
 
-    expect(result.current.configError).toBe(false)
-    expect(result.current.error).not.toContain("status_code")
+    expect(hook.result.current.status).toBe("error")
+    expect(hook.result.current.error).toBe("boom")
+    expect(hook.result.current.configError).toBe(false)
+    expect(source.closed).toBe(true)
   })
 
-  it("does not flag a non-provider 4xx-status error", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+  it.each([400, 401, 403, 404, 422])("flags a provider status-%i failure as a model-settings problem", (status) => {
+    const { hook, source } = setup()
 
     act(() => {
-      source.emitOpen()
-      source.emit("error", { kind: "internal", message: "bad", status: 400 })
+      source.emit(failure("provider", "no such model", status))
+      source.emit(done("error"))
     })
 
-    expect(result.current.configError).toBe(false)
+    expect(hook.result.current.error).toBe("no such model")
+    expect(hook.result.current.configError).toBe(true)
+  })
+
+  it.each([
+    ["provider", 429],
+    ["provider", 500],
+    ["provider", null],
+    ["timeout", undefined],
+    ["refused", 400],
+  ] as const)("does not flag a %s failure with status %s", (kind, status) => {
+    const { hook, source } = setup()
+
+    act(() => {
+      source.emit(failure(kind, "nope", status))
+      source.emit(done("error"))
+    })
+
+    expect(hook.result.current.configError).toBe(false)
+    expect(hook.result.current.error).toBe("nope")
   })
 
   it("tolerates a single payload-less transport error", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+    const { hook, source, flush } = setup()
 
     act(() => {
-      source.emitOpen()
-      source.emit("text-delta", { delta: "Look" })
-      source.emit("error")
-      vi.advanceTimersByTime(200)
+      source.emit(delta("Look"))
+      source.emitTransportError()
     })
+    flush()
 
-    expect(result.current.status).toBe("streaming")
-    expect(result.current.error).toBeNull()
-    expect(result.current.parts).toEqual([{ type: "text", text: "Look" }])
+    expect(hook.result.current.status).toBe("streaming")
+    expect(hook.result.current.error).toBeNull()
+    expect(hook.result.current.parts).toEqual([{ type: "text", text: "Look" }])
   })
 
-  it("errors immediately on a payload-less error once the source has fatally closed", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+  it("errors immediately on a transport error once the source has fatally closed", () => {
+    const { hook, source } = setup()
 
     act(() => {
-      source.emitOpen()
       source.readyState = MockEventSource.CLOSED
-      source.emit("error")
+      source.emitTransportError()
     })
 
-    expect(result.current.status).toBe("error")
-    expect(result.current.error).toBe("Connection to the assistant was lost.")
+    expect(hook.result.current.status).toBe("error")
+    expect(hook.result.current.error).toBe("Connection to the assistant was lost.")
     expect(source.closed).toBe(true)
   })
 
   it("gives up after the reconnect cap of consecutive transport errors", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+    const { hook, source } = setup()
 
     act(() => {
-      source.emitOpen()
-      for (let i = 0; i < 6; i++) source.emit("error")
+      for (let i = 0; i < 6; i++) source.emitTransportError()
     })
 
-    expect(result.current.status).toBe("error")
-    expect(result.current.error).toBe("Connection to the assistant was lost.")
+    expect(hook.result.current.status).toBe("error")
+    expect(hook.result.current.error).toBe("Connection to the assistant was lost.")
     expect(source.closed).toBe(true)
   })
 
   it("resets the transport error count on a reconnect open", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+    const { hook, source } = setup()
 
     act(() => {
+      for (let i = 0; i < 5; i++) source.emitTransportError()
       source.emitOpen()
-      for (let i = 0; i < 5; i++) source.emit("error")
-      source.emitOpen()
-      for (let i = 0; i < 5; i++) source.emit("error")
+      for (let i = 0; i < 5; i++) source.emitTransportError()
     })
 
-    expect(result.current.status).toBe("streaming")
-    expect(result.current.error).toBeNull()
+    expect(hook.result.current.status).toBe("streaming")
+    expect(hook.result.current.error).toBeNull()
     expect(source.closed).toBe(false)
   })
 
-  it("reports a malformed text-delta frame as an error and closes the source", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+  it.each(["text-delta", "usage", "done"])("errors and closes on a malformed %s frame", (name) => {
+    const { hook, source } = setup()
 
-    act(() => {
-      source.emitOpen()
-      source.emit("text-delta", "{not json")
-    })
+    act(() => source.emitRaw(name, "{not json"))
 
-    expect(result.current.status).toBe("error")
-    expect(result.current.error).toBe("Received a malformed text-delta event from the server.")
-    expect(source.closed).toBe(true)
-  })
-
-  it("reports a malformed usage frame as an error", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("usage", "{not json")
-    })
-
-    expect(result.current.status).toBe("error")
-    expect(result.current.error).toBe("Received a malformed usage event from the server.")
+    expect(hook.result.current.status).toBe("error")
+    expect(hook.result.current.error).toBe(`Received a malformed ${name} event from the server.`)
     expect(source.closed).toBe(true)
   })
 
   it("keeps parts and usage across a reconnect and appends only the resumed events", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+    const { hook, source, flush } = setup()
+    const counts = { input_tokens: 1, output_tokens: 2, cache_read_tokens: 0, cache_write_tokens: 0 }
 
     act(() => {
-      source.emitOpen()
-      source.emit("text-delta", { delta: "abc" })
-      source.emit("usage", { input_tokens: 1, output_tokens: 2 })
-      vi.advanceTimersByTime(200)
+      source.emit(delta("abc"))
+      source.emit({ event: "usage", ...counts })
     })
+    flush()
     act(() => {
       source.emitOpen()
-      source.emit("text-delta", { delta: "def" })
-      vi.advanceTimersByTime(200)
+      source.emit(delta("def"))
     })
+    flush()
 
-    expect(result.current.parts).toEqual([{ type: "text", text: "abcdef" }])
-    expect(result.current.usage).toEqual({ input_tokens: 1, output_tokens: 2 })
+    expect(hook.result.current.parts).toEqual([{ type: "text", text: "abcdef" }])
+    expect(hook.result.current.usage).toEqual(counts)
   })
 
-  it("renders the snapshot parts on a fresh mid-turn join, then folds the tail", () => {
-    vi.useFakeTimers()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    const ctx: ToolEffectContext = { sessionId: "s1", projectId: "p1" }
-    const { result } = renderHook(() => useAgentTurn("s1", "m1", ctx), { wrapper })
-    const source = MockEventSource.last()
+  it("renders the snapshot on a fresh mid-turn join, then folds the tail", () => {
+    const { hook, source, flush } = setup()
+    const tool = call("t1", "promote_network", { summary: "ok" })
+
+    act(() => source.emit({ event: "snapshot", parts: [{ type: "text", text: "so far " }, tool] }))
+    expect(hook.result.current.parts).toHaveLength(2)
 
     act(() => {
-      source.emitOpen()
-      source.emit("snapshot", {
-        parts: [
-          { type: "text", text: "so far " },
-          { type: "tool-call", id: "t1", name: "promote_network", args: {}, summary: "ok" },
-        ],
-      })
+      source.emit(delta("more"))
+      source.emit(part(3, call("t2")))
     })
-    expect(result.current.parts).toHaveLength(2)
-    // The snapshot's calls ran before this viewer joined: no effects.
-    expect(invalidateSpy).not.toHaveBeenCalled()
-
-    act(() => {
-      source.emit("text-delta", { delta: "more" })
-      vi.advanceTimersByTime(200)
-    })
-    expect(result.current.parts).toEqual([
+    flush()
+    expect(hook.result.current.parts).toEqual([
       { type: "text", text: "so far " },
-      { type: "tool-call", id: "t1", name: "promote_network", args: {}, summary: "ok" },
+      tool,
       { type: "text", text: "more" },
+      call("t2"),
     ])
-    invalidateSpy.mockRestore()
   })
 
   it("applies titles on a title event before done, and done closes the source", () => {
-    vi.useFakeTimers()
     queryClient.setQueryData(keys.agentSession("s1"), { id: "s1", name: null })
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
+    const { hook, source } = setup()
 
     act(() => {
-      source.emit("text-delta", { delta: "hi" })
-      source.emit("title", { session_title: "A title", project_name: null, project_id: "p1" })
+      source.emit(delta("hi"))
+      source.emit({ event: "title", session_title: "A title", project_name: null, project_id: "p1" })
     })
     expect(source.closed).toBe(false)
     expect(queryClient.getQueryData<{ name: string }>(keys.agentSession("s1"))?.name).toBe("A title")
 
-    act(() => source.emit("done", {}))
+    act(() => source.emit(done()))
     expect(source.closed).toBe(true)
-    expect(result.current.status).toBe("done")
-  })
-
-  it("ends cancelled on an error of kind cancelled followed by done", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emit("error", { kind: "cancelled", message: "Cancelled" })
-      source.emit("done", {})
-    })
-
-    expect(result.current.status).toBe("cancelled")
-    expect(source.closed).toBe(true)
+    expect(hook.result.current.status).toBe("complete")
   })
 
   it("stays idle and opens no connection without a session or message id", () => {
-    const { result } = renderHook(() => useAgentTurn(null, "m1"), { wrapper })
-    expect(result.current.status).toBe("idle")
-    expect(result.current.parts).toEqual([])
+    const { result: idle } = renderHook(() => useAgentTurn(null, "m1"), { wrapper })
+    expect(idle.current.status).toBe("idle")
+    expect(idle.current.parts).toEqual([])
     expect(MockEventSource.instances).toHaveLength(0)
-  })
-
-  it("finishes on done and closes the source", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emit("text-delta", { delta: "hi" })
-      source.emit("done", {})
-    })
-
-    expect(result.current.status).toBe("done")
-    expect(result.current.parts).toEqual([{ type: "text", text: "hi" }])
-    expect(source.closed).toBe(true)
-    expect(result.current.error).toBeNull()
   })
 
   it("closes the connection and stops the flush timer on unmount", () => {
