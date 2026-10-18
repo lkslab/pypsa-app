@@ -53,7 +53,7 @@ FRONTEND_SRC = REPO / "frontend/app/src"
 FRONTEND_LOCK = REPO / "frontend/app/package-lock.json"
 LAUNCH_JSON = REPO / ".claude/launch.json"
 USER_DATA_DIR = Path.home() / ".local/share/pypsa-app"
-# The sweeps rely on these backend settings (see the z3 memory notes).
+# z3 runs only hit the http cache with this flag.
 RUNNING_ROW = "running instance (local mode)"
 RUNNING_SCOPE = (
     "; local-mode pypsa-app --port processes only,"
@@ -61,7 +61,7 @@ RUNNING_SCOPE = (
 )
 Z3_SNAKEMAKE_FLAG = "--storage-cached-http-skip-remote-checks"
 PROFILES_REL = "src/pypsa_app/backend/workflows/profiles"
-# The card dirs the knowledge validator anchors; the trio reads only these.
+# The trio reads only the cards the knowledge validator anchors.
 EUR_CARD_GLOBS = ("topics/*.yaml", "carriers/*/*.yaml")
 KNOWLEDGE_CARD_DIRS = ("topics", "carriers", "methods", "data_quality")
 # Keys a `.env` still carries from before the workflow profiles.
@@ -109,7 +109,7 @@ NAMED_SOURCES = (PROFILE_SOURCE, GITLINK_SOURCE, EUR_ANCHOR_SOURCE)
 
 @dataclass(frozen=True)
 class PinSource:
-    """One place that records a pypsa-eur commit; `sha` is None when unreadable."""
+    """One place that records a pypsa-eur commit, `sha` None when unreadable."""
 
     name: str
     sha: str | None
@@ -293,11 +293,8 @@ def _eur_card_sources(knowledge: Path) -> list[PinSource]:
 def pin_trio(repo: Path, knowledge: Path) -> PinTrio:
     """Every pypsa-eur commit the repo and the knowledge tree record.
 
-    Reads the profile's `pinned_ref`, the fork gitlink from the git tree (no
-    checkout), `EUR_ANCHOR` in the knowledge validator and each topic and
-    carrier card's eur `version_anchor.ref`. Earth sections and `methods/`
-    or `data_quality/` cards are not part of it. A malformed profile raises
-    `ValueError`.
+    The gitlink is read from the git tree, so the fork needs no checkout. A
+    malformed profile raises `ValueError`.
     """
     # Imported here so `--help` and the tests of the other comparators stay cheap.
     from pypsa_app.backend.workflows.profile import load_profiles  # noqa: PLC0415
@@ -368,7 +365,7 @@ def compare_revision(stamped: str | None, head: str | None) -> str:
     if head is None:
         return WARN
     if stamped is None:
-        return OK  # no database yet: the first boot creates it at head
+        return OK  # the first boot creates the database at head
     return OK if stamped == head else BLOCK
 
 
