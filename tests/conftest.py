@@ -455,13 +455,13 @@ def _idle_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     A test that needs the real loop requests `real_worker`, and queued work runs with
     `drain_jobs`.
     """
-    monkeypatch.setattr("pypsa_app.backend.boot.Worker", _IdleWorker)
+    monkeypatch.setattr("pypsa_app.worker.loop.Worker", _IdleWorker)
 
 
 @pytest.fixture
 def real_worker(monkeypatch: pytest.MonkeyPatch, _idle_worker: None) -> None:
     """Undo the idle stub: the lifespan's worker runs the real loop."""
-    monkeypatch.setattr("pypsa_app.backend.boot.Worker", Worker)
+    monkeypatch.setattr("pypsa_app.worker.loop.Worker", Worker)
 
 
 @pytest.fixture
