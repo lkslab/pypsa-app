@@ -552,6 +552,22 @@ async def test_a_child_that_exited_during_stop_is_released_once(
     assert len(flat) == 2
 
 
+async def test_stop_refunds_only_the_attempt_of_a_live_child(engine_db) -> None:
+    crashed_ref, live_ref = _enqueue("run"), _enqueue("run")
+    spawner = FakeSpawner()
+    worker = _worker(spawner)
+    task = asyncio.create_task(worker.run())
+    await _until(lambda: len(spawner.children) == 2, "both claimed")
+    crashed = next(c for c in spawner.children if c.ref_id == crashed_ref)
+
+    crashed.finish(1)
+    worker.request_stop()
+    await asyncio.wait_for(task, timeout=5)
+
+    assert _job(crashed_ref).attempts == 1
+    assert _job(live_ref).attempts == 0
+
+
 async def test_stop_kills_a_child_that_ignores_terminate(
     engine_db, monkeypatch: pytest.MonkeyPatch
 ) -> None:

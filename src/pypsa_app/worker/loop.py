@@ -55,7 +55,7 @@ HEARTBEAT_INTERVAL = 10.0
 # KILL_AFTER and BACKGROUND_GRACE the whole stop stays under the supervisor's 25 s
 # sigint timeout and the compose 30 s stop_grace_period.
 STOP_GRACE = 12.0
-# How long a killed child gets to be reaped.
+# How long a terminated child gets before it is killed, and a killed one to be reaped.
 KILL_AFTER = 5.0
 # How long a stop waits for in-flight background work (callbacks, tick side effects).
 BACKGROUND_GRACE = 4.0
@@ -65,7 +65,8 @@ DONE_GRACE = 30.0
 
 
 class ChildProcess(Protocol):
-    returncode: int | None
+    @property
+    def returncode(self) -> int | None: ...
 
     async def wait(self) -> int: ...
 
@@ -354,10 +355,13 @@ class Worker:
         held = list(self._held.values())
         for item in held:
             self._terminate(item)
-        ids = [item.job_id for item in held]
-        if ids:
+        exited = [item.job_id for item in held if item.waiter.done()]
+        live = [item.job_id for item in held if not item.waiter.done()]
+        for ids, handover in ((exited, False), (live, True)):
+            if not ids:
+                continue
             try:
-                await asyncio.to_thread(partial(self._release, ids, handover=True))
+                await asyncio.to_thread(partial(self._release, ids, handover=handover))
             except Exception:
                 logger.warning(
                     "Releasing leases on stop failed, they expire on their own",
