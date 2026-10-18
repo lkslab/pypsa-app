@@ -102,7 +102,7 @@ async def test_publish_from_another_thread_wakes_the_memory_waiter() -> None:
     assert await asyncio.wait_for(waiter, 5.0) < 1.0
 
 
-async def test_an_unreachable_redis_logs_once_and_falls_back_to_the_poll(
+async def test_an_unreachable_redis_logs_once_per_outage_and_falls_back_to_the_poll(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     nudge = RedisJobNudge("redis://127.0.0.1:1/0")
@@ -115,8 +115,13 @@ async def test_an_unreachable_redis_logs_once_and_falls_back_to_the_poll(
         ]
         assert len(publish_warnings) == 1
 
-        elapsed = await _timed_wait(nudge, 0.2)
-        assert 0.19 <= elapsed < 1.0
+        for _ in range(3):
+            elapsed = await _timed_wait(nudge, 0.2)
+            assert 0.19 <= elapsed < 1.0
+        listen_warnings = [
+            r for r in caplog.records if "subscription lost" in r.message
+        ]
+        assert len(listen_warnings) == 1
     finally:
         await nudge.aclose()
 

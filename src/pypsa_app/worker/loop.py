@@ -216,18 +216,18 @@ class Worker:
 
     async def _sleep(self) -> None:
         """Wait the claim interval, ended early by a nudge for a free kind or a stop."""
-        waits = {
-            asyncio.ensure_future(
-                self._nudge.wait(self._claim_interval, self._free_kinds())
-            ),
-            asyncio.ensure_future(self._stopping.wait()),
-        }
+        nudged = asyncio.ensure_future(
+            self._nudge.wait(self._claim_interval, self._free_kinds())
+        )
+        stopped = asyncio.ensure_future(self._stopping.wait())
         try:
-            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait({nudged, stopped}, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            for waiter in waits:
+            for waiter in (nudged, stopped):
                 waiter.cancel()
-            await asyncio.gather(*waits, return_exceptions=True)
+            await asyncio.gather(nudged, stopped, return_exceptions=True)
+        if not nudged.cancelled() and (exc := nudged.exception()) is not None:
+            raise exc
 
     async def _tick(self) -> None:
         try:

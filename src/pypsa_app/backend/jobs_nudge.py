@@ -102,8 +102,8 @@ class MemoryJobNudge:
 class RedisJobNudge:
     """Publishes on the ``jobs`` channel; a lazily started listener feeds ``wait``.
 
-    The api only publishes and never subscribes. A dropped subscription is logged and
-    the listener ends, the next ``wait`` starts a fresh one.
+    The api only publishes and never subscribes. A dropped subscription is logged once
+    per outage and the listener ends, the next ``wait`` starts a fresh one.
     """
 
     def __init__(self, url: str) -> None:
@@ -113,6 +113,7 @@ class RedisJobNudge:
         self._inner = MemoryJobNudge()
         self._listener: asyncio.Task[None] | None = None
         self._publish_failing = False
+        self._listen_failing = False
 
     def publish(self, kind: JobKind) -> None:
         try:
@@ -133,6 +134,9 @@ class RedisJobNudge:
         pubsub = self._client.pubsub()
         try:
             await pubsub.subscribe(CHANNEL)
+            if self._listen_failing:
+                self._listen_failing = False
+                logger.info("Job nudge subscription restored")
             while True:
                 message = await pubsub.get_message(
                     ignore_subscribe_messages=True, timeout=1.0
@@ -142,9 +146,12 @@ class RedisJobNudge:
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.warning(
-                "Job nudge subscription lost, falling back to the poll", exc_info=True
-            )
+            if not self._listen_failing:
+                self._listen_failing = True
+                logger.warning(
+                    "Job nudge subscription lost, falling back to the poll",
+                    exc_info=True,
+                )
         finally:
             with contextlib.suppress(Exception):
                 await pubsub.aclose()
