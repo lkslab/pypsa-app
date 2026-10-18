@@ -303,6 +303,53 @@ class Report(Base):
     )
 
 
+class Job(Base):
+    """One unit of work for the worker, claimed through a lease.
+
+    Status-less, the business row (run, task) keeps the domain status.
+    """
+
+    __tablename__ = "jobs"
+    __table_args__ = (
+        Index("ix_jobs_claim", "kind", "done_at", "lease_until"),
+        # One held row per group, so two claimers can never both win a group.
+        Index(
+            "uq_jobs_group_held",
+            "group_key",
+            unique=True,
+            sqlite_where=text("claimed_by IS NOT NULL AND done_at IS NULL"),
+            postgresql_where=text("claimed_by IS NOT NULL AND done_at IS NULL"),
+        ),
+        Index(
+            "uq_jobs_ref_open",
+            "kind",
+            "ref_id",
+            unique=True,
+            sqlite_where=text("done_at IS NULL"),
+            postgresql_where=text("done_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    ref_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    group_key: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+    # No foreign key: the reaper deletes instances and their jobs in either order.
+    claimed_by: Mapped[uuid.UUID | None] = mapped_column()
+    lease_until: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    cancel_requested: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    done_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+
+
 class ReportRunStatus(enum.StrEnum):
     """A report cell run's lifecycle, stored as a native enum."""
 
@@ -349,6 +396,18 @@ class ReportCellRun(Base):
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
     finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    # The run's `CellSpec` list (the cells up to `total`), so the worker rebuilds
+    # its request from the row alone.
+    cells: Mapped[Any | None] = mapped_column(JSON)
+    # A cancel was requested on the run's open job and the worker has not settled it.
+    cancelling: Mapped[bool] = column_property(
+        exists().where(
+            Job.kind == "cell_run",
+            Job.ref_id == id,  # noqa: A003
+            Job.done_at.is_(None),
+            Job.cancel_requested.is_(true()),
+        ),
+    )
 
 
 DEFAULT_SESSION_NAME = "New session"
@@ -452,12 +511,15 @@ class AgentSession(Base):
 class MessageStatus(enum.StrEnum):
     """An ``AgentMessage``'s status, stored as a plain string.
 
-    STREAMING is the only open status. Every move off it goes through
+    QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``): a
+    queued row waits for the worker's ``begin_turn``, which moves it to
+    streaming. Every move off an open status goes through
     ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
     a stopped instance, settled by the reaper.
     """
 
     COMPLETE = "complete"
+    QUEUED = "queued"
     STREAMING = "streaming"
     ERROR = "error"
     CANCELLED = "cancelled"
@@ -819,53 +881,6 @@ class Instance(Base):
     kinds: Mapped[str] = mapped_column(
         String(64), default=",", server_default=",", nullable=False
     )
-
-
-class Job(Base):
-    """One unit of work for the worker, claimed through a lease.
-
-    Status-less, the business row (run, task) keeps the domain status.
-    """
-
-    __tablename__ = "jobs"
-    __table_args__ = (
-        Index("ix_jobs_claim", "kind", "done_at", "lease_until"),
-        # One held row per group, so two claimers can never both win a group.
-        Index(
-            "uq_jobs_group_held",
-            "group_key",
-            unique=True,
-            sqlite_where=text("claimed_by IS NOT NULL AND done_at IS NULL"),
-            postgresql_where=text("claimed_by IS NOT NULL AND done_at IS NULL"),
-        ),
-        Index(
-            "uq_jobs_ref_open",
-            "kind",
-            "ref_id",
-            unique=True,
-            sqlite_where=text("done_at IS NULL"),
-            postgresql_where=text("done_at IS NULL"),
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False)
-    ref_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
-    group_key: Mapped[str | None] = mapped_column(String(255))
-    created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
-    )
-    # No foreign key: the reaper deletes instances and their jobs in either order.
-    claimed_by: Mapped[uuid.UUID | None] = mapped_column()
-    lease_until: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    cancel_requested: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false(), nullable=False
-    )
-    attempts: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", nullable=False
-    )
-    done_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
 class Run(Base):

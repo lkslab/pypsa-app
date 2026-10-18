@@ -309,6 +309,7 @@ Pydantic schemas for API request/response models.
 - `settings.py`: Instance-wide assistant connection and curated-model schemas.
 - `statistics.py`: The statistics response, one tidy table.
 - `task.py`: Task response schemas
+- `turn.py`: Turn shapes shared by the turn input (services) and the agent's wire request.
 - `version.py`: Version response schemas
 
 ### src/pypsa_app/backend/services

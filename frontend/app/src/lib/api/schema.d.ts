@@ -3829,12 +3829,14 @@ export interface components {
          * MessageStatus
          * @description An ``AgentMessage``'s status, stored as a plain string.
          *
-         *     STREAMING is the only open status. Every move off it goes through
+         *     QUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``): a
+         *     queued row waits for the worker's ``begin_turn``, which moves it to
+         *     streaming. Every move off an open status goes through
          *     ``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by
          *     a stopped instance, settled by the reaper.
          * @enum {string}
          */
-        MessageStatus: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
+        MessageStatus: "complete" | "queued" | "streaming" | "error" | "cancelled" | "interrupted";
         /**
          * MonitorResponse
          * @description One armed or settled watch over a run or task.
@@ -4420,6 +4422,8 @@ export interface components {
          * @description One run's own progress/outcome, the sidecar's ``run`` key.
          */
         ReportRun: {
+            /** Cancelling */
+            cancelling: boolean;
             /** Current */
             current?: number | null;
             /** Finished */

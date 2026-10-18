@@ -4277,9 +4277,10 @@
     "type": "object"
    },
    "MessageStatus": {
-    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nSTREAMING is the only open status. Every move off it goes through\n``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by\na stopped instance, settled by the reaper.",
+    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nQUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``): a\nqueued row waits for the worker's ``begin_turn``, which moves it to\nstreaming. Every move off an open status goes through\n``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by\na stopped instance, settled by the reaper.",
     "enum": [
      "complete",
+     "queued",
      "streaming",
      "error",
      "cancelled",
@@ -5563,6 +5564,10 @@
    "ReportRun": {
     "description": "One run's own progress/outcome, the sidecar's ``run`` key.",
     "properties": {
+     "cancelling": {
+      "title": "Cancelling",
+      "type": "boolean"
+     },
      "current": {
       "anyOf": [
        {
@@ -5629,7 +5634,8 @@
      "finished",
      "total",
      "index",
-     "reason"
+     "reason",
+     "cancelling"
     ],
     "title": "ReportRun",
     "type": "object"

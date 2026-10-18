@@ -234,6 +234,7 @@ def _run_of(row: ReportCellRun) -> ReportRun:
         index=row.cell_index,
         reason=row.reason,
         current=row.current,
+        cancelling=row.cancelling,
     )
 
 
@@ -328,6 +329,7 @@ def _begin_run(
             report_id=report_id,
             status=ReportRunStatus.RUNNING,
             total=total,
+            cells=cells[:total],
             heartbeat_at=db_now(),
             # The db clock, like the reaper's comparisons and the hand-over order.
             created_at=db_now(),

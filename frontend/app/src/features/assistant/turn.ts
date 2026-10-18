@@ -51,6 +51,12 @@ export interface TurnFailure {
   configError: boolean
 }
 
+/** A queued reply is in flight like a streaming one, and a streaming one the failure overrides is failed. */
+function viewStatus(status: AgentMessageResponse["status"], failure?: TurnFailure): TurnView["status"] {
+  if (status === "queued") return "streaming"
+  return failure && status === "streaming" ? "error" : status
+}
+
 /** A persisted message as a TurnView. `failure` overrides the generic status
  * text with the live stream's own wording, and a row the refetch still reads as
  * "streaming" (the server emits the error before it commits the status) as failed. */
@@ -61,7 +67,7 @@ export function toTurnView(message: AgentMessageResponse, sessionId: string, fai
     sessionId,
     role: message.role,
     parts: message.parts.parts ?? [],
-    status: failure && message.status === "streaming" ? "error" : message.status,
+    status: viewStatus(message.status, failure),
     createdAt: message.created_at,
     error: failure?.error,
     configError: failure?.configError,
