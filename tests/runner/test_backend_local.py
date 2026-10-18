@@ -19,11 +19,12 @@ import pytest
 from runner import control
 from runner.backend import LaunchError, ShellBackend, WorkdirBusyError
 from runner.config import RunnerConfig
-from runner.events import parse_events
+from runner.events import parse_events, serialize
 from runner.models import JobCreate
 from runner.plugin import plugin_files
 from runner.transports.process import ProcessTransport
 from runner.wrapper import REASON_LOGGER_UNAVAILABLE
+from tests.helpers.events import job_started, progress
 from tests.helpers.git import git
 from tests.runner.fakes import write_fake_pixi
 
@@ -321,10 +322,7 @@ class TestStatusAndTail:
     async def test_events_are_tailable(self, workdir: Path, pixi_dir: Path) -> None:
         pixi = write_fake_pixi(
             pixi_dir,
-            events_lines=[
-                json.dumps({"event": "workflow_started"}),
-                json.dumps({"event": "job_started", "job_id": 1}),
-            ],
+            events_lines=[serialize(progress(1, 2)), serialize(job_started(1))],
             sleep=0.1,
         )
         backend = _backend(pixi)
@@ -334,7 +332,7 @@ class TestStatusAndTail:
         tail = await backend.tail(JOB_ID, str(workdir), "events", 0, 65536)
 
         events = parse_events(tail.data)
-        assert [e["event"] for e in events] == ["workflow_started", "job_started"]
+        assert events == [progress(1, 2), job_started(1)]
 
     async def test_missing_plugin_fails_with_the_logger_reason(
         self, workdir: Path, pixi_dir: Path

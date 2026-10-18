@@ -1,6 +1,6 @@
 """Shared failure-evidence fixtures for the plugin and hub seams.
 
-`job_error_event` builds the wire dict the logger plugin emits on a failed
+`job_error_event` builds the `JobError` the logger plugin emits on a failed
 job, so the hub tests feed `apply_events` exactly what the plugin writes.
 """
 
@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import stat
 from typing import TYPE_CHECKING
+
+from runner.events import JobError, Sacct, Section
+from tests.helpers.events import TS
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -64,41 +67,25 @@ def job_error_event(
     external_jobid: str | None,
     sections: Sequence[tuple[str, str, str]],
     sacct: tuple[str, str | None, str | None] | None,
-) -> dict:
-    """The `job_error` wire dict. Sections are `(kind, path, tail)`;
+) -> JobError:
+    """The `job_error` the logger plugin emits. Sections are `(kind, path, tail)`;
     `sacct` is `(state, exit_code, reason)` or None."""
-    return {
-        "event": "job_error",
-        "jobid": jobid,
-        "rule": "solve",
-        "message": f"Error in rule solve: job {jobid} failed",
-        "log": [path for kind, path, _ in sections if kind == "rule-log"],
-        "shellcmd": None,
-        "aux": {"external_jobid": external_jobid} if external_jobid else None,
-        "external_jobid": external_jobid,
-        "evidence": {
-            "sections": [
-                {
-                    "kind": kind,
-                    "path": path,
-                    "size": len(tail.encode()),
-                    "tail": tail,
-                }
-                for kind, path, tail in sections
-            ],
-            "signals": (
-                {
-                    "sacct": {
-                        "state": sacct[0],
-                        "exit_code": sacct[1],
-                        "reason": sacct[2],
-                    }
-                }
-                if sacct
-                else {}
-            ),
-        },
-    }
+    return JobError(
+        ts=TS,
+        jobid=jobid,
+        message=f"Error in rule solve: job {jobid} failed",
+        exception=None,
+        traceback=None,
+        log=[path for kind, path, _ in sections if kind == "rule-log"],
+        external_jobid=external_jobid,
+        sections=[
+            Section(kind=kind, path=path, size=len(tail.encode()), tail=tail)
+            for kind, path, tail in sections
+        ],
+        sacct=Sacct(state=sacct[0], exit_code=sacct[1], reason=sacct[2])
+        if sacct
+        else None,
+    )
 
 
 def write_sacct_stub(directory: Path, line: str, *, sleep: float = 0) -> Path:

@@ -369,6 +369,14 @@ class TestBuildWrapperScriptWithCache:
         )
         assert "--local-storage-prefix '/data/with space/cache/storage/job-1'" in script
 
+    def test_cache_root_flag_carries_the_quoted_output_cache_path(self):
+        script = self._build(cache_dir="/data/with space/cache")
+        logger_args = script[script.index("LOGGER_ARGS=(") : script.index(")\n")]
+        assert (
+            "    --logger-pypsa-app-cache-root '/data/with space/cache/output-cache'\n"
+            in logger_args
+        )
+
     def test_removes_the_storage_prefix_after_snakemake_exits(self):
         script = self._build()
         assert "rm -rf /data/cache/storage/job-1" in script

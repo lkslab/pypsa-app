@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-import json
 import logging
 import os
 import subprocess
@@ -13,64 +12,31 @@ import pytest
 from snakemake_interface_logger_plugins import common
 from snakemake_interface_logger_plugins.registry.plugin import Plugin
 
-import runner.caching
-from pypsa_app.backend.services.runs import record
+from runner.events import (
+    SCHEMA_VERSION,
+    Benchmark,
+    Error,
+    JobError,
+    JobFinished,
+    JobInfo,
+    JobStarted,
+    Progress,
+    Rulegraph,
+    Sacct,
+    WorkflowStarted,
+    parse_events,
+)
 from runner.plugin import DEPLOYED_PACKAGE, plugin_files
 from runner.plugin import snakemake_logger_plugin_pypsa_app as plugin
 from runner.plugin.snakemake_logger_plugin_pypsa_app import (
     EVENT_NAMES,
-    OUTPUT_CACHE_ENV,
     TAIL_BYTES,
     LogHandler,
     LogHandlerSettings,
 )
-from runner.plugin.snakemake_logger_plugin_pypsa_app import (
-    exception_line as plugin_exception_line,
-)
 from runner.wrapper import PLUGIN_MODULE
 from tests.helpers import evidence
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        (
-            "Traceback (most recent call last):\n"
-            '  File "/x.py", line 1, in f\n'
-            "    f()\n"
-            "ValueError: bad"
-        ),
-        (
-            'CalledProcessError in file "/w/Snakefile", line 12:\n'
-            "Command 'false' returned non-zero exit status 1.\n"
-            '  File "/w/Snakefile", line 12, in __rule_solve'
-        ),
-        'WorkflowError in file "/w/Snakefile", line 3.',
-        'RuleException:\n  File "/w/Snakefile", line 12, in __rule_solve',
-        (
-            "RuleException:\n"
-            'CalledProcessError in file "/w/Snakefile", line 12:\n'
-            "Command 'false' returned non-zero exit status 1."
-        ),
-        "Error: bad API call",
-        "Error: no such rule.",
-        "Cancelling snakemake on user request.",
-        "",
-    ],
-)
-def test_exception_line_matches_the_projections_copy(text: str) -> None:
-    """The plugin can't import the app, so it duplicates `exception_line`.
-    Pin the two copies together on every error shape Snakemake logs."""
-    assert plugin_exception_line(text) == record.exception_line(text)
-
-
-def test_output_cache_env_matches_runner_caching() -> None:
-    """The plugin can't import `runner` (see its module docstring), so it
-    duplicates `OUTPUT_CACHE_ENV` as a literal instead. Pin the two spellings
-    together so a rename on one side fails here instead of silently
-    classifying every job as `null` in KVM/integration runs only.
-    """
-    assert OUTPUT_CACHE_ENV == runner.caching.OUTPUT_CACHE_ENV
+from tests.helpers.events import TS
 
 
 def _record(event: str | None, **extra: object) -> logging.LogRecord:
@@ -83,6 +49,7 @@ def _record(event: str | None, **extra: object) -> logging.LogRecord:
         args=(),
         exc_info=None,
     )
+    record.created = TS.timestamp()
     if event is not None:
         record.event = event  # type: ignore[attr-defined]
     for key, value in extra.items():
@@ -90,20 +57,66 @@ def _record(event: str | None, **extra: object) -> logging.LogRecord:
     return record
 
 
-def _handler(path) -> LogHandler:
-    settings = LogHandlerSettings(events=str(path))
+def _handler(path, cache_root: Path | None = None) -> LogHandler:
+    settings = LogHandlerSettings(
+        events=str(path), cache_root=str(cache_root) if cache_root else None
+    )
     return LogHandler(common_settings=object(), settings=settings)  # type: ignore[arg-type]
 
 
-def _lines(path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text().splitlines()]
+def _lines(path):
+    return parse_events(path.read_text())
+
+
+class TestExceptionLine:
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (
+                (
+                    "Traceback (most recent call last):\n"
+                    '  File "/x.py", line 1, in f\n'
+                    "ValueError: bad"
+                ),
+                "ValueError: bad",
+            ),
+            (
+                (
+                    'CalledProcessError in file "/w/Snakefile", line 12:\n'
+                    "Command 'false' returned non-zero exit status 1.\n"
+                    '  File "/w/Snakefile", line 12, in __rule_solve'
+                ),
+                "CalledProcessError: Command 'false' returned non-zero exit status 1.",
+            ),
+            (
+                (
+                    "RuleException:\n"
+                    'CalledProcessError in file "/w/Snakefile", line 12:\n'
+                    "Command 'false'\n"
+                    "        echo done' returned non-zero exit status 1."
+                ),
+                "CalledProcessError: Command 'false'",
+            ),
+            ('WorkflowError in file "/w/Snakefile", line 3.', "WorkflowError"),
+            ("Error: bad API call", "Error: bad API call"),
+            ("Error: no such rule.", "Error: no such rule."),
+            (
+                "Cancelling snakemake on user request.",
+                "Cancelling snakemake on user request.",
+            ),
+            ("", None),
+            (None, None),
+        ],
+    )
+    def test_line_naming_the_failure(self, text, expected):
+        assert plugin.exception_line(text) == expected
 
 
 class TestLogHandlerSettings:
-    def test_has_exactly_one_required_field(self):
+    def test_has_one_required_and_one_optional_field(self):
         fields = dataclasses.fields(LogHandlerSettings)
         required = [f.name for f in fields if f.metadata.get("required")]
-        assert [f.name for f in fields] == ["events"]
+        assert [f.name for f in fields] == ["events", "cache_root"]
         assert required == ["events"]
 
 
@@ -147,8 +160,9 @@ class TestPluginRegistration:
             "print(reg.get_registered_plugins())\n"
             "parser = argparse.ArgumentParser()\n"
             "reg.register_cli_args(parser)\n"
-            "ns = parser.parse_args(['--logger-pypsa-app-events', '/tmp/x.jsonl'])\n"
-            "print(ns.logger_pypsa_app_events)\n"
+            "ns = parser.parse_args(['--logger-pypsa-app-events', '/tmp/x.jsonl',"
+            " '--logger-pypsa-app-cache-root', '/tmp/c'])\n"
+            "print(ns.logger_pypsa_app_events, ns.logger_pypsa_app_cache_root)\n"
         )
         result = subprocess.run(
             [sys.executable, "-c", probe],
@@ -160,7 +174,7 @@ class TestPluginRegistration:
 
         stdout_lines = result.stdout.splitlines()
         assert stdout_lines[0] == "['pypsa-app']"
-        assert stdout_lines[1] == "/tmp/x.jsonl"
+        assert stdout_lines[1] == "/tmp/x.jsonl /tmp/c"
 
 
 def test_plugin_files_are_the_package_sources() -> None:
@@ -174,90 +188,121 @@ def test_plugin_files_are_the_package_sources() -> None:
         assert text == (package / Path(relpath).name).read_text(encoding="utf-8")
 
 
-class TestEmit:
-    def test_workflow_started(self, tmp_path):
-        path = tmp_path / "events.jsonl"
-        handler = _handler(path)
-        handler.emit(
-            _record(
-                "workflow_started",
-                snakefile="/wf/Snakefile",
-                cwd="/wf",
-                cmd="snakemake --cores 4",
-                snakemake_version="9.0.0",
-            )
-        )
-        handler.close()
-        (line,) = _lines(path)
-        assert line["event"] == "workflow_started"
-        assert line["snakefile"] == "/wf/Snakefile"
-        assert line["workdir"] == "/wf"
-        assert line["command_line"] == "snakemake --cores 4"
-        assert line["snakemake_version"] == "9.0.0"
-        assert "ts" in line
-
-    def test_rulegraph(self, tmp_path):
-        path = tmp_path / "events.jsonl"
-        handler = _handler(path)
-        handler.emit(_record("rulegraph", rulegraph={"nodes": []}))
-        handler.close()
-        (line,) = _lines(path)
-        assert line["event"] == "rulegraph"
-        assert line["rulegraph"] == {"nodes": []}
-
-    def test_job_info(self, tmp_path):
-        path = tmp_path / "events.jsonl"
-        handler = _handler(path)
-        handler.emit(
-            _record(
-                "job_info",
+def _records_for(tmp_path: Path) -> dict[str, tuple[list[logging.LogRecord], object]]:
+    """Per event kind: the records to emit and the last event they must yield."""
+    bench = tmp_path / "bench.tsv"
+    bench.write_text("s\tmax_rss\tcpu_time\tio_in\tio_out\n12.5\t100.0\t10.0\t1.5\t-\n")
+    return {
+        "workflow_started": (
+            [_record("workflow_started", snakefile="/wf/Snakefile", cwd="/wf")],
+            WorkflowStarted(ts=TS, schema_version=SCHEMA_VERSION),
+        ),
+        "rulegraph": (
+            [_record("rulegraph", rulegraph={"nodes": []})],
+            Rulegraph(ts=TS, rulegraph={"nodes": []}),
+        ),
+        "job_info": (
+            [
+                _record(
+                    "job_info",
+                    jobid=1,
+                    rule_name="my_rule",
+                    wildcards={"sample": "A"},
+                    resources={"mem_mb": 1000},
+                    threads=2,
+                    shellcmd="echo hi",
+                    input=["a.txt"],
+                    output=["b.txt"],
+                    log=["log.txt"],
+                    benchmark=None,
+                    reason="Missing output files",
+                    local=False,
+                )
+            ],
+            JobInfo(
+                ts=TS,
                 jobid=1,
-                rule_name="my_rule",
+                rule="my_rule",
                 wildcards={"sample": "A"},
                 resources={"mem_mb": 1000},
                 threads=2,
                 shellcmd="echo hi",
-                input=["a.txt"],
-                output=["b.txt"],
                 log=["log.txt"],
                 benchmark=None,
                 reason="Missing output files",
-                local=False,
-            )
-        )
-        handler.close()
-        (line,) = _lines(path)
-        assert line["event"] == "job_info"
-        assert line["jobid"] == 1
-        assert line["rule"] == "my_rule"
-        assert line["wildcards"] == {"sample": "A"}
-        assert line["resources"] == {"mem_mb": 1000}
-        assert line["threads"] == 2
-        assert line["shellcmd"] == "echo hi"
-        assert line["input"] == ["a.txt"]
-        assert line["output"] == ["b.txt"]
-        assert line["log"] == ["log.txt"]
-        assert line["benchmark"] is None
-        assert line["reason"] == "Missing output files"
-        assert line["local"] is False
+            ),
+        ),
+        "job_started": (
+            [_record("job_started", jobs=[1, 2, 3])],
+            JobStarted(ts=TS, jobs=[1, 2, 3]),
+        ),
+        "job_finished": (
+            [_record("job_finished", job_id=7)],
+            JobFinished(ts=TS, jobid=7, cache=None),
+        ),
+        "job_error": (
+            [
+                _record(
+                    "job_error",
+                    msg="rule failed",
+                    jobid=3,
+                    log=["missing.log"],
+                    aux={"external_jobid": "5346061"},
+                )
+            ],
+            JobError(
+                ts=TS,
+                jobid=3,
+                message="rule failed",
+                exception=None,
+                traceback=None,
+                log=["missing.log"],
+                external_jobid="5346061",
+                sections=[],
+                sacct=None,
+            ),
+        ),
+        "progress": (
+            [_record("progress", done=2, total=10)],
+            Progress(ts=TS, done=2, total=10),
+        ),
+        "error": (
+            [_record("error", msg="boom", exception="ValueError")],
+            Error(ts=TS, message="boom", exception="boom"),
+        ),
+        "benchmark": (
+            [
+                _record("job_info", jobid=1, benchmark=str(bench)),
+                _record("job_finished", job_id=1),
+            ],
+            Benchmark(
+                ts=TS,
+                jobid=1,
+                s=12.5,
+                max_rss=100.0,
+                cpu_time=10.0,
+                io_in=1.5,
+                io_out=None,
+            ),
+        ),
+    }
 
-    def test_job_started(self, tmp_path):
+
+class TestEmit:
+    @pytest.mark.parametrize("kind", sorted(EVENT_NAMES))
+    def test_every_kind_round_trips_into_an_equal_dataclass(
+        self, tmp_path, monkeypatch, kind
+    ):
+        monkeypatch.chdir(tmp_path)
+        records, expected = _records_for(tmp_path)[kind]
         path = tmp_path / "events.jsonl"
         handler = _handler(path)
-        handler.emit(_record("job_started", jobs=[1, 2, 3]))
+        for record in records:
+            handler.emit(record)
         handler.close()
-        (line,) = _lines(path)
-        assert line["event"] == "job_started"
-        assert line["jobs"] == [1, 2, 3]
-
-    def test_job_finished(self, tmp_path):
-        path = tmp_path / "events.jsonl"
-        handler = _handler(path)
-        handler.emit(_record("job_finished", job_id=7))
-        handler.close()
-        (line,) = _lines(path)
-        assert line["event"] == "job_finished"
-        assert line["jobid"] == 7
+        text = path.read_text()
+        assert len(parse_events(text)) == len(text.splitlines())
+        assert _lines(path)[-1] == expected
 
     def test_job_error_joins_rule_msg_when_set(self, tmp_path):
         path = tmp_path / "events.jsonl"
@@ -275,79 +320,17 @@ class TestEmit:
             )
         )
         handler.close()
-        (line,) = _lines(path)
-        assert line["event"] == "job_error"
-        assert line["jobid"] == 3
-        assert line["rule"] == "my_rule"
-        assert "rule failed" in line["message"]
-        assert "see the log" in line["message"]
-        assert line["log"] == ["log.txt"]
-        assert line["shellcmd"] == "false"
-        assert line["aux"] == {"code": 1}
+        (event,) = _lines(path)
+        assert event.message == "rule failed see the log"
+        assert event.log == ["log.txt"]
 
     def test_job_error_without_rule_msg(self, tmp_path):
         path = tmp_path / "events.jsonl"
         handler = _handler(path)
         handler.emit(_record("job_error", msg="rule failed", jobid=3))
         handler.close()
-        (line,) = _lines(path)
-        assert line["message"] == "rule failed"
-
-    def test_progress(self, tmp_path):
-        path = tmp_path / "events.jsonl"
-        handler = _handler(path)
-        handler.emit(_record("progress", done=2, total=10))
-        handler.close()
-        (line,) = _lines(path)
-        assert line["event"] == "progress"
-        assert line["done"] == 2
-        assert line["total"] == 10
-
-    def test_error(self, tmp_path):
-        path = tmp_path / "events.jsonl"
-        handler = _handler(path)
-        handler.emit(
-            _record(
-                "error",
-                msg="boom",
-                exception="ValueError",
-                rule_name="my_rule",
-                location="Snakefile:12",
-                traceback="Traceback ...",
-                file="Snakefile",
-                line=12,
-            )
-        )
-        handler.close()
-        (line,) = _lines(path)
-        assert line["event"] == "error"
-        assert line["message"] == "boom"
-        assert line["exception"] == "ValueError"
-        assert line["rule"] == "my_rule"
-        assert line["location"] == "Snakefile:12"
-        assert line["traceback"] == "Traceback ..."
-        assert line["file"] == "Snakefile"
-        assert line["line"] == 12
-
-    def test_error_missing_fields_serialize_as_null(self, tmp_path):
-        path = tmp_path / "events.jsonl"
-        handler = _handler(path)
-        handler.emit(_record("error", msg="boom"))
-        handler.close()
-        (line,) = _lines(path)
-        assert line["rule"] is None
-        assert line["location"] is None
-        assert line["traceback"] is None
-        assert line["file"] is None
-        assert line["line"] is None
-
-    def test_missing_attribute_serializes_as_null(self, tmp_path):
-        path = tmp_path / "events.jsonl"
-        handler = _handler(path)
-        handler.emit(_record("job_finished"))
-        handler.close()
-        (line,) = _lines(path)
-        assert line["jobid"] is None
+        (event,) = _lines(path)
+        assert event.message == "rule failed"
 
     def test_record_without_event_writes_nothing(self, tmp_path):
         path = tmp_path / "events.jsonl"
@@ -387,10 +370,10 @@ class TestEmit:
         resources = FakeNamedlist({"tmpdir": "/tmp", "mem_mb": 1000})
         path = tmp_path / "events.jsonl"
         handler = _handler(path)
-        handler.emit(_record("job_info", resources=resources))
+        handler.emit(_record("job_info", jobid=1, resources=resources))
         handler.close()
-        (line,) = _lines(path)
-        assert line["resources"] == {"tmpdir": "/tmp", "mem_mb": 1000}
+        (event,) = _lines(path)
+        assert event.resources == {"tmpdir": "/tmp", "mem_mb": 1000}
 
     def test_non_json_resource_value_is_stringified(self, tmp_path):
         class Weird:
@@ -399,10 +382,10 @@ class TestEmit:
 
         path = tmp_path / "events.jsonl"
         handler = _handler(path)
-        handler.emit(_record("job_info", resources={"custom": Weird()}))
+        handler.emit(_record("job_info", jobid=1, resources={"custom": Weird()}))
         handler.close()
-        (line,) = _lines(path)
-        assert line["resources"] == {"custom": "weird-value"}
+        (event,) = _lines(path)
+        assert event.resources == {"custom": "weird-value"}
 
     def test_flushes_after_each_emit(self, tmp_path):
         path = tmp_path / "events.jsonl"
@@ -443,19 +426,11 @@ class TestBenchmark:
         handler.emit(_record("job_info", jobid=1, benchmark=str(bench_path)))
         handler.emit(_record("job_finished", job_id=1))
         handler.close()
-        lines = _lines(path)
-        assert [line["event"] for line in lines] == [
-            "job_info",
-            "job_finished",
-            "benchmark",
-        ]
-        benchmark = lines[2]
-        assert benchmark["jobid"] == 1
-        assert benchmark["s"] == 12.5
-        assert benchmark["max_rss"] == 100.0
-        assert benchmark["cpu_time"] == 10.0
-        assert benchmark["io_in"] == 1.5
-        assert benchmark["io_out"] is None
+        events = _lines(path)
+        assert [type(event) for event in events] == [JobInfo, JobFinished, Benchmark]
+        assert events[2] == Benchmark(
+            ts=TS, jobid=1, s=12.5, max_rss=100.0, cpu_time=10.0, io_in=1.5, io_out=None
+        )
 
     def test_job_finished_with_no_benchmark_path_emits_no_benchmark_event(
         self, tmp_path
@@ -465,8 +440,7 @@ class TestBenchmark:
         handler.emit(_record("job_info", jobid=1, benchmark=None))
         handler.emit(_record("job_finished", job_id=1))
         handler.close()
-        lines = _lines(path)
-        assert [line["event"] for line in lines] == ["job_info", "job_finished"]
+        assert [type(event) for event in _lines(path)] == [JobInfo, JobFinished]
 
     def test_job_finished_with_missing_benchmark_file_emits_nothing_and_does_not_raise(
         self, tmp_path
@@ -478,8 +452,7 @@ class TestBenchmark:
         )
         handler.emit(_record("job_finished", job_id=1))
         handler.close()
-        lines = _lines(path)
-        assert [line["event"] for line in lines] == ["job_info", "job_finished"]
+        assert [type(event) for event in _lines(path)] == [JobInfo, JobFinished]
 
     def test_job_finished_with_no_prior_job_info_emits_no_benchmark_event(
         self, tmp_path
@@ -488,8 +461,7 @@ class TestBenchmark:
         handler = _handler(path)
         handler.emit(_record("job_finished", job_id=42))
         handler.close()
-        lines = _lines(path)
-        assert [line["event"] for line in lines] == ["job_finished"]
+        assert [type(event) for event in _lines(path)] == [JobFinished]
 
 
 class TestHandlerContract:
@@ -533,9 +505,8 @@ class TestCacheOutcome:
         self._store(cache_file)
         time.sleep(0.01)
 
-        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
         path = tmp_path / "events.jsonl"
-        handler = _handler(path)
+        handler = _handler(path, cache_root)
         handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
         handler.emit(_record("job_started", jobs=[1]))
         (tmp_path / "out.txt").symlink_to(cache_file)
@@ -543,8 +514,8 @@ class TestCacheOutcome:
         handler.close()
 
         lines = _lines(path)
-        finished = next(line for line in lines if line["event"] == "job_finished")
-        assert finished["cache"] == "hit"
+        finished = next(event for event in lines if isinstance(event, JobFinished))
+        assert finished.cache == "hit"
 
     def test_stored_when_cache_file_postdates_job_started(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -552,9 +523,8 @@ class TestCacheOutcome:
         cache_root.mkdir()
         cache_file = cache_root / "abc123"
 
-        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
         path = tmp_path / "events.jsonl"
-        handler = _handler(path)
+        handler = _handler(path, cache_root)
         handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
         handler.emit(_record("job_started", jobs=[1]))
         time.sleep(0.01)
@@ -563,25 +533,24 @@ class TestCacheOutcome:
         handler.emit(_record("job_finished", job_id=1))
         handler.close()
 
-        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
-        assert finished["cache"] == "stored"
+        (finished,) = [e for e in _lines(path) if isinstance(e, JobFinished)]
+        assert finished.cache == "stored"
 
     def test_regular_file_output_is_null(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         cache_root = tmp_path / "cache"
         cache_root.mkdir()
-        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
         (tmp_path / "out.txt").write_text("copied, not linked")
 
         path = tmp_path / "events.jsonl"
-        handler = _handler(path)
+        handler = _handler(path, cache_root)
         handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
         handler.emit(_record("job_started", jobs=[1]))
         handler.emit(_record("job_finished", job_id=1))
         handler.close()
 
-        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
-        assert finished["cache"] is None
+        (finished,) = [e for e in _lines(path) if isinstance(e, JobFinished)]
+        assert finished.cache is None
 
     def test_symlink_outside_cache_root_is_null(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -589,20 +558,19 @@ class TestCacheOutcome:
         cache_root.mkdir()
         elsewhere = tmp_path / "elsewhere.txt"
         elsewhere.write_text("not the cache")
-        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
 
         path = tmp_path / "events.jsonl"
-        handler = _handler(path)
+        handler = _handler(path, cache_root)
         handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
         handler.emit(_record("job_started", jobs=[1]))
         (tmp_path / "out.txt").symlink_to(elsewhere)
         handler.emit(_record("job_finished", job_id=1))
         handler.close()
 
-        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
-        assert finished["cache"] is None
+        (finished,) = [e for e in _lines(path) if isinstance(e, JobFinished)]
+        assert finished.cache is None
 
-    def test_env_var_unset_is_null_even_with_a_valid_cache_symlink(
+    def test_no_cache_root_is_null_even_with_a_valid_cache_symlink(
         self, tmp_path, monkeypatch
     ):
         monkeypatch.chdir(tmp_path)
@@ -610,7 +578,6 @@ class TestCacheOutcome:
         cache_root.mkdir()
         cache_file = cache_root / "abc123"
         self._store(cache_file)
-        monkeypatch.delenv(OUTPUT_CACHE_ENV, raising=False)
 
         path = tmp_path / "events.jsonl"
         handler = _handler(path)
@@ -620,8 +587,8 @@ class TestCacheOutcome:
         handler.emit(_record("job_finished", job_id=1))
         handler.close()
 
-        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
-        assert finished["cache"] is None
+        (finished,) = [e for e in _lines(path) if isinstance(e, JobFinished)]
+        assert finished.cache is None
 
     def test_directory_output_classified_by_its_first_entry(
         self, tmp_path, monkeypatch
@@ -633,9 +600,8 @@ class TestCacheOutcome:
         self._store(cache_file)
         time.sleep(0.01)
 
-        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
         path = tmp_path / "events.jsonl"
-        handler = _handler(path)
+        handler = _handler(path, cache_root)
         handler.emit(_record("job_info", jobid=1, output=["outdir"]))
         handler.emit(_record("job_started", jobs=[1]))
         outdir = tmp_path / "outdir"
@@ -648,8 +614,8 @@ class TestCacheOutcome:
         handler.emit(_record("job_finished", job_id=1))
         handler.close()
 
-        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
-        assert finished["cache"] == "hit"
+        (finished,) = [e for e in _lines(path) if isinstance(e, JobFinished)]
+        assert finished.cache == "hit"
 
     def test_reference_is_events_file_mtime_not_the_plugin_clock(
         self, tmp_path, monkeypatch
@@ -659,9 +625,8 @@ class TestCacheOutcome:
         cache_root.mkdir()
         cache_file = cache_root / "abc123"
 
-        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
         path = tmp_path / "events.jsonl"
-        handler = _handler(path)
+        handler = _handler(path, cache_root)
         handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
         # Patched to a value no real ctime can exceed before job_started. A
         # mtime-based reference stays untouched and still yields `"stored"`,
@@ -675,8 +640,8 @@ class TestCacheOutcome:
         handler.emit(_record("job_finished", job_id=1))
         handler.close()
 
-        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
-        assert finished["cache"] == "stored"
+        (finished,) = [e for e in _lines(path) if isinstance(e, JobFinished)]
+        assert finished.cache == "stored"
 
     def test_job_finished_without_prior_job_info_is_null_and_does_not_raise(
         self, tmp_path, monkeypatch
@@ -684,15 +649,14 @@ class TestCacheOutcome:
         monkeypatch.chdir(tmp_path)
         cache_root = tmp_path / "cache"
         cache_root.mkdir()
-        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
 
         path = tmp_path / "events.jsonl"
-        handler = _handler(path)
+        handler = _handler(path, cache_root)
         handler.emit(_record("job_finished", job_id=42))
         handler.close()
 
         (finished,) = _lines(path)
-        assert finished["cache"] is None
+        assert finished.cache is None
 
 
 # Snakemake 9.27's `print_exception` shape: the ERROR record carries only the
@@ -737,31 +701,11 @@ class TestErrorPairing:
         handler.emit(_snakemake_job_error(4))
         handler.close()
         error, job_error = _lines(path)
-        assert error["event"] == "error"
-        assert error["exception"] == "FileExistsError"
-        assert error["message"] == _CACHE_TRACEBACK
-        assert job_error["event"] == "job_error"
-        assert job_error["exception"] == (
-            "FileExistsError: [Errno 17] File exists: 'resources/networks/base.nc'"
-        )
-        assert job_error["traceback"] == _CACHE_TRACEBACK
-
-    def test_error_event_keeps_its_fields(self, tmp_path):
-        path = tmp_path / "events.jsonl"
-        handler = _handler(path)
-        handler.emit(_snakemake_error())
-        handler.emit(_snakemake_job_error(4))
-        handler.close()
-        error, _ = _lines(path)
-        assert set(error) - {"ts", "event"} == {
-            "exception",
-            "message",
-            "rule",
-            "location",
-            "traceback",
-            "file",
-            "line",
-        }
+        line = "FileExistsError: [Errno 17] File exists: 'resources/networks/base.nc'"
+        assert error.exception == line
+        assert error.message == _CACHE_TRACEBACK
+        assert job_error.exception == line
+        assert job_error.traceback == _CACHE_TRACEBACK
 
     def test_interleaved_threads_keep_their_own_exception(self, tmp_path):
         other = "Traceback (most recent call last):\nValueError: bad input"
@@ -772,12 +716,10 @@ class TestErrorPairing:
         handler.emit(_snakemake_job_error(7, rule="solve", thread=2))
         handler.emit(_snakemake_job_error(4, thread=1))
         handler.close()
-        by_job = {
-            line["jobid"]: line for line in _lines(path) if line["event"] == "job_error"
-        }
-        assert by_job[7]["exception"] == "ValueError: bad input"
-        assert by_job[7]["traceback"] == other
-        assert by_job[4]["traceback"] == _CACHE_TRACEBACK
+        by_job = {e.jobid: e for e in _lines(path) if isinstance(e, JobError)}
+        assert by_job[7].exception == "ValueError: bad input"
+        assert by_job[7].traceback == other
+        assert by_job[4].traceback == _CACHE_TRACEBACK
 
     def test_unrelated_record_clears_the_buffer(self, tmp_path):
         path = tmp_path / "events.jsonl"
@@ -789,8 +731,8 @@ class TestErrorPairing:
         handler.emit(_snakemake_job_error(4))
         handler.close()
         job_error = _lines(path)[-1]
-        assert "exception" not in job_error
-        assert "traceback" not in job_error
+        assert job_error.exception is None
+        assert job_error.traceback is None
 
     def test_job_error_without_a_preceding_error_carries_no_exception(self, tmp_path):
         path = tmp_path / "events.jsonl"
@@ -798,8 +740,8 @@ class TestErrorPairing:
         handler.emit(_snakemake_job_error(4))
         handler.close()
         (job_error,) = _lines(path)
-        assert "exception" not in job_error
-        assert "traceback" not in job_error
+        assert job_error.exception is None
+        assert job_error.traceback is None
 
     def test_error_without_a_following_job_error_writes_only_itself(self, tmp_path):
         path = tmp_path / "events.jsonl"
@@ -807,7 +749,7 @@ class TestErrorPairing:
         handler.emit(_snakemake_error())
         handler.close()
         (error,) = _lines(path)
-        assert error["event"] == "error"
+        assert isinstance(error, Error)
 
     def test_buffer_is_consumed_by_the_first_job_error(self, tmp_path):
         path = tmp_path / "events.jsonl"
@@ -817,8 +759,8 @@ class TestErrorPairing:
         handler.emit(_snakemake_job_error(5))
         handler.close()
         _, first, second = _lines(path)
-        assert first["traceback"] == _CACHE_TRACEBACK
-        assert "traceback" not in second
+        assert first.traceback == _CACHE_TRACEBACK
+        assert second.traceback is None
 
     def test_frameless_shell_exit_pairs_no_traceback(self, tmp_path):
         shell_exit = (
@@ -832,10 +774,10 @@ class TestErrorPairing:
         handler.emit(_snakemake_job_error(4))
         handler.close()
         job_error = _lines(path)[-1]
-        assert job_error["exception"] == (
+        assert job_error.exception == (
             "CalledProcessError: Command 'exit 1' returned non-zero exit status 1."
         )
-        assert "traceback" not in job_error
+        assert job_error.traceback is None
 
     def test_blank_error_message_falls_back_to_the_class_name(self, tmp_path):
         path = tmp_path / "events.jsonl"
@@ -844,7 +786,7 @@ class TestErrorPairing:
         handler.emit(_snakemake_job_error(4))
         handler.close()
         job_error = _lines(path)[-1]
-        assert job_error["exception"] == "FileExistsError"
+        assert job_error.exception == "FileExistsError"
 
 
 def _job_error_with(
@@ -863,7 +805,7 @@ def _job_error_with(
     return record
 
 
-def _emit_job_error(tmp_path: Path, record: logging.LogRecord) -> dict:
+def _emit_job_error(tmp_path: Path, record: logging.LogRecord) -> JobError:
     path = tmp_path / "events.jsonl"
     handler = _handler(path)
     handler.emit(record)
@@ -896,9 +838,8 @@ class TestEvidence:
             tmp_path,
             _job_error_with(["logs/solve.log"], {"external_jobid": 5346061}),
         )
-        assert line["external_jobid"] == "5346061"
-        sections = line["evidence"]["sections"]
-        assert [(s["kind"], s["path"], s["tail"]) for s in sections] == [
+        assert line.external_jobid == "5346061"
+        assert [(s.kind, s.path, s.tail) for s in line.sections] == [
             ("rule-log", "logs/solve.log", evidence.RULE_LOG_NOISE),
             (
                 "scheduler-log",
@@ -910,10 +851,10 @@ class TestEvidence:
     def test_tail_is_capped_and_size_is_full(self, workdir, tmp_path):
         _write(workdir / "big.log", "a" * 6144 + "b" * 4096)
         line = _emit_job_error(tmp_path, _job_error_with(["big.log"]))
-        (section,) = line["evidence"]["sections"]
-        assert section["size"] == 10240
-        assert section["tail"] == "b" * 4096
-        assert len(section["tail"].encode()) == TAIL_BYTES
+        (section,) = line.sections
+        assert section.size == 10240
+        assert section.tail == "b" * 4096
+        assert len(section.tail.encode()) == TAIL_BYTES
 
     def test_five_rule_logs_and_two_scheduler_logs_cap_at_four(self, workdir, tmp_path):
         logs = []
@@ -925,9 +866,8 @@ class TestEvidence:
         line = _emit_job_error(
             tmp_path, _job_error_with(logs, {"external_jobid": 5346061})
         )
-        kinds = [s["kind"] for s in line["evidence"]["sections"]]
-        assert kinds == ["rule-log"] * 3 + ["scheduler-log"]
-        assert line["evidence"]["sections"][3]["path"] == "logs/slurm/a-5346061.out"
+        assert [s.kind for s in line.sections] == ["rule-log"] * 3 + ["scheduler-log"]
+        assert line.sections[3].path == "logs/slurm/a-5346061.out"
 
     def test_scheduler_log_name_matches_the_id_as_a_whole_number(
         self, workdir, tmp_path
@@ -937,9 +877,7 @@ class TestEvidence:
         line = _emit_job_error(
             tmp_path, _job_error_with([], {"external_jobid": 5346061})
         )
-        assert [s["path"] for s in line["evidence"]["sections"]] == [
-            "logs/slurm/smk-gas-5346061.out"
-        ]
+        assert [s.path for s in line.sections] == ["logs/slurm/smk-gas-5346061.out"]
 
     def test_snakemake_slurm_logs_are_searched_recursively(self, workdir, tmp_path):
         rel = ".snakemake/slurm_logs/solve/wc/5346061.log"
@@ -947,9 +885,9 @@ class TestEvidence:
         line = _emit_job_error(
             tmp_path, _job_error_with([], {"external_jobid": 5346061})
         )
-        (section,) = line["evidence"]["sections"]
-        assert section["path"] == rel
-        assert section["kind"] == "scheduler-log"
+        (section,) = line.sections
+        assert section.path == rel
+        assert section.kind == "scheduler-log"
 
     def test_scheduler_log_already_listed_is_not_repeated(self, workdir, tmp_path):
         _write(workdir / "logs/slurm/x-5346061.out", "same")
@@ -957,8 +895,8 @@ class TestEvidence:
             tmp_path,
             _job_error_with(["logs/slurm/x-5346061.out"], {"external_jobid": 5346061}),
         )
-        (section,) = line["evidence"]["sections"]
-        assert section["kind"] == "rule-log"
+        (section,) = line.sections
+        assert section.kind == "rule-log"
 
     def test_sacct_fills_the_signal(self, workdir, tmp_path, monkeypatch):
         bin_dir = tmp_path / "bin"
@@ -967,13 +905,11 @@ class TestEvidence:
         line = _emit_job_error(
             tmp_path, _job_error_with([], {"external_jobid": 5346061})
         )
-        assert line["evidence"]["signals"] == {
-            "sacct": {
-                "state": evidence.SACCT_OOM[0],
-                "exit_code": evidence.SACCT_OOM[1],
-                "reason": evidence.SACCT_OOM[2],
-            }
-        }
+        assert line.sacct == Sacct(
+            state=evidence.SACCT_OOM[0],
+            exit_code=evidence.SACCT_OOM[1],
+            reason=evidence.SACCT_OOM[2],
+        )
 
     def test_slow_sacct_yields_no_signal(self, workdir, tmp_path, monkeypatch):
         bin_dir = tmp_path / "bin"
@@ -983,39 +919,38 @@ class TestEvidence:
         line = _emit_job_error(
             tmp_path, _job_error_with([], {"external_jobid": 5346061})
         )
-        assert line["evidence"]["signals"] == {}
+        assert line.sacct is None
 
     def test_no_sacct_on_path_yields_no_signal(self, workdir, tmp_path, monkeypatch):
         monkeypatch.setenv("PATH", str(tmp_path / "empty"))
         line = _emit_job_error(
             tmp_path, _job_error_with([], {"external_jobid": 5346061})
         )
-        assert line["evidence"]["signals"] == {}
+        assert line.sacct is None
 
     def test_missing_log_yields_no_section_and_the_event_is_written(
         self, workdir, tmp_path
     ):
         line = _emit_job_error(tmp_path, _job_error_with(["logs/nope.log"]))
-        assert line["event"] == "job_error"
-        assert line["evidence"] == {"sections": [], "signals": {}}
+        assert (line.sections, line.sacct) == ([], None)
 
     def test_empty_rule_log_is_a_section_with_empty_tail(self, workdir, tmp_path):
         _write(workdir / "empty.log", "")
         line = _emit_job_error(tmp_path, _job_error_with(["empty.log"]))
-        (section,) = line["evidence"]["sections"]
-        assert section["tail"] == ""
-        assert section["size"] == 0
+        (section,) = line.sections
+        assert section.tail == ""
+        assert section.size == 0
 
     def test_directory_log_path_yields_nothing(self, workdir, tmp_path):
         (workdir / "logdir").mkdir()
         line = _emit_job_error(tmp_path, _job_error_with(["logdir"]))
-        assert line["evidence"]["sections"] == []
+        assert line.sections == []
 
     def test_absolute_path_inside_cwd_is_stored_relative(self, workdir, tmp_path):
         _write(workdir / "logs/a.log", "inside")
         line = _emit_job_error(tmp_path, _job_error_with([str(workdir / "logs/a.log")]))
-        (section,) = line["evidence"]["sections"]
-        assert section["path"] == "logs/a.log"
+        (section,) = line.sections
+        assert section.path == "logs/a.log"
 
     def test_path_outside_cwd_is_skipped(self, workdir, tmp_path):
         _write(tmp_path / "outside.log", "secret")
@@ -1023,7 +958,7 @@ class TestEvidence:
             tmp_path,
             _job_error_with([str(tmp_path / "outside.log"), "../outside.log"]),
         )
-        assert line["evidence"]["sections"] == []
+        assert line.sections == []
 
     def test_local_job_has_no_external_id_and_calls_no_sacct(
         self, workdir, tmp_path, monkeypatch
@@ -1034,34 +969,23 @@ class TestEvidence:
         _write(workdir / "r.log", "rule")
         _write(workdir / "logs/slurm/x-5346061.out", "not searched")
         line = _emit_job_error(tmp_path, _job_error_with(["r.log"]))
-        assert line["external_jobid"] is None
-        assert [s["kind"] for s in line["evidence"]["sections"]] == ["rule-log"]
-        assert line["evidence"]["signals"] == {}
+        assert line.external_jobid is None
+        assert [s.kind for s in line.sections] == ["rule-log"]
+        assert line.sacct is None
 
     def test_malformed_id_is_null_and_searches_nothing(
         self, workdir, tmp_path, monkeypatch
     ):
         _write(workdir / "logs/slurm/x-abc.out", "no")
         line = _emit_job_error(tmp_path, _job_error_with([], {"external_jobid": "abc"}))
-        assert line["external_jobid"] is None
-        assert line["evidence"] == {"sections": [], "signals": {}}
+        assert line.external_jobid is None
+        assert (line.sections, line.sacct) == ([], None)
 
     def test_array_job_id_is_valid(self, workdir, tmp_path):
         line = _emit_job_error(
             tmp_path, _job_error_with([], {"external_jobid": "5346061_3"})
         )
-        assert line["external_jobid"] == "5346061_3"
-
-    def test_aux_and_pairing_keys_are_unchanged(self, workdir, tmp_path):
-        path = tmp_path / "events.jsonl"
-        handler = _handler(path)
-        handler.emit(_snakemake_error())
-        handler.emit(_job_error_with([], {"external_jobid": 5346061}))
-        handler.close()
-        job_error = _lines(path)[-1]
-        assert job_error["aux"] == {"external_jobid": 5346061}
-        assert job_error["traceback"] == _CACHE_TRACEBACK
-        assert job_error["exception"].startswith("FileExistsError")
+        assert line.external_jobid == "5346061_3"
 
     def test_unparseable_sacct_output_still_writes_the_event(
         self, workdir, tmp_path, monkeypatch
@@ -1073,9 +997,8 @@ class TestEvidence:
         line = _emit_job_error(
             tmp_path, _job_error_with(["x.log"], {"external_jobid": 5346061})
         )
-        assert line["event"] == "job_error"
-        assert [s["path"] for s in line["evidence"]["sections"]] == ["x.log"]
-        assert line["evidence"]["signals"] == {}
+        assert [s.path for s in line.sections] == ["x.log"]
+        assert line.sacct is None
 
     def test_failing_directory_scan_keeps_rule_logs_and_sacct(
         self, workdir, tmp_path, monkeypatch
@@ -1093,8 +1016,9 @@ class TestEvidence:
         line = _emit_job_error(
             tmp_path, _job_error_with(["x.log"], {"external_jobid": 5346061})
         )
-        assert [s["path"] for s in line["evidence"]["sections"]] == ["x.log"]
-        assert line["evidence"]["signals"]["sacct"]["state"] == "OUT_OF_MEMORY"
+        assert [s.path for s in line.sections] == ["x.log"]
+        assert line.sacct is not None
+        assert line.sacct.state == "OUT_OF_MEMORY"
 
     def test_hung_gathering_does_not_stall_emit(self, workdir, tmp_path, monkeypatch):
         bin_dir = tmp_path / "bin"
@@ -1106,7 +1030,7 @@ class TestEvidence:
             tmp_path, _job_error_with([], {"external_jobid": 5346061})
         )
         assert time.monotonic() - started < 2
-        assert line["evidence"] == {"sections": [], "signals": {}}
+        assert (line.sections, line.sacct) == ([], None)
 
     def test_extra_rule_log_does_not_suppress_its_scheduler_log(
         self, workdir, tmp_path
@@ -1117,7 +1041,7 @@ class TestEvidence:
         line = _emit_job_error(
             tmp_path, _job_error_with(logs, {"external_jobid": 5346061})
         )
-        kinds = [(s["kind"], s["path"]) for s in line["evidence"]["sections"]]
+        kinds = [(s.kind, s.path) for s in line.sections]
         assert kinds[-1] == ("scheduler-log", "logs/slurm/x-5346061.out")
 
     def test_absolute_path_through_a_symlinked_cwd_is_stored_relative(
@@ -1127,8 +1051,8 @@ class TestEvidence:
         link = tmp_path / "link"
         link.symlink_to(workdir)
         line = _emit_job_error(tmp_path, _job_error_with([str(link / "logs/a.log")]))
-        (section,) = line["evidence"]["sections"]
-        assert section["path"] == "logs/a.log"
+        (section,) = line.sections
+        assert section.path == "logs/a.log"
 
 
 def test_relative_keeps_the_declared_name_through_a_symlinked_logs_dir(tmp_path):

@@ -13,6 +13,7 @@ import os
 import subprocess
 import threading
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -37,6 +38,8 @@ from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from runner import control
 from runner.caching import output_cache_path, storage_prefix_path
+from runner.events import serialize
+from tests.helpers.events import TS, job_finished, job_info, job_started
 from tests.helpers.git import git
 from tests.helpers.jobs import drain_jobs
 from tests.helpers.waiting import wait_for
@@ -180,9 +183,9 @@ def test_local_run_completes_end_to_end_through_the_api(
         pixi_bin,
         lines=["snakemake starting", "snakemake done"],
         events_lines=[
-            '{"event": "job_info", "jobid": 1, "rule": "all"}',
-            '{"event": "job_started", "jobs": [1], "ts": "2025-01-01T10:00:00+00:00"}',
-            '{"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:00:01+00:00"}',
+            serialize(job_info(1, "all")),
+            serialize(job_started(1)),
+            serialize(job_finished(1, ts=TS + timedelta(seconds=1))),
         ],
     )
     project = _project(db, workflow_url=str(origin_repo))

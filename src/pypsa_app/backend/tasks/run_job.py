@@ -389,8 +389,8 @@ def monitor(
             if events_text:
                 events = parse_events(events_text)
                 events_seen += len(events)
-                failures = apply_events(db, run, events)
-                enrich_failed_jobs(backend, str(spec.workdir), failures)
+                applied = apply_events(db, run, events)
+                enrich_failed_jobs(backend, str(spec.workdir), applied.failures)
             apply_backend_status(db, run, status)
             db.commit()
 

@@ -15,29 +15,42 @@ pypsa-app --logger-pypsa-app-events <path>`.
 
 from __future__ import annotations
 
-import json
+import contextlib
 import os
 import re
 import stat
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TextIO
+from typing import TYPE_CHECKING, Any, Literal, TextIO
 
 from snakemake_interface_logger_plugins.base import LogHandlerBase
 from snakemake_interface_logger_plugins.settings import LogHandlerSettingsBase
 
+from .events import (
+    EXTERNAL_JOBID,
+    EXTERNAL_JOBID_MAX,
+    SCHEMA_VERSION,
+    Benchmark,
+    Error,
+    JobError,
+    JobFinished,
+    JobInfo,
+    JobStarted,
+    Progress,
+    Rulegraph,
+    Sacct,
+    Section,
+    WorkflowStarted,
+    serialize,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from logging import LogRecord
-
-# Duplicated from `runner.caching`, since this module cannot import
-# `runner`, the env var name for the output-cache directory is spelled
-# out here too.
-OUTPUT_CACHE_ENV = "SNAKEMAKE_OUTPUT_CACHE"
 
 # Failure evidence caps, see `_gather_evidence`.
 TAIL_BYTES = 4096
@@ -47,10 +60,9 @@ SACCT_TIMEOUT_SECONDS = 5.0
 EVIDENCE_TIMEOUT_SECONDS = 15.0
 
 SCHEDULER_LOG_DIRS = ("logs/slurm", ".snakemake/slurm_logs")
-_JOB_ID = re.compile(r"[0-9]+(_[0-9]+)?")
 
 
-def _to_jsonsafe(value: object) -> object:
+def _to_jsonsafe(value: object) -> Any:
     """Coerce one attribute value into something `json.dumps` can render."""
     if isinstance(value, dict):
         return {str(key): _to_jsonsafe(item) for key, item in value.items()}
@@ -74,57 +86,74 @@ def _attr(record: LogRecord, name: str) -> Any:
     return getattr(record, name, None)
 
 
-def _workflow_started(record: LogRecord) -> dict[str, Any]:
-    return {
-        "snakefile": _attr(record, "snakefile"),
-        "workdir": _attr(record, "cwd"),
-        "command_line": _attr(record, "cmd"),
-        "snakemake_version": _attr(record, "snakemake_version"),
-    }
+def _ts(record: LogRecord) -> datetime:
+    return datetime.fromtimestamp(record.created, tz=UTC)
 
 
-def _rulegraph(record: LogRecord) -> dict[str, Any]:
-    return {"rulegraph": _attr(record, "rulegraph")}
+def _text(value: object) -> str | None:
+    return None if value is None else str(value)
 
 
-def _job_info(record: LogRecord) -> dict[str, Any]:
-    return {
-        "jobid": _attr(record, "jobid"),
-        "rule": _attr(record, "rule_name"),
-        "wildcards": _attr(record, "wildcards"),
-        "resources": _attr(record, "resources"),
-        "threads": _attr(record, "threads"),
-        "shellcmd": _attr(record, "shellcmd"),
-        "input": _attr(record, "input"),
-        "output": _attr(record, "output"),
-        "log": _attr(record, "log"),
-        "benchmark": _attr(record, "benchmark"),
-        "reason": _attr(record, "reason"),
-        "local": _attr(record, "local"),
-    }
+def _workflow_started(record: LogRecord) -> WorkflowStarted:
+    return WorkflowStarted(ts=_ts(record), schema_version=SCHEMA_VERSION)
 
 
-def _job_started(record: LogRecord) -> dict[str, Any]:
-    return {"jobs": _attr(record, "jobs")}
+def _rulegraph(record: LogRecord) -> Rulegraph:
+    return Rulegraph(ts=_ts(record), rulegraph=_to_jsonsafe(_attr(record, "rulegraph")))
 
 
-def _job_finished(record: LogRecord) -> dict[str, Any]:
-    return {"jobid": _attr(record, "job_id")}
+def _job_info(record: LogRecord) -> JobInfo:
+    return JobInfo(
+        ts=_ts(record),
+        jobid=_attr(record, "jobid"),
+        rule=str(_attr(record, "rule_name") or ""),
+        wildcards=_to_jsonsafe(_attr(record, "wildcards")),
+        resources=_to_jsonsafe(_attr(record, "resources")),
+        threads=_attr(record, "threads"),
+        shellcmd=_attr(record, "shellcmd"),
+        log=[str(item) for item in _attr(record, "log") or []],
+        benchmark=_text(_attr(record, "benchmark")),
+        reason=_text(_attr(record, "reason")),
+    )
 
 
-def _job_error(record: LogRecord) -> dict[str, Any]:
+def _job_started(record: LogRecord) -> JobStarted:
+    return JobStarted(ts=_ts(record), jobs=list(_attr(record, "jobs") or []))
+
+
+def _job_finished(record: LogRecord) -> JobFinished:
+    return JobFinished(ts=_ts(record), jobid=_attr(record, "job_id"), cache=None)
+
+
+def _external_jobid(aux: object) -> str | None:
+    """The scheduler job id in `aux`, None unless it has the shape of one."""
+    raw = aux.get("external_jobid") if isinstance(aux, dict) else None
+    if raw is None:
+        return None
+    external_jobid = str(raw)
+    if EXTERNAL_JOBID.fullmatch(external_jobid) and (
+        len(external_jobid) <= EXTERNAL_JOBID_MAX
+    ):
+        return external_jobid
+    return None
+
+
+def _job_error(record: LogRecord) -> JobError:
     message = record.getMessage()
     rule_msg = _attr(record, "rule_msg")
     if rule_msg:
         message = f"{message} {rule_msg}"
-    return {
-        "jobid": _attr(record, "jobid"),
-        "rule": _attr(record, "rule_name"),
-        "message": message,
-        "log": _attr(record, "log"),
-        "shellcmd": _attr(record, "shellcmd"),
-        "aux": _attr(record, "aux"),
-    }
+    return JobError(
+        ts=_ts(record),
+        jobid=_attr(record, "jobid"),
+        message=message,
+        exception=None,
+        traceback=None,
+        log=[str(item) for item in _attr(record, "log") or []],
+        external_jobid=_external_jobid(_attr(record, "aux")),
+        sections=[],
+        sacct=None,
+    )
 
 
 def _tail(path: Path) -> tuple[int, str] | None:
@@ -167,15 +196,18 @@ def _relative(raw: str, cwd: Path) -> str | None:
 
 
 def _add_section(
-    sections: list[dict[str, Any]], kind: str, relative: str, cwd: Path
+    sections: list[Section],
+    kind: Literal["rule-log", "scheduler-log"],
+    relative: str,
+    cwd: Path,
 ) -> None:
     read = _tail(cwd / relative)
     if read is not None:
         size, tail = read
-        sections.append({"kind": kind, "path": relative, "size": size, "tail": tail})
+        sections.append(Section(kind=kind, path=relative, size=size, tail=tail))
 
 
-def _sacct(external_jobid: str) -> dict[str, str | None] | None:
+def _sacct(external_jobid: str) -> Sacct | None:
     try:
         result = subprocess.run(  # noqa: S603
             [  # noqa: S607 sacct comes from the cluster PATH
@@ -203,21 +235,19 @@ def _sacct(external_jobid: str) -> dict[str, str | None] | None:
         parts = [part.strip() for part in line.split("|")]
         if len(parts) < 3 or not parts[0]:  # noqa: PLR2004 State, ExitCode, Reason
             return None
-        return {
-            "state": parts[0],
-            "exit_code": parts[1] or None,
-            "reason": parts[2] or None,
-        }
+        return Sacct(
+            state=parts[0], exit_code=parts[1] or None, reason=parts[2] or None
+        )
     return None
 
 
 def _gather(
     log: list[str],
     external_jobid: str | None,
-    sections: list[dict[str, Any]],
-    signals: dict[str, Any],
+    sections: list[Section],
+    sacct: list[Sacct],
 ) -> None:
-    """Fill `sections` and `signals` in place, so a caller that stops
+    """Fill `sections` and `sacct` in place, so a caller that stops
     waiting still sees whatever finished."""
     cwd = Path.cwd()
     listed: list[str] = []
@@ -232,8 +262,8 @@ def _gather(
         return
     verdict = _sacct(external_jobid)
     if verdict is not None:
-        signals["sacct"] = verdict
-    emitted = {section["path"] for section in sections}
+        sacct.append(verdict)
+    emitted = {section.path for section in sections}
     number = re.compile(rf"(?<![0-9]){re.escape(external_jobid)}(?![0-9])")
     for directory in SCHEDULER_LOG_DIRS:
         if len(sections) >= MAX_EVIDENCE_FILES:
@@ -249,7 +279,7 @@ def _scan_scheduler_logs(
     directory: str,
     number: re.Pattern[str],
     emitted: set[str],
-    sections: list[dict[str, Any]],
+    sections: list[Section],
 ) -> None:
     """Add sections for files under `directory` whose name carries the id,
     in sorted order, stopping at `MAX_EVIDENCE_FILES`."""
@@ -267,50 +297,40 @@ def _scan_scheduler_logs(
             _add_section(sections, "scheduler-log", relative, cwd)
 
 
-def _gather_evidence(payload: dict[str, Any]) -> dict[str, Any]:
-    """The `external_jobid` and `evidence` keys a `job_error` gains.
+def _gather_evidence(event: JobError) -> JobError:
+    """`event` with the `sections` and `sacct` its failure left behind.
 
     Runs in a daemon thread joined for `EVIDENCE_TIMEOUT_SECONDS`, so a hung
     filesystem or scheduler costs the evidence, never the run.
     """
-    aux = payload.get("aux")
-    raw_id = aux.get("external_jobid") if isinstance(aux, dict) else None
-    external_jobid = str(raw_id) if raw_id is not None else None
-    if external_jobid is not None and not _JOB_ID.fullmatch(external_jobid):
-        external_jobid = None
-    log = [item for item in payload.get("log") or [] if isinstance(item, str)]
-    sections: list[dict[str, Any]] = []
-    signals: dict[str, Any] = {}
+    sections: list[Section] = []
+    sacct: list[Sacct] = []
 
     def work() -> None:
         try:
-            _gather(log, external_jobid, sections, signals)
+            _gather(event.log, event.external_jobid, sections, sacct)
         except Exception:  # noqa: BLE001 gathering is best-effort
             return
 
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
     worker.join(EVIDENCE_TIMEOUT_SECONDS)
-    return {
-        "external_jobid": external_jobid,
-        "evidence": {"sections": list(sections), "signals": dict(signals)},
-    }
+    return replace(event, sections=list(sections), sacct=sacct[0] if sacct else None)
 
 
-def _progress(record: LogRecord) -> dict[str, Any]:
-    return {"done": _attr(record, "done"), "total": _attr(record, "total")}
+def _progress(record: LogRecord) -> Progress:
+    return Progress(
+        ts=_ts(record), done=_attr(record, "done"), total=_attr(record, "total")
+    )
 
 
-def _error(record: LogRecord) -> dict[str, Any]:
-    return {
-        "exception": _attr(record, "exception"),
-        "message": record.getMessage(),
-        "rule": _attr(record, "rule_name"),
-        "location": _attr(record, "location"),
-        "traceback": _attr(record, "traceback"),
-        "file": _attr(record, "file"),
-        "line": _attr(record, "line"),
-    }
+def _error(record: LogRecord) -> Error:
+    message = record.getMessage()
+    return Error(
+        ts=_ts(record),
+        message=message,
+        exception=exception_line(message) or _text(_attr(record, "exception")),
+    )
 
 
 _FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
@@ -318,11 +338,7 @@ _ERROR_HEADER = re.compile(r'(\w+)(?: in rule \S+)?(?: in file "[^"]*", line \d+
 
 
 def exception_line(text: str | None) -> str | None:
-    """The `Class: message` line of a Snakemake-logged error, or None.
-
-    Duplicated from `pypsa_app.backend.services.runs.record.exception_line`,
-    which this module cannot import.
-    """
+    """The `Class: message` line of a Snakemake-logged error, or None."""
     lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
     if not lines:
         return None
@@ -349,7 +365,7 @@ def _paired_exception(message: str, exception: str | None) -> dict[str, Any]:
     A shell rule's non-zero exit logs a frameless `format_error` block, which
     is no traceback, so the job falls back to its log instead.
     """
-    paired: dict[str, Any] = {"exception": exception_line(message) or exception}
+    paired: dict[str, Any] = {"exception": exception}
     if message.lstrip().startswith("Traceback") or _FRAME_LINE.search(message):
         paired["traceback"] = message
     return paired
@@ -360,7 +376,7 @@ def _paired_exception(message: str, exception: str | None) -> dict[str, Any]:
 _BENCHMARK_FIELDS = ("s", "max_rss", "cpu_time", "io_in", "io_out")
 
 
-def _parse_benchmark_row(path: Path) -> dict[str, float | None] | None:
+def _parse_benchmark_row(path: Path) -> dict[str, Any] | None:
     """Parse the first data row of a Snakemake benchmark TSV.
 
     Returns None when the file is missing, unreadable, or has no data row.
@@ -421,7 +437,7 @@ def _cache_ctime(output: str, cache_root: Path) -> float | None:
         return None
 
 
-_EVENT_BUILDERS: dict[str, Callable[[LogRecord], dict[str, Any]]] = {
+_EVENT_BUILDERS: dict[str, Callable[[LogRecord], Any]] = {
     "workflow_started": _workflow_started,
     "rulegraph": _rulegraph,
     "job_info": _job_info,
@@ -444,7 +460,8 @@ EVENT_NAMES = frozenset(_EVENT_BUILDERS) | {"benchmark"}
 
 @dataclass
 class LogHandlerSettings(LogHandlerSettingsBase):
-    """CLI settings for the `pypsa-app` logger plugin, one required path."""
+    """CLI settings for the `pypsa-app` logger plugin: the events path and the
+    output-cache directory, when the run has one."""
 
     events: str | None = field(
         default=None,
@@ -457,6 +474,13 @@ class LogHandlerSettings(LogHandlerSettingsBase):
             # "str | None", not a type, and argparse's own Optional
             # inference only fires for an actual `Union` object. Spell it
             # out explicitly so argparse gets a callable.
+            "type": str,
+        },
+    )
+    cache_root: str | None = field(
+        default=None,
+        metadata={
+            "help": "Output-cache directory a cache hit or store must land under.",
             "type": str,
         },
     )
@@ -479,7 +503,7 @@ class LogHandler(LogHandlerBase):
     # The output-cache directory a hit or store must land under, or None
     # when the run has no cache configured.
     _cache_root: Path | None
-    # Originating thread id -> its last `error` record's (message, class),
+    # Originating thread id -> its last `error` event's (message, exception line),
     # keyed by `record.thread` since `emit` runs in Snakemake's QueueListener
     # thread, where a thread-local would merge every job's errors.
     _pending_errors: dict[int | None, tuple[str, str | None]]
@@ -496,8 +520,9 @@ class LogHandler(LogHandlerBase):
         self._outputs = {}
         self._started = {}
         self._pending_errors = {}
-        cache_root = os.environ.get(OUTPUT_CACHE_ENV)
-        self._cache_root = Path(cache_root).resolve() if cache_root else None
+        self._cache_root = (
+            Path(settings.cache_root).resolve() if settings.cache_root else None
+        )
 
     def emit(self, record: LogRecord) -> None:
         event = getattr(record, "event", None)
@@ -510,33 +535,24 @@ class LogHandler(LogHandlerBase):
         builder = _EVENT_BUILDERS.get(event_name)
         if builder is None:
             return
-        payload = builder(record)
+        built = builder(record)
         pending = self._pending_errors.pop(record.thread, None)
-        if event_name == "error":
-            self._pending_errors[record.thread] = (
-                payload["message"],
-                payload["exception"],
-            )
-        elif event_name == "job_error" and pending is not None:
-            payload.update(_paired_exception(*pending))
-        if event_name == "job_error":
-            try:
-                payload.update(_gather_evidence(payload))
-            except Exception:  # noqa: BLE001 the event must still be written
-                payload.update(
-                    external_jobid=None, evidence={"sections": [], "signals": {}}
-                )
-        if event_name == "job_finished":
-            payload["cache"] = self._classify(payload.get("jobid"))
-        self._write(record, event_name, payload)
-        if event_name == "job_started":
-            self._remember_started(record)
-        if event_name == "job_finished":
-            jobid = payload.get("jobid")
-            if jobid is not None:
-                self._outputs.pop(jobid, None)
-                self._started.pop(jobid, None)
-            self._emit_benchmark(record, jobid)
+        if isinstance(built, Error):
+            self._pending_errors[record.thread] = (built.message, built.exception)
+        elif isinstance(built, JobError):
+            if pending is not None:
+                built = replace(built, **_paired_exception(*pending))
+            with contextlib.suppress(Exception):  # the event must still be written
+                built = _gather_evidence(built)
+        elif isinstance(built, JobFinished):
+            built = replace(built, cache=self._classify(built.jobid))
+        self._write(built)
+        if isinstance(built, JobStarted):
+            self._remember_started(built)
+        elif isinstance(built, JobFinished):
+            self._outputs.pop(built.jobid, None)
+            self._started.pop(built.jobid, None)
+            self._emit_benchmark(built)
 
     def _remember_benchmark(self, record: LogRecord) -> None:
         jobid = _attr(record, "jobid")
@@ -550,15 +566,15 @@ class LogHandler(LogHandlerBase):
         if jobid is not None and output:
             self._outputs[jobid] = [str(item) for item in output]
 
-    def _remember_started(self, record: LogRecord) -> None:
+    def _remember_started(self, event: JobStarted) -> None:
         try:
             reference = self._events_path.stat().st_mtime
         except OSError:
             reference = time.time()
-        for jobid in _attr(record, "jobs") or []:
+        for jobid in event.jobs:
             self._started[jobid] = reference
 
-    def _classify(self, jobid: Any) -> str | None:
+    def _classify(self, jobid: Any) -> Literal["hit", "stored"] | None:
         """Classify one job's cache outcome from its first output path.
 
         A hit's cache file predates `_started[jobid]` (fetched by symlink,
@@ -576,26 +592,17 @@ class LogHandler(LogHandlerBase):
             return None
         return "hit" if ctime < reference else "stored"
 
-    def _emit_benchmark(self, record: LogRecord, jobid: Any) -> None:
-        if jobid is None:
-            return
-        benchmark_path = self._benchmarks.get(jobid)
+    def _emit_benchmark(self, event: JobFinished) -> None:
+        benchmark_path = self._benchmarks.get(event.jobid)
         if not benchmark_path:
             return
         row = _parse_benchmark_row(Path(benchmark_path))
         if row is None:
             return
-        self._write(record, "benchmark", {"jobid": jobid, **row})
+        self._write(Benchmark(ts=event.ts, jobid=event.jobid, **row))
 
-    def _write(
-        self, record: LogRecord, event_name: str, payload: dict[str, Any]
-    ) -> None:
-        line = {
-            "ts": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
-            "event": event_name,
-            **{key: _to_jsonsafe(value) for key, value in payload.items()},
-        }
-        self._file.write(json.dumps(line) + "\n")
+    def _write(self, event: object) -> None:
+        self._file.write(serialize(event) + "\n")
         self._file.flush()
 
     def close(self) -> None:

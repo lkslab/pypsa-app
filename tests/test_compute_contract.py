@@ -14,7 +14,6 @@ other is a compliance gap in that adapter, not a test bug.
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import shutil
 import threading
@@ -32,10 +31,12 @@ from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBac
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from runner.backend import ShellBackend, build_backend
 from runner.config import RunnerConfig
+from runner.events import serialize
 from runner.models import JobCreate
 from runner.percall.runtime import ProcessRuntime
 from runner.settings import VmSettings
 from runner.transports.process import ProcessTransport
+from tests.helpers.events import progress
 from tests.helpers.exec_host_asgi import exec_host_over_asgi, exec_host_settings
 from tests.helpers.git import git
 from tests.helpers.slurm_shim import write_slurm_profile, write_slurm_shims
@@ -237,15 +238,13 @@ def test_create_is_idempotent_no_second_wrapper_spawn(
 def test_events_tail_returns_the_fakes_lines_and_advances_offset(
     make_backend: Callable[..., ComputeBackend], workdir: Path
 ) -> None:
-    backend = make_backend(
-        events_lines=[json.dumps({"event": "workflow_started"})], sleep=0.1
-    )
+    backend = make_backend(events_lines=[serialize(progress(1, 2))], sleep=0.1)
     backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
     _wait_for_exit(backend, JOB_ID, str(workdir))
 
     tail = backend.tail(JOB_ID, str(workdir), "events", 0)
 
-    assert "workflow_started" in tail.data
+    assert "progress" in tail.data
     assert tail.next_offset > 0
 
 
