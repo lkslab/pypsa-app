@@ -126,6 +126,25 @@ async def test_an_unreachable_redis_logs_once_per_outage_and_falls_back_to_the_p
         await nudge.aclose()
 
 
+@pytest.mark.skipif(not os.environ.get("TEST_REDIS_URL"), reason="needs redis")
+@pytest.mark.xdist_group("redis")
+async def test_a_restored_subscription_logs_once_and_rearms_the_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    nudge = RedisJobNudge(os.environ["TEST_REDIS_URL"])
+    nudge._listen_failing = True
+    caplog.set_level(logging.INFO, logger=jobs_nudge.__name__)
+    try:
+        await nudge.wait(0.3, JOB_KINDS)
+
+        assert [r.message for r in caplog.records] == [
+            "Job nudge subscription restored"
+        ]
+        assert nudge._listen_failing is False
+    finally:
+        await nudge.aclose()
+
+
 async def test_build_picks_redis_in_server_mode_and_memory_in_local() -> None:
     assert isinstance(build_job_nudge(current_settings()), MemoryJobNudge)
     server = build_job_nudge(

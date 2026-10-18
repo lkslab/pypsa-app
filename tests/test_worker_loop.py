@@ -242,6 +242,38 @@ async def test_request_stop_ends_a_long_claim_wait(engine_db) -> None:
     await asyncio.wait_for(task, timeout=1.0)
 
 
+class _BrokenNudge:
+    def publish(self, kind: JobKind) -> None:
+        return None
+
+    async def wait(self, limit: float, kinds: object) -> None:
+        msg = "nudge broke"
+        raise RuntimeError(msg)
+
+    async def aclose(self) -> None:
+        return None
+
+
+async def test_a_raising_nudge_ends_the_loop_and_still_stops_the_children(
+    engine_db,
+) -> None:
+    _enqueue("run")
+    spawner = FakeSpawner()
+    worker = Worker(
+        kinds=frozenset({"run"}),
+        caps={"run": 1},
+        tick_interval=1000.0,
+        reconcile=False,
+        spawner=spawner,
+        nudge=_BrokenNudge(),
+    )
+
+    with pytest.raises(RuntimeError, match="nudge broke"):
+        await asyncio.wait_for(worker.run(), timeout=10)
+
+    assert [c.terminated for c in spawner.children] == [True]
+
+
 async def test_claims_only_listed_kinds_and_never_above_a_cap(engine_db) -> None:
     runs = [_enqueue("run") for _ in range(3)]
     task_ref = _enqueue("task")
