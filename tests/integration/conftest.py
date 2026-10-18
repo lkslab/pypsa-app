@@ -460,11 +460,8 @@ def tool_result(turn: Turn) -> dict[str, Any]:
     return dict(json.loads(turn.text))
 
 
-# `tests/conftest.py` runs autouse fixtures around every test under `tests/`:
-# `fresh_engine` clears the engine caches, `_idle_worker` stubs the in-process
-# worker loop. Both isolate in-process tests from each other. This suite is
-# black-box HTTP against the stack — no app imports, no in-process state — so
-# they are overridden away rather than left to run for no reason.
+# This suite is black-box HTTP against the stack, so the in-process autouse
+# fixtures from `tests/conftest.py` are overridden away.
 @pytest.fixture(autouse=True)
 def fresh_engine() -> None:
     """No in-process engine to rebuild: the database lives in the stack."""

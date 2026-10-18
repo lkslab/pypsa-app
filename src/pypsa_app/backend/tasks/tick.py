@@ -1,25 +1,17 @@
 """The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
 
-Each ``Worker`` (``worker/loop.py``) runs one tick per interval, runs enabled
-or not. Each tick runs four phases in
-order, each isolated in its own try/except so a failure in one never skips
-the next. Phase 0 runs the reaper, settling rows owned by stopped instances.
-Phase 1 runs ``sweep_stuck_runs`` and fires its callbacks, skipped when runs
-are disabled. Phase 2 runs
-``evaluate_monitors`` then ``claim_deliveries``, isolated from each other
-too, so an evaluation failure still lets this tick claim and deliver
-whatever was already settled and undelivered, this tick's or an earlier
-one's. Phase 3 runs ``start_resume_turn`` per delivery phase 2 claimed. A
-tick counts as failing, and ``TickHealth``'s counter moves, at most once per
-tick no matter how many of the five tries (four phases, the monitor one
-split in two) raised.
+Each ``Worker`` (``worker/loop.py``) runs one tick per interval, runs enabled or not.
+Four phases run in order, each isolated in its own try/except so one failure never skips
+the next. Phase 0 runs the reaper. Phase 1 runs ``sweep_stuck_runs`` and fires its
+callbacks, skipped when runs are disabled. Phase 2 runs ``evaluate_monitors`` then
+``claim_deliveries``, isolated from each other so an evaluation failure still delivers
+what was already settled. Phase 3 runs ``start_resume_turn`` per claimed delivery.
+``TickHealth``'s counter moves at most once per tick however many of the five tries
+raised.
 
-This module, not ``services/runs/reconcile.py``, imports the agent services
-(``evaluate_monitors``, ``claim_deliveries``, ``start_resume_turn``,
-``TurnLog``) the monitor-delivery phases need. The tasks layer may
-import services, so the eager import here is unremarkable, and it keeps
-``reconcile.py``'s ``sweep_stuck_runs`` ignorant of the agent package,
-breaking the reconcile-imports-agent cycle this split exists for.
+This module, not ``services/runs/reconcile.py``, imports the agent services, which keeps
+``sweep_stuck_runs`` off the agent import graph and breaks the reconcile-imports-agent
+cycle.
 """
 
 from __future__ import annotations
@@ -47,8 +39,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.agent.turn_log import TurnLog
 
-    # How the phase functions hand a fire-and-forget task to the worker, which
-    # keeps a reference so it is not garbage collected mid-flight.
+    # How the phases hand a fire-and-forget task to the worker, which keeps it alive.
     _Track = Callable[[asyncio.Task[Any]], None]
 
 logger = logging.getLogger(__name__)
@@ -63,9 +54,8 @@ RECONCILE_UNHEALTHY_AFTER = 3
 
 @dataclass
 class TickHealth:
-    """The tick's consecutive-failure counter, owned by the ``Worker``.
-
-    Per process by design: it reports this process's own ticks, not the fleet's.
+    """The tick's consecutive-failure counter, owned by the ``Worker`` and per process,
+    so it reports only this process's ticks.
     """
 
     consecutive_failures: int = 0

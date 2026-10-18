@@ -430,8 +430,9 @@ def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(
 def test_local_lifespan_registers_the_worker_kinds(
     app_factory, real_worker: None
 ) -> None:
-    """The in-process worker claims as this instance, so the row must carry its
-    kinds or the reconcile sweep reads "no live run worker"."""
+    """The in-process worker claims as this instance, so its row must carry the kinds or
+    the sweep reads no live run worker.
+    """
     app_factory()
     app = create_app()
 

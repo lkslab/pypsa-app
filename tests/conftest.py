@@ -463,11 +463,10 @@ class _IdleWorker(Worker):
 
 @pytest.fixture(autouse=True)
 def _idle_worker(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Idle the in-process worker a lifespan builds, so lifespan tests stay fast.
+    """Idle the in-process worker a lifespan builds so lifespan tests stay fast.
 
-    The lifespan still runs the worker as a task and stops it on shutdown. A test
-    that needs the real loop requests `real_worker`, and queued work is executed
-    with `drain_jobs`.
+    A test that needs the real loop requests `real_worker`, and queued work runs with
+    `drain_jobs`.
     """
     monkeypatch.setattr("pypsa_app.backend.boot.Worker", _IdleWorker)
 

@@ -1,8 +1,7 @@
 """Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
 
-A job row is inserted in its business row's transaction and claimed through
-``claims.claim_job``. Lease, heartbeat, cancel flag, attempts and done_at are
-written only here and in the claim; the business row keeps the domain status.
+Lease, heartbeat, cancel flag, attempts and done_at are written only here and in
+``claims.claim_job``, the business row keeps the domain status.
 """
 
 import uuid
@@ -39,10 +38,9 @@ def enqueue(
 def renew(
     db: Session, job_id: uuid.UUID, claimed_by: uuid.UUID, lease: timedelta = JOB_LEASE
 ) -> bool | None:
-    """Extend a held lease, committed.
+    """Extend a held lease, committed, returning the cancel flag.
 
-    Returns the cancel flag, or None when the job is done or another instance
-    has re-claimed it, so the caller stops working on it.
+    None means the job is done or another instance re-claimed it.
     """
     stmt = (
         update(Job)
@@ -64,9 +62,8 @@ def renew(
 def reclaim(
     db: Session, job_id: uuid.UUID, claimed_by: uuid.UUID, lease: timedelta = JOB_LEASE
 ) -> bool:
-    """Re-acquire a lapsed lease ``claimed_by`` still holds, committed.
-
-    Fenced on ownership, so it fails once another instance claimed the row.
+    """Re-acquire a lapsed lease ``claimed_by`` still holds, committed, failing once
+    another instance claimed the row.
     """
     result = db.execute(
         update(Job)

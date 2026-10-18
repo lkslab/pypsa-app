@@ -1,15 +1,9 @@
 """Run status writes: the guarded ``transition`` and backend status application.
 
-``transition`` is the one writer of an existing row's status: a guarded
-conditional UPDATE, so one writer wins and one callback fires. A terminal
-status also closes the run's open ``jobs`` row in the same session, so every
-terminal writer (finalize, cancel, sweep, delete) frees the run's slot in one
-place. ``apply_backend_status`` copies the backend's git fields and moves
-QUEUED to RUNNING through it, used by the run job (``tasks/run_job.py``) at
-launch and on each monitor tick. It never writes a terminal, the job's
-``finalize`` does after the pull. Job counts (``total_job_count``/
-``jobs_finished``) come from ``apply_events`` (``services/runs/record.py``),
-projected off the events tail the job already drains.
+``transition`` is the one writer of an existing row's status, a guarded conditional
+UPDATE so one writer wins and one callback fires. A terminal status also closes the
+run's open ``jobs`` row. ``apply_backend_status`` copies the backend's git fields and
+moves QUEUED to RUNNING through it, and never writes a terminal.
 """
 
 import uuid
@@ -39,9 +33,7 @@ TERMINAL_STATUSES = frozenset(
     }
 )
 
-# Client-facing reason strings for forced terminals, written to
-# ``Run.status_reason`` by the reconcile sweep's caps and by the run job's own
-# forced-terminal sites. No filesystem paths, these are shown to users as-is.
+# Client-facing reasons for forced terminals, shown as-is so they carry no paths.
 REASON_NO_WORKER = "No worker picked up the run within the allowed queue time"
 REASON_TIMED_OUT = "The run exceeded the maximum allowed duration and was stopped"
 REASON_WORKER_LOST = "The worker executing the run stopped responding"
@@ -124,14 +116,10 @@ def transition(
 
 
 def apply_backend_status(db: Session, run: Run, status: JobStatusResponse) -> None:
-    """Apply a backend ``JobStatusResponse`` onto a Run row, never a terminal.
+    """Apply a backend ``JobStatusResponse`` onto a Run row, never writing a terminal.
 
-    Copies the git fields onto ``run`` and moves QUEUED to RUNNING through
-    ``transition`` on a ``running`` or ``exited`` report (the job did start, and
-    the pull-back that follows an exit runs as RUNNING). The caller commits. A
-    ``queued`` report writes no status, and none writes a terminal. The run
-    job's ``finalize`` is the one terminal writer, after the results are pulled
-    back.
+    Copies the git fields and moves QUEUED to RUNNING on a ``running`` or ``exited``
+    report. The caller commits.
     """
     if status.git_sha is not None:
         run.git_sha = status.git_sha

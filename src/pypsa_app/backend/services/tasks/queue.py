@@ -1,8 +1,8 @@
 """Short tasks as rows: queueing, ownership, status mapping, listing, cancel.
 
-A task is a ``tasks`` row plus an open ``jobs`` row inserted in one commit; the
-worker claims the job and ``tasks/task_job.execute_task`` writes the terminal
-status. The public task id is the row's UUID, the id clients poll with.
+A task is a ``tasks`` row plus an open ``jobs`` row inserted in one commit, and
+``tasks/task_job.execute_task`` writes the terminal status. The public task id is the
+row's UUID.
 """
 
 from __future__ import annotations
@@ -111,9 +111,8 @@ def get_task_status(db: Session, task_id: uuid.UUID) -> TaskStatusResponse:
 
 
 def require_task_access(db: Session, task_id: uuid.UUID, user: User) -> Task:
-    """The task, unless ``user`` did not queue it and is no admin.
-
-    404 rather than 403 throughout, so polling cannot enumerate task ids.
+    """The task, unless ``user`` did not queue it and is no admin, a 404 either way so
+    ids cannot be enumerated.
     """
     task = db.get(Task, task_id)
     if task is None or not (task.user_id == user.id or is_admin(user)):
@@ -132,10 +131,8 @@ def enqueue_task(  # noqa: PLR0913 one keyword per task column, plus the job's g
     owner: User | None = None,
     group_key: str | None = None,
 ) -> Task:
-    """Insert a QUEUED task and its open job in one commit.
-
-    A repeated ``idempotency_key`` returns the row the first call made,
-    whatever status it has since reached.
+    """Insert a QUEUED task and its open job in one commit, a repeated
+    ``idempotency_key`` returning the first call's row.
     """
     if idempotency_key is not None:
         existing = _by_key(db, idempotency_key)
@@ -181,10 +178,8 @@ async def queue_task(
     payload: dict[str, Any],
     group_key: str | None = None,
 ) -> TaskQueuedResponse:
-    """Queue a task for ``owner`` and return the standard queued response.
-
-    ``label`` names the task for the owner (in the task listing) and is not
-    part of the payload.
+    """Queue a task for ``owner`` and return the standard queued response, ``label``
+    being its name in the owner's listing.
     """
     task = await run_in_threadpool(
         enqueue_task,
@@ -231,11 +226,9 @@ def list_tasks(db: Session, user: User) -> TaskListResponse:
 
 
 def settle_cancelled(db: Session, task_id: uuid.UUID) -> bool:
-    """Settle a non-terminal task CANCELLED and close its job. The caller commits.
+    """Settle a non-terminal task CANCELLED and close its job, the caller commits.
 
-    The one write both ``cancel_task`` (an unheld task) and the worker loop (a
-    held task it terminated) use. Returns False for a task already terminal or
-    gone.
+    Returns False for a task already terminal or gone.
     """
     task = db.get(Task, task_id)
     if task is None or task.status in TERMINAL:
@@ -247,9 +240,10 @@ def settle_cancelled(db: Session, task_id: uuid.UUID) -> bool:
 
 
 def settle_failed(db: Session, task_id: uuid.UUID, error: str) -> bool:
-    """Settle a non-terminal task FAILED with ``error`` and close its job.
+    """Settle a non-terminal task FAILED with ``error`` and close its job, the caller
+    commits.
 
-    The caller commits. Returns False for a task already terminal or gone.
+    Returns False for a task already terminal or gone.
     """
     task = db.get(Task, task_id)
     if task is None or task.status in TERMINAL:
@@ -262,10 +256,9 @@ def settle_failed(db: Session, task_id: uuid.UUID, error: str) -> bool:
 
 
 def cancel_task(db: Session, task_id: uuid.UUID) -> MessageResponse:
-    """Cancel a task and drop any armed monitor on it.
+    """Cancel a task and drop any armed monitor on it, idempotent.
 
-    Idempotent. A held task is only flagged, its worker settles it; an unheld
-    one is settled here.
+    A held task is only flagged and its worker settles it.
     """
     target = jobs.request_cancel(db, "task", task_id)
     if target.found and not target.held:

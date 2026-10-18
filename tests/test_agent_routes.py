@@ -2187,8 +2187,9 @@ def _submit_run(agent_client: TestClient, token: str, **body) -> httpx.Response:
 def test_agent_run_happy_path(
     agent_client: TestClient, db: Session, monkeypatch
 ) -> None:
-    """The route inserts the QUEUED row and its job; the payload only lands
-    once a worker executes the job."""
+    """The route inserts the QUEUED row and its job, and the payload lands once a worker
+    executes the job.
+    """
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
@@ -3119,10 +3120,8 @@ def local_agent_client(
 ) -> TestClient:
     """A local-mode agent app whose queued clone tasks `drain_jobs` runs in-process.
 
-    Patches ``workdir_git.clone_repo`` to materialize a real, throwaway git repo
-    in place: a real network clone is out of scope here, and the ``workflow``
-    on the request is whatever the caller passed regardless of what actually
-    lands on disk.
+    Patches ``workdir_git.clone_repo`` to materialize a throwaway git repo, since a real
+    network clone is out of scope.
     """
     import subprocess
 
@@ -3284,8 +3283,7 @@ def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
             "group_key": f"project:{project.id}",
         }
     ]
-    # Nothing lands on the row until an actual clone completes (the stub
-    # above never queues a task), so the project stays unpinned meanwhile.
+    # The stub above never queues a task, so nothing lands on the row.
     db.refresh(project)
     assert project.workflow_url is None
 

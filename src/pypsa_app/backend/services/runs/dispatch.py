@@ -1,10 +1,8 @@
 """Dispatching a new run: a QUEUED row and its job, local or HPC alike.
 
-The row and its ``run`` job are inserted in one commit, keyed on the project so
-a project's runs (and its clone) never overlap. A worker claims the job and
-``tasks/run_job.py`` loads the row by id, resolves the ``ComputeBackend`` and
-does the create/monitor/finalize itself, so a submission failure is never
-raised here: it surfaces as a FAILED/CRASHED run once the job gets to it.
+The row and its ``run`` job are inserted in one commit, keyed on the project so a
+project's runs and clone never overlap. A submission failure surfaces as a FAILED or
+CRASHED run once the job executes, never here.
 """
 
 from __future__ import annotations
@@ -79,9 +77,8 @@ def resolve_run_target(
         get_user_backends(user, db), backend_id=backend_id, name=backend_name
     )
 
-    # An active row with no registered adapter (e.g. slurm-ssh, #120) still
-    # lists and selects, so this must refuse it before any project check or
-    # row insert, not leave it to fail later inside the run job.
+    # An active row with no registered adapter still lists and selects, so refuse
+    # it before any project check or row insert.
     registry.require_backend(backend.id)
 
     if project.path is not None:
@@ -103,11 +100,7 @@ def _insert_run(
     config_snapshot: str | None,
     keep: list[str],
 ) -> Run:
-    """Blocking insert of the QUEUED row and the job that will execute it.
-
-    Pinned at creation: ``QUEUED``, whichever backend this runs on. The run
-    job writes everything else.
-    """
+    """Blocking insert of the QUEUED row and the job that will execute it."""
     run = Run(
         id=uuid.uuid4(),
         backend_id=backend.id,
@@ -153,7 +146,6 @@ async def dispatch_run(
     keep = layout.keep if layout is not None else []
 
     # Captured at dispatch so the job executes against what the user submitted.
-    # Blocking (sync httpx, disk reads), so it runs off the event loop.
     config_snapshot = await run_in_threadpool(
         run_config_snapshot,
         project,

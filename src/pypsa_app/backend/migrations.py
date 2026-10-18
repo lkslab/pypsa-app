@@ -76,12 +76,11 @@ def run_migrations() -> None:
 
 
 def _reset_schema(engine: Engine, stamped: str) -> None:
-    """Drop everything so the upgrade rebuilds from scratch.
+    """Drop everything so the upgrade rebuilds from scratch, behind
+    ``db_reset_on_drift`` for disposable stacks.
 
-    Guarded by ``db_reset_on_drift`` and reserved for disposable greenfield
-    stacks. Postgres drops and recreates the ``public`` schema (leaving other
-    databases on the server untouched); SQLite drops every
-    ORM table plus the alembic stamp.
+    Postgres drops and recreates ``public``, SQLite drops every ORM table plus the
+    alembic stamp.
     """
     logger.warning(
         "db_reset_on_drift: dropping the schema stamped with unknown revision %s",

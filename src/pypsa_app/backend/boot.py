@@ -104,8 +104,7 @@ async def _start_agent_endpoint(app: FastAPI) -> None:
 def _start_liveness(kinds: Sequence[JobKind]) -> asyncio.Task[None]:
     """Register this process as an instance serving ``kinds``, and start its heartbeat.
 
-    An api serves none. Local mode passes its in-process worker's kinds, which
-    claims as this instance, so ``live_worker_exists`` sees it.
+    An api serves none, local mode passes its in-process worker's kinds.
     """
     liveness.register(kinds)
     return asyncio.create_task(liveness.run_heartbeat_loop())
@@ -194,9 +193,8 @@ def build_worker(app: FastAPI) -> Worker | None:
 def install_health_probes(app: FastAPI) -> None:
     """Pick the `/health` probes for this deployment shape, in report order.
 
-    A dependency the shape does not use is a `SkippedProbe`, so the report
-    keeps every key. Installed once at build, the worker and reconcile probes
-    read `app.state.worker` and `app.state.worker_task` when checked.
+    A dependency the shape does not use is a `SkippedProbe`, so the report keeps every
+    key.
     """
     kinds: tuple[JobKind, ...] = ("run", "task") if settings.runs_enabled else ("task",)
     agent: Probe = AgentProbe() if settings.agent_enabled else SkippedProbe("agent")

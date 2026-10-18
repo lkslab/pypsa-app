@@ -20,10 +20,7 @@ def list_tasks(
     user: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskListResponse:
-    """List the caller's own background tasks.
-
-    Inherently scoped to the caller, no separate access check needed.
-    """
+    """List the caller's own background tasks."""
     return queue.list_tasks(db, user)
 
 
@@ -54,10 +51,9 @@ def cancel_task(
     user: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    """Cancel a background task the caller queued.
+    """Cancel a background task the caller queued, clearing any monitor armed on it.
 
-    Idempotent. A terminal or already-pruned task still answers 200, and any
-    monitor the assistant armed on it is cleared so no resume turn fires for it.
+    Idempotent, a terminal or pruned task still answers 200.
     """
     queue.require_task_access(db, task_id, user)
     return queue.cancel_task(db, task_id)

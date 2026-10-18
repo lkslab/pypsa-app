@@ -1,9 +1,8 @@
-"""Unit tests for the periodic tick: reap, sweep, evaluate monitors, resume.
+"""Unit tests for the periodic tick, which reaps, sweeps, evaluates monitors and
+resumes.
 
-``tick_once`` wraps ``sweep_stuck_runs`` plus the agent monitor-evaluation
-and resume-delivery sweep, phases each isolated in its own try/except (the
-monitor phase in two). The pure ``sweep_stuck_runs`` behavior itself is covered
-by ``test_run_reconcile.py``; this file only covers the tick around it.
+``tick_once`` runs its phases each isolated in its own try/except (the monitor phase in
+two). ``sweep_stuck_runs`` itself is covered by ``test_run_reconcile.py``.
 """
 
 from __future__ import annotations
@@ -223,9 +222,7 @@ async def test_tick_monitor_failure_does_not_skip_resume_delivery_for_claimed(
 
 # --- failure escalation -------------------------------------------------
 #
-# TickHealth is a plain counter the tick mutates in place. Each test drives
-# tick_once directly with sweep_stuck_runs (and/or evaluate_monitors)
-# monkeypatched.
+# Each test drives tick_once directly with its phases monkeypatched.
 
 
 async def _always_fails() -> list[PendingCallback]:
@@ -332,8 +329,9 @@ async def test_tick_recovers_after_failures_resets_counter(
 async def test_tick_settles_and_delivers_a_run_monitor(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Once the sweep settles a linked run, the same tick evaluates
-    its monitor, fires it, claims the delivery, and starts the resume turn."""
+    """The tick that settles a linked run also evaluates its monitor, fires it, claims
+    the delivery and starts the resume turn.
+    """
     user = add_user(db)
     project = Project(name="p")
     db.add(project)
@@ -383,11 +381,9 @@ async def test_tick_settles_and_delivers_a_run_monitor(
 
 
 def test_lifespan_runs_the_worker_and_exposes_its_state(app_factory) -> None:
-    """create_app's lifespan runs the in-process worker as a task, stops it on
-    shutdown, and syncs the configured backends into the DB and
-    app.state.backend_registry (local mode's sentinel here, since the unit
-    suite always runs with the runs deps installed). The turn log and the
-    worker the health checks read hang off app.state too."""
+    """create_app's lifespan runs the in-process worker as a task, stops it on shutdown,
+    and syncs the configured backends into the DB and app.state.backend_registry.
+    """
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
     real_app = create_app()

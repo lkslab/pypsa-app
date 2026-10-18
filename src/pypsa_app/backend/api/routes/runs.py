@@ -72,13 +72,9 @@ async def create_run(
     user: Annotated[User, Depends(get_active_user)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> RunResponse:
-    """Submit a new run inside its project's workdir.
+    """Queue a run in its project's workdir, demanding EDITOR on ``body.project_id``.
 
-    Demands EDITOR on ``body.project_id``. A provisioned project runs its
-    pinned workflow, a registered one the user's own checkout in place. Inserts
-    the QUEUED row and its ``run`` job together and returns; a worker claims
-    the job and runs it (``tasks/run_job.py``) over the ``ComputeBackend``
-    resolved for it. The route never contacts a backend.
+    Inserts the QUEUED row and its ``run`` job together, a worker claims the job.
     """
     project = load_project(db, body.project_id)
     access = resolve_access(
@@ -137,12 +133,7 @@ def get_run(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> RunResponse:
-    """Get run detail, read straight off the row.
-
-    Progress, job counts and status all come off the run's own job body
-    (``tasks/run_job.py``, with the reconcile sweep as crash net), so this
-    never refreshes anything live.
-    """
+    """Get run detail, read straight off the row."""
     monitored = auth.model.id in armed_subject_ids(
         db, user=user, subject_ids=[auth.model.id]
     )
@@ -190,13 +181,10 @@ async def stream_run_logs(
         Query(alias="format", description="'text' for plain text logs"),
     ] = None,
 ) -> StreamingResponse:
-    """Stream the run's app-side console log via SSE, or plain text with
-    ?format=text.
+    """Stream the run's console log via SSE, or plain text with ?format=text.
 
-    Reads only ``services/runs/logs.py``'s tail over the log file the run job
-    itself appended to (``services/runs/storage.py``) plus the row's own
-    status; no backend involved. A run that has not launched
-    yet streams an empty file until its row turns terminal or lines land.
+    A run that has not launched yet streams an empty file until its row turns terminal
+    or lines land.
     """
     run_id = auth.model.id
     if output_format == "text":
@@ -225,11 +213,10 @@ def cancel_run(
     auth: Annotated[Authorized[Run], Depends(require_run(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    """Cancel a run. Keeps the record visible.
+    """Cancel a run, keeping its record visible.
 
-    A run no worker holds is settled CANCELLED here, the job stop and callback
-    run after the response. A held run only gets the cancel flag and reports
-    ``cancelling`` until its worker settles it.
+    A run a worker holds only gets the cancel flag and reports ``cancelling`` until the
+    worker settles it.
     """
     run = auth.model
     response = control.cancel_and_follow_up(db, run, add_task=background_tasks.add_task)

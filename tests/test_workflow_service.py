@@ -338,10 +338,9 @@ async def test_workflow_status_is_cloning_while_the_clone_task_is_open(
 async def test_workflow_status_with_a_git_dir_but_no_sha_reads_the_clone_task(
     db: Session, tmp_path: Path
 ) -> None:
-    """A `.git` dir lands (`git init`) well before the clone's fetch
-    finishes and its sha is written, so a project caught in that window
-    must fall through to the clone task rather than reading `ready`
-    off the half-materialized checkout."""
+    """A `.git` dir lands before the clone's sha is written, so a project caught in that
+    window falls through to the clone task rather than reading `ready`.
+    """
     project = Project(name="p")
     db.add(project)
     db.commit()

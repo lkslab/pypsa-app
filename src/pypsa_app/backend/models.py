@@ -35,9 +35,8 @@ from pypsa_app.backend.database import Base
 def utcnow() -> datetime:
     """Naive UTC, matching the TIMESTAMP WITHOUT TIME ZONE columns.
 
-    Stamped in Python rather than by the server, because a report's updated_at is
-    its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
-    second resolution — two saves in the same second would look like one.
+    Stamped in Python because a report's updated_at is its optimistic-concurrency token
+    and SQLite's CURRENT_TIMESTAMP has second resolution.
     """
     return datetime.now(UTC).replace(tzinfo=None)
 
@@ -616,12 +615,10 @@ class MonitorState(enum.StrEnum):
 class AgentMonitor(Base):
     """One armed watch over a run or task, owned by a chat session.
 
-    Evaluated by the reconcile tick rather than a dedicated polling loop.
-    Settling (fired/expired/cleared) stamps ``settled_at``, and a later turn
-    that actually carries the outcome to the model stamps ``delivered_at``
-    plus ``delivered_message_id`` (that turn's event message). A monitor is
-    "pending" while settled (fired or expired) but ``delivered_message_id``
-    is still null -- cleared monitors are never pending.
+    Settling (fired, expired, cleared) stamps ``settled_at``, and a later turn that
+    carries the outcome to the model stamps ``delivered_at`` and
+    ``delivered_message_id``. A settled monitor without ``delivered_message_id`` is
+    pending, a cleared one never is.
     """
 
     __tablename__ = "agent_monitors"
@@ -710,11 +707,8 @@ class Feedback(Base):
 
 
 class RunStatus(enum.StrEnum):
-    """Coarse run status, shared by every execution backend.
-
-    The backend's job state collapses onto these six members through the
-    mapping tables in ``services/runs/status.py``, rather than the app
-    tracking the backend's finer-grained states.
+    """Coarse run status shared by every execution backend, mapped from the backend's
+    states in ``services/runs/status.py``.
     """
 
     QUEUED = "QUEUED"
@@ -830,9 +824,7 @@ class Instance(Base):
 class Job(Base):
     """One unit of work for the worker, claimed through a lease.
 
-    Status-less: the business row (run, task) keeps the domain status. Lease,
-    heartbeat, cancel flag, attempts and done_at are written only by
-    ``backend.jobs`` and ``claims.claim_job``.
+    Status-less, the business row (run, task) keeps the domain status.
     """
 
     __tablename__ = "jobs"
@@ -887,7 +879,6 @@ class Run(Base):
     __tablename__ = "runs"
 
     # The app's own identity for the run, used in URLs and callback payloads.
-    # Also the ref_id of the run's jobs row (tasks/run_job.py).
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     backend_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("compute_backends.id", ondelete="SET NULL"),
@@ -934,8 +925,7 @@ class Run(Base):
     # ship the text, and paired with a SQL-computed presence flag.
     config_snapshot: Mapped[str | None] = mapped_column(Text, deferred=True)
     has_config_snapshot: Mapped[bool] = column_property(config_snapshot.isnot(None))
-    # A cancel was requested on the run's open job and the worker has not
-    # settled the row yet.
+    # A cancel was requested on the run's open job and the worker has not settled it.
     cancelling: Mapped[bool] = column_property(
         exists().where(
             Job.kind == "run",

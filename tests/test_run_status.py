@@ -1,8 +1,8 @@
 """Unit tests for the run status writes in services/runs/status.py.
 
-``transition`` is the one guarded writer of a run row and closes the run's
-open job with a terminal write; ``apply_backend_status`` folds the backend's
-job state onto the row without ever writing a terminal.
+``transition`` is the one guarded writer of a run row and closes the run's open job on a
+terminal write. ``apply_backend_status`` folds the backend's job state onto the row
+without writing a terminal.
 """
 
 import uuid

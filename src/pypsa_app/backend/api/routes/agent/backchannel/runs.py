@@ -42,12 +42,8 @@ async def create_agent_run(
     context: Annotated[TurnContext, Depends(require_editor)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> AgentRunCreatedResponse:
-    """Dispatch a run in the session's project workdir.
-
-    A provisioned project runs its workflow checkout in place. A registered
-    project runs the user's checkout in place, like the runs route. One
-    creation path for every backend, ``dispatch_run`` queues the job that
-    executes it.
+    """Dispatch a run in the session's project workdir, in place for a registered
+    project.
     """
     user = context.user
     session = context.turn.session
@@ -120,13 +116,10 @@ def cancel_agent_run(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentRunCancelResponse:
-    """Cancel a run this session dispatched.
+    """Cancel a run this session dispatched, a 403 for any other run.
 
-    A run no worker holds is settled, its job stop and callback run after the
-    response. A held run only gets the cancel flag and answers
-    ``cancelled: true, cancelling: true``. A run already settled answers
-    ``cancelled: false``. A run the user or another session started is a 403,
-    the same 404 scope as the status read.
+    A run a worker holds only gets the cancel flag and answers ``cancelled: true,
+    cancelling: true``, a settled run answers ``cancelled: false``.
     """
     run = get_project_run(db, context.project, run_id)
     outcome = control.cancel_session_run(db, run, context.turn.session.id)

@@ -1033,13 +1033,11 @@ def test_create_in_unknown_project_is_404(app: FastAPI, db: Session) -> None:
 def test_local_run_creation_returns_queued_and_a_worker_settles_it(
     app: FastAPI, db: Session, tmp_path
 ) -> None:
-    """The route inserts the QUEUED row and its job; a worker executes it by id.
+    """The route inserts the QUEUED row and its job, and a worker executes it by id.
 
-    The workflow points at a path with nothing behind it, and the marker
-    ``.git`` the fixture drops in is not a real repository, so the run's own
-    ``git remote get-url`` fails fast (no network, no fixture repo needed) and
-    the row lands on FAILED, proof the job found and updated the very row the
-    route just created, by the id the route handed back.
+    The workflow's marker ``.git`` is not a real repository, so the run's ``git remote
+    get-url`` fails fast and the row lands on FAILED, proving the job updated the row
+    the route created.
     """
     owner = admin_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
@@ -1118,9 +1116,9 @@ def add_hpc_backend(app: FastAPI, db: Session, name: str = "hpc") -> ComputeBack
 def test_hpc_run_creation_returns_queued_and_a_worker_launches_it(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The route contacts no backend: the row stays QUEUED with no ``git_sha``,
-    the backend's own "a job exists" signal, until a worker executes the job
-    and submits under the run's own id."""
+    """The route contacts no backend, so the row stays QUEUED with no ``git_sha`` until
+    a worker executes the job and submits under the run's own id.
+    """
     owner = admin_user(db)
     workflow = "https://example.invalid/wf.git"
     project = add_pinned_project(db, owner, workflow)
@@ -1163,8 +1161,8 @@ def test_hpc_run_creation_returns_queued_and_a_worker_launches_it(
 
     assert drain_jobs(kinds=("run",)) == 1
 
-    # The backend is keyed by whatever job id the caller picks, so the run
-    # body submits under the run's own id.
+    # The backend is keyed by whatever job id the caller picks, so the run body
+    # submits under the run's own id.
     assert [job_id for job_id, _spec in fake.created] == [str(run_id)]
     with new_session() as session:
         row = session.get(Run, run_id)
@@ -1277,8 +1275,9 @@ def test_get_run_jobs_404s_for_a_strangers_run(app: FastAPI, db: Session) -> Non
 def test_run_logs_sse_yields_one_frame_per_line_and_ends_done_on_terminal_row(
     app: FastAPI, db: Session
 ) -> None:
-    """No backend, no job id: only the app-side console log and
-    the row's own (already-terminal) status."""
+    """Only the app-side console log and the row's own terminal status are read, with no
+    backend and no job id.
+    """
     project = add_project(db, admin_user(db))
     run = add_run(db, project)
     storage.append_console(run.id, "line one\nline two\n")
@@ -1357,9 +1356,8 @@ def test_local_run_cancel_marks_row_cancelled(app: FastAPI, db: Session) -> None
     assert res.status_code == 200
     db.refresh(run)
     assert run.status == RunStatus.CANCELLED
-    # A cancelled QUEUED run never went through the run job's own terminal write
-    # (nothing was ever RUNNING to settle), so the route itself is the only
-    # thing that can stamp completed_at.
+    # A cancelled QUEUED run never reached the run job's terminal write, so the
+    # route itself stamps completed_at.
     assert run.completed_at is not None
 
 

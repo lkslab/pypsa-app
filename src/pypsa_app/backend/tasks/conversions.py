@@ -1,9 +1,8 @@
 """Queueing network conversions, for the listing and for triggers without a request.
 
-A project's network listing queues one conversion task per due source, keyed by
-the source's stat, so the same file in the same state is converted once however
-often it is listed. An upload is queued once its file is staged, and lists as
-converting until its task is final.
+A project's network listing queues one conversion task per due source, keyed by the
+source's stat so an unchanged file converts once. An upload is queued once its file is
+staged and lists as converting until its task is final.
 """
 
 from __future__ import annotations
@@ -121,10 +120,8 @@ def _read_tasks(task_ids: list[UUID]) -> dict[UUID, TaskStatus]:
 
 
 async def _uploading(project: Project) -> list[NetworkEntry]:
-    """Entries for the uploads still converting, dropping any whose task ended.
-
-    A task that ended without cleaning up (a crash) leaves its staging
-    behind, and this is where it is collected.
+    """Entries for the uploads still converting, collecting the staging of any whose
+    task ended without cleaning up.
     """
     staged = await run_in_threadpool(workdir.list_staged_uploads, project)
     task_ids = [UUID(upload.task_id) for upload in staged if upload.task_id]
@@ -161,9 +158,8 @@ async def queue_upload(
     *,
     url: str | None = None,
 ) -> TaskQueuedResponse:
-    """Queue the conversion of a staged upload, from the file or from `url`.
-
-    A task that cannot be queued takes the staging down with it.
+    """Queue the conversion of a staged upload, from the file or from `url`, taking the
+    staging down if it cannot be queued.
     """
     payload = {"project_id": str(project.id), "upload_id": upload_id}
     try:

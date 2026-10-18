@@ -15,10 +15,8 @@ logger = logging.getLogger(__name__)
 
 
 def _execute_run_job(run_id: uuid.UUID) -> object:
-    """Run a claimed run job the way the worker child does.
-
-    A failure is logged, not raised: the child exits on it and the tests read
-    the settled row.
+    """Run a claimed run job the way the worker child does, logging a failure instead of
+    raising.
     """
     with new_session() as db:
         run = db.get(Run, run_id)

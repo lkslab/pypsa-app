@@ -1,11 +1,9 @@
 """The workflow clone, the ground truth a project's runs execute from.
 
-The git checkout inside the project workdir is the source of truth. The
-project row only caches what was observed from it (`workflow_url` from
-`origin`, `workflow_sha` from `HEAD`), written once the clone lands or at
-local registration. No pin, no request-time state, a second clone attempt on
-a populated dir is a no-op, and status is derived from disk plus the project's
-latest clone task.
+The git checkout inside the project workdir is the source of truth, the project row only
+caches what was observed from it (`workflow_url` from `origin`, `workflow_sha` from
+`HEAD`). A second clone on a populated dir is a no-op, and status is derived from disk
+plus the project's latest clone task.
 """
 
 from __future__ import annotations
@@ -63,12 +61,9 @@ class WorkflowReadyError(DomainError):
 def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
     """Clone a project's workflow into its workdir, returning HEAD's sha.
 
-    Runs in a worker with its own DB sessions. Its job shares the project's
-    group key with the project's runs, so a run and a clone never touch the
-    workdir at once. Idempotent, an existing `.git` dir is read, never recloned
-    into, so a second call (a retry, or a race that lost) is a no-op returning the
-    checkout already there. Raises GitError on a clone failure, propagated
-    to the caller (`execute_task` records it on the task row).
+    Runs in a worker, its job sharing the project's group key with the project's runs.
+    Idempotent, an existing `.git` dir is read and never recloned into. Raises GitError
+    on a clone failure.
     """
     with new_session() as db:
         project = db.get(Project, project_id)
@@ -86,10 +81,8 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
                     msg = f"project {project_id} not found"
                     raise ValueError(msg)
                 if project.workflow_sha is None or project.workflow_url is None:
-                    # A checkout that landed but never got recorded (a
-                    # worker crash between the clone and its own write,
-                    # or a pre-fix row): repair it here so the next
-                    # status read sees `ready` instead of stalling.
+                    # A checkout that landed but was never recorded (a worker crash,
+                    # or a pre-fix row) is repaired here.
                     project.workflow_url = workdir_git.origin_url(dest) or url
                     project.workflow_sha = sha
                     db.commit()
@@ -136,12 +129,9 @@ def _convert_checkout(project: Project) -> None:
 async def workflow_status(db: Session, project: Project) -> WorkflowStatusResponse:
     """The project's workflow status, from disk first, else the latest clone task.
 
-    `ready` once `has_workflow` holds, so a mid-clone provisioned checkout
-    (`git init` landed, sha not yet recorded) reads as `cloning` instead.
-    Otherwise the project's newest clone task decides it. Queued or running
-    maps to `cloning`, a failed or cancelled task to `failed` with its error,
-    a succeeded one to `absent` (disk disagrees, so a later clone will
-    re-populate), and no clone task at all to `absent`.
+    `ready` once `has_workflow` holds, so a mid-clone checkout reads `cloning`.
+    Otherwise a queued or running clone task maps to `cloning`, a failed or cancelled
+    one to `failed` with its error, and a succeeded one or none to `absent`.
     """
     if project_workdir.has_workflow(project):
         # An unborn HEAD (a registered project's bare `git init` dir) or a
@@ -253,13 +243,9 @@ async def prepare_workflow_clone(
 ) -> tuple[str, str | None]:
     """Validate a workflow-clone request, resolving it to a (url, ref) pair.
 
-    The one choke point both the project route and the agent back channel
-    call through, so the status check and both 409 refusals live in one
-    place. A registered project (`project.path` set) refuses outright, since
-    it runs its own checkout in place and never gets an app-managed clone.
-    A ready workflow and a clone in progress refuse with a code the agent
-    branches on (`WORKFLOW_READY`, `WORKFLOW_NOT_READY`). The caller submits
-    the `clone` task itself through `queue_task`.
+    The one choke point for the project route and the agent back channel. A registered
+    project refuses, as do a ready workflow and a clone in progress, with a code the
+    agent branches on (`WORKFLOW_READY`, `WORKFLOW_NOT_READY`).
     """
     if project.path is not None:
         raise WorkflowRequestError(409, "registered projects use their own checkout")

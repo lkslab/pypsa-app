@@ -1,7 +1,7 @@
-"""The body of a claimed ``task`` job: run the task, write its outcome.
+"""The body of a claimed ``task`` job, running the task and writing its outcome.
 
-Runs in the worker's child process (or in-process under test). One commit per
-transition; the terminal write also closes the job row.
+Runs in the worker's child process, or in-process under test, with one commit per
+transition and the terminal write also closing the job row.
 """
 
 import logging

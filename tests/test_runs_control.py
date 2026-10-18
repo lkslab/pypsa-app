@@ -1,4 +1,6 @@
-"""`services.runs.control`: cancel flags a held run or settles an unheld one,
+"""Tests for `services.runs.control`, where cancel flags a held run or settles an unheld
+one.
+
 `stop_job` and `stop_cancelled_run` are the best-effort follow-up.
 """
 

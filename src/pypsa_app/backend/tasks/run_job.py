@@ -1,27 +1,17 @@
 """The body of a claimed ``run`` job, local or HPC alike.
 
-``execute_run`` is the plain function the worker child calls: it loads the run
-row by id, resolves its ``ComputeBackend`` and drives the run through the
-synchronous seam (``services/runs/compute/``). ``prepare`` validates the
-workdir, ``launch`` creates the job, ``monitor`` polls its status and tails its
-console/events streams onto ``run_jobs`` rows (``services/runs/record.py``) and
-the app-side console log (``services/runs/storage.py``). Every status write
-goes through the guarded ``transition`` (``services/runs/status.py``), so one
-writer wins, its callback fires once and a terminal write closes the run's
-``jobs`` row. ``launch`` and ``monitor`` only observe: the ending is computed
-once as an ``_Outcome`` and ``finalize``, the one terminal writer here, pulls
-the results back to the hub *before* it writes the terminal status and fires
-the callback, so a terminal status means the hub workdir reflects the run and
-the run reads RUNNING while it is pulled. A failed pull settles the run FAILED
-(or appends to a failing run's reason). The reconcile sweep and the cancel
-service are the only other terminal writers.
+``execute_run`` loads the run row, resolves its ``ComputeBackend`` and drives the run
+through ``prepare``, ``launch``, ``monitor`` and ``finalize``
+(``services/runs/compute/``). ``launch`` and ``monitor`` only observe, the ending is
+computed once as an ``_Outcome`` and ``finalize`` pulls the results back before it
+writes the terminal status through the guarded ``transition``, so the run reads RUNNING
+while it is pulled. The reconcile sweep and the cancel service are the only other
+terminal writers.
 
-A cancel request is the ``cancel_requested`` flag on the run's open job row,
-read on every monitor tick and during the busy poll. A row settled by anyone
-else means the job must stop, so the run cancels it instead of writing over
-the row. A claim lost mid-run (``WorkerStopping``) leaves the job live and the
-row untouched for the adopting worker, which resumes at ``monitor`` from the
-app-side console offset.
+A cancel request is the ``cancel_requested`` flag on the run's open job row, read on
+every monitor tick and during the busy poll, and a row settled by anyone else also stops
+the job. ``WorkerStopping`` leaves the job live and the row untouched for the adopting
+worker, which resumes at ``monitor`` from the app-side console offset.
 """
 
 from __future__ import annotations
@@ -90,14 +80,11 @@ BUSY_POLL_SECONDS = 10.0
 # How often `monitor` polls the compute backend and tails its streams.
 MONITOR_INTERVAL = 2.0
 
-# Bytes requested per tail call; a returned chunk this long is treated as
-# possibly not the whole backlog, see `_drain`.
+# Bytes requested per tail call, a chunk this long may be only part of the backlog.
 TAIL_LIMIT = 65536
 
-# How many *consecutive* transient ComputeErrors `monitor` tolerates before
-# giving up on the job as unreachable. At the default interval that is ~4
-# minutes, long enough to ride out a backend restart, short enough not to
-# poll a lost job forever.
+# Consecutive transient ComputeErrors `monitor` tolerates before giving up on the job
+# as unreachable, about 4 minutes at the default interval.
 _MAX_CONSECUTIVE_MONITOR_ERRORS = 120
 
 # How long `monitor` waits for `exited` after asking a settled row's job to stop.
@@ -116,10 +103,8 @@ class WorkflowFailedError(RuntimeError):
 
 
 class WorkerStopping(BaseException):
-    """The worker is shutting down; raised by the child's SIGTERM handler.
-
-    The run is left as it is, job live, so the adopting worker resumes it. Not
-    raised inside ``stop_deferred``.
+    """Raised by the child's SIGTERM handler, leaving the run and its job live for the
+    adopting worker, never inside ``stop_deferred``.
     """
 
 
@@ -134,10 +119,8 @@ _gate = _StopGate()
 
 @contextmanager
 def stop_deferred() -> Iterator[None]:
-    """Hold off ``WorkerStopping`` across a write that must reach its callback.
-
-    A stop arriving inside is dropped and the body finishes; the process then
-    exits on its own.
+    """Hold off ``WorkerStopping`` across a write that must reach its callback, a stop
+    arriving inside is dropped.
     """
     _gate.deferred = True
     try:
@@ -167,10 +150,8 @@ class _SettledElsewhereError(RuntimeError):
 
 @dataclass(frozen=True)
 class RunSpec:
-    """Everything the run needs off the run row, read once and let go of.
-
-    A run outlives any session it was loaded in: holding one open for the
-    length of a workflow run would pin a pooled connection for hours.
+    """Everything the run needs off the run row, read once so no session stays open for
+    the length of the run.
     """
 
     run_id: uuid.UUID
@@ -183,9 +164,8 @@ class RunSpec:
     workflow_url: str
     configfile: str | None
     snakemake_args: list[str] | None
-    # rsync filter patterns handed to `collect`, workdir-relative. None pulls
-    # everything the backend allows. Only meaningful to a backend that pulls
-    # outputs back to the hub, a no-op elsewhere.
+    # rsync filter patterns handed to `collect`, workdir-relative, None pulling
+    # everything the backend allows.
     pull: list[str] | None
     # Workflow-declared cache patterns the backend's push must not delete.
     keep: list[str]
@@ -213,10 +193,7 @@ def _spec_from(run: Run) -> RunSpec:
 
 
 def _load_spec(run_id: uuid.UUID) -> RunSpec:
-    """Read the run row once: it is committed before its job is claimable.
-
-    A job whose row is gone has nothing to run, so it is closed.
-    """
+    """Read the run row once, closing the job when the row is gone."""
     with new_session() as db:
         run = db.get(Run, run_id)
         if run is not None:
@@ -228,11 +205,8 @@ def _load_spec(run_id: uuid.UUID) -> RunSpec:
 
 
 def _resolve_backend(backend_id: uuid.UUID) -> ComputeBackend:
-    """The compute backend for a run's backend row, built straight from it.
-
-    A worker child has no populated ``backend_registry`` (that is filled by the
-    API's lifespan), so this loads the row itself and goes through
-    ``compute_backend_for`` rather than the registry.
+    """The compute backend for a run's backend row, built from it directly because a
+    worker child has no populated ``backend_registry``.
     """
     with new_session() as db:
         backend = db.get(ComputeBackendRow, backend_id)
@@ -254,10 +228,8 @@ def _job_create(spec: RunSpec) -> JobCreate:
 def prepare(spec: RunSpec) -> None:
     """Validate the workflow clone is there, and leave it ready to execute.
 
-    The workflow clone task is the only clone-maker, a run that finds no
-    clone fails preparation rather than cloning one itself. A registered
-    project's directory runs as-is: no clone, no checkout, nothing in the
-    tree touched beyond the git-exclude line every checkout gets.
+    A run that finds no clone fails preparation, the clone task is the only clone-maker.
+    A registered project's directory runs as-is.
     """
     if not (spec.workdir / ".git").is_dir():
         if spec.in_place:
@@ -268,23 +240,18 @@ def prepare(spec: RunSpec) -> None:
             )
         raise PreparationError(msg)
     exclude_app_dir(spec.workdir)
-    # A stale log from an earlier attempt at this same run must not be
-    # appended to: monitor always tails console output from offset 0.
+    # A stale log from an earlier attempt must not be appended to, since monitor
+    # tails console output from offset 0.
     storage.console_log_path(spec.run_id).unlink(missing_ok=True)
 
 
 def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     """Create the job and apply its first status onto the row.
 
-    Raises `_SettledElsewhereError` for a row already terminal when `create()`
-    returns, so the epilogue cancels the job just created. Observes only: a
-    terminal is written by `finalize`, never here.
-
-    A `ComputeBusyError` from `create` means the exec host has no free slot:
-    the run stays QUEUED and polls until it is admitted or the row settles or
-    a cancel is requested. Any other transient `ComputeError` is retried in
-    place up to `LAUNCH_ATTEMPTS` times, `LAUNCH_RETRY_SECONDS` apart; a
-    permanent one propagates.
+    Raises `_SettledElsewhereError` for a row already terminal when `create()` returns.
+    A `ComputeBusyError` keeps the run QUEUED and polling until it is admitted, settled
+    or cancelled. Any other transient `ComputeError` is retried up to `LAUNCH_ATTEMPTS`
+    times, `LAUNCH_RETRY_SECONDS` apart, and a permanent one propagates.
     """
     retries = 0
     while True:
@@ -323,15 +290,11 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
 def _drain(
     backend: ComputeBackend, spec: RunSpec, stream: Stream, offset: int
 ) -> tuple[str, int]:
-    """Tail `stream` from `offset` until a chunk comes back short of the
-    limit, so a backlog larger than one chunk still drains within one tick.
+    """Tail `stream` from `offset` until a chunk comes back short of the limit.
 
-    "Short of the limit" is measured in the *bytes* a chunk consumed
-    (`next_offset - offset`), never in `len(chunk.data)`: the backend
-    decodes up to `TAIL_LIMIT` bytes with `errors="replace"`, so a chunk
-    built from multi-byte UTF-8 can consume the full byte limit while
-    decoding to fewer characters, and comparing characters against a byte
-    limit would stop the drain early and lose the remainder.
+    Short is measured in bytes consumed (`next_offset - offset`), never
+    `len(chunk.data)`, since multi-byte UTF-8 decoded with `errors="replace"` can fill
+    the byte limit with fewer characters.
     """
     parts: list[str] = []
     while True:
@@ -361,35 +324,25 @@ def monitor(
     console_offset: int = 0,
     events_offset: int = 0,
 ) -> MonitorResult:
-    """Poll the job to completion, tailing its console and events streams.
+    """Poll the job to completion, tailing its console and events streams, never writing
+    a terminal.
 
-    Observes only, never writes a terminal. A row found terminal on a tick was
-    settled by someone else, and a job row carrying `cancel_requested` is a
-    cancel request: either way a job that has not exited is asked to stop once
-    and given `_SETTLED_EXIT_TIMEOUT` to exit, and a cancel request is carried
-    on the result.
+    A row found terminal on a tick, or a job row carrying `cancel_requested`, asks a job
+    that has not exited to stop once and gives it `_SETTLED_EXIT_TIMEOUT` to exit, a
+    cancel request being carried on the result.
 
-    The offsets are where each backend-side stream is read from: 0 for a
-    fresh launch, and for an adopted run the app-side log's size (console)
-    plus 0 (events), so the console copy resumes where the file ends and the
-    event log replays in full onto ``apply_events``' idempotent upserts.
+    The offsets are where each stream is read from, 0 for a fresh launch, and for an
+    adopted run the app-side log's size (console) plus 0 (events), the event log
+    replaying onto ``apply_events``' idempotent upserts.
 
-    A `JobNotFoundError` means the job is genuinely gone (never cancelled by
-    this run), so it propagates to the caller as-is. A transient
-    `ComputeError` — from the status call or from either tail, the whole
-    tick shares one retry budget, is retried in place, including a tick where
-    the job has already exited: abandoning that one instead would drop the
-    final drain and misreport an otherwise healthy completion as a failure.
-    Past `_MAX_CONSECUTIVE_MONITOR_ERRORS` in a row, the backend is presumed
-    lost for good and this raises
-    `_BackendUnreachableError` instead of polling forever. Any other
-    `ComputeError` propagates.
+    A `JobNotFoundError` propagates. A transient `ComputeError` from the status call or
+    either tail shares one retry budget per tick and is retried in place, even once the
+    job has exited, so the final drain is not dropped. Past
+    `_MAX_CONSECUTIVE_MONITOR_ERRORS` in a row it raises `_BackendUnreachableError`, and
+    any other `ComputeError` propagates.
 
-    The console drain is persisted immediately after it succeeds, before
-    the events drain runs: if the events drain is what hits a transient
-    error, the console text already landed and its offset already advanced
-    for real, so retrying the tick (which re-reads console from that new
-    offset) never re-fetches or loses it.
+    The console drain is persisted before the events drain, so a transient error in the
+    events drain never re-fetches or loses it.
     """
     consecutive_errors = 0
     events_seen = 0
@@ -405,9 +358,8 @@ def monitor(
                 storage.append_console(spec.run_id, console_text)
             events_text, events_offset = _drain(backend, spec, "events", events_offset)
         except ComputeError as exc:
-            # A JobNotFoundError (never transient, always 404) and any other
-            # permanent ComputeError propagate as-is; only a transient one
-            # (a backend restart, a slow response) is retried in place.
+            # A permanent ComputeError (JobNotFoundError included) propagates, only a
+            # transient one is retried in place.
             if exc.status_code not in TRANSIENT_STATUSES:
                 raise
             consecutive_errors += 1
@@ -424,8 +376,7 @@ def monitor(
             if run is None:
                 msg = f"run {spec.run_id} vanished mid-monitor"
                 raise RunNotFoundError(msg)
-            # Only `finalize` writes a terminal here, after this returns, so a
-            # terminal row here was settled elsewhere.
+            # Only `finalize` writes a terminal, so one here was settled elsewhere.
             settled_elsewhere = run.status in TERMINAL_STATUSES
             job = jobs.open_job(db, "run", spec.run_id)
             cancel_requested = cancel_requested or (
@@ -454,9 +405,8 @@ def monitor(
 
 
 def _stop_requested(run_id: uuid.UUID) -> bool:
-    """True when the row is terminal or gone, or its job carries a cancel request.
-
-    A failed read means not requested: the caller retries on its next check.
+    """True when the row is terminal or gone, or its job carries a cancel request, a
+    failed read counting as not requested.
     """
     try:
         with new_session() as db:
@@ -497,8 +447,8 @@ class _Ending(Enum):
     """How an ending is carried out."""
 
     SETTLE = auto()
-    # The worker is stopping: no cancel, no pull, no terminal write, so the job
-    # stays live for the worker that adopts it.
+    # The worker is stopping, so no cancel, pull or terminal write and the job stays
+    # live for the adopter.
     SKIP_RELEASED = auto()
     # A fresh run settled before launch created anything to stop or pull.
     SKIP_NOTHING_CREATED = auto()
@@ -524,9 +474,9 @@ class _Outcome:
     ending: _Ending = _Ending.SETTLE
     reraise: bool = False  # the caught exception propagates once the row is settled
     # A push could have happened (a fresh run reached `launch`, or the job was
-    # adopted), so the outputs are pulled back. Only then is a pull due.
+    # adopted), so the outputs are pulled back.
     pull: bool = True
-    # Set only for a job-reported ending: True when monitor parsed no events.
+    # Set only for a job-reported ending, True when monitor parsed no events.
     telemetry_missing: bool | None = None
 
     @classmethod
@@ -563,8 +513,8 @@ class _Outcome:
 def _outcome_for(exc: BaseException, *, phase: _Phase, adoption: bool) -> _Outcome:
     """The ending an exception at `phase` means, and whether it is re-raised.
 
-    The run settles on `_SettledElsewhereError`, `JobNotFoundError` and
-    `_BackendUnreachableError` and re-raises everything else.
+    `_SettledElsewhereError`, `JobNotFoundError` and `_BackendUnreachableError` settle
+    the run and everything else re-raises.
     """
     swallowed = isinstance(
         exc, (_SettledElsewhereError, JobNotFoundError, _BackendUnreachableError)
@@ -582,9 +532,8 @@ def _ending_for(  # noqa: PLR0911 one flat mapping table, one return per ending
 ) -> _Outcome:
     """The status, reason and cleanup an exception at `phase` means.
 
-    `WorkerStopping` leaves everything as it is. Any other non-`Exception` is
-    CANCELLED, and the job is stopped only once one may exist (a fresh run
-    from `LAUNCH` on, an adopted run always).
+    `WorkerStopping` leaves everything as it is, and any other non-`Exception` is
+    CANCELLED.
     """
     if isinstance(exc, WorkerStopping):
         return _Outcome(RunStatus.CANCELLED, ending=_Ending.SKIP_RELEASED)
@@ -613,9 +562,8 @@ def _ending_for(  # noqa: PLR0911 one flat mapping table, one return per ending
 
 
 def _convert_outputs(spec: RunSpec) -> None:
-    """Convert the network files the run left in the hub workdir, before it settles.
-
-    Whatever goes wrong is logged and the run settles regardless.
+    """Convert the network files the run left in the hub workdir before it settles,
+    logging a failure and settling regardless.
     """
     try:
         # Detached before converting: no connection is held for minutes.
@@ -639,17 +587,13 @@ def finalize(
 ) -> RunStatus | None:
     """Pull the run's outputs back, then write the terminal and fire the callback.
 
-    The one terminal writer of the run body. The write is a guarded `transition`, so
-    a row already settled loses and only the winner's callback fires. Returns
-    the row's settled status, None if it vanished.
+    The one terminal writer of the run body, through a guarded `transition` so only the
+    winner's callback fires. Returns the row's settled status, None if it vanished.
 
-    `backend.collect` runs first whenever `outcome.pull` is set, since a remote
-    backend must pull whether or not the row already settled, and the run stays
-    RUNNING until it returns. A `ComputeError` from
-    it is a pull failure, folded into the outcome before the one `transition`:
-    a COMPLETED run becomes FAILED, any other status keeps itself and appends
-    the pull failure to its reason. Anything else propagates with no terminal write,
-    leaving the row RUNNING for the adopting worker.
+    `backend.collect` runs first whenever `outcome.pull` is set, the run staying RUNNING
+    until it returns. A `ComputeError` from it turns a COMPLETED run FAILED and is
+    appended to any other status's reason. Anything else propagates with no terminal
+    write, leaving the row RUNNING for the adopting worker.
     """
     pull_failure: str | None = None
     skipped_paths: list[str] | None = None
@@ -709,10 +653,11 @@ def finalize(
 def _epilogue(
     spec: RunSpec, backend: ComputeBackend, outcome: _Outcome
 ) -> RunStatus | None:
-    """Carry out an ending: stop the job if needed, pull, write the terminal.
+    """Carry out an ending by stopping the job if needed, pulling and writing the
+    terminal.
 
-    The stop runs before the pull, since `ComputeBackend.cancel` blocks until
-    the job is terminal and the pull must see its final files.
+    The stop runs before the pull since `ComputeBackend.cancel` blocks until the job is
+    terminal.
     """
     if outcome.ending is not _Ending.SETTLE:
         return None
@@ -724,15 +669,13 @@ def _epilogue(
 def _supervise(
     spec: RunSpec, backend: ComputeBackend, *, adoption: bool
 ) -> RunStatus | None:
-    """The run body once the spec is loaded and the backend resolved: a fresh
-    launch, or a resumed monitor over a job a dead worker already created.
+    """The run body once the spec is loaded and the backend resolved, a fresh launch or
+    a monitor resumed over a job a dead worker created.
 
-    The ending is computed once, as an `_Outcome`, and `_epilogue` carries it
-    out exactly once; what was caught is re-raised afterwards. `WorkerStopping`
-    skips the epilogue entirely.
-
-    Returns the row's settled status, None when the epilogue wrote nothing.
-    Raises `WorkflowFailedError` when the row settles FAILED or CRASHED.
+    The ending is computed once as an `_Outcome` and `_epilogue` carries it out once,
+    `WorkerStopping` skipping it. Returns the row's settled status, None when nothing
+    was written, and raises `WorkflowFailedError` when the row settles FAILED or
+    CRASHED.
     """
     phase = _Phase.MONITOR if adoption else _Phase.PREPARE
     exc: BaseException | None = None
@@ -780,14 +723,10 @@ def _supervise(
 def execute_run(run_id: uuid.UUID, *, adoption: bool) -> RunStatus | None:
     """Execute the run ``run_id`` to a settled status, the worker child's body.
 
-    ``adoption`` resumes monitoring a job a dead worker already created,
-    reading the console from the app-side log's size and replaying the event
-    log in full onto ``apply_events``' idempotent upserts; it never calls
-    ``prepare``, which truncates the console log being resumed.
-
-    Returns the settled status (None when the row vanished). Raises
-    `WorkflowFailedError` when the run ends FAILED or CRASHED, and re-raises
-    `WorkerStopping` with the job left live.
+    ``adoption`` resumes monitoring a job a dead worker created and never calls
+    ``prepare``, which truncates the console log being resumed. Returns the settled
+    status (None when the row vanished), raises `WorkflowFailedError` on FAILED or
+    CRASHED and re-raises `WorkerStopping`.
     """
     with job_scope(run_id=run_id):
         spec = _load_spec(run_id)

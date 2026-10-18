@@ -48,11 +48,9 @@ logger = logging.getLogger(__name__)
 
 
 def _task_failure(outcome: dict[str, Any]) -> tuple[bool, str | None]:
-    """Whether a fired task-kind outcome counts as failed, and its error, the
-    same rule ``_task_outcome_text`` applies: the top-level ``error`` on the
-    FAILURE path, ``result.error`` on the result-status path (a task body
-    that caught its own exception into a ``TaskResultResponse`` while the
-    job itself completed)."""
+    """Whether a fired task-kind outcome counts as failed, and its error, by the rule
+    ``_task_outcome_text`` applies.
+    """
     if outcome.get("state") == "FAILURE":
         return True, outcome.get("error")
     result = outcome.get("result")

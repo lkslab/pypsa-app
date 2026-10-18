@@ -369,8 +369,7 @@ class AgentRunCancelResponse(BaseModel):
     status: str
     # False when the run had already settled.
     cancelled: bool
-    # True when a worker holds the run: only the cancel flag is set and the run
-    # settles CANCELLED once the worker stops its child.
+    # True when a worker holds the run, so only the cancel flag is set.
     cancelling: bool
 
 

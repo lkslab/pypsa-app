@@ -1,16 +1,10 @@
 """How a run executes in local mode, end to end through the real seam.
 
-`LocalComputeBackend` (`services/runs/compute/local.py`) wraps a genuine
-`ShellBackend` over `ProcessTransport`: a real detached subprocess, a real
-process group, real control-directory files, with only `pixi` faked
-(`tests/runner/fakes.py`'s `write_fake_pixi`) so no real snakemake
-executes. `POST /runs/` on the local sentinel backend inserts the run and its
-job, and `drain_jobs` executes the job in-process the way the worker child
-does, which covers create, console/job output, and the terminal snapshot
-fast. Cancelling a live subprocess runs the job on a thread while the cancel
-route settles the row and stops the process group. Everything scripted
-(retries, transient errors, forced terminals) lives in `test_run_job.py`
-against a `FakeComputeBackend` instead.
+`LocalComputeBackend` wraps a genuine `ShellBackend` over `ProcessTransport`, a real
+detached subprocess with only `pixi` faked (`tests/runner/fakes.py`'s
+`write_fake_pixi`). `POST /runs/` inserts the run and its job, and `drain_jobs` executes
+the job in-process the way the worker child does. Scripted cases (retries, transient
+errors, forced terminals) live in `test_run_job.py` against a `FakeComputeBackend`.
 """
 
 from __future__ import annotations
@@ -301,9 +295,9 @@ def test_cancel_kills_the_process_group_and_settles_the_run(
     origin_repo: Path,
     pixi_bin: Path,
 ) -> None:
-    """The run job executes on a thread against a genuine subprocess; the
-    cancel route settles the row and stops the process group, and the job's
-    monitor then ends on the settled row."""
+    """The run job executes on a thread against a genuine subprocess while the cancel
+    route settles the row and stops the process group.
+    """
     write_fake_pixi(pixi_bin, sleep=300)
     project = _project(db, workflow_url=str(origin_repo))
     _materialize_clone(project, origin_repo)

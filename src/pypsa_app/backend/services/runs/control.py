@@ -1,8 +1,7 @@
 """Cancel and delete for a run.
 
-``cancel_run`` flags a held run or settles the row, so the response never waits
-on a cluster.
-``stop_cancelled_run`` is the best-effort follow-up scheduled after the
+``cancel_run`` flags a held run or settles the row, so the response never waits on a
+cluster. ``stop_cancelled_run`` is the best-effort follow-up scheduled after the
 response.
 """
 
@@ -38,9 +37,8 @@ logger = logging.getLogger(__name__)
 
 
 def stop_job(run_id: uuid.UUID) -> None:
-    """Ask the run's compute backend to stop its job. Best-effort, never raises.
-
-    A no-op when the row, project or backend row is gone.
+    """Ask the run's compute backend to stop its job, best-effort and never raising, a
+    no-op when the row, project or backend row is gone.
     """
     try:
         with new_session() as db:
@@ -76,16 +74,15 @@ def _best_effort_backend_delete(run: Run, registry: BackendRegistry) -> None:
 
 class CancelOutcome(NamedTuple):
     callback: PendingCallback | None
-    # False when the worker holds the run: only the flag was set and the worker
-    # settles the row.
+    # False when the worker holds the run and settles the row itself.
     settled: bool
 
 
 def cancel_run(db: Session, run: Run) -> CancelOutcome | None:
-    """Cancel a run. None when the row was already terminal.
+    """Cancel a run, None when the row was already terminal.
 
-    A run whose job a worker holds only gets the cancel flag, the worker stops
-    its child and settles the row. Any other run is settled CANCELLED here.
+    A run whose job a worker holds only gets the cancel flag and the worker settles it,
+    any other run is settled CANCELLED here.
     """
     target = jobs.request_cancel(db, "run", run.id)
     if target.held:
@@ -101,9 +98,8 @@ def cancel_run(db: Session, run: Run) -> CancelOutcome | None:
 def schedule_cancel_followup(
     add_task: Callable[..., object], run_id: uuid.UUID, outcome: CancelOutcome
 ) -> None:
-    """Queue the job stop and the completion callback behind a settled cancel.
-
-    ``add_task`` is a ``BackgroundTasks.add_task``.
+    """Queue the job stop and the completion callback behind a settled cancel,
+    ``add_task`` being a ``BackgroundTasks.add_task``.
     """
     if not outcome.settled:
         return
@@ -147,13 +143,10 @@ def cancel_session_run(
 
 
 def delete_run(db: Session, run: Run, registry: BackendRegistry) -> MessageResponse:
-    """Delete a run: cancel if still active, clean up, then drop the row.
+    """Delete a run, settling it CANCELLED first if still active, then removing its
+    backend job and log directory.
 
-    A still-non-terminal row is settled CANCELLED first (which closes its
-    job), since deleting it as-is would orphan its execution. The backend
-    delete and the app-side log directory are removed regardless of status.
-    Never touches the workdir either way — the row and its storage are
-    bookkeeping, the workflow's own files are not.
+    Never touches the workdir.
     """
     if run.status not in TERMINAL_STATUSES:
         transition(db, run.id, RunStatus.CANCELLED)

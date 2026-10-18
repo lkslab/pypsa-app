@@ -1,13 +1,12 @@
 """The per-job child process: ``python -m pypsa_app.worker.child <kind> <ref_id>``.
 
-Decides from the business row what the claimed job needs: a settled or missing
-row only closes the job, a row past its attempts cap is settled as given up, a
-RUNNING run is adopted, anything else starts. Exit code 0 means the business row
-is settled (or nothing was to do); 1 means the job is left open for the worker
-to release, so the next claim re-runs or adopts it.
+A settled or missing business row only closes the job, a row past its attempts cap is
+settled as given up, a RUNNING run is adopted and anything else starts. Exit code 0
+means the row is settled or there was nothing to do, and 1 leaves the job open for the
+worker to release.
 
-SIGTERM raises ``WorkerStopping`` in the main thread, except inside the run
-body's committed region (``run_job.stop_deferred``), which finishes first.
+SIGTERM raises ``WorkerStopping`` in the main thread, except inside
+``run_job.stop_deferred``, which finishes first.
 """
 
 from __future__ import annotations

@@ -1,12 +1,9 @@
 """Tests for the run job body (`tasks/run_job.py`), scripted end to end.
 
-`execute_run` is driven directly, the way the worker child calls it, against
-the per-test SQLite database. `FakeComputeBackend` (`tests/helpers/compute.py`)
-stands in for the backend, patched onto both `run_job.compute_backend_for`
-and `backend_registry.compute_backend_for`, so the whole
-prepare/launch/monitor/finalize pipeline runs in-process and fast. The real
-`LocalComputeBackend` end-to-end cases (a genuine subprocess, only `pixi`
-faked) live in `test_local_runs.py` instead.
+`execute_run` is driven directly against the per-test SQLite database, with
+`FakeComputeBackend` (`tests/helpers/compute.py`) patched onto both
+`run_job.compute_backend_for` and `backend_registry.compute_backend_for`. The real
+`LocalComputeBackend` cases live in `test_local_runs.py`.
 """
 
 from __future__ import annotations
@@ -474,12 +471,11 @@ def test_create_failing_transiently_twice_then_succeeding_is_retried(
 def test_create_failing_permanently_fails_the_row_and_still_tries_a_cancel(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No job was ever created, so the cancel this still attempts is a
-    no-op on a real backend (a swallowed 404 in `_best_effort_cancel`) — the
-    run cannot tell "create raised before the job exists" apart from
-    "launch raised after create already made it", so it treats both alike
-    rather than risk orphaning the second case (see the DB-write-failure
-    test below).
+    """No job was ever created, so the cancel this still attempts is a no-op on a real
+    backend.
+
+    The run cannot tell a create that raised before the job exists from a launch that
+    raised after, so it treats both alike rather than orphan the second.
     """
     project = _project(db)
     _make_clone_dir(project)
@@ -501,10 +497,8 @@ def test_create_failing_permanently_fails_the_row_and_still_tries_a_cancel(
 def test_launch_db_write_failing_after_create_still_cancels_the_live_job(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`backend.create()` inside `launch` succeeds (the job is live), but a
-    later step in the same task — recording its status onto the row — then
-    raises. That job must not be orphaned just because `launch` itself never
-    returned: the run still has to attempt a cancel on it.
+    """A `launch` whose `create()` succeeded but whose later status write raises must
+    still cancel the live job.
     """
     project = _project(db)
     _make_clone_dir(project)
@@ -1134,8 +1128,8 @@ def test_collect_results_skipped_paths_land_on_the_row(
 def test_pull_error_on_a_row_settled_elsewhere_leaves_it_as_the_other_writer_set_it(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A row settled mid-flight (a route cancel) keeps its status and its
-    reason even though `finalize` still pulls and the pull fails.
+    """A row settled mid-flight keeps its status and reason even though `finalize` still
+    pulls and the pull fails.
     """
     project = _project(db)
     _make_clone_dir(project)
@@ -1322,10 +1316,8 @@ def test_a_run_never_moves_the_project_pin(
 
 
 class _ByteMismatchTailBackend:
-    """A `.tail`-only stub whose chunks are scripted by encoded byte length,
-    not by ``len(data)``, so a full-byte-limit chunk built from multi-byte
-    UTF-8 characters has fewer *characters* than `TAIL_LIMIT` even though it
-    consumed exactly `TAIL_LIMIT` bytes.
+    """A `.tail`-only stub whose chunks are scripted by encoded byte length, so a
+    full-limit chunk of multi-byte UTF-8 has fewer characters than `TAIL_LIMIT`.
     """
 
     def __init__(self, chunks: list[str]) -> None:
@@ -1348,9 +1340,8 @@ class _ByteMismatchTailBackend:
 
 
 def test_drain_measures_consumed_bytes_not_characters() -> None:
-    """A chunk that consumed exactly `TAIL_LIMIT` *bytes* (via multi-byte
-    UTF-8) must not be mistaken for a short, final chunk: `_drain` has to
-    keep reading, or a backlog spanning multiple chunks loses its remainder.
+    """A chunk that consumed exactly `TAIL_LIMIT` bytes must not read as a short final
+    chunk, or a multi-chunk backlog loses its remainder.
     """
     # Each "é" is 2 UTF-8 bytes, so this is exactly TAIL_LIMIT bytes but only
     # half as many characters.
@@ -1552,8 +1543,9 @@ def test_adoption_fires_the_callback_exactly_once(
 def test_adoption_of_a_cancelled_local_run_in_server_mode_stops_the_job_once(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """In server mode the API skips the local sentinel's stop, so the run's
-    monitor is the only thing that ends the job."""
+    """In server mode the API skips the local sentinel's stop, so the run's monitor is
+    the only thing that ends the job.
+    """
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     project = _project(db)
     _make_clone_dir(project)
@@ -1584,9 +1576,9 @@ def test_adoption_of_a_cancelled_local_run_in_server_mode_stops_the_job_once(
 def test_transient_tail_error_mid_monitor_keeps_polling_no_fail_no_cancel(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A transient error tailing console must not fail the run or cancel a
-    healthy job: it counts toward the same threshold as a status blip, and
-    the tick is retried."""
+    """A transient error tailing console neither fails the run nor cancels a healthy
+    job, it counts toward the status-blip threshold and the tick retries.
+    """
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
@@ -1611,9 +1603,9 @@ def test_transient_tail_error_mid_monitor_keeps_polling_no_fail_no_cancel(
 def test_transient_tail_error_on_the_exited_tick_retries_not_abandons(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A transient error draining the *final* (already-exited) tick must be
-    retried rather than treated as a failure: the row still ends COMPLETED
-    with the whole log, not a truncated one."""
+    """A transient error draining the final (already-exited) tick is retried, so the row
+    ends COMPLETED with the whole log.
+    """
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)

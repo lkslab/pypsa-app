@@ -1,8 +1,8 @@
 """The stuck-run sweep: queue age against unclaimed jobs rows, max duration.
 
-Runs over ``engine_db`` so both databases are exercised. The periodic tick that
-calls the sweep lives in ``tasks/tick.py`` and is covered by ``test_tick.py``.
-The lifespan wiring tests at the end boot the app and share this file's helpers.
+Runs over ``engine_db`` so both databases are exercised. The tick that calls the sweep
+is covered by ``test_tick.py``, and the lifespan wiring tests at the end share this
+file's helpers.
 """
 
 from __future__ import annotations

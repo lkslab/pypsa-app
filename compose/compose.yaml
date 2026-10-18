@@ -59,8 +59,8 @@ services:
       retries: 5
       start_period: 30s
 
-  # Claims and executes jobs (workflow runs, short tasks) and runs the reconcile
-  # tick. It must see /data exactly as the API does: runs record absolute paths.
+  # Claims and executes jobs (workflow runs, short tasks) and runs the tick. It must
+  # see /data exactly as the API does, since runs record absolute paths.
   worker:
     build:
       context: ..
@@ -81,20 +81,18 @@ services:
       REDIS_URL: redis://redis:6379/0
       DATA_DIR: /data
       PROJECTS_ROOT: /data/projects
-      # Workflow runs this worker executes at once. Runs are heavy, but an HPC
-      # run only submits and polls, so it can afford far more than the default.
+      # Workflow runs this worker executes at once, an HPC run only submits and polls.
       WORKER_RUNS: "10"
-      # Runs execute here, not in the api container, so the worker needs the
-      # same backends file the api reads: without it every slurm-ssh run fails
-      # at launch.
+      # Runs execute here, so the worker needs the api's backends file or every
+      # slurm-ssh run fails at launch.
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
       EXEC_HOST_URL: http://exec-host:8000
       # The tick's resume phase starts assistant turns on the agent service.
       AGENT_SERVICE_URL: http://agent:8000
       AGENT_APP_URL: http://api:8000
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
-    # on src changes, matching the API's --reload. It SIGKILLs after --sigint-timeout
-    # seconds, so that sits just under stop_grace_period.
+    # on src changes, matching the API's --reload. Its --sigint-timeout stays just
+    # under stop_grace_period.
     command: ["watchfiles", "--filter", "python", "--sigint-timeout", "25", "python -m pypsa_app.worker", "/app/src"]
     volumes:
     - ../src:/app/src

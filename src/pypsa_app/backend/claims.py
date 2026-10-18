@@ -176,12 +176,8 @@ def claim_job(
 ) -> Job | None:
     """Lease the oldest due job of ``kinds`` to ``claimed_by``, committed.
 
-    ``exclude`` ids are never candidates, so a worker skips jobs it still runs.
-
-    A group_key admits one held row at a time, backed by ``uq_jobs_group_held``.
-    SQLite opens the write transaction first and claims in one UPDATE; Postgres
-    locks the candidate with SKIP LOCKED, and a group race loses on the index.
-    ``db`` must have no transaction begun.
+    ``exclude`` ids are never candidates, and a group_key admits one held row at a time
+    (``uq_jobs_group_held``). ``db`` must have no transaction begun.
     """
     sqlite = db.get_bind().dialect.name == "sqlite"
     if sqlite and not db.in_transaction():

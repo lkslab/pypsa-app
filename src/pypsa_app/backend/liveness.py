@@ -68,9 +68,8 @@ def _pad(kinds: Sequence[str]) -> str:
 
 
 def register(kinds: Sequence[str] = ()) -> uuid.UUID:
-    """Take a fresh id for this boot and insert its row.
-
-    ``kinds`` are the job kinds this instance serves; an api instance serves none.
+    """Take a fresh id for this boot and insert its row, ``kinds`` being the job kinds
+    served (none for an api).
     """
     global _process_instance_id, _kinds  # noqa: PLW0603 - the one process-wide id
     _process_instance_id = uuid.uuid4()

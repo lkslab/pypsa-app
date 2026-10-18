@@ -81,9 +81,9 @@ def add_backend(app: FastAPI, db: Session) -> ComputeBackendRow:
 def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
     """A fake compute backend for the run job to submit through.
 
-    Submission happens inside the run job, not on the route, so this patches
-    ``compute_backend_for`` rather than the registry. A terminal status lets
-    each submission return without entering the monitor loop.
+    Patches ``compute_backend_for`` rather than the registry, since submission happens
+    inside the run job. A terminal status lets each submission return without entering
+    the monitor loop.
     """
     return install_fake_backend(
         monkeypatch,
@@ -202,9 +202,8 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
 def local_app(tmp_path, nc_file, monkeypatch: pytest.MonkeyPatch):
     """A local-mode app whose runs execute the real run body.
 
-    A trivial always-succeeds pixi shim goes on PATH, so a submitted run
-    reaches COMPLETED without needing pixi or snakemake installed. Like a
-    workflow it leaves a network file behind in the workdir.
+    A trivial always-succeeds pixi shim goes on PATH and leaves a network file behind in
+    the workdir, like a workflow.
     """
     bindir = tmp_path / "bin"
     bindir.mkdir()

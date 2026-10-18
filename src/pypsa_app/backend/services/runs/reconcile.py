@@ -1,14 +1,9 @@
-"""The stuck-run sweep: the net for runs no worker will settle.
+"""The stuck-run sweep, the net for runs no worker will settle.
 
-A run that sits QUEUED with an unclaimed ``jobs`` row while no worker instance
-serves runs would wait forever, and a RUNNING run past ``run_max_duration``
-has outlived its budget. ``sweep_stuck_runs`` fails both through
-``transition``, so whichever writer lands first wins, and stops the job of a
-timed-out run once the commit is through.
-
-One replica at a time runs it, under ``SweepLock.RUN_LIMITS``. The tick calls
-it every pass (``tasks/tick.py``), and this module stays off the agent-import
-graph, whose monitor and resume phases live in the tick.
+``sweep_stuck_runs`` fails a run left QUEUED with an unclaimed ``jobs`` row while no
+worker serves runs, and a RUNNING run past ``run_max_duration``, through ``transition``
+so the first writer wins. One replica at a time runs it under ``SweepLock.RUN_LIMITS``,
+from the tick (``tasks/tick.py``).
 """
 
 from __future__ import annotations
@@ -109,11 +104,9 @@ def _sweep_locked() -> _Swept | None:
 async def sweep_stuck_runs() -> list[PendingCallback]:
     """Fail QUEUED rows past the queue age cap and RUNNING rows past the duration cap.
 
-    Queue age applies only while no instance serving runs is live, and only to
-    rows whose open job nobody has claimed. Max duration applies to every
-    RUNNING row with a ``started_at``; its job is stopped after the commit, each
-    stop best-effort and isolated per run. Returns the callbacks for the caller
-    to send, so a slow listener never pins a pooled connection.
+    Queue age applies only while no instance serving runs is live, and to rows whose
+    open job nobody has claimed. A timed-out run's job is stopped after the commit,
+    best-effort and isolated per run. Returns the callbacks for the caller to send.
     """
     swept = await asyncio.to_thread(_sweep_locked)
     if swept is None:

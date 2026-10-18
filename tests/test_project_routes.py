@@ -952,8 +952,7 @@ def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
             "group_key": f"project:{project.id}",
         }
     ]
-    # Nothing lands on the row until an actual clone completes (the stub
-    # above never queues a task), so the project stays unpinned meanwhile.
+    # The stub above never queues a task, so nothing lands on the row.
     db.refresh(project)
     assert project.workflow_url is None
 

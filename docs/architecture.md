@@ -444,7 +444,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `job_logs.py`: Enrich failed job rows with the tail of the logs their rule wrote.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
-- `reconcile.py`: The stuck-run sweep: the net for runs no worker will settle.
+- `reconcile.py`: The stuck-run sweep, the net for runs no worker will settle.
 - `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
 - `status.py`: Run status writes: the guarded ``transition`` and backend status application.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
@@ -482,7 +482,7 @@ Background work: the short task bodies and the job bodies of tasks and runs.
 - `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
 - `scope.py`: The scope every job entry point runs inside.
 - `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.
-- `task_job.py`: The body of a claimed ``task`` job: run the task, write its outcome.
+- `task_job.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
 - `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
 
 ### src/pypsa_app/backend/utils
@@ -505,7 +505,7 @@ The worker: claims jobs from the ``jobs`` table and runs each in a child process
 
 - `__main__.py`: The server-mode worker service: ``python -m pypsa_app.worker``.
 - `child.py`: The per-job child process: ``python -m pypsa_app.worker.child <kind> <ref_id>``.
-- `loop.py`: The worker loop: claim jobs, run each in a child process, keep the leases alive.
+- `loop.py`: The worker loop that claims jobs, runs each in a child process and keeps the leases alive.
 
 ## src/agent
 

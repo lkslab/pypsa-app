@@ -1,15 +1,11 @@
 """The monitor state machine (arm, evaluate, expire, claim).
 
-An ``AgentMonitor`` watches one run or task id on behalf of a chat session,
-either a run's own id (kind ``run``) or a background task's (kind ``task``).
-Nothing polls on its own, the reconcile tick (``run_sync_interval``) is the
-only evaluator, calling ``evaluate_monitors`` once per pass. Run-kind monitors
-are decided from the ``runs`` table, task-kind monitors from the ``tasks``
-table, through the same status mapping the task-status route uses.
-
-``claim_deliveries`` then hands each session's settled (fired or expired)
-monitors to ``services/agent/resume.py`` as one ``Delivery``, which actually
-carries the outcome into the session as a turn.
+An ``AgentMonitor`` watches one run or task id on behalf of a chat session. The tick
+(``run_sync_interval``) is the only evaluator, calling ``evaluate_monitors`` once per
+pass, deciding run-kind monitors from the ``runs`` table and task-kind monitors from
+``tasks``. ``claim_deliveries`` then hands each session's settled monitors to
+``services/agent/resume.py`` as one ``Delivery``, which carries the outcome into the
+session as a turn.
 """
 
 from __future__ import annotations
@@ -82,8 +78,7 @@ _LOGS_UNAVAILABLE = "logs unavailable"
 _FAILURE_STATUSES = frozenset({RunStatus.FAILED, RunStatus.CRASHED})
 _RESULT_JSON_CAP = 2000
 
-# A task-kind monitor's decision. `armed` means no transition this pass, and
-# the caller decides whether the deadline has since passed.
+# A task-kind monitor's decision, `armed` meaning no transition this pass.
 _TaskDecision = tuple[Literal["fire", "clear", "armed"], dict[str, Any]]
 
 
@@ -161,14 +156,11 @@ def arm_by_subject(
     subject_id: uuid.UUID,
     timeout: timedelta | None,
 ) -> AgentMonitor:
-    """Arm a watch over ``subject_id`` on the caller's own say-so, for a run
-    or task the session did not itself start (a UI-started run, or a task
-    queued by an earlier turn).
+    """Arm a watch over ``subject_id`` for a run or task the session did not itself
+    start.
 
-    Resolves the kind from the id alone. A ``runs`` row with that id in the
-    turn's project is a run (its own linkage to this session is not
-    required, since the model may watch a run a human started), otherwise a
-    task the turn's user queued is a task, neither is a 404.
+    The kind is resolved from the id alone, a run in the turn's project or a task the
+    turn's user queued, otherwise a 404.
     """
     run = db.scalar(
         select(Run).where(Run.id == subject_id, Run.project_id == project.id)
@@ -286,11 +278,8 @@ def _fire(monitor: AgentMonitor, outcome: dict[str, Any], now: datetime) -> None
 def _maybe_expire(
     monitor: AgentMonitor, current: dict[str, Any], now: datetime
 ) -> None:
-    """Expire ``monitor`` only once its deadline has passed, a no-op otherwise.
-
-    ``current`` is whatever this pass observed (a run's status, or a task's
-    mapped state), folded into the expiry outcome so the model-facing
-    text can still say what the subject was doing when the watch gave up.
+    """Expire ``monitor`` once its deadline has passed, folding ``current`` into the
+    outcome text.
     """
     if monitor.deadline is not None and monitor.deadline <= now:
         monitor.state = MonitorState.EXPIRED
@@ -299,9 +288,10 @@ def _maybe_expire(
 
 
 def _decide_task_monitor(task: Task | None) -> _TaskDecision:
-    """What a task-kind monitor's subject reports this pass, through the one
-    status mapping (``task_status``) the task-status route itself uses. A row
-    that is gone (pruned, or deleted with its project) clears the monitor.
+    """What a task-kind monitor's subject reports this pass, through the ``task_status``
+    mapping the task-status route uses.
+
+    A gone row (pruned, or deleted with its project) clears the monitor.
     """
     if task is None:
         return "clear", {"state": "missing"}
@@ -397,11 +387,10 @@ def _apply_task_decision(
 
 
 def _evaluate_armed() -> None:
-    """Write every armed monitor's transition, run off the event loop.
+    """Write every armed monitor's transition, off the event loop.
 
-    Selects the still-armed rows through ``claim``, so rows another writer
-    settled or another replica holds are skipped. One monitor raising is logged
-    with its id and isolated from the batch.
+    Rows another writer settled or another replica holds are skipped, and one monitor
+    raising is logged and isolated from the batch.
     """
     now = utcnow()
     with new_session() as db:

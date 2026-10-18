@@ -120,8 +120,9 @@ def test_create_with_multiple_backends_and_no_id_is_400(
 def test_create_submits_through_the_mocked_client(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The route only inserts the QUEUED row and its job; the backend is
-    reached once a worker executes the job, through ``compute_backend_for``."""
+    """The route only inserts the QUEUED row and its job, and the backend is reached
+    once a worker executes the job.
+    """
     backend = add_backend(db, type_=BackendType.LOCAL)
     app.state.backend_registry.register(backend)
     project = add_pinned_project(db, "https://github.com/PyPSA/pypsa-eur")
@@ -155,9 +156,8 @@ def test_create_submits_through_the_mocked_client(
         row = fresh.get(Run, run_id)
         assert row is not None
         assert row.status is RunStatus.COMPLETED
-    # The backend is keyed by whatever job id the caller picks, so the
-    # run body submits under the run's own id rather than one the
-    # (mocked) backend hands back.
+    # The backend is keyed by whatever job id the caller picks, so the run body
+    # submits under the run's own id.
     assert [job_id for job_id, _spec in client.created] == [str(run_id)]
 
 

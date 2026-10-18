@@ -255,18 +255,12 @@ _EXCLUDE_LINES = (f"{APP_DIR}/", f"*{RECORD_SUFFIX}/", ".script-*")
 
 
 def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
-    """Keep `.pypsa-app/` and the script runner's temp files out of the
-    checkout's git status at `path`. Idempotent.
+    """Keep `.pypsa-app/` and the script runner's temp files out of the checkout's git
+    status at `path`. Idempotent.
 
-    `.git/info/exclude` rather than `.gitignore`, because the ignore file is the
-    checkout's own tracked content and this is the app's business alone. The one
-    shared write path for a fresh clone (`workflow.clone_workflow`), a
-    registered directory (`project_registry.register_project_dir`), and a run's
-    prepared workdir (`tasks/run_job.py`'s `prepare` task).
-
-    best_effort swallows a write failure (logged instead) rather than raising:
-    for a registered directory a read-only `.git` costs the user a dirty status
-    line, not a failed registration or run.
+    Uses `.git/info/exclude` because `.gitignore` is the checkout's own tracked content.
+    best_effort logs a write failure instead of raising, so a read-only `.git` costs a
+    registered directory a dirty status line, not its registration.
     """
     info = path / ".git" / "info"
     exclude = info / "exclude"

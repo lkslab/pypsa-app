@@ -207,11 +207,10 @@ def install_fake_backend(
 ) -> FakeComputeBackend:
     """Patch both places a backend row resolves to a ``ComputeBackend``.
 
-    The run body resolves its own backend straight from a row
-    (``run_job.compute_backend_for``); the app's registry, used by the
-    cancel/delete routes and startup health probe, resolves it separately
-    (``backend_registry.compute_backend_for``). A test driving both the run
-    body and a route needs the same fake behind each.
+    The run body resolves through ``run_job.compute_backend_for``, and the cancel and
+    delete routes and startup health probe through
+    ``backend_registry.compute_backend_for``, so a test driving both needs the same fake
+    behind each.
     """
     monkeypatch.setattr(run_job, "compute_backend_for", lambda _row: fake)
     monkeypatch.setattr(backend_registry, "compute_backend_for", lambda _row: fake)

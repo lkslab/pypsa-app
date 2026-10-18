@@ -1,8 +1,8 @@
-"""HTTP-seam tests for the admin run endpoints, GET (list everything) and
-DELETE (bypasses project membership, ``control.delete_run``).
+"""HTTP-seam tests for the admin run endpoints, listing everything and deleting past
+project membership.
 
-Runs are seeded terminal throughout, so ``delete_run``'s settle-CANCELLED
-branch (covered in test_runs_control.py) never fires here.
+Runs are seeded terminal throughout, so ``delete_run``'s settle-CANCELLED branch
+(covered in test_runs_control.py) never fires here.
 """
 
 import uuid

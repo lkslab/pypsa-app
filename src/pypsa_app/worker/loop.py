@@ -1,23 +1,22 @@
-"""The worker loop: claim jobs, run each in a child process, keep the leases alive.
+"""The worker loop that claims jobs, runs each in a child process and keeps the leases
+alive.
 
-Each pass starts the tick as its own task when its interval elapsed and the
-previous tick finished, renews the held leases every ``HEARTBEAT_INTERVAL``,
-reaps exited children and claims jobs while a kind has free capacity. A slow
-tick never delays a renewal. Every database call runs in a worker thread on its
-own short session; a claim opens its session with no transaction begun.
+Each pass starts the tick as its own task when its interval elapsed and the previous
+tick finished, renews held leases every ``HEARTBEAT_INTERVAL``, reaps exited children
+and claims jobs while a kind has free capacity. Every database call runs in a worker
+thread on its own short session, and a claim opens its session with no transaction
+begun.
 
-A renewal that returns None means the job is done (the child finalized and is
-sending its callback, so it is left to exit), the lease lapsed while the row is
-still this instance's (the lease is re-acquired and the child kept), or another
-instance re-claimed it (the child is terminated). A child that exits with its
-job still open has its lease released, so the next claim re-runs or adopts it.
-A spawn that fails leaves the lease to expire, so the retry waits a lease.
+A renewal that returns None means the job is done (the child is sending its callback and
+is left to exit), the lease lapsed on a row still this instance's (re-acquired, child
+kept), or another instance re-claimed it (child terminated). A child that exits with its
+job open has its lease released for the next claim to re-run or adopt, and a failed
+spawn leaves the lease to expire.
 
-``request_stop`` stops claiming and terminates every child, then releases every
-held lease at once, then waits for the children to exit. Releasing before the
-wait lets another worker adopt within one claim interval; a run child stopped
-this way writes nothing after ``WorkerStopping``, so the adopter resumes from
-the control directory and the run is never cancelled on the backend.
+``request_stop`` stops claiming, terminates every child, releases every held lease at
+once and waits for the children, so another worker can adopt within one claim interval.
+A run child stopped this way writes nothing after ``WorkerStopping``, so the adopter
+resumes from the control directory and the run is never cancelled on the backend.
 """
 
 from __future__ import annotations
