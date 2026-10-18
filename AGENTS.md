@@ -35,6 +35,7 @@ make dev            # full Docker stack at :8000, live: src/ bind-mounted with -
 make check          # ruff + mypy + pytest + oxlint + checked frontend build; run before committing
 make test-stack-up  # stack for the integration/e2e suites; test-integration, test-e2e, test-stack-down
 make check-compose  # render every compose stack shape, Docker-only
+uv run python scripts/preflight.py --data-dir <dir>  # read-only drift table before a usage test; --json for a harness
 ```
 
 `make dev` stays live: backend edits reload; for frontend edits hard-refresh the browser
