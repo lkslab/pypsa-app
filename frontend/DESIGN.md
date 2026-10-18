@@ -54,10 +54,12 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   the `section` URL field; anything that switches rendering inside a section is a toolbar control
   (`features/runs/detail/ConfigTab.tsx`), never a second bar; one item's detail is a drawer addressed in
   the URL (`features/runs/detail/JobDrawer.tsx`); the tab strip names the entity, so no pane repeats it.
-- Form page: `mx-auto max-w-4xl px-6 py-10`, list-page header row, then one `SettingsSection` per topic:
+- Form page: `mx-auto max-w-4xl px-6 py-10`, list-page header row, then one section per topic:
   `grid md:grid-cols-[14rem_minmax(0,1fr)] gap-8 py-6 border-b last:border-b-0`, left cell
   `h2.text-sm.font-medium` + one-line `p.text-xs.text-muted-foreground`, right cell the controls at
-  `max-w-sm`. No `Card`. Settings is a dialog, not a page (`features/settings/SettingsDialog.tsx`, panes in `panes.tsx`).
+  `max-w-sm`. No `Card`. No page uses this layout yet. Settings is a dialog, not a page: a section list
+  in a 14rem column (`grid-cols-settings`) beside a scrolling pane (`features/settings/SettingsDialog.tsx`,
+  panes in `panes.tsx`).
 - Containers: white space groups, surfaces emphasize. One `Card` per view at most, and only around a table
   or a floating panel. No card inside a card, no bordered section wrappers.
 - Metadata: one `·`-separated `text-xs text-muted-foreground` line (`features/runs/detail/RunMetaLine.tsx`).
@@ -149,7 +151,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Over five fields: rest under a `Collapsible` "Advanced". Password inputs get a show/hide toggle
   in an `InputGroup` and live requirement feedback.
 - Dialog forms are a `<form onSubmit>` so Enter submits, autofocus the first field, carry a Cancel
-  button, disable submit until valid, show `Loader2` in the submit while pending (`features/settings/AgentModelsPanel.tsx`).
+  button, disable submit until valid, show `Loader2` in the submit while pending (`features/projects/dialogs.tsx`).
   Labels above fields, one column; mark the uncommon case "(optional)" in the label, muted. A
   `FieldError` replaces the `FieldDescription` it contradicts rather than stacking under it.
 - Validation: field-scoped errors inline via `FieldError` + `aria-invalid`, expanding the section that
@@ -167,7 +169,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 ## 6. Copy
 
 - Sentence case everywhere. No ALL CAPS, no `uppercase tracking-wide` section labels; use
-  `text-xs font-medium text-muted-foreground` (`components/shell/SidebarExplorer.tsx`, `components/shell/ProjectSwitcher.tsx`).
+  `text-xs font-medium text-muted-foreground` (`components/shell/SidebarExplorer.tsx`).
 - CTAs are verb + noun with one concrete verb per action app-wide: Create (project, user, report),
   Import (network), Open (folder), Start (chat), Launch (run), Delete, Save, Rename, Cancel run.
   Never "New X", never "Add", never bare "OK".
