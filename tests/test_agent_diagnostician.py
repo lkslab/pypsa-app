@@ -25,6 +25,7 @@ from agent_contract.schemas import (
     TurnRequest,
 )
 from runner.percall.executor import ExecResult
+from runner.percall.policy import MountPolicy
 from tests.helpers.agent import tool_description, tool_names
 
 RUN_ID = "run-1"
@@ -64,7 +65,9 @@ class RecordingExecutor:
             timed_out=False,
         )
 
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+    async def write_text(
+        self, path: str, content: str, cwd: Path, *, policy: MountPolicy = MountPolicy()
+    ) -> None:
         self.writes.append((path, content))
         (cwd / path).write_text(content, encoding="utf-8")
 

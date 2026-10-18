@@ -25,6 +25,7 @@ from runner.backend import build_backend
 from runner.config import RunnerConfig
 from runner.models import JobCreate
 from runner.settings import VmSettings
+from runner.vmlifecycle import VmCap
 
 
 def _parse_args() -> argparse.Namespace:
@@ -50,7 +51,7 @@ async def _main() -> None:
             run_memory_mib=1024,
         ),
     )
-    backend = build_backend(config)
+    backend = build_backend(config, VmCap(config.max_vms, 0.0))
     await backend.start()
     await backend.create(args.job_id, JobCreate(workdir_path=args.workdir))
 

@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from runner.percall.executor import STREAM_LINE_CAP, ExecResult, Executor
 from runner.percall.models import ExecConfig, ExecProject
+from runner.percall.policy import MountPolicy
 from runner.percall.script_run import stream_script
 
 logger = logging.getLogger(__name__)
@@ -134,7 +135,7 @@ async def run_cells(
     cells: list[CellSpec],
     exec_config: ExecConfig,
     project: ExecProject,
-    workdir_readonly: bool = False,
+    policy: MountPolicy,
 ) -> AsyncGenerator[dict[str, Any]]:
     """Run `cells` in one driver process and stream their outcome.
 
@@ -162,7 +163,7 @@ async def run_cells(
         exec_config=exec_config,
         project=project,
         timeout=exec_config.report_run_timeout,
-        workdir_readonly=workdir_readonly,
+        policy=policy,
     )
     async for item in stream:
         if isinstance(item, ExecResult):

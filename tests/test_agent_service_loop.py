@@ -46,10 +46,8 @@ class _RecordingExecutor:
         output_cap,
         *,
         job="tool",
-        readonly_paths=(),
         stage=None,
-        workdir_readonly=False,
-        writable_paths=(),
+        policy=None,
     ):
         self.calls.append(argv)
         return ExecResult(

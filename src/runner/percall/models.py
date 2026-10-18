@@ -1,9 +1,9 @@
 """Wire models for per-call execution: the exec limits, a project's network
 records and the project payload a call runs against."""
 
-from pathlib import Path
-
 from pydantic import BaseModel, ConfigDict, Field
+
+from runner.percall.policy import MountPolicy
 
 
 class ExecConfig(BaseModel):
@@ -38,7 +38,9 @@ class ExecProject(BaseModel):
     # report job); its presence makes the workdir mount read-only.
     live_run_id: str | None = None
 
-    def record_paths(self) -> list[Path]:
-        """The project's network records, as host paths for a VM's
-        read-only mounts (`runner.percall.vm.tool_volumes`)."""
-        return [Path(n.record_path) for n in self.networks]
+    def policy(self, *, workdir_readonly: bool) -> MountPolicy:
+        """The mount policy for a call on this project."""
+        return MountPolicy(
+            readonly_paths=tuple(n.record_path for n in self.networks),
+            workdir_readonly=workdir_readonly,
+        )

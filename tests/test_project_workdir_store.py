@@ -22,7 +22,6 @@ from pypsa_app.backend.errors import PayloadTooLargeError
 from pypsa_app.backend.kernel.guest_stat import guest_symlink_target
 from pypsa_app.backend.kernel.workdir import (
     SESSION_RUNS_DIR,
-    SNAKEMAKE_CACHE_DIR,
     RunInProgressError,
     WorkdirEntry,
     WorkflowNotReadyError,
@@ -50,6 +49,7 @@ from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError
+from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from tests.helpers.git import mark_checkout
 from tests.helpers.workdir import (
     add_live_run,
@@ -135,7 +135,7 @@ def test_snakemake_cache_dir_is_under_projects_path(app_factory) -> None:
 
     path = snakemake_cache_dir()
 
-    assert path == settings.projects_path / SNAKEMAKE_CACHE_DIR
+    assert path == settings.projects_path / SNAKEMAKE_CACHE_DIRNAME
     assert not path.exists()
 
 
@@ -144,7 +144,7 @@ def test_snakemake_cache_dir_follows_an_explicit_projects_root(
 ) -> None:
     app_factory(projects_root=str(tmp_path / "proot"))
 
-    assert snakemake_cache_dir() == tmp_path / "proot" / SNAKEMAKE_CACHE_DIR
+    assert snakemake_cache_dir() == tmp_path / "proot" / SNAKEMAKE_CACHE_DIRNAME
 
 
 def test_app_dir_is_dot_hidden_inside_the_workdir(store_env) -> None:

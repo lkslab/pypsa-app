@@ -21,6 +21,8 @@ services:
     ports: !reset []
   agent:
     container_name: !reset null
+  exec-host:
+    container_name: !reset null
   # From compose.test.yaml, which test-stack-up stacks in.
   gitserver:
     container_name: !reset null

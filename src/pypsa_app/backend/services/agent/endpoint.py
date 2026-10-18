@@ -10,6 +10,12 @@ from collections.abc import Callable
 
 import httpx
 
+from pypsa_app.backend.observability.health import (
+    CLIENT_TIMEOUT,
+    Check,
+    healthy,
+    unhealthy,
+)
 from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.settings import settings
 
@@ -48,3 +54,25 @@ def agent_client(timeout: httpx.Timeout) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         base_url=base_url.rstrip("/"), timeout=timeout, transport=transport
     )
+
+
+class AgentProbe:
+    """The assistant service, healthy once its `/health` reports ok."""
+
+    name = "agent"
+
+    async def check(self) -> Check:
+        try:
+            async with agent_client(httpx.Timeout(CLIENT_TIMEOUT)) as client:
+                response = await client.get("/health")
+        except (httpx.HTTPError, AgentServiceError):
+            return unhealthy("agent service unreachable")
+        if not response.is_success:
+            return unhealthy("agent service unreachable")
+        try:
+            ok = response.json().get("status") == "ok"
+        except (ValueError, AttributeError):
+            ok = False
+        if not ok:
+            return unhealthy("agent service health payload is not understood")
+        return healthy()

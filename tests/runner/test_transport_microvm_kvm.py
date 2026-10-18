@@ -111,6 +111,8 @@ def _backend(
     max_vms: int | None = None,
     **vm_overrides: object,
 ) -> ShellBackend:
+    from runner.vmlifecycle import VmCap
+
     vm_overrides.setdefault("run_cpus", 1)
     vm_overrides.setdefault("run_memory_mib", 1024)
     # The pixi cache is an operator-warmed host mount in a real deployment (a
@@ -129,7 +131,7 @@ def _backend(
         vm=vm,
         **({"max_vms": max_vms} if max_vms is not None else {}),
     )
-    return build_backend(config)
+    return build_backend(config, VmCap(config.max_vms, 1.0))
 
 
 def _shim_pixi(workdir: Path, body: str) -> Path:

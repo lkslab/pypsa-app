@@ -18,7 +18,7 @@ def settings_override(**overrides: object) -> Settings:
 def repatch_runs_enabled(monkeypatch: pytest.MonkeyPatch, instance: Settings) -> None:
     """Re-decide `runs_enabled` after attribute patches on a built instance.
 
-    Server-mode test apps patch `mode`/`run_runtime` onto a local-mode instance
+    Server-mode test apps patch `mode`/`exec_runtime` onto a local-mode instance
     (real server Settings demand postgres), so the value fixed at construction
     is stale. Reuses the validator's rule; monkeypatch restores the old value.
     """

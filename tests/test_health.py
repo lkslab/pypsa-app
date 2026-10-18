@@ -30,8 +30,8 @@ from pypsa_app.backend.observability.health import (
     unhealthy,
 )
 from pypsa_app.backend.services.agent import endpoint
-from pypsa_app.backend.services.runs.backend_registry import RunsProbe
-from pypsa_app.backend.services.runs.spawners import AgentProbe
+from pypsa_app.backend.services.agent.endpoint import AgentProbe
+from pypsa_app.backend.services.runs.exec_host import ExecHostHealthProbe
 from pypsa_app.backend.tasks.serving import (
     LocalWorkerProbe,
     PrefectProbe,
@@ -43,7 +43,16 @@ from tests.test_app_wiring import build_authenticated as _build_authenticated
 
 PREFECT_URL = "http://prefect:4200/api"
 AGENT_URL = "http://agent:9000"
-PROBE_NAMES = ["database", "cache", "prefect", "worker", "agent", "runs", "reconcile"]
+EXEC_HOST_URL = "http://exec-host:8000"
+PROBE_NAMES = [
+    "database",
+    "cache",
+    "prefect",
+    "worker",
+    "agent",
+    "exec_host",
+    "reconcile",
+]
 
 
 @pytest.fixture(autouse=True)
@@ -167,7 +176,7 @@ async def test_check_health_skipped_and_unconfined_do_not_degrade() -> None:
     report = await _report(
         _FakeProbe("database"),
         SkippedProbe("prefect"),  # type: ignore[arg-type]
-        _FakeProbe("runs", unconfined("unsafe-process")),
+        _FakeProbe("exec_host", unconfined("unsafe-process")),
     )
 
     assert report["status"] == "healthy"
@@ -250,16 +259,16 @@ def test_local_build_assembles_probes() -> None:
     assert isinstance(probes["prefect"], SkippedProbe)
     assert isinstance(probes["worker"], LocalWorkerProbe)
     assert isinstance(probes["agent"], AgentProbe)
-    assert isinstance(probes["runs"], RunsProbe)
+    assert isinstance(probes["exec_host"], ExecHostHealthProbe)
     assert isinstance(probes["reconcile"], ReconcileProbe)
 
 
-def test_server_build_without_backends_skips_prefect_worker_and_agent() -> None:
+def test_server_build_without_backends_skips_prefect_worker_agent_exec_host() -> None:
     app = build_authenticated()
 
     probes = {probe.name: probe for probe in app.state.health_probes}
     assert _probe_names(app) == PROBE_NAMES
-    for name in ("prefect", "worker", "agent"):
+    for name in ("prefect", "worker", "agent", "exec_host"):
         assert isinstance(probes[name], SkippedProbe)
 
 
@@ -271,11 +280,12 @@ def test_server_build_with_backends_probes_prefect_and_worker(tmp_path: Path) ->
     assert isinstance(probes["worker"], ServerWorkerProbe)
 
 
-def test_server_build_with_agent_probes_agent() -> None:
-    app = _with_agent()
+def test_server_build_with_agent_probes_agent_and_exec_host() -> None:
+    app = _with_agent(exec_host_url=EXEC_HOST_URL, exec_host_secret="s" * 16)
 
     probes = {probe.name: probe for probe in app.state.health_probes}
     assert isinstance(probes["agent"], AgentProbe)
+    assert isinstance(probes["exec_host"], ExecHostHealthProbe)
 
 
 # --- real probes, local smoke ---------------------------------------------------
@@ -288,9 +298,7 @@ def test_local_health_over_real_probes() -> None:
 
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200, json={"status": "ok", "runtime": "unsafe-process"}
-            )
+            return_value=httpx.Response(200, json={"status": "ok"})
         )
         response = TestClient(app).get("/health")
 
@@ -305,7 +313,7 @@ def test_local_health_over_real_probes() -> None:
         "status": "unhealthy",
         "detail": "serve threads not running",
     }
-    assert checks["runs"] == {"status": "healthy", "detail": "unsafe-process"}
+    assert checks["exec_host"] == {"status": "healthy", "detail": "unsafe-process"}
     assert checks["reconcile"]["status"] == "healthy"
     assert body["status"] == "degraded"
 
@@ -313,9 +321,7 @@ def test_local_health_over_real_probes() -> None:
     boot.install_health_probes(app)
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(
-                200, json={"status": "ok", "runtime": "unsafe-process"}
-            )
+            return_value=httpx.Response(200, json={"status": "ok"})
         )
         body = TestClient(app).get("/health").json()
     assert body["checks"]["worker"] == {"status": "healthy", "detail": ""}

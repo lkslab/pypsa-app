@@ -56,7 +56,7 @@ _STALE_REASON = "The execution host stopped reporting this run"
 
 
 class ReportExecDisabledError(DomainError):
-    """Report cell execution is off instance-wide (`agent_exec_active`)."""
+    """Report cell execution is off instance-wide (`exec_active`)."""
 
     status_code = 503
 

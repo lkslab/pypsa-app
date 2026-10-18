@@ -18,9 +18,9 @@ no main command) and then daemonises the wrapper inside the guest
 as the VM's own detached main command never executes, it dies before its
 first line, so the pid file never appears; a booted-idle VM plus an in-guest
 daemon is what the run needs. `release` tears down whatever is left once a run
-has exited. An `asyncio.Lock` held from the busy-count
-through VM creation keeps two concurrent `spawn_detached` calls from
-both passing the `max_vms` cap and over-committing the host.
+has exited. A `VmCap` slot held from the cap check through `vm.detach()` keeps
+two concurrent `spawn_detached` calls (and any call VM) from both passing the
+`max_vms` cap and over-committing the host.
 """
 
 from __future__ import annotations
@@ -44,11 +44,11 @@ from microsandbox import (
     SandboxAlreadyExistsError,
     SandboxHandle,
     SandboxNotFoundError,
-    SandboxStatus,
 )
 
 from runner import control
 from runner.backend import LaunchError, RunnerBusyError
+from runner.percall.executor import VmBusyError
 from runner.transports.process import ProcessTransport
 from runner.vmguest import (
     GIT_DIR,
@@ -59,8 +59,14 @@ from runner.vmguest import (
     isolated_workdir_mounts,
 )
 from runner.vmhost import check_vm_host, kvm_available
-from runner.vmlaunch import (
+from runner.vmlifecycle import (
     GUEST_LOADED_TAG,
+    KIND_RUN,
+    LABEL_JOB,
+    LABEL_KIND,
+    LABEL_WORKDIR,
+    LIVE_STATUSES,
+    VmCap,
     VmConfigError,
     VmSpec,
     create_vm,
@@ -76,17 +82,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# VM labels, what a run VM is (LABEL_KIND, always "run" for one
-# of these), and the job/workdir it belongs to, read back by the reattach
-# sweep in `start()`.
-LABEL_KIND = "pypsa-app.kind"
-LABEL_JOB = "pypsa-app.job"
-LABEL_WORKDIR = "pypsa-app.workdir"
-_KIND_RUN = "run"
-_RUN_LABEL_FILTER = {LABEL_KIND: _KIND_RUN}
+_RUN_LABEL_FILTER = {LABEL_KIND: KIND_RUN}
 
 _RUN_PREFIX = "run-"
-_LIVE_STATUSES = (SandboxStatus.STARTING, SandboxStatus.RUNNING)
 
 # The control dir bind (the run's own subdirectory of `.pypsa-app`) needs real
 # room for the console log and events file, unlike the shadow over the rest
@@ -191,14 +189,11 @@ class MicroVMTransport(ProcessTransport):
     to its VM instead of a host pid.
     """
 
-    def __init__(self, config: RunnerConfig) -> None:
+    def __init__(self, config: RunnerConfig, cap: VmCap) -> None:
         super().__init__()
         self._config = config
+        self._cap = cap
         self.image: PreparedImage | None = None
-        # Held from the busy-count through VM creation (including the
-        # stale-replace path), so two concurrent `spawn_detached` calls
-        # cannot both pass the `max_vms` cap and over-commit the host.
-        self._spawn_lock = asyncio.Lock()
         # Job ids `terminate` saw with no VM yet, a cancel that landed
         # before the run VM finished booting. `spawn_detached` checks this
         # after creating the VM so that cancel still wins even though
@@ -265,7 +260,7 @@ class MicroVMTransport(ProcessTransport):
         return job_id, workdir
 
     async def _reconcile(self, handle: SandboxHandle) -> None:
-        if handle.status not in _LIVE_STATUSES:
+        if handle.status not in LIVE_STATUSES:
             await handle.destroy(force=True, timeout=STOP_TIMEOUT)
             return
         job_id, workdir = self._job_and_workdir(handle)
@@ -284,26 +279,6 @@ class MicroVMTransport(ProcessTransport):
 
     async def probe(self) -> bool:
         return kvm_available()
-
-    async def _count_live_run_vms(self, *, exclude: str | None = None) -> int:
-        """Live `run`-labelled VMs against the `max_vms` cap.
-
-        `exclude` (this job's own VM name) is left out. An idempotent
-        relaunch of an already-live VM must not count against the cap
-        it is not actually consuming a new slot for.
-        """
-        count = 0
-        cursor: str | None = None
-        while True:
-            page = await Sandbox.list_with(cursor=cursor, labels=_RUN_LABEL_FILTER)
-            count += sum(
-                1
-                for h in page.sandboxes
-                if h.status in _LIVE_STATUSES and h.name != exclude
-            )
-            cursor = page.next_cursor
-            if cursor is None:
-                return count
 
     async def _get_or_none(self, name: str) -> SandboxHandle | None:
         try:
@@ -332,7 +307,7 @@ class MicroVMTransport(ProcessTransport):
         spec = VmSpec(
             image=image,
             cpus=vm.resolved_run_cpus,
-            memory_mib=vm.resolved_run_memory_mib(self._config.max_vms),
+            memory_mib=vm.resolved_run_memory_mib(self._cap.max_vms),
             rootfs_mib=vm.run_rootfs_mib,
             network=Network.from_profiles(NetworkProfile.PUBLIC),
             env=run_env(self._config),
@@ -345,7 +320,7 @@ class MicroVMTransport(ProcessTransport):
             ephemeral=False,
             max_duration=max_duration,
             detached=True,
-            labels={LABEL_KIND: _KIND_RUN, LABEL_JOB: job_id, LABEL_WORKDIR: workdir},
+            labels={LABEL_KIND: KIND_RUN, LABEL_JOB: job_id, LABEL_WORKDIR: workdir},
             idle_timeout=None,
         )
 
@@ -375,7 +350,7 @@ class MicroVMTransport(ProcessTransport):
         VM once the stale one is destroyed.
         """
         existing = await self._get_or_none(name)
-        if existing is not None and existing.status in _LIVE_STATUSES:
+        if existing is not None and existing.status in LIVE_STATUSES:
             return None
         if existing is not None:
             await existing.destroy(force=True, timeout=STOP_TIMEOUT)
@@ -400,64 +375,70 @@ class MicroVMTransport(ProcessTransport):
         workdir: str,
         max_duration: float | None = None,
     ) -> None:
+        """Boot the run's VM and daemonise its wrapper, `RunnerBusyError` at the cap."""
+        name = vm_name(job_id)
+        try:
+            async with self._cap.slot(name, wait=0):
+                await self._spawn_in_slot(
+                    script, job_id=job_id, workdir=workdir, max_duration=max_duration
+                )
+        except VmBusyError as e:
+            # No post-create tombstone check runs, so consume it here.
+            self._cancelled_during_launch.discard(job_id)
+            raise RunnerBusyError from e
+
+    async def _spawn_in_slot(
+        self,
+        script: str,
+        *,
+        job_id: str,
+        workdir: str,
+        max_duration: float | None,
+    ) -> None:
         image = self._started_image()
         name = vm_name(job_id)
 
-        async with self._spawn_lock:
-            # Clear any stale tombstone from an earlier attempt for this same
-            # job id, so a fresh spawn is not immediately self-destructed by
-            # a cancel that landed (and was handled) during a previous try.
+        # A stale tombstone from an earlier attempt would self-destruct this spawn.
+        self._cancelled_during_launch.discard(job_id)
+
+        shadow_root = _shadow_root(job_id)
+        await asyncio.to_thread(_make_run_bind_dirs, shadow_root, self._config)
+
+        vm: Sandbox | None
+        try:
+            vm = await self._create_vm(
+                name, image, job_id, workdir, max_duration, shadow_root
+            )
+        except SandboxAlreadyExistsError:
+            vm = await self._replace_stale_vm(
+                name, image, job_id, workdir, max_duration, shadow_root
+            )
+            if vm is None:
+                return
+        except MicrosandboxError as e:
+            # No post-create tombstone check runs, so consume it here.
             self._cancelled_during_launch.discard(job_id)
+            logger.warning(
+                "run VM failed to start",
+                exc_info=True,
+                extra={"job_id": job_id},
+            )
+            msg = "The run VM failed to start"
+            raise LaunchError(msg) from e
 
-            live = await self._count_live_run_vms(exclude=name)
-            if live >= self._config.max_vms:
-                # This attempt never reaches the post-create tombstone check
-                # below, the one place that would otherwise consume it.
-                self._cancelled_during_launch.discard(job_id)
-                raise RunnerBusyError
-
-            shadow_root = _shadow_root(job_id)
-            await asyncio.to_thread(_make_run_bind_dirs, shadow_root, self._config)
-
-            vm: Sandbox | None
+        if job_id in self._cancelled_during_launch:
+            # `terminate` ran mid-boot and left a tombstone, so the cancel wins.
+            self._cancelled_during_launch.discard(job_id)
             try:
-                vm = await self._create_vm(
-                    name, image, job_id, workdir, max_duration, shadow_root
-                )
-            except SandboxAlreadyExistsError:
-                vm = await self._replace_stale_vm(
-                    name, image, job_id, workdir, max_duration, shadow_root
-                )
-                if vm is None:
-                    return
-            except MicrosandboxError as e:
-                # This attempt never reaches the post-create tombstone check
-                # below, the one place that would otherwise consume it.
-                self._cancelled_during_launch.discard(job_id)
+                await vm.destroy(force=True, timeout=STOP_TIMEOUT)
+            except MicrosandboxError:
                 logger.warning(
-                    "run VM failed to start",
+                    "failed to destroy run VM after a cancel during launch",
                     exc_info=True,
                     extra={"job_id": job_id},
                 )
-                msg = "The run VM failed to start"
-                raise LaunchError(msg) from e
-
-            if job_id in self._cancelled_during_launch:
-                # `terminate` found no VM yet while this one was still
-                # booting and recorded the tombstone instead. The cancel
-                # still wins, tear down the VM this call just created
-                # before anything (the wrapper launch below) starts using it.
-                self._cancelled_during_launch.discard(job_id)
-                try:
-                    await vm.destroy(force=True, timeout=STOP_TIMEOUT)
-                except MicrosandboxError:
-                    logger.warning(
-                        "failed to destroy run VM after a cancel during launch",
-                        exc_info=True,
-                        extra={"job_id": job_id},
-                    )
-                msg = "The run was cancelled while its VM was starting"
-                raise LaunchError(msg)
+            msg = "The run was cancelled while its VM was starting"
+            raise LaunchError(msg)
 
         # The VM is booted idle; daemonise the wrapper inside it. A failure
         # here leaves a booted VM with no run, so tear it down before raising,
@@ -489,7 +470,7 @@ class MicroVMTransport(ProcessTransport):
         workdir: str,  # noqa: ARG002 unused, the VM name is this transport's handle
     ) -> bool:
         handle = await self._get_or_none(vm_name(job_id))
-        return handle is not None and handle.status in _LIVE_STATUSES
+        return handle is not None and handle.status in LIVE_STATUSES
 
     async def terminate(
         self,

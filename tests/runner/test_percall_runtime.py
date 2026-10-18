@@ -1,6 +1,8 @@
 """The runtime seam: build_runtime, ProcessRuntime, DisabledRuntime, and the
 agent service's lifespan/health/turns wiring on top of it."""
 
+import asyncio
+import json
 import sys
 import time
 import types
@@ -8,14 +10,17 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
+import respx
 from fastapi.testclient import TestClient
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 import agent.jobs as jobs_module
 import agent.main as agent_main
 from agent.tools import agent as pydantic_agent
-from runner.percall.admission import VmAdmission
+from runner.exechost.client import RemoteRuntime
 from runner.percall.executor import ExecutorError, LocalExecutor
 from runner.percall.runtime import (
     DisabledExecutor,
@@ -26,20 +31,22 @@ from runner.percall.runtime import (
     build_runtime,
 )
 from runner.settings import VmSettings
+from tests.helpers.agent_asgi import exec_host_runtime
 from tests.helpers.agent_push import FakeSink
 
-_ADMISSION = VmAdmission(4, 2, 30.0)
+# `VmCap` needs the microvm extra to import, and build_runtime only forwards it.
+_CAP: Any = object()
 
 
 async def test_build_runtime_returns_process_runtime_for_unsafe_process() -> None:
-    runtime = build_runtime("unsafe-process", VmSettings(), _ADMISSION)
+    runtime = build_runtime("unsafe-process", VmSettings(), None)
     assert isinstance(runtime, ProcessRuntime)
     assert runtime.name == "unsafe-process"
     assert runtime.exec_allowed is True
 
 
 async def test_build_runtime_returns_disabled_runtime_by_default() -> None:
-    runtime = build_runtime("disabled", VmSettings(), _ADMISSION)
+    runtime = build_runtime("disabled", VmSettings(), None)
     assert isinstance(runtime, DisabledRuntime)
     assert runtime.name == "disabled"
     assert runtime.exec_allowed is False
@@ -59,7 +66,7 @@ async def test_build_runtime_microvm_raises_when_vm_import_fails(
     monkeypatch.setitem(sys.modules, "microsandbox", None)
     vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
     with pytest.raises(RuntimeUnavailableError):
-        build_runtime("microvm", vm, _ADMISSION)
+        build_runtime("microvm", vm, _CAP)
 
 
 async def test_build_runtime_microvm_propagates_a_broken_vm_import(
@@ -73,14 +80,19 @@ async def test_build_runtime_microvm_propagates_a_broken_vm_import(
     monkeypatch.setitem(sys.modules, "microsandbox", types.ModuleType("microsandbox"))
     vm = VmSettings(image="ghcr.io/x/runner:1", pixi_cache_dir="/cache/pixi")
     with pytest.raises(ImportError) as excinfo:
-        build_runtime("microvm", vm, _ADMISSION)
+        build_runtime("microvm", vm, _CAP)
     assert not isinstance(excinfo.value, ModuleNotFoundError)
+
+
+async def test_build_runtime_microvm_requires_a_cap() -> None:
+    with pytest.raises(RuntimeUnavailableError, match="VmCap is required"):
+        build_runtime("microvm", VmSettings(), None)
 
 
 async def test_process_runtime_executor_is_local_executor() -> None:
     runtime = ProcessRuntime()
     await runtime.start()
-    executor = runtime.executor_for("u1")
+    executor = runtime.executor()
     assert isinstance(executor, LocalExecutor)
     await runtime.stop()
 
@@ -101,7 +113,7 @@ def test_disabled_runtime_health() -> None:
 async def test_disabled_runtime_executor_refuses_to_run() -> None:
     runtime = DisabledRuntime()
     await runtime.start()
-    executor = runtime.executor_for("u1")
+    executor = runtime.executor()
     assert isinstance(executor, DisabledExecutor)
     result = await executor.run(["echo", "hi"], cwd=None, timeout=5, output_cap=1024)
     assert result.stdout == ""
@@ -115,7 +127,7 @@ async def test_disabled_runtime_executor_refuses_to_run() -> None:
 async def test_disabled_runtime_executor_stream_yields_only_the_disabled_result() -> (
     None
 ):
-    executor = DisabledRuntime().executor_for("u1")
+    executor = DisabledRuntime().executor()
     items = [
         item
         async for item in executor.stream(
@@ -129,7 +141,7 @@ async def test_disabled_runtime_executor_stream_yields_only_the_disabled_result(
 
 
 async def test_disabled_runtime_executor_refuses_write_text(tmp_path: Path) -> None:
-    executor = DisabledRuntime().executor_for("u1")
+    executor = DisabledRuntime().executor()
     with pytest.raises(ExecutorError, match="disabled"):
         await executor.write_text("a.txt", "hi", tmp_path)
     assert not (tmp_path / "a.txt").exists()
@@ -252,10 +264,10 @@ class _FailingRuntime:
     async def stop(self) -> None:
         return
 
-    def health(self) -> RuntimeHealth:  # pragma: no cover, never reached
+    def health(self) -> RuntimeHealth:  # pragma: no cover
         raise AssertionError
 
-    def executor_for(self, user_id: str):  # pragma: no cover, never reached
+    def executor(self):  # pragma: no cover
         raise AssertionError
 
 
@@ -263,7 +275,79 @@ def test_lifespan_start_failure_fails_test_client_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        agent_main, "build_runtime", lambda name, vm, admission: _FailingRuntime()
+        agent_main, "build_runtime", lambda name, vm, cap: _FailingRuntime()
     )
     with pytest.raises(RuntimeUnavailableError), TestClient(agent_main.create_app()):
         pass
+
+
+def test_exec_host_url_builds_a_remote_runtime_reported_by_health(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_EXEC_HOST_URL", "http://exec-host:1")
+    monkeypatch.setenv("AGENT_EXEC_HOST_SECRET", "s" * 16)
+    with TestClient(agent_main.create_app()) as client:
+        runtime = client.app.state.runtime
+        body = client.get("/health").json()
+    assert isinstance(runtime, RemoteRuntime)
+    assert body["status"] == "ok"
+    assert body["runtime"] == "exec-host"
+
+
+async def test_a_turn_tool_call_reaches_the_exec_host_and_returns_its_stdout(
+    tmp_path: Path,
+) -> None:
+    workdir = tmp_path / "project"
+    workdir.mkdir()
+    body = _turn_body()
+    body["project"]["workdir"] = str(workdir)
+    body["exec"]["python"] = sys.executable
+    sink = FakeSink()
+
+    async def stream_model(messages: list[Any], info: AgentInfo) -> Any:
+        if len(messages) == 1:
+            yield {
+                0: DeltaToolCall(
+                    name="run_shell",
+                    json_args=json.dumps({"command": "echo from-the-host"}),
+                )
+            }
+        else:
+            yield "done"
+
+    with respx.mock(assert_all_called=False) as router:
+        router.get("http://app/api/v1/agent/workdir/live-run").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "run_id": None,
+                    "status": None,
+                    "name": None,
+                    "cancellable": False,
+                },
+            )
+        )
+        async with exec_host_runtime(tmp_path) as runtime:
+            app = agent_main.create_app(
+                runtime=runtime, sink_factory=lambda url, token: sink
+            )
+            with pydantic_agent.override(
+                model=FunctionModel(stream_function=stream_model)
+            ):
+                async with (
+                    app.router.lifespan_context(app),
+                    httpx.AsyncClient(
+                        transport=httpx.ASGITransport(app=app), base_url="http://agent"
+                    ) as http,
+                ):
+                    response = await http.post("/turns", json=body)
+                    assert response.status_code == 202
+                    async with asyncio.timeout(20):
+                        while sink.final is None:  # noqa: ASYNC110 polling a fake sink
+                            await asyncio.sleep(0.01)
+
+    results = [
+        e.data for b in sink.batches for e in b.events if e.event == "tool-result"
+    ]
+    assert results
+    assert "from-the-host" in json.dumps(results)

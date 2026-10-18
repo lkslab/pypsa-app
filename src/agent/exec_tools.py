@@ -13,7 +13,7 @@ from pydantic_ai import ModelRetry
 
 from agent.back_channel import BackChannelError, error_result, send
 from agent.deps import TurnDeps, halt_turn, json_dict
-from agent.project_dir import live_run_or_error
+from agent.project_dir import LiveRun, live_run_or_error
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_read_path as _safe_read_path
 from agent.project_dir import safe_write_path as _safe_write_path
@@ -41,11 +41,12 @@ async def _run_exec(
 
     `timeout` defaults to the tool-call timeout.
     """
-    readonly_paths = deps.project.record_paths() if deps.project is not None else []
     # Mode is fixed at queue time, a run dispatched during the wait does not flip it.
     live = await live_run_or_error(deps)
     if isinstance(live, dict):
         return live
+    assert deps.project is not None  # noqa: S101 _require_project_dir guarantees it
+    policy = deps.project.policy(workdir_readonly=live is not None)
     try:
         result = await deps.executor.run(
             argv,
@@ -53,9 +54,8 @@ async def _run_exec(
             timeout if timeout is not None else exec_config.timeout,
             exec_config.output_cap,
             job=job,
-            readonly_paths=readonly_paths,
             stage=stage,
-            workdir_readonly=live is not None,
+            policy=policy,
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -269,26 +269,30 @@ async def read_file_impl(deps: TurnDeps, path: str) -> str:
 
 
 async def _write_through_executor(
-    deps: TurnDeps, root: Path, target: Path, content: str
+    deps: TurnDeps, root: Path, target: Path, content: str, live: LiveRun | None
 ) -> None:
     """The one write path both write tools share, through the executor.
 
     A refusal comes back as a `ModelRetry` so the model picks a different path.
     """
     rel = target.relative_to(root.resolve()).as_posix()  # noqa: ASYNC240 single cheap local-FS resolve
+    assert deps.project is not None  # noqa: S101 _require_project_dir guarantees it
+    policy = deps.project.policy(workdir_readonly=live is not None)
     try:
-        await deps.executor.write_text(rel, content, root)
+        await deps.executor.write_text(rel, content, root, policy=policy)
     except ExecutorError as e:
         raise ModelRetry(e.detail) from e
 
 
-async def _live_run_refusal(deps: TurnDeps) -> dict[str, Any] | None:
-    """An error result when a run is live, since a write would race it."""
+async def _live_run_refusal(
+    deps: TurnDeps,
+) -> tuple[LiveRun | None, dict[str, Any] | None]:
+    """The live run and an error result when one is live, which a write would race."""
     run = await live_run_or_error(deps)
     if isinstance(run, dict):
-        return run
+        return None, run
     if run is None:
-        return None
+        return None, None
     label = f"{run.name} ({run.run_id})" if run.name else run.run_id
     head = f"Run {label} is {run.status}, so project files cannot be changed now: "
     if run.cancellable:
@@ -298,16 +302,17 @@ async def _live_run_refusal(deps: TurnDeps) -> dict[str, Any] | None:
             "the assistant cannot cancel it; ask the user to cancel it from "
             "the run page or wait."
         )
-    return {"error": head + tail}
+    return run, {"error": head + tail}
 
 
 async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
     """Write a project-dir file, creating parent directories inside it."""
     _, root = await _require_project_dir(deps)
     target = _safe_write_path(root, path)
-    if refusal := await _live_run_refusal(deps):
+    live, refusal = await _live_run_refusal(deps)
+    if refusal:
         return refusal
-    await _write_through_executor(deps, root, target, content)
+    await _write_through_executor(deps, root, target, content, live)
     return {"path": path, "bytes_written": len(content.encode())}
 
 
@@ -317,7 +322,8 @@ async def edit_file_impl(
     """Replace the single occurrence of old_string in a project-dir file."""
     _, root = await _require_project_dir(deps)
     target = _safe_write_path(root, path)
-    if refusal := await _live_run_refusal(deps):
+    live, refusal = await _live_run_refusal(deps)
+    if refusal:
         return refusal
     try:
         with _open_verified(target) as handle:
@@ -333,6 +339,6 @@ async def edit_file_impl(
         msg = f"old_string is not unique in {path} ({count} matches), add more context"
         raise ModelRetry(msg)
     await _write_through_executor(
-        deps, root, target, content.replace(old_string, new_string)
+        deps, root, target, content.replace(old_string, new_string), live
     )
     return {"path": path, "replacements": 1}

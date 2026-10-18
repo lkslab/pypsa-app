@@ -54,6 +54,7 @@ from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
+from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from runner.control import APP_DIR
 
 if TYPE_CHECKING:
@@ -155,16 +156,13 @@ def under_projects_root(path: Path) -> bool:
     return path.resolve().is_relative_to(settings.projects_path.resolve())
 
 
-SNAKEMAKE_CACHE_DIR = ".snakemake-cache"
-
-
 def snakemake_cache_dir() -> Path:
     """The app-wide snakemake cache root (not created here).
 
     Dot-prefixed, so it can't collide with a UUID-named project dir and never
     shows up in a listing.
     """
-    return settings.projects_path / SNAKEMAKE_CACHE_DIR
+    return settings.projects_path / SNAKEMAKE_CACHE_DIRNAME
 
 
 def is_checkout(path: Path) -> bool:

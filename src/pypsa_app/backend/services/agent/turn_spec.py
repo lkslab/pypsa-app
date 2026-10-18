@@ -118,7 +118,7 @@ def _roles_block(model: str | None, db: Session) -> dict[str, dict[str, Any]]:
 
 def exec_payload() -> dict[str, Any] | None:
     """The turn payload's `exec` block, absent when exec is disabled instance-wide."""
-    if not settings.agent_exec_active:
+    if not settings.exec_active:
         return None
     return {
         "python": settings.agent_exec_python,

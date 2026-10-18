@@ -18,16 +18,16 @@ from pypsa_app.backend.database import DatabaseProbe, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.observability.health import Probe, SkippedProbe
 from pypsa_app.backend.services.agent import endpoint
+from pypsa_app.backend.services.agent.endpoint import AgentProbe
 from pypsa_app.backend.services.agent.local_process import (
     start_local_agent,
     stop_local_agent,
 )
-from pypsa_app.backend.services.runs.backend_registry import (
-    RunsProbe,
-    load_configured_backends,
+from pypsa_app.backend.services.runs.backend_registry import load_configured_backends
+from pypsa_app.backend.services.runs.exec_host import (
+    ExecHostHealthProbe,
+    verify_exec_host_runtime,
 )
-from pypsa_app.backend.services.runs.limits import ensure_run_limits
-from pypsa_app.backend.services.runs.spawners import AgentProbe, verify_agent_runtime
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.serving import (
     LocalWorkerProbe,
@@ -82,8 +82,8 @@ async def _sync_backend_registry(app: FastAPI) -> None:
     if settings.is_local:
         app.state.local_prefect.start()
         logger.info("Local runs enabled, executing as Prefect flows")
-    elif settings.run_runtime != "disabled":
-        logger.info("Server-mode local runs enabled, executing on the worker's host")
+    elif settings.exec_runtime != "disabled":
+        logger.info("Server-mode runs enabled, executing on the exec host")
 
     db = new_session()
     try:
@@ -151,13 +151,18 @@ def install_health_probes(app: FastAPI) -> None:
     else:
         worker = SkippedProbe("worker")
     agent: Probe = AgentProbe() if settings.agent_enabled else SkippedProbe("agent")
+    exec_host: Probe = (
+        ExecHostHealthProbe()
+        if settings.exec_active or settings.agent_enabled
+        else SkippedProbe("exec_host")
+    )
     app.state.health_probes = [
         DatabaseProbe(),
         CacheProbe(),
         prefect,
         worker,
         agent,
-        RunsProbe(),
+        exec_host,
         ReconcileProbe(app.state.tick_health),
     ]
 
@@ -195,19 +200,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
             await _start_agent_endpoint(app)
             await _sync_backend_registry(app)
 
-            # An unreachable Prefect API must fail boot, or microvm runs go uncounted.
-            if not settings.is_local and settings.runs_enabled:
-                try:
-                    await ensure_run_limits(slots=settings.run_vm_slots)
-                except Exception as exc:
-                    msg = (
-                        "Prefect API unreachable, cannot create the run VM "
-                        "concurrency limits"
-                    )
-                    raise RuntimeError(msg) from exc
-
-            # Refuse to boot when the agent reports another runtime than configured.
-            await verify_agent_runtime(settings)
+            await verify_exec_host_runtime(settings)
 
             # Assistant monitors settle through this loop, so it runs without runs too.
             tick_health = app.state.tick_health

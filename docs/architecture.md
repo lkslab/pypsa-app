@@ -81,8 +81,8 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `pypsa_app`, `agent`, `agent_contract`
-- Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
-- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.settings`, `runner.snakemake_args`, `runner.vmguest`, `runner.vmhost`, `runner.vmimage`, `runner.vmlaunch`, `runner.wrapper`
+- Forbidden: `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`, `runner.vmlifecycle`, `runner.vmguest`, `runner.vmimage`, `runner.percall.vm`, `runner.exechost.app`, `runner.exechost.settings`, `runner.exechost.__main__`
+- Open surface: `runner.caching`, `runner.control`, `runner.events`, `runner.exechost`, `runner.models`, `runner.percall`, `runner.pixi`, `runner.plugin`, `runner.protocols`, `runner.settings`, `runner.snakemake_args`, `runner.vmhost`, `runner.wrapper`
 - Ignored imports:
   - `pypsa_app.backend.services.runs.compute.local -> runner.backend`
   - `pypsa_app.backend.services.runs.compute.local -> runner.transport`
@@ -425,6 +425,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `control.py`: Cancel and delete for a run: settle the row, then stop the job.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
+- `exec_host.py`: Probe and boot-time verification of the exec host.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
 - `job_logs.py`: Enrich failed job rows with the tail of the logs their rule wrote.
 - `limits.py`: The Prefect global concurrency limits that queue runs.
@@ -432,7 +433,6 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
 - `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
-- `spawners.py`: Boot-time verification of the agent spawner, and the shared health payload shape it answers with.
 - `status.py`: Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
 - `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
@@ -441,7 +441,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 `ComputeBackend`: the seam between run orchestration and where a job runs.
 
-- `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
+- `local.py`: `ComputeBackend` over runner's `JobSurface`.
 - `slurm_env.py`: The `slurm-ssh` backend's environment setup: pixi bootstrap and a Slurm install job.
 - `slurm_ssh.py`: `SlurmSshComputeBackend`: `ComputeBackend` for a `slurm-ssh` row.
 - `ssh.py`: `SshSession`: one ControlMaster ssh connection to a slurm-ssh backend's login node, over the system `ssh`/`rsync` binaries via `run_command`.
@@ -544,25 +544,38 @@ runner - a toolkit for running workflow jobs in processes and microVMs.
 - `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
 - `models.py`: Pydantic models for a job's request and status shapes.
 - `pixi.py`: The pixi version the app pins, and where its release assets are downloaded from.
+- `protocols.py`: The job surface a compute backend drives, SDK-free.
 - `settings.py`: The one `VM_*` settings surface: every knob a microVM host needs, shared by the three job classes that ever boot one (the assistant's tool-call VM, its snakemake dry-run, and a real workflow run).
 - `snakemake_args.py`: The one owner of snakemake CLI semantics: parse, merge and render the sticky last-flag-wins flag family, refuse the denied flags everywhere and the app-owned reserved flags at the client boundary.
 - `transport.py`: The abstract execution boundary every runner command runs through.
 - `vmguest.py`: The guest env dicts, per-mount constructors, and quota and git-dir constants that make up the microVM guest environment shared by the run transport and the per-call runtime (`runner.percall.vm`).
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
 - `vmimage.py`: Guest image resolution shared by the agent's tool runtime and runner's microVM transport, over the microsandbox SDK.
-- `vmlaunch.py`: The one VM launch path: the only module under `src/runner/` that calls `Sandbox.create`.
+- `vmlifecycle.py`: The VM lifecycle module, the only one under `src/runner/` calling `Sandbox.create`.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.
+
+### src/runner/exechost
+
+The exec-host process, serving runner's job and call surfaces over HTTP.
+
+- `__main__.py`: Serve the exec-host app with uvicorn.
+- `app.py`: The exec-host FastAPI app, `JobSurface` on `/jobs` and `ExecRuntime` on `/calls`.
+- `auth.py`: Bearer-secret auth for every exec-host route but `/health`.
+- `client.py`: HTTP client for the exec host, implementing `JobSurface` and `Executor`.
+- `settings.py`: The exec host's own environment configuration.
+- `wire.py`: The exec host's wire models and its one exception-to-status table.
 
 ### src/runner/percall
 
 runner's per-call execution shape: ephemeral, one call, one executor.
 
-- `admission.py`: VM admission: bounded, in-process global and per-user concurrency caps.
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
 - `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
+- `errors.py`: The base error of the executor seam, shared by the policy and the executors.
 - `executor.py`: Command execution seam for per-call execution.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.
 - `models.py`: Wire models for per-call execution: the exec limits, a project's network records and the project payload a call runs against.
+- `policy.py`: The mount policy of a per-call request and the path checks enforcing it.
 - `runtime.py`: The tool-call execution runtime seam.
 - `script_run.py`: The generic script-running seam: `stream_script` streams one script's stdout line by line, handing it `input_text` as `sys.argv[1]` to read - the shape the IPython cell driver needs. The runner never inspects the script's content, so the same seam works for any model-authored script.
 - `vm.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.

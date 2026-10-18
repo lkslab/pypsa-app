@@ -12,6 +12,7 @@ from pydantic_ai.models.test import TestModel
 
 from agent import exec_tools, tools
 from agent.back_channel import workflow_not_ready
+from agent.project_dir import LiveRun
 from agent.tools import TurnDeps
 from agent_contract.errors import ErrorCode
 from agent_contract.schemas import (
@@ -26,6 +27,7 @@ from runner.percall.executor import (
     VmBusyError,
     WriteRefusedError,
 )
+from runner.percall.policy import MountPolicy
 from tests.helpers.agent import run_context, tool_names
 from tests.helpers.back_channel import refusal
 
@@ -438,10 +440,8 @@ class RecordingExecutor:
         output_cap,
         *,
         job="tool",
-        readonly_paths=(),
         stage=None,
-        workdir_readonly=False,
-        writable_paths=(),
+        policy=MountPolicy(),
     ):
         self.calls.append(
             {
@@ -451,7 +451,7 @@ class RecordingExecutor:
                 "output_cap": output_cap,
                 "job": job,
                 "stage": dict(stage or {}),
-                "workdir_readonly": workdir_readonly,
+                "workdir_readonly": policy.workdir_readonly,
             }
         )
         return ExecResult(
@@ -470,10 +470,8 @@ class BusyExecutor:
         output_cap,
         *,
         job="tool",
-        readonly_paths=(),
         stage=None,
-        workdir_readonly=False,
-        writable_paths=(),
+        policy=None,
     ):
         raise VmBusyError("no VM slot available, try again shortly")
 
@@ -497,6 +495,16 @@ async def test_run_shell_while_live_passes_a_read_only_workdir(
     await tools.run_shell_impl(deps, "ls")
 
     assert recorder.calls[0]["workdir_readonly"] is True
+
+
+async def test_run_shell_under_local_executor_while_live_reports_the_refusal(
+    deps: TurnDeps, live_route
+) -> None:
+    live_route.get(LIVE_RUN_BACKCHANNEL).mock(return_value=_live(cancellable=True))
+
+    result = await tools.run_shell_impl(deps, "ls")
+
+    assert "A run is live on this project" in result["error"]
 
 
 async def test_dry_run_while_live_passes_a_read_only_workdir(
@@ -1505,15 +1513,21 @@ class WriteRecordingExecutor:
 
     def __init__(self) -> None:
         self.writes: list[tuple[str, str, Path]] = []
+        self.policies: list[MountPolicy] = []
 
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+    async def write_text(
+        self, path: str, content: str, cwd: Path, *, policy: MountPolicy = MountPolicy()
+    ) -> None:
         self.writes.append((path, content, cwd))
+        self.policies.append(policy)
 
 
 class RefusingWriteExecutor:
     """Refuses every write, the shape a read-only VM mount produces."""
 
-    async def write_text(self, path: str, content: str, cwd: Path) -> None:
+    async def write_text(
+        self, path: str, content: str, cwd: Path, *, policy: MountPolicy = MountPolicy()
+    ) -> None:
         msg = f"The write to {path!r} was refused inside the VM"
         raise WriteRefusedError(msg)
 
@@ -1678,7 +1692,9 @@ class RecordingWriteExecutor:
     def __init__(self) -> None:
         self.writes: list[tuple[str, str]] = []
 
-    async def write_text(self, rel: str, content: str, root: Path) -> None:
+    async def write_text(
+        self, rel: str, content: str, root: Path, *, policy: MountPolicy = MountPolicy()
+    ) -> None:
         self.writes.append((rel, content))
 
 
@@ -1694,3 +1710,30 @@ async def test_clone_workflow_forwards_an_arbitrary_model_id(deps: TurnDeps) -> 
 
     body = json.loads(route.calls[0].request.content)
     assert body == {"workflow": "pypsa-brand-new", "ref": None}
+
+
+async def test_write_through_executor_passes_the_live_run_policy(
+    deps: TurnDeps,
+) -> None:
+    recorder = WriteRecordingExecutor()
+    deps.executor = recorder
+    root = _project_path(deps)
+    live = LiveRun(LIVE_ID, "RUNNING", "base", cancellable=True)
+
+    await exec_tools._write_through_executor(deps, root, root / "a.txt", "x", live)
+
+    assert [p.workdir_readonly for p in recorder.policies] == [True]
+
+
+@pytest.mark.parametrize("tool", ["write_file", "edit_file"])
+async def test_a_write_looks_the_live_run_up_once(
+    deps: TurnDeps, live_route, tool: str
+) -> None:
+    (_project_path(deps) / "a.txt").write_text("old")
+
+    if tool == "write_file":
+        await tools.write_file_impl(deps, "a.txt", "new")
+    else:
+        await tools.edit_file_impl(deps, "a.txt", "old", "new")
+
+    assert live_route.calls.call_count == 1

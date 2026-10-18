@@ -332,7 +332,7 @@ jobs:
       env:
         REQUIRE_KVM_TESTS: "1"
         PYPSA_APP_TEST_NO_NESTED_EGRESS: "1"
-        GUEST_TEST_IMAGE: ${{ github.workspace }}/data/guest-image/guest.tar
+        GUEST_TEST_IMAGE: ${{ github.workspace }}/data-exec/guest-image/guest.tar
       run: uv run --no-sync pytest -m kvm -v
 
     # Unmarked and gated on `importorskip("microsandbox")`, so it never runs
@@ -342,7 +342,7 @@ jobs:
     - name: Run VM runtime tests
       run: |
         uv run --no-sync pytest tests/runner/test_percall_vm.py tests/runner/test_percall_vmstream.py tests/runner/test_vmguest.py -v
-        uv run --no-sync pytest tests/runner/test_transport_microvm.py tests/runner/test_vmimage.py tests/runner/test_vmlaunch.py -v
+        uv run --no-sync pytest tests/runner/test_transport_microvm.py tests/runner/test_vmimage.py tests/runner/test_vmlifecycle.py -v
 
   integration:
     name: Integration
@@ -415,7 +415,7 @@ jobs:
     - name: Cache pixi packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: data/runner/pixi-cache
+        path: data-exec/runner/pixi-cache
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 
@@ -498,7 +498,7 @@ jobs:
     - name: Cache pixi packages
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
-        path: data/runner/pixi-cache
+        path: data-exec/runner/pixi-cache
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 

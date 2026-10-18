@@ -500,7 +500,7 @@ def test_lifespan_exposes_tick_health_on_app_state(app_factory) -> None:
         "prefect",
         "worker",
         "agent",
-        "runs",
+        "exec_host",
         "reconcile",
     ]
 

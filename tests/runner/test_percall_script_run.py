@@ -9,6 +9,7 @@ from typing import Any
 
 from runner.percall.executor import ExecResult, LocalExecutor, workdir_lock
 from runner.percall.models import ExecConfig, ExecProject
+from runner.percall.policy import MountPolicy
 from runner.percall.script_run import stream_script
 
 
@@ -48,6 +49,7 @@ async def test_stream_script_yields_lines_reading_input_then_terminal_ok(
             exec_config=_exec_config(),
             project=_project(tmp_path),
             timeout=10,
+            policy=MountPolicy(),
         )
     ]
 
@@ -71,6 +73,7 @@ async def test_stream_script_early_close_still_unlinks_temp_files(
         exec_config=_exec_config(),
         project=_project(tmp_path),
         timeout=10,
+        policy=MountPolicy(),
     )
     first = await anext(gen)
     assert first == "line1"
@@ -98,18 +101,16 @@ class _StageRecordingExecutor:
         output_cap: int,
         *,
         job: str = "tool",
-        readonly_paths: Any = (),
         stage: dict[str, str] | None = None,
-        workdir_readonly: bool = False,
-        writable_paths: Any = (),
+        policy: MountPolicy = MountPolicy(),
     ) -> ExecResult:
         self.calls.append(
             {
                 "argv": argv,
                 "cwd": cwd,
                 "stage": dict(stage or {}),
-                "workdir_readonly": workdir_readonly,
-                "writable_paths": list(writable_paths),
+                "workdir_readonly": policy.workdir_readonly,
+                "writable_paths": list(policy.writable_paths),
             }
         )
         return ExecResult(
@@ -124,18 +125,16 @@ class _StageRecordingExecutor:
         output_cap: int,
         *,
         job: str = "tool",
-        readonly_paths: Any = (),
         stage: dict[str, str] | None = None,
-        workdir_readonly: bool = False,
-        writable_paths: Any = (),
+        policy: MountPolicy = MountPolicy(),
     ) -> Any:
         self.calls.append(
             {
                 "argv": argv,
                 "cwd": cwd,
                 "stage": dict(stage or {}),
-                "workdir_readonly": workdir_readonly,
-                "writable_paths": list(writable_paths),
+                "workdir_readonly": policy.workdir_readonly,
+                "writable_paths": list(policy.writable_paths),
             }
         )
         yield ExecResult(
@@ -158,6 +157,7 @@ async def test_stream_script_stages_script_and_input_and_writes_nothing_itself(
             exec_config=_exec_config(),
             project=_project(tmp_path),
             timeout=10,
+            policy=MountPolicy(),
         )
     ]
 
@@ -187,7 +187,7 @@ async def test_stream_script_passes_workdir_readonly_to_the_executor(
             exec_config=_exec_config(),
             project=_project(tmp_path),
             timeout=10,
-            workdir_readonly=True,
+            policy=MountPolicy(workdir_readonly=True),
         )
     ]
 

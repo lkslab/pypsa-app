@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -17,7 +18,13 @@ from fastapi import FastAPI
 
 from agent.main import create_app
 from pypsa_app.backend.services.agent import endpoint
+from runner.exechost.client import RemoteRuntime
 from runner.percall.runtime import ProcessRuntime
+from tests.helpers.exec_host_asgi import (
+    exec_host_over_asgi,
+    exec_host_settings,
+    host_shell,
+)
 
 
 class _Body(httpx.AsyncByteStream):
@@ -190,3 +197,17 @@ async def stop_asgi_agent(app: FastAPI) -> None:
     if agent is not None:
         await agent.stop()
         app.state.local_agent = None
+
+
+@asynccontextmanager
+async def exec_host_runtime(projects_root: Path) -> AsyncIterator[RemoteRuntime]:
+    """A started `RemoteRuntime` over an in-process exec-host app on `projects_root`."""
+    async with exec_host_over_asgi(
+        host_shell(), ProcessRuntime(), exec_host_settings(projects_root)
+    ) as client:
+        runtime = RemoteRuntime(client)
+        await runtime.start()
+        try:
+            yield runtime
+        finally:
+            await runtime.stop()

@@ -52,7 +52,7 @@ _REPO_ROOT = Path(__file__).parent.parent
 
 def _default_guest_image() -> str:
     return os.environ.get("GUEST_TEST_IMAGE") or str(
-        _REPO_ROOT / "data" / "guest-image" / "guest.tar"
+        _REPO_ROOT / "data-exec" / "guest-image" / "guest.tar"
     )
 
 
@@ -692,8 +692,8 @@ async def microvm_runtime(
     otherwise tear down between tests while this session-scoped fixture (and
     the VMs/locks it holds) is still alive.
     """
-    from runner.percall.admission import VmAdmission
     from runner.percall.vm import MicroVMRuntime
+    from runner.vmlifecycle import VmCap
 
     pixi_cache_dir = tmp_path_factory.mktemp("pixi-cache")
     vm = VmSettings(
@@ -704,7 +704,7 @@ async def microvm_runtime(
         dryrun_cpus=1,
         dryrun_memory_mib=1024,
     )
-    runtime = MicroVMRuntime(vm, VmAdmission(4, 2, 1.0))
+    runtime = MicroVMRuntime(vm, VmCap(4, 1.0))
     await runtime.start()
     yield runtime
     await runtime.stop()

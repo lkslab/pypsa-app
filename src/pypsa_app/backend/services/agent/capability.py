@@ -2,7 +2,8 @@
 
 The connection and its curated model set are instance-wide (`services/agent/
 llm.py`), not per-user. Server mode also requires the agent service
-infrastructure before any LLM config counts.
+infrastructure before any LLM config counts. Whether its tool calls can
+execute is a separate question, `Settings.exec_active`.
 """
 
 from dataclasses import dataclass

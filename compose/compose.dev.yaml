@@ -29,6 +29,9 @@ services:
     - /etc/pypsa-app/cluster:/etc/pypsa-app/cluster:ro
     labels:
       com.centurylinklabs.watchtower.enable: "true"
+  exec-host:
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
   agent:
     labels:
       com.centurylinklabs.watchtower.enable: "true"

@@ -53,7 +53,18 @@ fails instead of passing green (pytest exits 5 when a marker selects nothing). T
 `.github/actions/enable-kvm` composite action fails the job outright when `/dev/kvm` is absent or
 stays unwritable, so no KVM job can go green having skipped the microvm suite.
 `make guest-image` (or `bash scripts/build_guest_image.sh`) builds the guest tarball
-`data/guest-image/guest.tar` that `tests/runner/test_transport_microvm_kvm.py` boots.
+`data-exec/guest-image/guest.tar` that `tests/runner/test_transport_microvm_kvm.py` boots.
+
+## Conformance
+
+`tests/conformance/test_call_surface.py` (the per-call `Executor` protocol) and
+`tests/test_compute_contract.py` (the job surface behind `ComputeBackend`) run one assertion set
+over several runtimes, so a gap in one shows up as a failure of a shared case. Four legs: the
+in-process `unsafe-process` runtime; the `http` leg, an `ExecHostClient` over the exec-host app on
+an in-process ASGI transport (`tests/helpers/exec_host_asgi.py`); the `microvm` leg, `kvm`-marked
+and run in the KVM job; and the job-surface half against slurm-ssh, the shimmed `slurm` kind of the contract suite, which
+runs in the plain unit suite. The integration-slurm job runs the black-box
+`tests/integration -m "integration and slurm"` suite, the real-cluster check.
 
 ## xdist
 

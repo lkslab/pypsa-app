@@ -354,9 +354,17 @@ forbidden_modules = [
     "runner.transport",
     "runner.transports",
     "runner.config",
+    "runner.vmlifecycle",
+    "runner.vmguest",
+    "runner.vmimage",
+    "runner.percall.vm",
+    "runner.exechost.app",
+    "runner.exechost.settings",
+    "runner.exechost.__main__",
 ]
-# Everything else in runner is public by default; only the local ComputeBackend
-# adapter may reach the execution internals.
+# Direct imports only, the public exec-host client reaches these through the percall runtimes.
+# Only the local ComputeBackend adapter may import them.
+allow_indirect_imports = true
 ignore_imports = [
     "pypsa_app.backend.services.runs.compute.local -> runner.backend",
     "pypsa_app.backend.services.runs.compute.local -> runner.transport",

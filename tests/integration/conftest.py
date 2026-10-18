@@ -360,16 +360,8 @@ def stack_health(client: httpx.Client) -> dict[str, Any]:
 
 
 def is_sandboxed(health: dict[str, Any]) -> bool:
-    """Whether the agent and the worker's run runtime both run under microvm.
-
-    Mirrors the detail strings `observability/health.py` builds. The agent
-    check's detail is `f"microvm {image_digest}"` under the microvm runtime,
-    and the `runs` check's detail is the resolved run runtime verbatim,
-    config rather than a live report from any backend.
-    """
-    checks = health["checks"]
-    agent_detail = checks["agent"]["detail"]
-    return agent_detail.startswith("microvm ") and checks["runs"]["detail"] == "microvm"
+    """Whether the exec host runs under microvm."""
+    return bool(health["checks"]["exec_host"]["detail"].startswith("microvm "))
 
 
 @pytest.fixture(scope="session")

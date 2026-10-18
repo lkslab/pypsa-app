@@ -9,10 +9,12 @@ and supervises (`services/agent/local_process.py`), reached over a private Unix 
 same HTTP surface as the server-mode `agent` container. `services/agent/endpoint.py` says where it
 is.
 
-That process also hosts per-call execution. Runner owns both execution shapes: per-job transports
-and per-call `runner.percall`. The backend reaches per-call execution through
-`services/execution.py`, over HTTP to the agent. The agent is the one stateful tier, a single
-replica.
+The agent executes tool calls through the exec host's call surface (`POST /calls/{run,stream,write-text}`)
+in server mode, over `AGENT_EXEC_HOST_URL` and `AGENT_EXEC_HOST_SECRET`, and in process under
+`unsafe-process` in local mode (`AGENT_EXEC_RUNTIME`, the local-mode in-process switch). Runner owns
+both execution shapes: per-job transports and per-call `runner.percall`. The backend reaches
+per-call execution through `services/execution.py`, over HTTP to the agent. The agent is the one
+stateful tier, a single replica; it holds no VM and no KVM device.
 
 ## Instruction text
 

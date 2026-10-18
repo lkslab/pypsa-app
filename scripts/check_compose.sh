@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `config --quiet` only renders each stack, never starts it, so this is safe
+# `config` only renders each stack, never starts it, so this is safe
 # to run against a host that already has a stack up.
 set -euo pipefail
 
@@ -11,7 +11,9 @@ preview_host=pr-0.dev.pypsa.org
 check() {  # check <label> <compose-args...>
   local label=$1
   shift
-  if docker compose "$@" config --quiet; then
+  # `-I` keeps repo imports out, the checker is stdlib only.
+  if docker compose "$@" config --format json \
+      | python3 -I "$repo_root/scripts/check_exec_host_isolation.py"; then
     echo "OK: $label"
   else
     echo "FAILED: $label" >&2

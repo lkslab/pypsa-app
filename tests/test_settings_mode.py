@@ -30,8 +30,9 @@ EXPECTED_SERVER_ONLY = {
     "run_sync_interval",
     "run_max_queue_age",
     "run_max_duration",
-    "run_vm_slots",
-    "run_runtime",
+    "exec_runtime",
+    "exec_host_url",
+    "exec_host_secret",
     "callback_url_allowed_domains",
     "prefect_api_url",
     "agent_service_url",
@@ -40,7 +41,6 @@ EXPECTED_SERVER_ONLY = {
     "agent_llm_api_key",
     "agent_llm_base_url",
     "agent_turn_timeout",
-    "agent_exec_runtime",
     "agent_exec_timeout",
     "agent_exec_output_cap",
     "agent_exec_python",
@@ -76,9 +76,10 @@ NEWLY_SERVER_ONLY = [
     "run_sync_interval",
     "run_max_queue_age",
     "run_max_duration",
-    "run_runtime",
+    "exec_runtime",
+    "exec_host_url",
+    "exec_host_secret",
     "agent_turn_timeout",
-    "agent_exec_runtime",
     "agent_exec_timeout",
     "agent_exec_output_cap",
     "agent_exec_python",
@@ -92,9 +93,10 @@ NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
     "run_sync_interval": 5.0,
     "run_max_queue_age": 3600,
     "run_max_duration": 86400,
-    "run_runtime": "unsafe-process",
+    "exec_runtime": "unsafe-process",
+    "exec_host_url": "http://exec-host:8000",
+    "exec_host_secret": "s" * 16,
     "agent_turn_timeout": 60,
-    "agent_exec_runtime": "unsafe-process",
     "agent_exec_timeout": 30,
     "agent_exec_output_cap": 1024,
     "agent_exec_python": "python3.13",
@@ -241,39 +243,43 @@ def test_default_workflow_ref_constructs_in_server_mode() -> None:
     assert s.default_workflow_ref == "deadbeef"
 
 
-def test_agent_exec_runtime_resolves_per_mode_and_explicit_wins() -> None:
-    """agent_exec_runtime is server-only, so explicit overrides only apply
-    in server mode; local mode always resolves to unsafe-process."""
-    assert Settings().agent_exec_active is True
-    assert Settings().resolved_agent_exec_runtime == "unsafe-process"
-    assert Settings(**server_kwargs()).agent_exec_active is False
-    assert Settings(**server_kwargs()).resolved_agent_exec_runtime == "disabled"
+EXEC_HOST = {"exec_host_url": "http://exec-host:8000", "exec_host_secret": "s" * 16}
+
+
+def test_exec_runtime_resolves_per_mode_and_explicit_wins() -> None:
+    """Explicit `exec_runtime` applies in server mode only."""
+    assert Settings().exec_active is True
+    assert Settings().resolved_exec_runtime == "unsafe-process"
+    assert Settings(**server_kwargs()).exec_active is False
+    assert Settings(**server_kwargs()).resolved_exec_runtime == "disabled"
     assert (
-        Settings(**server_kwargs(agent_exec_runtime="disabled")).agent_exec_active
+        Settings(**server_kwargs(exec_runtime="disabled", **EXEC_HOST)).exec_active
         is False
     )
     assert (
-        Settings(**server_kwargs(agent_exec_runtime="unsafe-process")).agent_exec_active
+        Settings(
+            **server_kwargs(exec_runtime="unsafe-process", **EXEC_HOST)
+        ).exec_active
         is True
     )
     assert (
-        Settings(**server_kwargs(agent_exec_runtime="microvm")).agent_exec_active
+        Settings(**server_kwargs(exec_runtime="microvm", **EXEC_HOST)).exec_active
         is True
     )
 
 
-def test_agent_exec_runtime_rejects_gvisor() -> None:
+def test_exec_runtime_rejects_gvisor() -> None:
     with pytest.raises(ValidationError):
-        Settings(**server_kwargs(agent_exec_runtime="gvisor"))
+        Settings(**server_kwargs(exec_runtime="gvisor", **EXEC_HOST))
 
 
-def test_agent_exec_runtime_is_server_only() -> None:
-    assert "agent_exec_runtime" in SERVER_ONLY_FIELDS
-    with pytest.raises(ValueError, match=r"AGENT_EXEC_RUNTIME.*MODE=local"):
-        Settings(agent_exec_runtime="unsafe-process")
+def test_exec_runtime_is_server_only() -> None:
+    assert "exec_runtime" in SERVER_ONLY_FIELDS
+    with pytest.raises(ValueError, match=r"EXEC_RUNTIME.*MODE=local"):
+        Settings(exec_runtime="unsafe-process")
 
 
-# --- construction once: vm, runs_enabled ----------------------------------
+# --- construction once: runs_enabled ----------------------------------
 
 
 def _server(**overrides: object) -> Settings:
@@ -282,26 +288,17 @@ def _server(**overrides: object) -> Settings:
     )
 
 
-def test_vm_is_built_once_per_instance() -> None:
-    from runner.settings import VmSettings
-
-    a, b = Settings(), Settings()
-    assert isinstance(a.vm, VmSettings)
-    assert a.vm is a.vm
-    assert a.vm is not b.vm
-
-
 def test_runs_enabled_local_is_true() -> None:
     assert Settings(mode="local").runs_enabled is True
 
 
 def test_runs_enabled_server_without_file_or_runtime_is_false(tmp_path: Path) -> None:
-    s = _server(data_dir=str(tmp_path), run_runtime="disabled")
+    s = _server(data_dir=str(tmp_path), exec_runtime="disabled")
     assert s.runs_enabled is False
 
 
 def test_runs_enabled_server_with_runtime_is_true(tmp_path: Path) -> None:
-    s = _server(data_dir=str(tmp_path), run_runtime="unsafe-process")
+    s = _server(data_dir=str(tmp_path), exec_runtime="unsafe-process", **EXEC_HOST)
     assert s.runs_enabled is True
 
 
@@ -348,6 +345,10 @@ def test_resolved_agent_app_url_server_reads_setting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(LOCAL_APP_URL_ENV, "http://ignored")
-    s = _server(agent_service_url="http://agent:8000", agent_app_url="http://api:8000")
+    s = _server(
+        agent_service_url="http://agent:8000",
+        agent_app_url="http://api:8000",
+        **EXEC_HOST,
+    )
     assert s.resolved_agent_app_url == "http://api:8000"
     assert _server().resolved_agent_app_url is None

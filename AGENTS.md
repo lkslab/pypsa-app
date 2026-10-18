@@ -50,7 +50,10 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
 
 - **local**: single-user, SQLite, auth off, ephemeral Prefect; the assistant runs as a subprocess
   the backend supervises. Non-local settings are rejected with "is a server-mode setting".
-- **server**: multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth.
+- **server**: multi-user Docker stack with PostgreSQL, Redis, auth and five services: `api`,
+  `prefect-worker`, `agent`, `exec-host`, `prefect-server`.
+- `exec-host` runs jobs and tool calls (`EXEC_RUNTIME`), alone holds `/dev/kvm`, no DB or agent
+  credentials; the others call it with `EXEC_HOST_SECRET`. Local mode runs both in process.
 
 Mode is resolved in `Settings` once. Code reads capability properties (`redis_enabled`,
 `prefect_embedded`, `backends_editable`, `data_dir_confined`, `agent_enabled`, ...), never

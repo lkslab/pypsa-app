@@ -12,9 +12,17 @@ notebook cells) runs inside it under the `microvm` runtime, with
 only the mounts the mount table grants. Anything the model can make a process do
 is assumed to be hostile to the host, and the VM is what contains it.
 
+The VMs live in the exec host (`python -m runner.exechost`), a credential-free process:
+it holds no `DATABASE_URL`, `REDIS_URL`, `AGENT_*` setting or backends file, and it alone
+carries `/dev/kvm`. The api, worker and agent reach it over HTTP with a bearer
+`EXEC_HOST_SECRET`, and it confines every `cwd` to its projects root.
+`scripts/check_exec_host_isolation.py` enforces that split on the compose stacks.
+
 `unsafe-process` is the documented fallback: tool calls run as plain subprocesses
 with no boundary. It is for single-user local mode and trusted deployments, and it
-is never a defense against model-generated code.
+is never a defense against model-generated code. The exec host still enforces
+`MountPolicy` there by path: while a run is live in a workdir, `run` and `stream` are
+refused outright and `write_text` is refused by path.
 
 ## Trusted tool code
 
@@ -26,8 +34,10 @@ Executor seam, by design. Only code the model writes crosses into the sandbox.
 
 Every write an agent tool makes goes through `Executor.write_text`, or `stage` for
 a command's inputs (which writes VM-shadowed scratch). That is the single write
-policy. Under `microvm` the VM mount table enforces it, so a path the policy
-refuses is also a path the VM cannot write. Agent tools never write a project path
+policy, enforced by the exec host's `MountPolicy` in every executor. Under `microvm` the VM
+mount table enforces it, so a path the policy refuses is also a path the VM cannot write;
+under `unsafe-process` the path check refuses `.git/**` and `.pypsa-app/**` always, and
+everything but `.pixi/**` and `.snakemake/**` while a run is live. Agent tools never write a project path
 with host Python. The backchannel routes and the marked public routes (e.g. close-study) are the
 app-side writers (reports, artifacts, bundles, study closing), acting for the
 agent with the credential's scope.

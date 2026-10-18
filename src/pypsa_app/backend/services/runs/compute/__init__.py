@@ -76,6 +76,13 @@ class ComputeError(DomainError):
         super().__init__(detail, status_code=status_code)
 
 
+class ComputeBusyError(ComputeError):
+    """The exec host has no free slot. No other 503 means busy."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(503, detail)
+
+
 class JobNotFoundError(ComputeError):
     """No job with this id exists on this backend. Always constructed with 404."""
 

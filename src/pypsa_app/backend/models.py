@@ -76,7 +76,7 @@ class BackendType(enum.StrEnum):
     """A compute backend's dispatch kind, deciding which adapter runs it.
 
     LOCAL is the single in-process sentinel row, running the worker's own
-    `RUN_RUNTIME`. SLURM_SSH is a cluster reached over SSH, declared in the
+    `EXEC_RUNTIME`. SLURM_SSH is a cluster reached over SSH, declared in the
     backends file.
     """
 

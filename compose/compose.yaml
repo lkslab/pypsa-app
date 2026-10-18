@@ -31,6 +31,7 @@ services:
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
       AGENT_SERVICE_URL: http://agent:8000
       AGENT_APP_URL: http://api:8000
+      EXEC_HOST_URL: http://exec-host:8000
       # Absolute in-container mount path, shared with the agent.
       PROJECTS_ROOT: /data/projects
       # Container-perspective overrides of the host-relative .env.local values.
@@ -55,6 +56,8 @@ services:
       redis:
         condition: service_healthy
       prefect-server:
+        condition: service_healthy
+      exec-host:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -95,11 +98,7 @@ services:
       # absent /data/backends.yaml default and every slurm-ssh run fails at flow
       # start.
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
-      # A run executes pixi in-process here (unsafe-process by default, the
-      # microvm overlay flips this to microvm). Puts pixi's package cache
-      # on the /data bind mount instead of the container's writable layer, so
-      # a CI cache step can persist it.
-      PIXI_CACHE_DIR: /data/runner/pixi-cache
+      EXEC_HOST_URL: http://exec-host:8000
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
     # on src changes, matching the API's --reload.
     command: ["watchfiles", "--filter", "python", "python -m pypsa_app.worker", "/app/src"]
@@ -115,6 +114,39 @@ services:
         condition: service_healthy
       prefect-server:
         condition: service_healthy
+
+  # Executes workflow runs and tool calls. It holds no database, Redis, LLM key or
+  # backends file, which scripts/check_exec_host_isolation.py enforces.
+  exec-host:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      target: backend
+      args:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
+    container_name: pypsa-app-exec-host
+    restart: unless-stopped
+    stop_grace_period: 30s
+    command: ["watchfiles", "--filter", "python", "python -m runner.exechost", "/app/src"]
+    environment:
+      # No env_file here, so nothing else from .env.local leaks in.
+      EXEC_RUNTIME: ${EXEC_RUNTIME:-disabled}
+      EXEC_HOST_SECRET: ${EXEC_HOST_SECRET}
+      EXEC_HOST_PROJECTS_ROOT: /data/projects
+      # On the bind mount so a CI cache step can persist it. The host side lives in
+      # data-exec/, outside the ../data tree the api and worker mount.
+      PIXI_CACHE_DIR: /data/runner/pixi-cache
+    volumes:
+    - ../src:/app/src
+    - ../data/projects:/data/projects
+    - ../data-exec/runner:/data/runner
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # compose.microvm.yaml raises this, the guest image loads at boot.
+      start_period: 30s
 
   postgres:
     image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
@@ -181,13 +213,8 @@ services:
       retries: 5
       start_period: 30s
 
-  # Assistant + execution host: serves the assistant (/turns, /titles, /decisions) and
-  # hosts runner's per-call execution (/figures/run, /cell-runs) for backend features,
-  # since this container holds /dev/kvm. Reached by the API through the service name (AGENT_SERVICE_URL
-  # above), with no published port, unauthenticated /turns has no business being
-  # reachable off-stack. Egress from this container deliberately reaches the app, the
-  # LLM provider API, and git hosting (github.com) for cloning workflow repos into
-  # agent workdirs.
+  # Assistant, with no published port because unauthenticated /turns must stay off-stack.
+  # Egress deliberately reaches the app, the LLM provider API and github.com for workflow clones.
   agent:
     build:
       context: ..
@@ -208,10 +235,8 @@ services:
       # assistant traces. An empty passthrough counts as unset, leaving tracing
       # off unless a real OTLP/HTTP endpoint is set on the host.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      # This container's own AGENT_EXEC_RUNTIME (no env_file here, unlike api):
-      # interpolated from the same .env.local value passed via --env-file, so
-      # the one line there feeds both containers.
-      AGENT_EXEC_RUNTIME: ${AGENT_EXEC_RUNTIME:-disabled}
+      AGENT_EXEC_HOST_URL: http://exec-host:8000
+      AGENT_EXEC_HOST_SECRET: ${EXEC_HOST_SECRET}
     volumes:
     - ../src:/app/src
     # The agent execs in the project tree, at the absolute path the app hands it per turn.
@@ -222,9 +247,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      # Bumped to 180s by compose.microvm.yaml: a microvm runtime loads the
-      # guest image tarball at boot, which takes far longer than a plain
-      # uvicorn start.
       start_period: 30s
 
 volumes:

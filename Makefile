@@ -111,9 +111,10 @@ check-compose:
 	bash scripts/check_compose.sh
 
 # Builds the one microVM guest image and saves it as
-# data/guest-image/guest.tar (settings load it at boot, or point at a
-# registry reference instead). The agent's tool-call VM, its dry-run job
-# class, and the run VM guest the worker boots all share it. A prerequisite
+# data-exec/guest-image/guest.tar (settings load it at boot, or point at a
+# registry reference instead). It lives outside data/, which the api and worker
+# mount whole, so only the exec-host sees it. Every VM the exec-host boots shares
+# it. A prerequisite
 # of dev/test-stack-up on a KVM host, so this needs the script's own
 # staleness check first. Without it, every invocation would rebuild and
 # re-export the multi-GB tarball even when it already reflects the current

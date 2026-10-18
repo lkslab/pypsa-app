@@ -370,9 +370,9 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
 def test_gate_bundle_missing_extraction_script_fails(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # agent_exec_active is a property, so it can only be patched on the class.
+    # A property, so it is patched on the class.
     monkeypatch.setattr(
-        settings_module.Settings, "agent_exec_active", property(lambda _: True)
+        settings_module.Settings, "exec_active", property(lambda _: True)
     )
     user = db.scalar(select(User).where(User.username == "system"))
     repo = local_git_repo(tmp_path)
@@ -1360,7 +1360,7 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        settings_module.Settings, "agent_exec_active", property(lambda _: True)
+        settings_module.Settings, "exec_active", property(lambda _: True)
     )
     user = db.scalar(select(User).where(User.username == "system"))
     repo = local_git_repo(tmp_path)

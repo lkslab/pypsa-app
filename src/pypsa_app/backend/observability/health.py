@@ -11,10 +11,7 @@ from typing import Literal, Protocol, TypedDict
 
 logger = logging.getLogger(__name__)
 
-# "unconfined" is informational, not a failure: `unsafe-process` is a
-# deliberate, honestly-reported deployment choice (see `agent_exec_runtime`'s
-# own description), so it never degrades the aggregate `status` the way
-# `unhealthy` does.
+# "unconfined" never degrades the aggregate status, unlike "unhealthy".
 CheckStatus = Literal["healthy", "unhealthy", "skipped", "unconfined"]
 
 PROBE_TIMEOUT = 3.0

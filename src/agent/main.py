@@ -2,13 +2,14 @@
 
 `/turns` is the assistant: it accepts a turn and runs it as a detached job that
 pushes its events to the api; `/cell-runs` does the same for a report's cells,
-running them through runner's per-call execution (`runner.percall`), since this
-container holds `/dev/kvm`.
+running them through the runtime's executor.
 
-The lifespan builds the `ExecRuntime` named by `AgentSettings.exec_runtime` and
-starts it; a `RuntimeUnavailableError` there propagates out of the lifespan,
-which is the boot refusal (the process exits non-zero instead of serving
-turns it cannot execute against a working runtime).
+The lifespan builds a `RemoteRuntime` over the exec host when
+`AgentSettings.exec_host_url` is set, else the in-process `ExecRuntime` named by
+`AgentSettings.exec_runtime` (local mode), and starts it; a
+`RuntimeUnavailableError` there propagates out of the lifespan, which is the
+boot refusal (the process exits non-zero instead of serving turns it cannot
+execute against a working runtime).
 """
 
 import asyncio
@@ -28,9 +29,8 @@ from agent.jobs import Jobs, run_turn_job
 from agent.push import HttpPushSink, PushSink
 from agent.settings import AgentSettings
 from agent_contract.schemas import CellRunJob, TurnRequest
-from runner.percall.admission import VmAdmission
+from runner.exechost.client import ExecHostClient, RemoteRuntime
 from runner.percall.runtime import ExecRuntime, build_runtime
-from runner.settings import VmSettings
 
 logger = logging.getLogger(__name__)
 
@@ -94,12 +94,16 @@ def create_app(
         settings = AgentSettings()
         active = runtime
         if active is None:
-            admission = VmAdmission(
-                settings.vm_max_vms,
-                settings.vm_max_vms_per_user,
-                settings.vm_admission_wait,
-            )
-            active = build_runtime(settings.exec_runtime, VmSettings(), admission)
+            if settings.exec_host_url is not None:
+                assert settings.exec_host_secret is not None  # noqa: S101 validated
+                active = RemoteRuntime(
+                    ExecHostClient(
+                        settings.exec_host_url,
+                        settings.exec_host_secret.get_secret_value(),
+                    )
+                )
+            else:
+                active = build_runtime(settings.exec_runtime, None, None)
             await active.start()
         app.state.runtime = active
         watchdog = (
@@ -155,7 +159,7 @@ async def post_turn(
     # Always the runtime's executor, never the loop's LocalExecutor default: a
     # disabled runtime hands out a refusing executor, so a tool reaching
     # `deps.executor` can never run on the host by accident.
-    executor = runtime.executor_for(turn_request.user_id)
+    executor = runtime.executor()
     push_url = (
         f"{turn_request.app.base_url.rstrip('/')}"
         f"/api/v1/agent/turns/{turn_request.message_id}/push"
@@ -187,7 +191,7 @@ async def post_cell_run(
             status_code=503,
             content={"detail": "Code execution is disabled on this instance"},
         )
-    executor = runtime.executor_for(job.run.user_id)
+    executor = runtime.executor()
     sink = request.app.state.sink_factory(job.push_url, job.token)
     accepted = jobs.replace(
         f"report:{job.report_id}",

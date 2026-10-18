@@ -32,7 +32,9 @@ async def _forward(
                     cells=job.run.cells,
                     exec_config=job.run.exec,
                     project=job.run.project,
-                    workdir_readonly=job.run.project.live_run_id is not None,
+                    policy=job.run.project.policy(
+                        workdir_readonly=job.run.project.live_run_id is not None
+                    ),
                 )
             ) as events:
                 async for event in events:

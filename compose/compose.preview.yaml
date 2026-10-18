@@ -22,10 +22,10 @@ services:
       # Previews keep the single seeded admin; compose.test.yaml turns registration on.
       AUTH_REGISTRATION_ENABLED: "false"
       TRUST_CLOUDFLARE_IP: "true"
-      # compose/.env.local's RUN_RUNTIME=unsafe-process never reaches a
+      # compose/.env.local's EXEC_RUNTIME=unsafe-process never reaches a
       # preview: the infra's own --env-file (preview.env) replaces it, so
       # previews set this directly instead of relying on that default.
-      RUN_RUNTIME: unsafe-process
+      EXEC_RUNTIME: unsafe-process
       # Deployments run the real workflow, not the test fixture: override the
       # fixture DEFAULT_WORKFLOW compose.test.yaml sets with the "pypsa-eur"
       # profiled id, so dev.pypsa.org and the pr-<n> previews resolve to the real
@@ -58,12 +58,21 @@ services:
     container_name: !reset null
     command: ["python", "-m", "pypsa_app.worker"]
     environment:
-      RUN_RUNTIME: unsafe-process
+      EXEC_RUNTIME: unsafe-process
     # The backends file mount survives the override, same as api's above, or
     # the worker would run the flow with no backends declared.
     volumes: !override
     - preview_data:/data
     - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
+  exec-host:
+    build: !reset null
+    image: ${PYPSA_APP_IMAGE:?}
+    container_name: !reset null
+    command: ["python", "-m", "runner.exechost"]
+    environment:
+      EXEC_RUNTIME: unsafe-process
+    volumes: !override
+    - preview_data:/data
   agent:
     build: !reset null
     image: ${PYPSA_APP_IMAGE:?}
