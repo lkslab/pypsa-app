@@ -144,7 +144,7 @@ def renew_claim(
 def _next_job(
     kinds: Collection[JobKind], exclude: Collection[uuid.UUID] = ()
 ) -> Select[tuple[uuid.UUID]]:
-    """Oldest due open job of ``kinds`` outside ``exclude`` with no held group sibling."""
+    """Oldest due open job of ``kinds`` outside ``exclude``, its group free of held rows."""
     held = aliased(Job)
     group_busy = exists().where(
         held.group_key == Job.group_key,
