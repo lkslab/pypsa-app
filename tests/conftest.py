@@ -41,6 +41,7 @@ from pypsa_app.backend.settings import settings
 from runner.settings import VmSettings
 from runner.vmhost import kvm_available
 from tests.helpers import reaper
+from tests.helpers.settings import repatch_runs_enabled, settings_override
 
 # Shared workdir-store fixtures (workdir tests).
 pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
@@ -208,6 +209,23 @@ class FakeSessionStore:
 
     def ping(self) -> bool:
         return True
+
+
+@pytest.fixture(autouse=True)
+def _restore_installed_settings() -> Iterator[None]:
+    """Reinstall the pre-test settings instance and its explicit-field state.
+
+    Takes no fixtures and must be set up before `monkeypatch`.
+    """
+    instance = settings_module.current()
+    state = dict(instance.__dict__)
+    fields_set = set(instance.__pydantic_fields_set__)
+    yield
+    settings_module.install(instance)
+    instance.__dict__.clear()
+    instance.__dict__.update(state)
+    instance.__pydantic_fields_set__.clear()
+    instance.__pydantic_fields_set__.update(fields_set)
 
 
 @pytest.fixture
@@ -462,20 +480,30 @@ def _prefect_harness() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _keep_caplog_handler(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep caplog working: `create_app` reconfigures logging with `force=True`."""
+    monkeypatch.setattr(
+        "pypsa_app.backend.observability.bootstrap.configure_logging", lambda *_: None
+    )
+
+
+@pytest.fixture(autouse=True)
 def _in_process_local_agent(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Serve the agent app in-process in local-mode lifespans instead of spawning it."""
-    import pypsa_app.backend.main as backend_main
+    from pypsa_app.backend import boot
     from pypsa_app.backend.services.agent import endpoint
     from tests.helpers.agent_asgi import start_asgi_agent, stop_asgi_agent
 
-    monkeypatch.setattr(backend_main, "start_local_agent", start_asgi_agent)
-    monkeypatch.setattr(backend_main, "stop_local_agent", stop_asgi_agent)
+    monkeypatch.setattr(boot, "start_local_agent", start_asgi_agent)
+    monkeypatch.setattr(boot, "stop_local_agent", stop_asgi_agent)
     yield
     endpoint.reset()
 
 
 @pytest.fixture(autouse=True)
-def _bundled_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
+def _bundled_knowledge(
+    _restore_installed_settings: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Unit tests read fixture trees through KNOWLEDGE_ROOT, never a developer's
     KNOWLEDGE_DIR (a local .env may point the singleton at a real checkout)."""
     monkeypatch.setattr(settings_module.settings, "knowledge_dir", None)
@@ -586,14 +614,24 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     ) -> FastAPI:
         # Mirror local mode's derived layout ({data_dir}/pypsa-app.db) so a
         # flow subprocess handed only DATA_DIR resolves the same database.
-        monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
         # The bundled knowledge tree is a module constant, not a setting.
         if knowledge_root is not None:
             monkeypatch.setattr(settings_module, "KNOWLEDGE_ROOT", knowledge_root)
         url = f"sqlite:///{tmp_path}/pypsa-app.db"
-        monkeypatch.setattr(settings_module.settings, "database_url", url)
-        for name, value in settings_overrides.items():
-            monkeypatch.setattr(settings_module.settings, name, value)
+        # Local mode derives the URL from data_dir and rejects an explicit one.
+        # Server mode demands postgres, redis and a coherent agent wiring that
+        # these sqlite harness apps never have, and local-mode apps with a
+        # server-only field set would be rejected; both keep the legacy patches.
+        mode = settings_overrides.get("mode", settings_module.current().mode)
+        patched = set(settings_overrides) | settings_module.current().model_fields_set
+        if mode == "server" or settings_module.SERVER_ONLY_FIELDS & patched:
+            monkeypatch.setattr(settings_module.settings, "data_dir", str(tmp_path))
+            monkeypatch.setattr(settings_module.settings, "database_url", url)
+            for name, value in settings_overrides.items():
+                monkeypatch.setattr(settings_module.settings, name, value)
+            repatch_runs_enabled(monkeypatch, settings_module.current())
+        else:
+            settings_override(data_dir=str(tmp_path), **settings_overrides)
         run_migrations()
 
         # The real new_session, now that it resolves the URL on first use
@@ -623,15 +661,6 @@ def app_factory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         return app
 
     return _make
-
-
-@pytest.fixture(autouse=True)
-def _bundled_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Unit tests read fixture trees through KNOWLEDGE_ROOT, never a developer's
-    KNOWLEDGE_DIR (a local .env may point the singleton at a real checkout)."""
-    from pypsa_app.backend import settings as settings_module
-
-    monkeypatch.setattr(settings_module.settings, "knowledge_dir", None)
 
 
 @pytest.fixture(scope="session")

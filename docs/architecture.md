@@ -10,14 +10,40 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Layers, highest first:
   1. `pypsa_app.backend.api`
   2. `pypsa_app.backend.services : pypsa_app.backend.tasks`
-  3. `pypsa_app.backend.kernel`
-  4. `pypsa_app.backend.process : pypsa_app.backend.utils`
+  3. `pypsa_app.backend.kernel : pypsa_app.backend.schemas`
+  4. `pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils`
 
 ### lower-layers-never-see-fastapi
 
 - Type: `forbidden`
-- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.schemas`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`, `pypsa_app.backend.runtime_settings`
+- Source: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.filters`, `pypsa_app.backend.utils`, `pypsa_app.backend.observability`, `pypsa_app.backend.referee`, `pypsa_app.backend.process`
 - Forbidden: `fastapi`, `pypsa_app.backend.api`
+
+### settings-is-a-leaf
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
+- Forbidden: `pypsa_app.backend.*`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.kernel`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Ignored imports:
+  - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
+
+### schemas-are-pure
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.schemas`
+- Forbidden: `pypsa_app.backend.services`, `pypsa_app.backend.tasks`, `pypsa_app.backend.api`, `pypsa_app.backend.kernel`, `pypsa_app.backend.auth`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.settings`, `fastapi`
+
+### routes-stay-thin
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend.api.routes`
+- Forbidden: `pypsa_app.backend.kernel`, `pypsa_app.backend.settings`, `pathlib`, `os`, `tempfile`
+- Ignored imports:
+  - `pypsa_app.backend.api.routes.agent.backchannel.bundle -> pypsa_app.backend.settings`
+  - `pypsa_app.backend.api.routes.agent.backchannel.reports -> pypsa_app.backend.kernel.workdir`
+  - `pypsa_app.backend.api.routes.agent.backchannel.workdir -> pypsa_app.backend.kernel.workdir`
+  - `pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings`
 
 ### record-doors
 
@@ -31,7 +57,9 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `agent`, `agent_contract`
-- Forbidden: `pypsa`, `pandas`, `duckdb`, `datarecord`
+- Forbidden: `pypsa`, `pandas`, `duckdb`, `datarecord`, `recordstats`
+- Ignored imports:
+  - `agent.project_tools -> recordstats.vocabulary`
 
 ### recordstats-standalone
 
@@ -68,7 +96,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `pypsa_app`
 - Forbidden: `agent`
 - Ignored imports:
-  - `pypsa_app.backend.api.routes.agent.sessions -> agent.inventory`
   - `pypsa_app.backend.services.agent.session -> agent.study_types`
   - `pypsa_app.backend.services.agent.knowledge_docs -> agent.deps`
   - `pypsa_app.backend.services.agent.knowledge_docs -> agent.inventory`
@@ -106,27 +133,27 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 PyPSA App
 
 - `cli.py`: Command-line interface for PyPSA App.
-- `manage.py`: Operator CLI for server-mode maintenance tasks.
 - `worker.py`: Server-mode entrypoint that serves the background flows.
 
 ### src/pypsa_app/backend
 
 - `__version__.py`: Package metadata from pyproject.toml
 - `audit.py`: The one logger every client-relevant security event goes through.
+- `boot.py`: The lifespan, what the process does between starting and stopping.
 - `cache.py`: Redis cache infrastructure, decorator, and in-process network cache
 - `claims.py`: Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
 - `database.py`: The engine and session factory, built on first use rather than on import.
 - `errors.py`: The one exception type every client-facing refusal is expressed through.
 - `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.
-- `main.py`: The ASGI application and everything that assembles it.
+- `main.py`: The ASGI application factory.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
 - `models.py`: SQLAlchemy database models
-- `pagination.py`: Shared pagination and sorting utilities for list endpoints.
+- `pagination.py`: Pagination and sorting utilities for list endpoints, free of FastAPI imports.
 - `permissions.py`: The instance-admin capability table.
 - `policy.py`: Project-membership policy, who can do what on a project and why.
 - `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
-- `runtime_settings.py`: Generic global key-value settings store.
 - `settings.py`: Application configuration using environment variables
+- `spa.py`: Serving the built frontend, its assets and the SPA fallback.
 
 ### src/pypsa_app/backend/api
 
@@ -202,6 +229,7 @@ Authentication module
 - `federation.py`: JIT provisioning of a local user from a validated OIDC identity.
 - `oidc.py`: OIDC client adapter for discovery, PKCE code flow, and ID-token validation.
 - `password.py`: Argon2id password hashing for internal accounts.
+- `password_login.py`: Whether password login is offered, an auth decision over the runtime store.
 - `session.py`: Redis-based session management
 
 ### src/pypsa_app/backend/filters
@@ -222,10 +250,10 @@ The kernel layer below the service domains: workdir paths, layout, record.
 
 ### src/pypsa_app/backend/observability
 
+- `bootstrap.py`: Process setup: logging and error tracking, once per process.
 - `correlation.py`: Correlation ids threaded through a request, a Prefect flow, or a task.
 - `health.py`: Deep health checks, one verdict per dependency, computed at request time.
 - `logging.py`: Log formatting for the `extra={...}` context, in text or one-JSON-line form.
-- `metrics.py`: Prometheus /metrics, everything computed from the DB and TickHealth per scrape, mirroring health.py's stance that nothing here is in-process state. A server-mode run finishes in the worker process, so counting runs in the API process would just be wrong.
 - `tracking.py`: Sentry init, opt-in and off unless a DSN is configured.
 
 ### src/pypsa_app/backend/process
@@ -260,7 +288,7 @@ Pydantic schemas for API request/response models.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
-- `charts.py`: Chart schemas: the render request and its response.
+- `charts.py`: Chart schemas: the render request and response, and the chart wire types.
 - `common.py`: Common response schemas shared across routes
 - `feedback.py`: Feedback request and response schemas: turn ratings and general reports.
 - `network.py`: Network response schemas
@@ -277,6 +305,10 @@ Pydantic schemas for API request/response models.
 Backend services: the root holds only `execution.py`, the rest live in packages.
 
 - `execution.py`: The backend's client of runner's per-call execution shape.
+- `redis_admin.py`: Redis cache inspection and clearing for the admin routes.
+- `runtime_settings.py`: Generic global key-value settings store.
+- `settings.py`: The assistant connection and model catalogue settings, as the API reports them.
+- `version.py`: The bootstrap payload the frontend branches on.
 
 ### src/pypsa_app/backend/services/accounts
 
@@ -314,6 +346,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
 - `session_files.py`: Session files: what a session's agents author for the workflow to read.
 - `session_report.py`: A session's own report: one row, created lazily on first write.
+- `session_view.py`: Session and message responses: the ORM rows plus what only a query knows.
 - `skills.py`: The session's loaded-skill set: written when a turn persists or a study closes.
 - `stage.py`: Where a session's study stands, read off its artifacts and runs.
 - `staging.py`: The staged files a submission carries in its own directory.
@@ -339,7 +372,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache.
 - `source.py`: The protocol every chart source satisfies.
-- `spec.py`: The rendered chart: a theme-neutral option plus what styles it.
+- `spec.py`: The rendered chart's engine constants, error and frame conversion.
 - `titles.py`: A chart's default title, derived from its definition.
 
 ### src/pypsa_app/backend/services/charts/compilers
@@ -400,6 +433,7 @@ Project lifecycle: creation, membership, registry, git and workflow.
 - `open_file.py`: Opening one network file from the user's own disk as a new project.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
+- `workdir.py`: A project's workdir over HTTP: the listing, one file, and an upload.
 - `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
 
 ### src/pypsa_app/backend/services/reports
@@ -418,6 +452,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
 - `backends_file.py`: Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 - `callback.py`: Notifying an external system that a run changed status.
+- `cause.py`: Cause extraction and classification for a failed job.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `control.py`: Cancel and delete for a run: settle the row, then stop the job.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
@@ -446,7 +481,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 Record-backed statistics shared by the chart sources and the map lens.
 
-- `service.py`: A statistics query as a JSON-ready table, shared by the route and the agent.
+- `service.py`: A statistics query as a JSON-ready table, for the public route.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
 - `support.py`: What the map and plots can show of a record, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.
@@ -460,6 +495,7 @@ Background flows, their serving layer, and dispatch helpers.
 - `flows.py`: Prefect flows for long-running PyPSA operations
 - `reaper.py`: The reaper: settle rows whose owner stopped heartbeating.
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
+- `scope.py`: The scope every flow entry point runs inside.
 - `serving.py`: Publishing the background flows to a Prefect serve loop.
 - `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
 
@@ -499,6 +535,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
 - `chart_tools.py`: Chart tools: source discovery and chart creation over the app's back channel. A chart is a definition the app renders live, so neither tool needs an exec config, only a project.
 - `check_tools.py`: The check_specs tool, a read-only self-check over specs.yaml.
+- `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
 - `context.py`: Loader for the assistant's context tree, the markdown source of every instruction the model reads.
 - `decide.py`: Structured decisions over a state: named questions in, typed answers out.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
@@ -546,9 +583,9 @@ Agent service. Runs the assistant loop for pypsa-app.
 
 The wire contract shared by the backend and the agent service.
 
+- `causes.py`: The cause classes a failed job is filed under.
 - `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
-- `questions.py`: The question card the assistant posts into the chat, the one shape its tool arguments, the `question` turn event, the stored message part and the frontend type share.
 - `schemas.py`: Wire schemas between pypsa-app and the agent service.
 - `skills.py`: The skill names both sides agree on.
 

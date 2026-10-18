@@ -46,7 +46,6 @@ from runner.backend import (
     build_backend,
 )
 from runner.config import RunnerConfig
-from runner.settings import VmSettings
 from runner.transport import TransportError
 from runner.vmhost import VmHostError
 from runner.vmimage import VmImageError
@@ -78,7 +77,7 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
     the app-wide between-workflow cache; it resolves from `vm.cache_dir`
     (`VM_CACHE_DIR`) when set, the app's own default otherwise.
     """
-    vm = VmSettings()
+    vm = settings.vm
     return RunnerConfig(
         local_runtime=settings.resolved_run_runtime,
         pixi_path=settings.pixi_path,

@@ -120,11 +120,18 @@ def write_fake_pixi(
     argv_log: Path | None = None,
     version: str = "0.81.0",
     install_exit_code: int = 0,
+    python_stderr: str | None = None,
+    ready_after: int = 0,
 ) -> Path:
     """Write a fake `pixi` executable standing in for the real one in `run.sh`.
 
-    `pixi run python -c "import <module>"` (the wrapper's plugin probe)
-    exits 0 when `has_plugin`, non-zero otherwise. `pixi run snakemake
+    A `--no-install` right after `run` is accepted and discarded.
+    `pixi run --no-install python -c "import <module>"` (the wrapper's plugin
+    probe) exits 0 when `has_plugin`; otherwise it prints `python_stderr` (when
+    given) to stderr and exits 1. A validating `pixi run python ...` (no
+    `--no-install`) exits 1 for its first `ready_after` calls, counted in a
+    file beside the fake, then 0. Every `run python` call logs its argv to
+    `argv_log`, like the snakemake calls. `pixi run snakemake
     --unlock ...` (the wrapper's unlock line) echoes `unlock_lines` to stdout
     (captured by the wrapper into `stdout.log`, same as the main invocation's
     own output) then exits 0 at once, no sleep, no events. When `argv_log` is
@@ -159,6 +166,9 @@ for arg in "$@"; do
         if argv_log is not None
         else ":"
     )
+    echo_python_stderr = (
+        f"echo {shlex.quote(python_stderr)} >&2" if python_stderr is not None else ":"
+    )
     log_install = (
         f'echo "$*" >> {shlex.quote(str(argv_log))}' if argv_log is not None else ":"
     )
@@ -172,9 +182,26 @@ if [ "$1" = "install" ]; then
     {log_install}
     exit {install_exit_code}
 fi
+no_install=0
+if [ "$1" = "run" ] && [ "$2" = "--no-install" ]; then
+    no_install=1
+    set -- run "${{@:3}}"
+fi
 cmd="$2"
 if [ "$cmd" = "python" ]; then
-    exit {0 if has_plugin else 1}
+    shift 2
+    {log_argv}
+    if [ "$no_install" = 1 ]; then
+        {echo_python_stderr}
+        exit {0 if has_plugin else 1}
+    fi
+    count_file={shlex.quote(str(directory / "pixi.ready-count"))}
+    count=$(cat "$count_file" 2>/dev/null || echo 0)
+    echo $((count + 1)) > "$count_file"
+    if [ "$count" -lt {ready_after} ]; then
+        exit 1
+    fi
+    exit 0
 fi
 if [ "$cmd" = "snakemake" ]; then
     shift 2

@@ -17,6 +17,14 @@ Otherwise read its `configfile`, `error`, `failed_job` and
 `failed_jobs` (each with its rule, exception and traceback) to find the
 failing rule, and quote the lines that show it as evidence.
 
+`failed_job` and `failed_jobs` also carry `cause`, `cause_class` and
+`scheduler_job_id`. The traceback holds `== tail of … ==` sections (the rule
+log first, the scheduler log after) and a `== scheduler verdict … ==` section;
+cite their lines as evidence. `cause_class` is a prior from cheap rules: keep
+it unless the evidence contradicts it, and set `cause_class` on the Diagnosis.
+`external-transient` means no fix; say the run should be resubmitted.
+`resource-kill` points at the rule's resources (memory, runtime) in the config.
+
 Inspect the project checkout with `read_file` and `run_shell` (git status,
 git diff, grep). The checkout is read-only: never write it, and never touch
 `.pypsa-app/`.

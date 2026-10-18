@@ -368,3 +368,153 @@ async def test_shutdown_drains_running_turns_without_a_terminal_push(
     assert app.state.jobs.draining
     assert sink.final is None
     await client.aclose()
+
+
+def _usage_messages(tokens: int) -> list[dict[str, Any]]:
+    """A turn's `history` payload ending in a response of `tokens` context."""
+    return [
+        {
+            "kind": "request",
+            "parts": [{"part_kind": "user-prompt", "content": "hi"}],
+        },
+        {
+            "kind": "response",
+            "parts": [{"part_kind": "text", "content": "Good day"}],
+            "usage": {"input_tokens": tokens, "output_tokens": 0},
+        },
+    ]
+
+
+def _compaction_run(tokens: int) -> list[tuple[str, dict[str, Any]]]:
+    return [
+        ("text-delta", {"delta": "Good day"}),
+        ("history", {"messages": _usage_messages(tokens)}),
+        ("usage", {"requests": 1}),
+    ]
+
+
+def _summarizer(
+    monkeypatch: pytest.MonkeyPatch, answer: str | None = "SUM"
+) -> list[list[Any]]:
+    """Replace the summarizer, returning the message lists it was asked for."""
+    calls: list[list[Any]] = []
+
+    async def fake(roles: object, messages: list[Any], **kwargs: object) -> str | None:
+        calls.append(messages)
+        return answer
+
+    monkeypatch.setattr(jobs_module, "summarize", fake)
+    monkeypatch.setattr(jobs_module, "COMPACT_AT_TOKENS", 100)
+    return calls
+
+
+_PRIOR = [{"kind": "text", "role": "user", "content": "earlier"}]
+
+
+async def test_an_oversized_turn_pushes_a_compaction_before_the_final_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _script(monkeypatch, _compaction_run(500))
+    calls = _summarizer(monkeypatch)
+    sink = FakeSink()
+    jobs = Jobs()
+    _start(jobs, _request(history=_PRIOR), sink)
+    await _settled(jobs)
+
+    assert sink.events[-1] == (4, "compaction")
+    batch = next(e for b in sink.batches for e in b.events if e.event == "compaction")
+    assert batch.data == {"summary": "SUM"}
+    assert sink.batches[-1].final == "complete"
+    # exactly the history before this turn's prompt
+    assert len(calls) == 1
+    assert len(calls[0]) == 1
+    assert calls[0][0].parts[0].content == "earlier"
+
+
+async def test_a_turn_under_the_threshold_is_not_compacted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _script(monkeypatch, _compaction_run(50))
+    calls = _summarizer(monkeypatch)
+    sink = FakeSink()
+    jobs = Jobs()
+    _start(jobs, _request(history=_PRIOR), sink)
+    await _settled(jobs)
+
+    assert calls == []
+    assert "compaction" not in [e for _, e in sink.events]
+
+
+@pytest.mark.parametrize(
+    "history",
+    [[], [{"kind": "summary", "content": "old"}]],
+    ids=["empty", "summary-only"],
+)
+async def test_history_without_a_message_pushes_no_compaction(
+    monkeypatch: pytest.MonkeyPatch, history: list[dict[str, Any]]
+) -> None:
+    _script(monkeypatch, _compaction_run(500))
+    calls = _summarizer(monkeypatch)
+    sink = FakeSink()
+    jobs = Jobs()
+    _start(jobs, _request(history=history), sink)
+    await _settled(jobs)
+
+    assert calls == []
+    assert "compaction" not in [e for _, e in sink.events]
+
+
+async def test_an_error_turn_is_not_compacted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _script(
+        monkeypatch,
+        [*_compaction_run(500), ("error", {"kind": "provider", "message": "boom"})],
+    )
+    calls = _summarizer(monkeypatch)
+    sink = FakeSink()
+    jobs = Jobs()
+    _start(jobs, _request(history=_PRIOR), sink)
+    await _settled(jobs)
+
+    assert sink.final == "error"
+    assert calls == []
+
+
+async def test_a_cancelled_turn_is_not_compacted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _script(monkeypatch, _compaction_run(500), hold=asyncio.Event())
+    calls = _summarizer(monkeypatch)
+
+    def behavior(batch: PushBatch, attempt: int) -> PushAck | None:
+        top = batch.events[-1].seq if batch.events else 0
+        return PushAck(acked_seq=top, cancel=bool(batch.events))
+
+    sink = FakeSink(behavior)
+    jobs = Jobs()
+    _start(jobs, _request(history=_PRIOR), sink)
+    await asyncio.wait_for(_settled(jobs), 5)
+
+    assert sink.final == "cancelled"
+    assert calls == []
+
+
+async def test_compaction_is_bounded_and_never_blocks_the_final_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _script(monkeypatch, _compaction_run(500))
+    _summarizer(monkeypatch)
+    monkeypatch.setattr(jobs_module, "COMPACTION_TIMEOUT", 0.05)
+
+    async def hang(*args: object, **kwargs: object) -> None:
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(jobs_module, "summarize", hang)
+    sink = FakeSink()
+    jobs = Jobs()
+    _start(jobs, _request(history=_PRIOR), sink)
+    await asyncio.wait_for(_settled(jobs), 5)
+
+    assert sink.final == "complete"
+    assert "compaction" not in [e for _, e in sink.events]

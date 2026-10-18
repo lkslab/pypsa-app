@@ -38,7 +38,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 import yaml
 from sqlalchemy import select
@@ -65,7 +65,7 @@ from pypsa_app.backend.kernel.workdir import (
     submission_reldir,
     write_submission_file,
 )
-from pypsa_app.backend.models import Project, Run, RunStatus
+from pypsa_app.backend.models import Project, Run, RunJobCauseClass, RunStatus
 from pypsa_app.backend.referee.bundle import (
     DEFAULT_SCENARIO,
     Bundle,
@@ -144,7 +144,29 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MANIFEST_VERSION = 5
-BundleVerdict = Literal["pass", "fail", "infra-error"]
+BundleVerdict = Literal["pass", "fail", "infra-error", "transient"]
+
+
+def _failed_run_verdict(
+    run: Run,
+) -> tuple[BundleVerdict, str | None, str | None]:
+    """Verdict of a failed run's deciding job when an outage, not the study,
+    failed it, plus that job's cause class value and cause text (always set
+    together); ("fail", None, None) otherwise."""
+    job = failed_job_of(run)
+    if job is None or job.cause_class not in (
+        RunJobCauseClass.EXTERNAL_TRANSIENT,
+        RunJobCauseClass.SCHEDULER_INFRA,
+    ):
+        return "fail", None, None
+    verdict: BundleVerdict = (
+        "transient"
+        if job.cause_class == RunJobCauseClass.EXTERNAL_TRANSIENT
+        else "infra-error"
+    )
+    cause = job.cause or f"{job.rule} failed: {job.cause_class.value}"
+    return verdict, job.cause_class.value, cause
+
 
 # A crashed run never produced artifacts to check, and the resume's existing
 # log tail already carries the failure detail. A failed run is checked
@@ -909,6 +931,17 @@ def _one_fail(code: str, msg: str) -> Verdict:
 
 _NETWORK_STAGES: tuple[NetworkStage, ...] = ("solved", "prepared")
 
+_VERDICT_PREFIX = "Bundle verdict: "
+
+
+def bundle_verdict(text: str) -> BundleVerdict | None:
+    """The verdict named by the header line of a `_verdict_block`, else None."""
+    first = text.split("\n", 1)[0]
+    value = first.removeprefix(_VERDICT_PREFIX).split(" (", 1)[0]
+    if first.startswith(_VERDICT_PREFIX) and value in get_args(BundleVerdict):
+        return cast("BundleVerdict", value)
+    return None
+
 
 @dataclass(frozen=True)
 class ScenarioResult:
@@ -1085,6 +1118,8 @@ class Settlement:
     checks: Verdict
     results: list[ScenarioResult]
     failed_scenarios: list[str]
+    # The deciding job's cause when an outage, not the study, failed the run.
+    cause: str | None = None
 
 
 def _settle(
@@ -1105,7 +1140,10 @@ def _settle(
         rule = f" in rule {job.rule}" if job is not None else ""
         checks.fail("scenario-failed", f"scenario '{name}' failed{rule}")
     if run.status == RunStatus.FAILED:
-        return Settlement("fail", checks, results, failed_scenarios)
+        failed, code, cause = _failed_run_verdict(run)
+        if code is not None and cause is not None:
+            checks.warn(code, cause)
+        return Settlement(failed, checks, results, failed_scenarios, cause)
     verdict: BundleVerdict = "fail" if checks.failed else "pass"
     return Settlement(verdict, checks, results, failed_scenarios)
 
@@ -1152,12 +1190,15 @@ def _verdict_block(
     submission: int | None,
     results: list[ScenarioResult],
     failed_scenarios: list[str] | None = None,
+    cause: str | None = None,
 ) -> str:
-    head = f"Bundle verdict: {verdict}"
+    head = f"{_VERDICT_PREFIX}{verdict}"
     if submission is not None:
         head += f" (submission {submission})"
     lines = [head]
-    if verdict != "pass" and checks is not None and checks.findings:
+    if cause:
+        lines.append(f"Cause: {cause}")
+    elif verdict != "pass" and checks is not None and checks.findings:
         lines.append(checks.fail_lines())
     if results:
         lines.append(_scenarios_line(results))
@@ -1255,6 +1296,7 @@ def _settle_resolved(
         submission,
         settlement.results,
         settlement.failed_scenarios,
+        settlement.cause,
     )
     return SettledBundleRun(text, settlement)
 
@@ -1402,6 +1444,7 @@ __all__ = [
     "build_submission",
     "bundle_run_key",
     "bundle_run_submission",
+    "bundle_verdict",
     "fold_base_config",
     "fold_scenarios",
     "gate_bundle",

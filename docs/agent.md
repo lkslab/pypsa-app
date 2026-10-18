@@ -191,6 +191,37 @@ submission. `GET /agent/runs/{id}` carries a failed run's log tail and a bundle 
 every scenario with the network it produced and the scenarios the workflow reported failed, so the
 analyst and diagnostician self-serve.
 
+## Tools
+
+A model-facing tool must cross the auth boundary (backchannel or scoped routes), emit a UI-rendered
+ref event, or be a reliability-critical structured op; anything else is skill instructions plus
+exec. Analysis is the exec path (`run_python` over the project's records); actions the app must own
+stay typed. Each current family stands on at least one leg:
+
+- Runs and workflow (`snakemake`, `run_config`, `cancel_run`, `clone_workflow`, `get_run_status`):
+  auth boundary and reliability, since dispatch goes through the back channel and never a script.
+- `delegate`: reliability-critical structured op. It runs an in-process subagent (`run_subagent`)
+  and returns its typed output, with the child's tool events tagged on the turn's stream.
+- `monitor`: reliability-critical structured op. It arms a watch over a run or task the session did
+  not start and ends the turn; the session resumes when the watch fires.
+- `add_backend`: auth boundary, since it registers a cluster from an ssh alias through the back
+  channel. Local mode only.
+- `load_skill`: reliability-critical structured op. It loads a skill by name and widens the toolsets
+  its `allowed-tools` name.
+- Exec primitives (`run_python`, `run_shell`, `read_file`, `write_file`, `edit_file`): the
+  skill-plus-exec side, where the assistant composes analysis from the project's records.
+  `read_file`, `write_file` and `edit_file` stay as exec primitives for structured behaviour exec
+  alone would not give: the host-side verified read, and the write refusals while a run is live.
+- Report (`read_report`, `edit_report`, `save_report`): reliability-critical structured ops, with an
+  `updated_at` token guarding concurrent edits, and a ref the UI renders.
+- Charts (`list_chart_sources`, `create_chart`): UI-rendered ref events.
+- `list_networks`: auth boundary and ref event, since it returns the ref strings the UI renders.
+- Knowledge (`list_topics`, `get_topic_card`, `get_data_quality`, ...) and policy
+  (`get_policy_coverage`, `query_policy`): reliability-critical structured ops. Each is the
+  per-model projection of a curated corpus the exec sandbox cannot see, since the knowledge tree does
+  not mount into the guest.
+- Artifact, bundle and check tools: reliability-critical structured ops over `.pypsa-app/` state.
+
 ## Knowledge base
 
 The knowledge base is the `src/pypsa_app/knowledge` submodule (private `lkslab/zygon-knowledge`),

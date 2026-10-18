@@ -35,5 +35,12 @@ def agent_statistics(
     """
     query = statistics_query(body.networks, body.query)
     records = [require_network(context.project, path) for path in query.networks]
-    table = statistics_table(query, records, head=AGENT_ROWS)
-    return AgentStatisticsResponse.model_validate(table, from_attributes=True)
+    table = statistics_table(query, records)
+    total = len(next(iter(table.columns.values()), []))
+    return AgentStatisticsResponse(
+        metric=table.metric,
+        unit=table.unit,
+        dimensions=table.dimensions,
+        columns={name: cells[:AGENT_ROWS] for name, cells in table.columns.items()},
+        total_rows=total,
+    )

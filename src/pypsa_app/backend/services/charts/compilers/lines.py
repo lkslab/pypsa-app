@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.schemas.charts import DEFAULT_HEIGHT
 from pypsa_app.backend.services.charts.compilers.axes import (
     LINE_TOOLTIP,
     TOTAL,
@@ -21,12 +22,11 @@ from pypsa_app.backend.services.charts.compilers.frames import (
     series_groups,
     x_labels,
 )
-from pypsa_app.backend.services.charts.spec import DEFAULT_HEIGHT
 
 if TYPE_CHECKING:
     import pandas as pd
 
-    from pypsa_app.backend.services.charts.spec import Encoding
+    from pypsa_app.backend.schemas.charts import Encoding
 
 
 def lines(

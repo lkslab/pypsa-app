@@ -13,14 +13,17 @@ import httpx
 import pytest
 import respx
 
+from pypsa_app.backend.observability.health import PROBE_TIMEOUT, Check
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.runs.spawners import (
+    AgentProbe,
     SpawnerHealth,
     SpawnerMismatchError,
     probe_agent,
     verify_agent_runtime,
 )
 from pypsa_app.backend.settings import Settings
+from tests.helpers.settings import settings_override
 
 AGENT_URL = "http://agent:9000"
 
@@ -201,3 +204,121 @@ async def test_verify_agent_runtime_passes_on_a_matching_report() -> None:
             )
         )
         await verify_agent_runtime(settings)
+
+
+# --- AgentProbe --------------------------------------------------------------
+
+
+def _probe_settings(runtime: str) -> None:
+    settings_override(
+        mode="server",
+        database_url="postgresql://x/y",
+        redis_url="redis://localhost:6379/0",
+        agent_service_url=AGENT_URL,
+        agent_service_secret="s",
+        agent_app_url="http://api:8000",
+        agent_exec_runtime=runtime,
+    )
+
+
+@pytest.mark.parametrize(
+    ("expected", "reply", "check"),
+    [
+        (
+            "unsafe-process",
+            httpx.Response(200, json={"status": "ok", "runtime": "unsafe-process"}),
+            {"status": "unconfined", "detail": "unsafe-process"},
+        ),
+        (
+            "microvm",
+            httpx.Response(200, json={"status": "ok", "runtime": "unsafe-process"}),
+            {
+                "status": "unhealthy",
+                "detail": (
+                    "agent reports runtime unsafe-process, AGENT_EXEC_RUNTIME=microvm"
+                ),
+            },
+        ),
+        (
+            "microvm",
+            httpx.Response(
+                200,
+                json={"status": "ok", "runtime": "microvm", "image_digest": "sha256:a"},
+            ),
+            {"status": "healthy", "detail": "microvm sha256:a"},
+        ),
+        (
+            "microvm",
+            httpx.Response(
+                200, json={"status": "ok", "runtime": "microvm", "image_digest": None}
+            ),
+            {
+                "status": "unhealthy",
+                "detail": "microvm runtime reports no image digest",
+            },
+        ),
+        (
+            "disabled",
+            httpx.Response(200, json={"status": "ok", "runtime": "disabled"}),
+            {"status": "healthy", "detail": "disabled"},
+        ),
+        (
+            "disabled",
+            httpx.Response(200, json={"nonsense": True}),
+            {
+                "status": "unhealthy",
+                "detail": "agent service health payload is not understood",
+            },
+        ),
+        (
+            "disabled",
+            httpx.ConnectError("refused"),
+            {"status": "unhealthy", "detail": "agent service unreachable"},
+        ),
+        (
+            "disabled",
+            httpx.ReadTimeout("stalled"),
+            {"status": "unhealthy", "detail": "agent service unreachable"},
+        ),
+    ],
+    ids=[
+        "unsafe-process",
+        "mismatch",
+        "microvm-digest",
+        "microvm-no-digest",
+        "disabled",
+        "garbled",
+        "unreachable",
+        "stalled",
+    ],
+)
+async def test_agent_probe_outcomes(
+    expected: str, reply: httpx.Response | Exception, check: Check
+) -> None:
+    _probe_settings(expected)
+    with respx.mock:
+        route = respx.get(f"{AGENT_URL}/health")
+        if isinstance(reply, Exception):
+            route.mock(side_effect=reply)
+        else:
+            route.mock(return_value=reply)
+        result = await AgentProbe().check()
+
+    assert AgentProbe.name == "agent"
+    assert result == check
+
+
+async def test_agent_probe_times_out_inside_the_probe_budget() -> None:
+    """The client gives up before `_guarded` does, so its own error is reported."""
+    _probe_settings("disabled")
+    seen: list[dict[str, float | None]] = []
+
+    def stall(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"])
+        raise httpx.ReadTimeout("stalled", request=request)
+
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(side_effect=stall)
+        await AgentProbe().check()
+
+    assert all(t < PROBE_TIMEOUT for t in seen[0].values() if t is not None)

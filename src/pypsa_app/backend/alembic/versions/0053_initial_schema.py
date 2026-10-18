@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0052
+Revision ID: 0053
 Revises:
-Create Date: 2026-10-16 17:30:54.989159
+Create Date: 2026-10-18 04:12:51.588101
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0052"
+revision: str = "0053"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -350,6 +350,7 @@ def upgrade() -> None:
         sa.Column("input_tokens", sa.Integer(), nullable=True),
         sa.Column("output_tokens", sa.Integer(), nullable=True),
         sa.Column("model_messages", sa.JSON(), nullable=True),
+        sa.Column("compact_summary", sa.Text(), nullable=True),
         sa.Column("cache_read_tokens", sa.Integer(), nullable=True),
         sa.Column("cache_write_tokens", sa.Integer(), nullable=True),
         sa.Column(
@@ -495,6 +496,7 @@ def upgrade() -> None:
         sa.Column("rulegraph", sa.JSON(), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
         sa.Column("skipped_paths", sa.JSON(), nullable=True),
+        sa.Column("telemetry_missing", sa.Boolean(), nullable=True),
         sa.Column("next_check_at", sa.TIMESTAMP(), nullable=True),
         sa.ForeignKeyConstraint(
             ["agent_session_id"], ["agent_sessions.id"], ondelete="SET NULL"
@@ -608,6 +610,22 @@ def upgrade() -> None:
             "cache", sa.Enum("HIT", "STORED", name="run_job_cache"), nullable=True
         ),
         sa.Column("reason", sa.Text(), nullable=True),
+        sa.Column("scheduler_job_id", sa.String(length=64), nullable=True),
+        sa.Column(
+            "cause_class",
+            sa.Enum(
+                "config",
+                "input-data",
+                "solver",
+                "resource-kill",
+                "external-transient",
+                "scheduler-infra",
+                "unknown",
+                name="run_job_cause_class",
+            ),
+            nullable=True,
+        ),
+        sa.Column("cause", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(["run_id"], ["runs.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(

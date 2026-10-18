@@ -1,22 +1,24 @@
 """Enrich failed job rows with the tail of the logs their rule wrote, and
 of the scheduler's own log when those name no cause.
 
-Reads the tails through the compute backend, stores them in `RunJob.traceback`
-and prefixes the cause line onto `error_message`. A cluster job that dies
-before its script starts (its own DAG build failing, a module missing, a
-kill by the scheduler) leaves the rule log empty and the reason in the
-job's stdout file, found by its scheduler id (`ComputeBackend.find_job_logs`).
+Reads the tails through the compute backend, stores them in `RunJob.traceback`,
+prefixes the cause line onto `error_message`, and sets `cause` and `cause_class`
+from the evidence. A cluster job that dies before its script starts (its own
+DAG build failing, a module missing, a kill by the scheduler) leaves the rule
+log empty and the reason in the job's stdout file, found by its scheduler id
+(`ComputeBackend.find_job_logs`). Only jobs whose event carried no plugin
+evidence get here.
 """
 
 from __future__ import annotations
 
 import logging
-import re
 import time
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.services.runs.cause import cause_line, classify
 from pypsa_app.backend.services.runs.compute import ComputeError
-from pypsa_app.backend.services.runs.record import TAIL_HEADER
+from pypsa_app.backend.services.runs.record import TAIL_BYTES, TAIL_HEADER
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -26,45 +28,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-TAIL_BYTES = 4096
 MAX_LOG_FILES = 3
 MAX_JOB_LOG_FILES = 2
 ENRICH_BUDGET_SECONDS = 30.0
-
-_TRACEBACK_MARKER = "Traceback (most recent call last):"
-_EXCEPTION_LINE = re.compile(r"[A-Za-z_][\w.]*: \S")
-_SLURM_KILL = re.compile(
-    r"oom[-_ ]?kill|out of memory|due to time limit|cancelled at", re.IGNORECASE
-)
-# A frameless Snakemake error block: `WorkflowError:` alone on its line, the
-# message on the next, or `WorkflowError: message` on one.
-_ERROR_HEAD = re.compile(r"^([A-Za-z_][\w.]*(?:Error|Exception)):\s*(.*)$")
-
-
-def cause_line(text: str) -> str | None:
-    """The last exception line after the final traceback, else a slurm kill
-    line, else the last frameless error block's head with its message."""
-    lines = text.splitlines()
-    for index in range(len(lines) - 1, -1, -1):
-        if lines[index].startswith(_TRACEBACK_MARKER):
-            for line in reversed(lines[index + 1 :]):
-                if _EXCEPTION_LINE.match(line):
-                    return line.strip()
-            break
-    for line in reversed(lines):
-        if _SLURM_KILL.search(line):
-            return line.strip()
-    for index in range(len(lines) - 1, -1, -1):
-        head = _ERROR_HEAD.match(lines[index].strip())
-        if head is None:
-            continue
-        name, message = head.groups()
-        if not message:
-            message = next(
-                (line.strip() for line in lines[index + 1 :] if line.strip()), ""
-            )
-        return f"{name}: {message}" if message else f"{name}:"
-    return None
 
 
 def _capped(paths: list[str]) -> list[str]:
@@ -75,12 +41,13 @@ def _capped(paths: list[str]) -> list[str]:
 
 
 class _Tails:
-    """The sections and cause one failed job's log tails yield, in read order."""
+    """The sections and tails one failed job's logs yield, in read order."""
 
     def __init__(self, backend: ComputeBackend, workdir: str) -> None:
         self.backend = backend
         self.workdir = workdir
         self.sections: list[str] = []
+        self.tails: list[str] = []
         self.cause: str | None = None
 
     def read(self, path: str, label: str) -> None:
@@ -90,13 +57,15 @@ class _Tails:
         self.sections.append(
             f"{TAIL_HEADER}{path} ({label}last {TAIL_BYTES} bytes) ==\n{tail}"
         )
+        self.tails.append(tail)
         self.cause = self.cause or cause_line(tail)
 
 
 def enrich_failed_jobs(
     backend: ComputeBackend, workdir: str, failures: Sequence[FailedJobLogs]
 ) -> None:
-    """Fill `traceback` and prefix `error_message` per failed job, best-effort.
+    """Fill `traceback`, `cause` and `cause_class` and prefix `error_message`
+    per failed job, best-effort.
 
     The rule's own logs first; when they name no cause and a cluster ran the
     job, the scheduler's log for its id next. Stops once
@@ -105,12 +74,12 @@ def enrich_failed_jobs(
     """
     started = time.monotonic()
 
-    def over_budget(failure: FailedJobLogs, skipped: int) -> bool:
+    def over_budget(skipped: int) -> bool:
         if time.monotonic() - started <= ENRICH_BUDGET_SECONDS:
             return False
         logger.warning(
             "failed job log enrichment over budget; skipping the rest",
-            extra={"run_id": str(failure.job.run_id), "skipped": skipped},
+            extra={"skipped": skipped},
         )
         return True
 
@@ -127,7 +96,7 @@ def enrich_failed_jobs(
                 yield path, f"scheduler job {jobid}, "
 
     for position, failure in enumerate(failures):
-        if over_budget(failure, len(failures) - position):
+        if over_budget(len(failures) - position):
             return
         job = failure.job
         if job.traceback is not None or not (
@@ -138,20 +107,24 @@ def enrich_failed_jobs(
         out_of_time = False
         try:
             for path, label in planned(failure, tails):
-                if over_budget(failure, len(failures) - position):
+                if over_budget(len(failures) - position):
                     out_of_time = True
                     break
                 tails.read(path, label)
         except (ComputeError, OSError):
             logger.warning(
                 "reading failed job logs failed; skipping enrichment",
-                extra={"run_id": str(job.run_id)},
                 exc_info=True,
             )
             return
         if tails.sections:
             job.traceback = "\n".join(tails.sections)
-        if tails.cause:
-            job.error_message = f"{tails.cause}\n{job.error_message}"
+            result = classify(
+                exception=None, traceback=None, tails=tails.tails, verdict=None
+            )
+            job.cause = result.cause
+            job.cause_class = result.cause_class
+            if result.cause:
+                job.error_message = f"{result.cause}\n{job.error_message}"
         if out_of_time:
             return

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, get_args
 import pandas as pd
 import pytest
 
+from pypsa_app.backend.schemas.charts import Encoding
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.definition import FORMS, StatisticsForm
 from pypsa_app.backend.services.charts.encoding import (
@@ -15,11 +16,7 @@ from pypsa_app.backend.services.charts.encoding import (
     assign_encoding,
 )
 from pypsa_app.backend.services.charts.registry import SOURCES, source_infos
-from pypsa_app.backend.services.charts.spec import (
-    ENGINE_SALT,
-    ChartRenderError,
-    Encoding,
-)
+from pypsa_app.backend.services.charts.spec import ENGINE_SALT, ChartRenderError
 from recordstats.query import StatisticsFrame, StatisticsQuery
 from tests.charts.helpers import render_spec
 

@@ -184,6 +184,20 @@ describe("useAgentTurn", () => {
     ])
   })
 
+  it("folds a compaction event into a compaction part", () => {
+    vi.useFakeTimers()
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"), { wrapper })
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("compaction", { type: "compaction" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(result.current.parts).toEqual([{ type: "compaction" }])
+  })
+
   it("invalidates the project's workdir when a change-card event carries a project ctx", () => {
     // A tool other than write_file/edit_file (run_shell, run_python, …) can
     // still touch the tree, and only shows up as a change-card event.
@@ -289,6 +303,15 @@ describe("useAgentTurn", () => {
     it("invalidates the project's whole workdir for write_file and edit_file", () => {
       expect(fireTool("write_file")).toEqual([keys.projectWorkdirRoot("p1")])
       expect(fireTool("edit_file")).toEqual([keys.projectWorkdirRoot("p1")])
+    })
+
+    it("invalidates the project's workdir and networks list for run_python and run_shell", () => {
+      expect(fireTool("run_python")).toEqual([keys.projectWorkdirRoot("p1"), keys.projectNetworks("p1")])
+      expect(fireTool("run_shell")).toEqual([keys.projectWorkdirRoot("p1"), keys.projectNetworks("p1")])
+    })
+
+    it("invalidates nothing for run_python without a project", () => {
+      expect(fireTool("run_python", { projectId: undefined })).toEqual([])
     })
 
     it("invalidates the bound report and the project's contents when save_report settles on a bound session", () => {

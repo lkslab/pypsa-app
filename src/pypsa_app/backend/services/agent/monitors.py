@@ -55,7 +55,10 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.schemas.agent import MonitorResponse
-from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.agent.bundle import (
+    bundle_verdict,
+    settle_bundle_run,
+)
 from pypsa_app.backend.services.agent.handover import complete_study
 from pypsa_app.backend.services.agent.monitor_subjects import clear_monitor, json_safe
 from pypsa_app.backend.services.networks.store import run_networks
@@ -771,9 +774,12 @@ def _run_fired_text(db: Session, run: Run) -> str:
     an exception.
     """
     bundle_lines: list[str] = []
+    diagnose = True
     if run.kind == "bundle":
         settled = settle_bundle_run(db, run)
         bundle_lines = ["", settled.text]
+        # Transient and infra-error verdicts are not the diagnostician's job.
+        diagnose = bundle_verdict(settled.text) not in ("transient", "infra-error")
         handover = complete_study(db, run, settled)
         if handover is not None:
             bundle_lines.append(handover)
@@ -794,9 +800,12 @@ def _run_fired_text(db: Session, run: Run) -> str:
             lines += ["", block]
         if not any(failure_line(job) for job in failed):
             lines += ["", "Recent logs:", log_tail(run)]
+        lines.append("")
+        if diagnose:
+            lines.append(
+                f"Call diagnose_run({run.id}) to find the cause and prepare a fix."
+            )
         lines += [
-            "",
-            f"Call diagnose_run({run.id}) to find the cause and prepare a fix.",
             f"Call get_run_status({run.id}) for each failed job's details.",
         ]
     return "\n".join(lines)

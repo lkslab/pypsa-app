@@ -105,6 +105,7 @@ def build_run_view(
             for f in (bundle.staged_files if bundle else [])
         ],
         status_reason=run.status_reason,
+        telemetry_missing=run.telemetry_missing,
         error=run.error,
         failed_job=failed_jobs[0] if failed_jobs else None,
         failed_jobs=failed_jobs,

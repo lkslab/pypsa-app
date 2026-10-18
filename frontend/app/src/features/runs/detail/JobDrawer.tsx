@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { ExternalLink } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { DateTime } from "@/components/date-time"
@@ -7,7 +8,7 @@ import { RunStatusBadge } from "@/components/run-status"
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import type { RunJob, RunResponse } from "@/lib/api/client"
 import { formatMb, formatSeconds } from "@/lib/format"
-import { formatWildcards, jobDurationNow, jobLogHref, requestedMb } from "./jobs-model"
+import { causeClassBadge, formatWildcards, jobDurationNow, jobLogHref, requestedMb } from "./jobs-model"
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -60,6 +61,7 @@ export function JobDrawer({
 
   const wildcards = formatWildcards(shown.wildcards)
   const tracebackLines = shown.traceback ? shown.traceback.split("\n").length : 0
+  const causeBadge = causeClassBadge(shown.cause_class)
   const noBenchmark = shown.max_rss_mb === null || shown.max_rss_mb === undefined
 
   return (
@@ -74,6 +76,16 @@ export function JobDrawer({
             <Row label="Status">
               <RunStatusBadge status={shown.status} />
             </Row>
+            {causeBadge && (
+              <Row label="Cause">
+                <Badge variant={causeBadge.variant}>{causeBadge.label}</Badge>
+              </Row>
+            )}
+            {shown.scheduler_job_id && (
+              <Row label="Scheduler job">
+                <span className="font-mono text-xs">{shown.scheduler_job_id}</span>
+              </Row>
+            )}
             <Row label="Cache">
               {shown.cache === "HIT"
                 ? "hit"

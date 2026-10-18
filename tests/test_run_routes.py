@@ -34,6 +34,7 @@ from pypsa_app.backend.models import (
     Run,
     RunJob,
     RunJobCache,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
     User,
@@ -43,6 +44,7 @@ from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import dispatch, logs, storage
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
+from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import run_flow
 from runner.models import JobCreate, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
@@ -311,6 +313,23 @@ def test_get_run_status_reason_is_null_for_a_fresh_run(
 
     assert res.status_code == 200
     assert res.json()["status_reason"] is None
+
+
+def test_get_run_and_list_row_carry_telemetry_missing(
+    app: FastAPI, db: Session
+) -> None:
+    project = add_project(db, admin_user(db))
+    fresh = add_run(db, project)
+    flagged = add_run(db, project)
+    flagged.telemetry_missing = True
+    db.commit()
+    client = TestClient(app)
+
+    assert client.get(f"/runs/{fresh.id}").json()["telemetry_missing"] is None
+    assert client.get(f"/runs/{flagged.id}").json()["telemetry_missing"] is True
+    rows = {r["id"]: r for r in client.get("/runs/").json()["data"]}
+    assert rows[str(fresh.id)]["telemetry_missing"] is None
+    assert rows[str(flagged.id)]["telemetry_missing"] is True
 
 
 def test_get_run_carries_stored_status_reason(app: FastAPI, db: Session) -> None:
@@ -798,6 +817,57 @@ def test_create_stores_and_echoes_pull(
         row = session.get(Run, uuid.UUID(body["id"]))
         assert row is not None
         assert row.pull == ["results/**", "logs/**"]
+
+
+def test_create_with_a_callback_host_outside_the_allowed_domains_is_422(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "callback_url_allowed_domains", "example.com")
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(app, db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "callback_url": "https://evil.test/x"},
+    )
+
+    assert res.status_code == 422
+    assert res.json()["detail"] == (
+        "callback_url host 'evil.test' is not in the allowed domains"
+    )
+    assert db.scalar(select(Run)) is None
+
+
+def test_create_with_a_callback_while_callbacks_are_disabled_is_422(
+    app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "callback_url_allowed_domains", "")
+    owner = admin_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    add_local_backend(app, db)
+
+    res = TestClient(app).post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "callback_url": "https://example.com/x"},
+    )
+
+    assert res.status_code == 422
+    assert res.json()["detail"] == "Callbacks are not enabled on this server"
+
+
+def test_the_run_detail_redacts_the_callback_url(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    run.callback_url = "https://hooks.example.com/secret/token?k=v"
+    db.commit()
+
+    res = TestClient(app).get(f"/runs/{run.id}")
+
+    assert res.status_code == 200
+    assert res.json()["callback_url"] == "https://hooks.example.com/***"
 
 
 def _layout_project(
@@ -1659,3 +1729,29 @@ def test_registered_project_with_a_vanished_directory_is_409(
 
     assert res.status_code == 409
     assert "unavailable" in res.json()["detail"]
+
+
+def test_run_and_jobs_bodies_carry_the_cause_fields(app: FastAPI, db: Session) -> None:
+    project = add_project(db, admin_user(db))
+    run = add_run(db, project)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule="solve_network",
+            status=RunJobStatus.FAILED,
+            scheduler_job_id="5346061",
+            cause_class=RunJobCauseClass.RESOURCE_KILL,
+            cause="slurmstepd: oom_kill",
+        )
+    )
+    db.commit()
+    client = TestClient(app)
+
+    failed = client.get(f"/runs/{run.id}").json()["failed_job"]
+    (job,) = client.get(f"/runs/{run.id}/jobs").json()["jobs"]
+
+    for body in (failed, job):
+        assert body["scheduler_job_id"] == "5346061"
+        assert body["cause_class"] == "resource-kill"
+        assert body["cause"] == "slurmstepd: oom_kill"

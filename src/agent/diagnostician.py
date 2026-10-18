@@ -14,6 +14,7 @@ from agent.exec_tools import (
     snakemake_impl,
 )
 from agent.subagents import SubagentDeps, SubagentSpec, define, register
+from agent_contract.causes import CauseClass
 
 
 class Fix(BaseModel):
@@ -30,6 +31,7 @@ class Diagnosis(BaseModel):
 
     run_id: str
     cause: str
+    cause_class: CauseClass | None = None
     evidence: list[str] = Field(default_factory=list)
     fix: Fix | None = None
     dry_run_ok: bool = False

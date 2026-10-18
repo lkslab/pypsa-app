@@ -8,18 +8,13 @@ capacity is energy, not power.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Final, Literal, cast
+from typing import TYPE_CHECKING, Final, cast
 
-from pydantic import BaseModel, ConfigDict, Field
-
+from pypsa_app.backend.schemas.charts import CapacityMapQuery, ChartData, ChartSpec
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, BusPie, geo_pies
-from pypsa_app.backend.services.charts.spec import (
-    ChartData,
-    ChartRenderError,
-    ChartSpec,
-)
+from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.errors import ComponentNotFoundError
 from recordstats.views import record_sql
 
@@ -27,25 +22,13 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from pydantic import BaseModel
+
     from recordstats.vocabulary import Metric
 
 
 _SITED = ("Generator", "StorageUnit")
 """The components whose capacity is MW at a bus; a Store is MWh, so not drawn."""
-
-
-class CapacityMapQuery(BaseModel):
-    """Which capacity to draw, and for which carriers."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    metric: Literal["optimal_capacity", "installed_capacity"] = Field(
-        default="optimal_capacity",
-        description="optimal_capacity needs a solved network.",
-    )
-    carrier: list[str] | None = Field(
-        default=None, description="Keep only these carriers; unset keeps all."
-    )
 
 
 def _coordinates(record: Path) -> dict[str, tuple[float, float]]:

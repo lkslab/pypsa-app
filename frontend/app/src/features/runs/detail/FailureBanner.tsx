@@ -5,7 +5,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import type { RunJob, RunResponse } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { formatSeconds } from "@/lib/format"
-import { formatWildcards, jobDurationNow, jobLogHref } from "./jobs-model"
+import { causeClassBadge, formatWildcards, jobDurationNow, jobLogHref } from "./jobs-model"
 
 /**
  * Why a run failed, shown on the Overview section. Reads straight off the
@@ -69,6 +69,7 @@ export function FailureBanner({
     .filter(Boolean)
     .join(" · ")
 
+  const causeBadge = causeClassBadge(failedJob?.cause_class)
   const tracebackLines = failedJob?.traceback ? failedJob.traceback.split("\n").length : 0
 
   return (
@@ -84,6 +85,7 @@ export function FailureBanner({
             "This run failed"
           )}
         </span>
+        {causeBadge && <Badge variant={causeBadge.variant}>{causeBadge.label}</Badge>}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           <Button variant="outline" size="xs" className="h-8 md:h-6" onClick={copy}>
             <Copy className="size-3" />

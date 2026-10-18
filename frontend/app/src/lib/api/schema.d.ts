@@ -1317,6 +1317,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Callback
+         * @description Finish a login, exchanging the code, resolving the user, opening a session.
+         */
+        get: operations["callback_api_v1_auth_oidc_callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Login
+         * @description Start a login, redirecting to the IdP with the flow's state in a cookie.
+         */
+        get: operations["login_api_v1_auth_oidc_login_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/password": {
         parameters: {
             query?: never;
@@ -2780,6 +2820,11 @@ export interface components {
             /** Targets */
             targets: string[];
         };
+        /** AgentCancelResponse */
+        AgentCancelResponse: {
+            /** Cancelled */
+            cancelled: boolean;
+        };
         /** AgentConnectionTestRequest */
         AgentConnectionTestRequest: {
             /** Api Key */
@@ -2864,7 +2909,7 @@ export interface components {
             /** Error */
             error?: string | null;
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["SkillPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["ChartPart"] | components["schemas"]["CompactionPart"])[];
             /**
              * Version
              * @default 1
@@ -3223,6 +3268,8 @@ export interface components {
             status_reason?: string | null;
             /** Submission */
             submission?: number | null;
+            /** Telemetry Missing */
+            telemetry_missing?: boolean | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** Verdict */
@@ -3849,6 +3896,17 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
+        };
+        /**
+         * CompactionPart
+         * @description Marks the turn that compacted the history. The summary stays on the row.
+         */
+        CompactionPart: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "compaction";
         };
         /** ComponentDataResponse */
         ComponentDataResponse: {
@@ -5100,6 +5158,12 @@ export interface components {
          */
         RunJobCache: "HIT" | "STORED";
         /**
+         * RunJobCauseClass
+         * @description Why a job failed, as filed by the hub's rules or the diagnostician.
+         * @enum {string}
+         */
+        RunJobCauseClass: "config" | "input-data" | "solver" | "resource-kill" | "external-transient" | "scheduler-infra" | "unknown";
+        /**
          * RunJobFailure
          * @description Summary of a run's earliest failed job, surfaced on ``RunResponse``.
          *
@@ -5108,12 +5172,17 @@ export interface components {
          *     ``RunJobResponse``.
          */
         RunJobFailure: {
+            /** Cause */
+            cause?: string | null;
+            cause_class?: components["schemas"]["RunJobCauseClass"] | null;
             /** Error Message */
             error_message?: string | null;
             /** Log Path */
             log_path?: string | null;
             /** Rule */
             rule: string;
+            /** Scheduler Job Id */
+            scheduler_job_id?: string | null;
             /** Snakemake Job Id */
             snakemake_job_id: number;
             /** Traceback */
@@ -5131,6 +5200,9 @@ export interface components {
             /** Benchmark Path */
             benchmark_path?: string | null;
             cache?: components["schemas"]["RunJobCache"] | null;
+            /** Cause */
+            cause?: string | null;
+            cause_class?: components["schemas"]["RunJobCauseClass"] | null;
             /** Cpu Seconds */
             cpu_seconds?: number | null;
             /** Error Message */
@@ -5153,6 +5225,8 @@ export interface components {
             } | null;
             /** Rule */
             rule: string;
+            /** Scheduler Job Id */
+            scheduler_job_id?: string | null;
             /** Shellcmd */
             shellcmd?: string | null;
             /** Snakemake Job Id */
@@ -5305,6 +5379,8 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Status Reason */
             status_reason?: string | null;
+            /** Telemetry Missing */
+            telemetry_missing?: boolean | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** Workflow */
@@ -5377,6 +5453,8 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Status Reason */
             status_reason?: string | null;
+            /** Telemetry Missing */
+            telemetry_missing?: boolean | null;
             /** Total Job Count */
             total_job_count?: number | null;
             /** Workflow */
@@ -5611,8 +5689,7 @@ export interface components {
         };
         /**
          * StatisticsRequest
-         * @description What the public route takes: the agent's body plus the `project_id` whose
-         *     workdir holds the `networks` record paths.
+         * @description The `networks` record paths in the project's workdir, and the query over them.
          */
         StatisticsRequest: {
             /** Networks */
@@ -7654,9 +7731,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: boolean;
-                    };
+                    "application/json": components["schemas"]["AgentCancelResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8209,6 +8284,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+        };
+    };
+    callback_api_v1_auth_oidc_callback_get: {
+        parameters: {
+            query?: {
+                code?: string | null;
+                state?: string | null;
+                error?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_api_v1_auth_oidc_login_get: {
+        parameters: {
+            query?: {
+                next?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -13,17 +13,17 @@ from pydantic import (
     model_validator,
 )
 
+from agent_contract.schemas import ToolSpec
 from agent_contract.skills import SKILL_NAMES, SkillName
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.verdict import Finding, Stage, Verdict
+from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.schemas.statistics import (
     MAX_AGENT_STATISTICS_NETWORKS,
     MAX_BATCH_SPECS,
 )
-from pypsa_app.backend.services.charts.definition import ChartDefinition
-from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
 from pypsa_app.backend.utils.allowlists import StatisticName
 from pypsa_app.backend.utils.refs import network_ref, report_ref, run_ref
 
@@ -43,6 +43,32 @@ class ToolCallPart(BaseModel):
     # the outer call that dispatched it. Null on the outer agent's own calls.
     agent: str | None = None
     parent_id: str | None = None
+
+
+KnowledgeDocumentKind = Literal["instructions", "knowledge", "policy", "tools"]
+
+
+class KnowledgeDocument(BaseModel):
+    """One document of a session's context, as text.
+
+    `source` is the file the content came from, relative to its repository:
+    this app's for the instructions, the knowledge base's for a card or a
+    registry table.
+    """
+
+    path: str
+    kind: KnowledgeDocumentKind
+    title: str
+    content: str
+    source: str
+
+
+class SubagentSummary(BaseModel):
+    """One subagent a turn can dispatch: its name, source and tools."""
+
+    name: str
+    source: str
+    tools: list[ToolSpec]
 
 
 class ToolCallDetail(BaseModel):
@@ -131,6 +157,12 @@ class ChartPart(BaseModel):
     directive: str
 
 
+class CompactionPart(BaseModel):
+    """Marks the turn that compacted the history. The summary stays on the row."""
+
+    type: Literal["compaction"]
+
+
 MessagePart = Annotated[
     TextPart
     | SkillPart
@@ -139,7 +171,8 @@ MessagePart = Annotated[
     | RunRefPart
     | TaskRefPart
     | ChangeCardPart
-    | ChartPart,
+    | ChartPart
+    | CompactionPart,
     Field(discriminator="type"),
 ]
 
@@ -317,6 +350,10 @@ class TurnStartedResponse(BaseModel):
     message_id: UUID
 
 
+class AgentCancelResponse(BaseModel):
+    cancelled: bool
+
+
 class AgentReportResponse(BaseModel):
     """The session's bound report as the back channel hands it to the model,
     ``updated_at`` doubling as the optimistic-concurrency token a later
@@ -474,6 +511,8 @@ class AgentRunStatusResponse(BaseModel):
     # Set only when a forced terminal fires, null for a run that ended
     # through its own natural report.
     status_reason: str | None = None
+    # True for a job-reported terminal run that emitted no events at all.
+    telemetry_missing: bool | None = None
     # The first failure's exception line, null unless the run's `error` event fired.
     error: str | None = None
     # The run's earliest failed job, null for a run with no FAILED job row.
@@ -549,6 +588,10 @@ class AgentNetworkStatisticsResponse(BaseModel):
     """Per key, `{"ok": serialized frame}` or `{"error": what to change}`."""
 
     results: dict[str, dict[str, Any]]
+
+
+# Longer than this is too long to even parse: the schema's own 422.
+QUERY_SQL_MAX_CHARS = 4000
 
 
 class AgentNetworkQuery(BaseModel):

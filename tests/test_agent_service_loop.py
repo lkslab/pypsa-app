@@ -1174,3 +1174,19 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
     assert "Request budget of 3" in error["message"]
     assert names.count("done") == 1
     assert names[-1] == "done"
+
+
+def test_to_history_maps_a_summary_to_one_user_request() -> None:
+    from pydantic_ai.messages import ModelRequest
+
+    from agent.loop import to_history
+    from agent_contract.schemas import SummaryEntry
+
+    [message] = to_history([SummaryEntry(content="we chose the 2030 case")])
+
+    assert isinstance(message, ModelRequest)
+    [part] = message.parts
+    assert part.content == TREE.render(
+        "compacted-history", summary="we chose the 2030 case"
+    )  # type: ignore[union-attr]
+    assert "we chose the 2030 case" in part.content  # type: ignore[union-attr]

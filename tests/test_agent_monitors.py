@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.agent.turn_spec import TurnSpec
 
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.liveness import as_instance, current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -38,9 +37,11 @@ from pypsa_app.backend.models import (
     Project,
     Run,
     RunJob,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
@@ -1481,6 +1482,58 @@ def test_study_run_outcome_text_never_settles_a_bundle(
     assert f"Run {run.id} finished with status COMPLETED" in text
 
 
+@pytest.mark.parametrize(
+    ("verdict", "pointer"),
+    [
+        ("transient", "absent"),
+        ("infra-error", "absent"),
+        ("fail", "present"),
+        ("pass", "present"),
+    ],
+)
+def test_run_outcome_text_points_at_the_diagnostician_by_bundle_verdict(
+    app: FastAPI,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    verdict: str,
+    pointer: str,
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(
+        db,
+        project=project,
+        status=RunStatus.FAILED,
+        exit_code=1,
+        kind="bundle",
+        configfile="bundle.yaml",
+    )
+    monkeypatch.setattr(
+        monitors_module,
+        "settle_bundle_run",
+        lambda _db, _run: SettledBundleRun(
+            f"Bundle verdict: {verdict} (submission 1)", None
+        ),
+    )
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="bundle.yaml",
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.outcome = {"status": "FAILED", "exit_code": 1, "status_reason": None}
+    db.commit()
+
+    text = monitors_module.outcome_text(db, monitor)
+
+    assert (f"diagnose_run({run.id})" in text) == (pointer == "present")
+    assert f"get_run_status({run.id})" in text
+
+
 def test_run_outcome_text_log_tail_degrades_without_a_log_file(
     app: FastAPI, db: Session
 ) -> None:
@@ -2061,3 +2114,38 @@ async def test_delivery_whose_claim_was_reset_opens_no_turn(
     db.refresh(monitor)
     assert monitor.claimed_by_instance_id == other
     assert monitor.delivered_message_id is None
+
+
+async def test_early_wake_text_carries_the_stored_cause_class(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING, exit_code=None)
+    _arm_run(db, session, run)
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=2,
+            rule="write_output",
+            status=RunJobStatus.FAILED,
+            traceback="== tail of logs/a.log (last 4096 bytes) ==\nsome output\n",
+            cause="WorkflowError: HTTP 504",
+            cause_class=RunJobCauseClass.EXTERNAL_TRANSIENT,
+        )
+    )
+    db.commit()
+
+    await monitors_module.evaluate_monitors()
+    (delivery,) = monitors_module.claim_deliveries()
+    await resume_module.start_resume_turn(delivery, app.state.turn_log)
+
+    db.expire_all()
+    event_msg = db.get(AgentSession, session.id).messages[0]
+    text = next(p["text"] for p in event_msg.parts["parts"] if p["type"] == "text")
+    assert (
+        "- write_output (jobid 2) [external-transient]: WorkflowError: HTTP 504" in text
+    )
+    assert len(calls) == 1

@@ -19,7 +19,7 @@ citation loaders and the local-mode transport (see CLAUDE.md).
 
 import logging
 from pathlib import Path
-from typing import Any, Literal, cast, get_args
+from typing import Any, cast, get_args
 
 import httpx
 import yaml
@@ -27,7 +27,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from agent.deps import TurnDeps
-from agent.inventory import ToolSpec, subagent_tools, visible_tools
+from agent.inventory import subagent_tools, visible_tools
 from agent.nested_agents import SUBAGENTS, SubagentSpec
 from agent.prompt import compose
 from agent.registry import (
@@ -39,7 +39,7 @@ from agent.registry import (
 )
 from agent_contract import knowledge
 from agent_contract.knowledge import CarrierBook, Model
-from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
+from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo, ToolSpec
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
@@ -47,6 +47,11 @@ from pypsa_app.backend.kernel.workdir import (
 )
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.referee.verdict import Stage
+from pypsa_app.backend.schemas.agent import (
+    KnowledgeDocument,
+    KnowledgeDocumentKind,
+    SubagentSummary,
+)
 from pypsa_app.backend.services.agent.landing import landing_state
 from pypsa_app.backend.services.projects.workflow import (
     default_workflow_url,
@@ -71,7 +76,7 @@ TOOLS_SOURCE = "src/agent/tools.py"
 # per agent beside the fragments the code renders.
 CONTEXT_SOURCE = "src/agent/context"
 
-Kind = Literal["instructions", "knowledge", "policy", "tools"]
+Kind = KnowledgeDocumentKind
 
 _MODELS: frozenset[str] = frozenset(get_args(Model))
 _BOOKS: frozenset[str] = frozenset(get_args(CarrierBook))
@@ -82,21 +87,6 @@ _TABLES: frozenset[str] = frozenset(TABLES)
 # The playground's shelf: the index, a model's card (with its results) or
 # its code.
 TOYMODELS_SHELF = "toymodels"
-
-
-class KnowledgeDocument(BaseModel):
-    """One document of a session's context, as text.
-
-    `source` is the file the content came from, relative to its repository:
-    this app's for the instructions, the knowledge base's for a card or a
-    registry table.
-    """
-
-    path: str
-    kind: Kind
-    title: str
-    content: str
-    source: str
 
 
 class KnowledgeDocumentError(DomainError):
@@ -114,14 +104,6 @@ class PolicyFilters(BaseModel):
     year: int | None = None
     technology: str | None = None
     scenario: str | None = None
-
-
-class SubagentSummary(BaseModel):
-    """One subagent a turn can dispatch: its name, source and tools."""
-
-    name: str
-    source: str
-    tools: list[ToolSpec]
 
 
 async def session_document(

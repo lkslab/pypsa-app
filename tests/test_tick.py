@@ -23,7 +23,6 @@ from prefect.client.schemas.objects import StateType
 from prefect.states import State
 from sqlalchemy import select
 
-import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
@@ -488,13 +487,22 @@ def test_lifespan_exposes_tick_health_on_app_state(app_factory) -> None:
     through app.state too."""
     app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
 
-    real_app = create_app(settings_module.settings)
+    real_app = create_app()
     with TestClient(real_app):
         pass
 
     assert isinstance(real_app.state.tick_health, tick.TickHealth)
     assert isinstance(real_app.state.turn_log, MemoryTurnLog)
     assert isinstance(real_app.state.local_prefect, LocalPrefect)
+    assert [probe.name for probe in real_app.state.health_probes] == [
+        "database",
+        "cache",
+        "prefect",
+        "worker",
+        "agent",
+        "runs",
+        "reconcile",
+    ]
 
     registry = real_app.state.backend_registry
     assert isinstance(registry, BackendRegistry)
@@ -506,3 +514,35 @@ def test_lifespan_exposes_tick_health_on_app_state(app_factory) -> None:
         )
     assert local_row is not None
     assert registry.get_name(local_row.id) == LOCAL_BACKEND_NAME
+
+
+# --- ReconcileProbe ----------------------------------------------------------
+
+
+async def test_reconcile_probe_turns_unhealthy_after_three_consecutive_failures() -> (
+    None
+):
+    health = tick.TickHealth()
+    probe = tick.ReconcileProbe(health)
+
+    assert probe.name == "reconcile"
+    assert await probe.check() == {
+        "status": "healthy",
+        "detail": "passes=0 failures=0 consecutive=0",
+    }
+
+    health.consecutive_failures = health.total_failures = 2
+    assert (await probe.check())["status"] == "healthy"
+
+    health.consecutive_failures = health.total_failures = 3
+    assert await probe.check() == {
+        "status": "unhealthy",
+        "detail": "passes=0 failures=3 consecutive=3",
+    }
+
+    health.consecutive_failures = 0
+    health.passes = 1
+    assert await probe.check() == {
+        "status": "healthy",
+        "detail": "passes=1 failures=3 consecutive=0",
+    }

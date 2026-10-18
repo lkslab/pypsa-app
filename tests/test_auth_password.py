@@ -1,10 +1,10 @@
 """Tests for argon2id password hashing."""
 
 from pypsa_app.backend.auth.password import (
-    MIN_PASSWORD_LENGTH,
     hash_password,
     verify_password,
 )
+from pypsa_app.backend.schemas.auth import MIN_PASSWORD_LENGTH
 
 
 def test_min_password_length_is_eight() -> None:

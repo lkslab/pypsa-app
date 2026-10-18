@@ -53,6 +53,11 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
   the backend supervises. Non-local settings are rejected with "is a server-mode setting".
 - **server**: multi-user Docker stack with PostgreSQL, Redis, a Prefect server + worker, and auth.
 
+Mode is resolved in `Settings` once. Code reads capability properties (`redis_enabled`,
+`prefect_embedded`, `backends_editable`, `data_dir_confined`, `agent_enabled`, ...), never
+`is_local`, outside `settings.py`, `boot.py` and `main.py`. `mode` may be read only to report it.
+`scripts/check_mode_reads.py` enforces this.
+
 ## Placement rules
 
 - New agent-facing services go in `services/agent/`.
@@ -66,6 +71,8 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
   stamps); nothing else imports datarecord (`record-doors`; ruff `TID251` bans
   `pypsa.network.io.datarecord` outside those two).
 - `backend/kernel/workdir.py` is the only module that touches workdir paths.
+- A new model-facing tool must meet the typed-tool criterion in docs/agent.md; otherwise it is skill
+  text plus exec.
 - Agent tools write project paths through the executor seam (`Executor.write_text`, or `stage` for
   a command's inputs), never with host Python, so under `microvm` the VM mount table stays the one
   write policy.
@@ -81,7 +88,8 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
 - **Replicas.** api replicas hold no per-process state; periodic work claims rows
   (`claims.claim`/`claim_due`) or takes an advisory xact lock; rows owned in
   flight carry an owner instance id the reaper fails on a stale heartbeat. Only `TickHealth` stays
-  per-process, by design. The agent is the one stateful tier.
+  per-process, by design: it feeds `/health`'s `reconcile` check. The agent is
+  the one stateful tier.
 - Every status change of an existing run row goes through `transition()` in
   `services/runs/status.py`.
 - Concurrency slots are explicit leases in `services/runs/limits.py`, never Prefect's
@@ -109,15 +117,18 @@ Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/test
 
 - Python ≥3.13; relative imports are banned (ruff).
 - Commits follow conventional commits (`fix:`, `feat:`, `refactor(backend):`).
-- Routes are thin adapters over services; queries, commits and refusals belong to a service. The
-  `route-thinness` hook enforces it, and routes never import other route modules.
+- Routes are thin adapters over services; queries, commits and refusals belong to a service.
+  A route returns what one service call returns and never names a schema at runtime. The
+  `route-thinness` hook (rules `sqlalchemy-import`, `session-call`, `schema-call`,
+  `response-model`) and the `routes-stay-thin` import contract enforce it, and routes never
+  import other route modules.
 - Services, tasks, filters and utils raise `DomainError` subclasses, never `fastapi.HTTPException`
   (ruff `TID251`; exemptions in `pyproject.toml`). `DomainError.detail` is client-facing: name the
   artifact or the rule, never a filesystem path.
 - `except Exception` logs at WARNING+ with `exc_info=True` and the subject id, or records the
   failure in the result the caller reads. Every `# noqa: BLE001` carries a trailing reason.
 - Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`).
-- Log context goes through `extra={...}`; correlation ids come from contextvars, never by hand.
+- Request, run and task ids come from the `observability/correlation.py` contextvars and are never passed in `extra`; a log line names its subject via `extra` only when that subject is not the bound context.
 - `backend/policy.py` is the only place a project role is computed: 404 with no role, 403 when the
   role ranks too low ([docs/authorization.md](docs/authorization.md)).
 - mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/runner`.

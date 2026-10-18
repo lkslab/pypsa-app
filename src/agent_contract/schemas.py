@@ -50,7 +50,18 @@ class RecordedEntry(BaseModel):
     messages: list[dict[str, Any]]
 
 
-HistoryEntry = Annotated[TextEntry | RecordedEntry, Field(discriminator="kind")]
+class SummaryEntry(BaseModel):
+    """A condensed stand-in for the conversation before it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["summary"] = "summary"
+    content: str
+
+
+HistoryEntry = Annotated[
+    TextEntry | RecordedEntry | SummaryEntry, Field(discriminator="kind")
+]
 
 
 # The referee's stages, mirrored here since agent code never imports the app.
@@ -269,3 +280,11 @@ class PushAck(BaseModel):
 
     acked_seq: int
     cancel: bool
+
+
+class ToolSpec(BaseModel):
+    """One tool as the model sees it."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]

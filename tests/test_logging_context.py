@@ -11,6 +11,7 @@ import sys
 
 import pytest
 
+from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.observability.correlation import request_id_var
 from pypsa_app.backend.observability.logging import (
     ContextFilter,
@@ -69,6 +70,38 @@ def test_configure_logging_can_be_called_twice() -> None:
     configure_logging()
 
     assert len(logging.getLogger().handlers) == 1
+
+
+def test_bootstrap_twice_leaves_one_root_handler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # conftest stubs this out, the test wants the real one.
+    monkeypatch.setattr(
+        "pypsa_app.backend.observability.bootstrap.configure_logging",
+        configure_logging,
+    )
+    bootstrap(Settings())
+    bootstrap(Settings())
+
+    assert len(logging.getLogger().handlers) == 1
+
+
+def test_bootstrap_reinitialises_sentry_with_the_dsn_on_each_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr("sentry_sdk.init", lambda **kwargs: calls.append(kwargs))
+    settings = Settings(
+        mode="server",
+        database_url=POSTGRES_URL,
+        redis_url=REDIS_URL,
+        sentry_dsn="https://key@example.com/1",
+    )
+
+    bootstrap(settings)
+    bootstrap(settings)
+
+    assert [call["dsn"] for call in calls] == ["https://key@example.com/1"] * 2
 
 
 def test_json_formatter_emits_one_parseable_object_with_the_fixed_keys() -> None:

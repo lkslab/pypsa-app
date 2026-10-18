@@ -19,12 +19,17 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
 from pypsa_app.backend.models import Run, RunJob, RunJobCache, RunJobStatus
 from pypsa_app.backend.schemas.run import RuleAggregate, RunJobResponse, RunJobsResponse
+from pypsa_app.backend.services.runs.cause import (
+    VERDICT_HEADER,
+    SchedulerVerdict,
+    classify,
+)
 
 if TYPE_CHECKING:
     import uuid
@@ -42,7 +47,13 @@ _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP colu
 # Opens every section of a traceback built from rule log tails (`job_logs`).
 TAIL_HEADER = "== tail of "
 
+# Must match the plugin's `TAIL_BYTES`.
+TAIL_BYTES = 4096
+
 # Kept in step with the logger plugin's copy, which cannot import this module.
+# Mirrors the plugin's external job id validation; fits `scheduler_job_id`.
+_EXTERNAL_JOBID = re.compile(r"[0-9]+(_[0-9]+)?")
+_EXTERNAL_JOBID_MAX = 64
 _FRAME_LINE = re.compile(r'File "[^"]*", line \d+')
 _ERROR_HEADER = re.compile(r'(\w+)(?: in rule \S+)?(?: in file "[^"]*", line \d+)?[:.]')
 
@@ -66,6 +77,14 @@ def _parse_ts(value: object) -> datetime | None:
     if parsed.tzinfo is not None:
         parsed = parsed.astimezone(UTC).replace(tzinfo=None)
     return parsed
+
+
+def _opt_str(value: object) -> str | None:
+    return None if value is None else str(value)
+
+
+def _opt_text(value: object) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def _first_log_path(value: object) -> str | None:
@@ -98,7 +117,8 @@ def _external_jobid(value: object) -> str | None:
 
 @dataclass(frozen=True)
 class FailedJobLogs:
-    """A failed job with no traceback and the log paths its event named.
+    """A failed job with no traceback or plugin evidence and the log paths its
+    event named.
 
     `external_jobid` is the scheduler's id when a cluster ran the job, the
     key to its own log file (`ComputeBackend.find_job_logs`).
@@ -220,6 +240,10 @@ class _EventProjector:
         row = self._row(jobid)
         row.status = RunJobStatus.FAILED
         row.finished_at = _parse_ts(event.get("ts"))
+        evidence = event.get("evidence")
+        if isinstance(evidence, dict):
+            self._apply_evidence(row, event, evidence)
+            return
         if not event.get("traceback") and (row.traceback or "").startswith(TAIL_HEADER):
             # A replayed drain: the row already carries its log-tail enrichment.
             self._failed.pop(jobid, None)
@@ -240,6 +264,75 @@ class _EventProjector:
                 log_paths=paths,
                 external_jobid=_external_jobid(event.get("aux")),
             )
+
+    def _apply_evidence(
+        self, row: RunJob, event: RunEvent, evidence: dict[str, Any]
+    ) -> None:
+        """Project a plugin-gathered `evidence` payload onto the failed row.
+
+        The job never enters `self._failed`: the plugin already read the logs.
+        """
+        external = event.get("external_jobid")
+        row.scheduler_job_id = (
+            external
+            if isinstance(external, str)
+            and len(external) <= _EXTERNAL_JOBID_MAX
+            and _EXTERNAL_JOBID.fullmatch(external)
+            else None
+        )
+        raw_sections = evidence.get("sections")
+        sections = [
+            section
+            for section in (raw_sections if isinstance(raw_sections, list) else [])
+            if isinstance(section, dict) and isinstance(section.get("tail"), str)
+        ]
+        signals = evidence.get("signals")
+        sacct = signals.get("sacct") if isinstance(signals, dict) else None
+        verdict = (
+            SchedulerVerdict(
+                job_id=row.scheduler_job_id or "",
+                state=str(sacct.get("state") or ""),
+                exit_code=_opt_str(sacct.get("exit_code")),
+                reason=_opt_str(sacct.get("reason")),
+            )
+            if isinstance(sacct, dict)
+            else None
+        )
+        traceback = _opt_text(event.get("traceback"))
+        exception = _opt_text(event.get("exception"))
+        parts: list[str] = []
+        if traceback:
+            parts.append(traceback)
+        for section in sections:
+            label = (
+                f"scheduler job {row.scheduler_job_id}, "
+                if section.get("kind") == "scheduler-log"
+                else ""
+            )
+            parts.append(
+                f"{TAIL_HEADER}{section.get('path')} "
+                f"({label}last {TAIL_BYTES} bytes) ==\n{section['tail']}"
+            )
+        if verdict is not None:
+            parts.append(
+                f"{VERDICT_HEADER}(sacct job {verdict.job_id}) ==\n"
+                f"State: {verdict.state}\n"
+                f"ExitCode: {verdict.exit_code}\n"
+                f"Reason: {verdict.reason}"
+            )
+        result = classify(
+            exception=exception,
+            traceback=traceback,
+            tails=[section["tail"] for section in sections],
+            verdict=verdict,
+        )
+        message = event.get("message")
+        head = exception or result.cause
+        row.traceback = "\n".join(parts) if parts else None
+        row.cause = result.cause
+        row.cause_class = result.cause_class
+        row.error_message = f"{head}\n{message}" if head else message
+        self._failed.pop(row.snakemake_job_id, None)
 
     def _apply_benchmark(self, event: RunEvent) -> None:
         jobid = event.get("jobid")
@@ -273,8 +366,9 @@ def apply_events(
     for it arrives), so `job_started` racing ahead of `job_info` never loses
     events.
 
-    Returns the jobs that failed without a traceback, with the log paths their
-    last `job_error` named (the row's `log_path` when none), for enrichment.
+    Returns the jobs that failed without a traceback or plugin evidence, with
+    the log paths their last `job_error` named (the row's `log_path` when
+    none), for enrichment.
     """
     return _EventProjector(db, run).apply(events)
 

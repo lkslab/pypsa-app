@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.record import convert_to_record
@@ -46,6 +47,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Run,
     RunJob,
+    RunJobCauseClass,
     RunJobStatus,
     RunStatus,
     User,
@@ -61,6 +63,7 @@ from pypsa_app.backend.services.agent.bundle import (
     build_submission,
     bundle_run_key,
     bundle_run_submission,
+    bundle_verdict,
     dispatch_staged,
     gate_bundle,
     latest_settled_submission,
@@ -74,7 +77,7 @@ from pypsa_app.backend.services.agent.bundle import (
 from pypsa_app.backend.services.agent.model_profile import PROFILES, sharing_decision
 from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
-from pypsa_app.backend.settings import API_V1_PREFIX, settings
+from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import capture_turn_specs
 from tests.helpers.git import MODEL_SNAKEFILE, clone_into, git, init_repo, tree_digest
 
@@ -593,7 +596,9 @@ def test_gate_bundle_missing_extraction_script_fails(
 ) -> None:
     # Patched on the class since patching the instance field would permanently
     # mark it in __pydantic_fields_set__ and leak into later tests.
-    monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
+    monkeypatch.setattr(
+        settings_module.Settings, "agent_exec_active", property(lambda _: True)
+    )
     _user, project, session = _system_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     extraction = [
@@ -1637,7 +1642,15 @@ def _bundle_run(
     return run
 
 
-def _fail_job(db: Session, run: Run, *, scenario: str, rule: str) -> None:
+def _fail_job(
+    db: Session,
+    run: Run,
+    *,
+    scenario: str,
+    rule: str,
+    cause_class: RunJobCauseClass | None = None,
+    cause: str | None = None,
+) -> None:
     """The workflow's own report of a failed job, with its {run} wildcard."""
     db.add(
         RunJob(
@@ -1646,6 +1659,8 @@ def _fail_job(db: Session, run: Run, *, scenario: str, rule: str) -> None:
             rule=rule,
             wildcards={"run": scenario, "horizon": "2040"},
             status=RunJobStatus.FAILED,
+            cause_class=cause_class,
+            cause=cause,
         )
     )
     db.commit()
@@ -1953,6 +1968,106 @@ def test_a_running_submission_is_not_settled_but_reads_its_scenarios(
     assert oracle_run_ids(db, session.id) == [str(run.id)]
 
 
+@pytest.mark.parametrize("verdict", ["pass", "fail", "infra-error", "transient"])
+def test_bundle_verdict_reads_the_header_line(verdict: str) -> None:
+    text = f"Bundle verdict: {verdict} (submission 2)\nCause: boom"
+
+    assert bundle_verdict(text) == verdict
+
+
+@pytest.mark.parametrize("text", ["", "Run finished", "Bundle verdict: bogus\nx"])
+def test_bundle_verdict_is_none_for_foreign_text(text: str) -> None:
+    assert bundle_verdict(text) is None
+
+
+def _failed_study_run(
+    db: Session,
+    tmp_path: Path,
+    cause_class: RunJobCauseClass | None,
+    cause: str | None,
+) -> tuple[Run, Project, AgentSession]:
+    user, project, session = _system_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    run = _bundle_run(
+        db, user=user, project=project, session_id=session.id, status=RunStatus.FAILED
+    )
+    _fail_job(
+        db,
+        run,
+        scenario="study",
+        rule="solve_network",
+        cause_class=cause_class,
+        cause=cause,
+    )
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[{"stage": "solved", "path": "results/study/networks/solved.nc"}],
+    )
+    return run, project, session
+
+
+@pytest.mark.parametrize(
+    ("cause_class", "verdict"),
+    [
+        (RunJobCauseClass.EXTERNAL_TRANSIENT, "transient"),
+        (RunJobCauseClass.SCHEDULER_INFRA, "infra-error"),
+    ],
+)
+def test_settle_bundle_run_failed_job_cause_sets_verdict_and_cause_line(
+    app: FastAPI,
+    db: Session,
+    tmp_path: Path,
+    cause_class: RunJobCauseClass,
+    verdict: str,
+) -> None:
+    run, project, session = _failed_study_run(
+        db, tmp_path, cause_class, "HTTP 503 from the data server"
+    )
+
+    text = settle_bundle_run(db, run).text
+
+    assert text.startswith(
+        f"Bundle verdict: {verdict} (submission 1)\n"
+        "Cause: HTTP 503 from the data server\n"
+    )
+    assert bundle_verdict(text) == verdict
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["verdict"] == verdict
+    finding = next(f for f in manifest["findings"] if f["code"] == cause_class.value)
+    assert finding["level"] == "warn"
+    assert "HTTP 503 from the data server" in finding["msg"]
+
+
+def test_settle_bundle_run_transient_without_a_cause_text_still_names_one(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    run, _project, _session = _failed_study_run(
+        db, tmp_path, RunJobCauseClass.EXTERNAL_TRANSIENT, None
+    )
+
+    text = settle_bundle_run(db, run).text
+
+    assert "Cause: solve_network failed: external-transient\n" in text
+
+
+@pytest.mark.parametrize("cause_class", [RunJobCauseClass.RESOURCE_KILL, None])
+def test_settle_bundle_run_other_failed_job_causes_settle_fail(
+    app: FastAPI,
+    db: Session,
+    tmp_path: Path,
+    cause_class: RunJobCauseClass | None,
+) -> None:
+    run, _project, _session = _failed_study_run(db, tmp_path, cause_class, "oom")
+
+    text = settle_bundle_run(db, run).text
+
+    assert text.startswith("Bundle verdict: fail (submission 1)\n")
+    assert "Cause:" not in text
+
+
 def test_settle_bundle_run_failing_assert_settles_fail(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
@@ -2239,7 +2354,9 @@ def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
 def test_settle_bundle_run_extraction_runs_and_validates_outputs(
     app: FastAPI, db: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
+    monkeypatch.setattr(
+        settings_module.Settings, "agent_exec_active", property(lambda _: True)
+    )
     user, project, session = _system_session(db, tmp_path)
     (Path(project.path) / "extract.py").write_text(EXTRACTION_PASS_SCRIPT)
     sdir = create_session_dir(project, session.id)

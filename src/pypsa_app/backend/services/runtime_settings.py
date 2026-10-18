@@ -9,7 +9,6 @@ for the agent connection keys and the bootstrap refusal.
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import RuntimeSetting
-from pypsa_app.backend.settings import settings
 
 KEY_API_KEY = "agent_llm_api_key"
 KEY_BASE_URL = "agent_llm_base_url"
@@ -47,14 +46,3 @@ def set_value(db: Session, key: str, value: str | None, *, commit: bool = True) 
         db.commit()
     else:
         db.flush()
-
-
-def password_login_enabled(db: Session) -> bool:
-    """Whether password login is offered, on unless oidc_only, unless overridden.
-
-    The override is a used escape hatch, an admin flips password login back
-    on for an OIDC-only instance from the runtime store when the IdP is down.
-    """
-    if not settings.oidc_only:
-        return True
-    return get_value(db, KEY_PASSWORD_LOGIN_OVERRIDE) == "true"

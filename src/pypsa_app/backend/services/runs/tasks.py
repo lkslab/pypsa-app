@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from pypsa_app.backend.models import TaskOwner, utcnow
-from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.common import ListMeta, MessageResponse
 from pypsa_app.backend.schemas.task import TaskListItem, TaskListResponse, TaskState
 from pypsa_app.backend.services.agent.monitor_subjects import (
     armed_subject_ids,
@@ -96,7 +96,7 @@ async def list_tasks(db: Session, user: User) -> TaskListResponse:
     )
 
 
-async def cancel_task(db: Session, task_id: str) -> None:
+async def cancel_task(db: Session, task_id: str) -> MessageResponse:
     """Cancel a task's flow run and drop any armed monitor on it.
 
     Best-effort and idempotent. A terminal or vanished task still returns
@@ -105,6 +105,7 @@ async def cancel_task(db: Session, task_id: str) -> None:
     await cancel_prefect_run(uuid.UUID(task_id))
     clear_subject_monitors(db, uuid.UUID(task_id))
     db.commit()
+    return MessageResponse(message="Task cancellation requested.")
 
 
 __all__ = ["cancel_task", "list_tasks"]

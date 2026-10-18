@@ -15,7 +15,6 @@ from fastapi import FastAPI
 from sqlalchemy import select
 
 from agent_contract.schemas import TurnRequest
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -26,6 +25,7 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm, turn_open
 from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.monitors import (

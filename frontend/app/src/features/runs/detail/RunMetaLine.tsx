@@ -51,6 +51,14 @@ export function RunMetaLine({
           edited inputs
         </Badge>
       )}
+      {run.telemetry_missing && (
+        <Badge
+          variant="warning"
+          title="the run reached its end without emitting any job events; the jobs view is empty for that reason"
+        >
+          no telemetry
+        </Badge>
+      )}
       <span className="truncate">{run.workflow}</span>
       <Dotted>
         <GitBranch className="size-3.5" />

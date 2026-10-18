@@ -26,6 +26,7 @@ from pypsa_app.backend.policy import (
     Access,
     effective_role,
     membership_role,
+    resolved_role,
     satisfies,
     visible_projects_clause,
 )
@@ -394,3 +395,12 @@ def test_visible_projects_clause_excludes_instance_visible_when_disabled(
 
     assert visible_ids == {mine.id}
     assert visible_to_all.id not in visible_ids
+
+
+def test_resolved_role_returns_the_role() -> None:
+    assert resolved_role(Access(role=ProjectRole.EDITOR)) is ProjectRole.EDITOR
+
+
+def test_resolved_role_raises_on_a_none_role() -> None:
+    with pytest.raises(AssertionError):
+        resolved_role(Access(role=None))

@@ -126,10 +126,21 @@ launches Snakemake, makes the environment ready first:
    profile's partition and account. It is skipped while the marker
    `.pypsa-app/env-lock.sha256` in the mirror holds the hash of `pixi.lock` and the
    manifests (`pixi.toml`, `pyproject.toml`) and `.pixi/envs` exists.
+4. **Readiness barrier.** After a fresh install, the login node runs
+   `pixi run python -c pass` until it succeeds, every 5 seconds for at most 90 seconds
+   (18 attempts), and only then writes the marker. The install job writes the environment
+   from a compute node, and a parallel filesystem (BeeGFS on zecm) can take a moment to
+   show it to the login node. If the window runs out, the marker stays unwritten, so the
+   next run reinstalls instead of warm-starting into a broken environment.
 
 The install is a job because a warm `pixi install` spawns enough threads to hit the login
-node's per-user task cap (`TasksMax=500` on zecm) and crash. The only `pixi install` the
-wrapper ever runs is inside `srun`.
+node's per-user task cap (`TasksMax=500` on zecm) and crash. The install itself only runs
+inside `srun`; the barrier's validating `pixi run` (no `--no-install`) is the one call allowed
+to revalidate the env from the login node.
+
+Warm-start runs skip revalidation: every later `pixi run` in the wrapper passes
+`--no-install`, and the barrier never runs when the marker matches. A remote environment
+mutated by hand is outside the contract.
 
 By default the install job points `PIXI_CACHE_DIR` at `/tmp/pypsa-app-pixi-cache-$USER` on
 the compute node. A home directory on a parallel filesystem (BeeGFS on zecm) leaves pixi
@@ -145,15 +156,18 @@ The run log carries these lines:
 [pypsa-app] installing pixi <version> to <remote_root>/.pixi/bin/pixi
 [pypsa-app] pixi <version> ready at <remote_root>/.pixi/bin/pixi
 [pypsa-app] installing the environment from the lockfile as a Slurm job
+[pypsa-app] checking the installed environment is usable from the login node
 [pypsa-app] environment matches the lockfile, skipping install
 ```
 
-The first appears only when pixi is downloaded, the last two are alternatives. A setup
+The first appears only when pixi is downloaded. The install line and the last line are
+alternatives, and the check line follows the install line. A setup
 failure ends the run as failed with one of these reasons:
 
 - `pixi <version> could not be installed under the cluster account (see the run log)`
 - `the workflow has no pixi.lock; the slurm-ssh backend installs environments from the lockfile only`
 - `pixi install --locked exited with code <n> in the environment install job (see the run log)`
+- `the freshly installed environment was not usable from the login node within <n> seconds after the install job (see the run log)`
 
 ### Sync excludes, both directions
 

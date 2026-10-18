@@ -551,8 +551,8 @@ def test_option_has_no_title(tmp_path: Path) -> None:
 
 
 def test_heatmap_orders_x_by_given_steps_not_first_appearance() -> None:
+    from pypsa_app.backend.schemas.charts import Encoding
     from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
-    from pypsa_app.backend.services.charts.spec import Encoding
 
     # the first series misses "a" and "b", so first appearance would read c, a, b
     frame = pd.DataFrame(

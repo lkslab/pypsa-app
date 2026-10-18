@@ -532,6 +532,19 @@
     "title": "AgentBundleSubmitResponse",
     "type": "object"
    },
+   "AgentCancelResponse": {
+    "properties": {
+     "cancelled": {
+      "title": "Cancelled",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "cancelled"
+    ],
+    "title": "AgentCancelResponse",
+    "type": "object"
+   },
    "AgentConnectionTestRequest": {
     "properties": {
      "api_key": {
@@ -847,6 +860,7 @@
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
          "chart": "#/components/schemas/ChartPart",
+         "compaction": "#/components/schemas/CompactionPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "skill": "#/components/schemas/SkillPart",
@@ -880,6 +894,9 @@
         },
         {
          "$ref": "#/components/schemas/ChartPart"
+        },
+        {
+         "$ref": "#/components/schemas/CompactionPart"
         }
        ]
       },
@@ -1982,6 +1999,17 @@
        }
       ],
       "title": "Submission"
+     },
+     "telemetry_missing": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Telemetry Missing"
      },
      "total_job_count": {
       "anyOf": [
@@ -3504,6 +3532,21 @@
      "run_id"
     ],
     "title": "CloseStudyRequest",
+    "type": "object"
+   },
+   "CompactionPart": {
+    "description": "Marks the turn that compacted the history. The summary stays on the row.",
+    "properties": {
+     "type": {
+      "const": "compaction",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "title": "CompactionPart",
     "type": "object"
    },
    "ComponentDataResponse": {
@@ -6745,9 +6788,44 @@
     "title": "RunJobCache",
     "type": "string"
    },
+   "RunJobCauseClass": {
+    "description": "Why a job failed, as filed by the hub's rules or the diagnostician.",
+    "enum": [
+     "config",
+     "input-data",
+     "solver",
+     "resource-kill",
+     "external-transient",
+     "scheduler-infra",
+     "unknown"
+    ],
+    "title": "RunJobCauseClass",
+    "type": "string"
+   },
    "RunJobFailure": {
     "description": "Summary of a run's earliest failed job, surfaced on ``RunResponse``.\n\n``from_attributes`` so it validates straight off a ``RunJob`` ORM row\n(``record.failed_job_of``'s return type), field-for-field the same names as\n``RunJobResponse``.",
     "properties": {
+     "cause": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cause"
+     },
+     "cause_class": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobCauseClass"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "error_message": {
       "anyOf": [
        {
@@ -6773,6 +6851,17 @@
      "rule": {
       "title": "Rule",
       "type": "string"
+     },
+     "scheduler_job_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scheduler Job Id"
      },
      "snakemake_job_id": {
       "title": "Snakemake Job Id",
@@ -6827,6 +6916,27 @@
       "anyOf": [
        {
         "$ref": "#/components/schemas/RunJobCache"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "cause": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cause"
+     },
+     "cause_class": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobCauseClass"
        },
        {
         "type": "null"
@@ -6937,6 +7047,17 @@
      "rule": {
       "title": "Rule",
       "type": "string"
+     },
+     "scheduler_job_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scheduler Job Id"
      },
      "shellcmd": {
       "anyOf": [
@@ -7427,6 +7548,17 @@
       ],
       "title": "Status Reason"
      },
+     "telemetry_missing": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Telemetry Missing"
+     },
      "total_job_count": {
       "anyOf": [
        {
@@ -7615,6 +7747,17 @@
        }
       ],
       "title": "Status Reason"
+     },
+     "telemetry_missing": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Telemetry Missing"
      },
      "total_job_count": {
       "anyOf": [
@@ -8301,7 +8444,7 @@
    },
    "StatisticsRequest": {
     "additionalProperties": false,
-    "description": "What the public route takes: the agent's body plus the `project_id` whose\nworkdir holds the `networks` record paths.",
+    "description": "The `networks` record paths in the project's workdir, and the query over them.",
     "properties": {
      "networks": {
       "items": {
@@ -8322,9 +8465,9 @@
      }
     },
     "required": [
+     "project_id",
      "networks",
-     "query",
-     "project_id"
+     "query"
     ],
     "title": "StatisticsRequest",
     "type": "object"
@@ -11860,11 +12003,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "additionalProperties": {
-          "type": "boolean"
-         },
-         "title": "Response Cancel Api V1 Agent Sessions  Session Id  Cancel Post",
-         "type": "object"
+         "$ref": "#/components/schemas/AgentCancelResponse"
         }
        }
       },
@@ -12727,6 +12866,134 @@
      }
     },
     "summary": "Me",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/oidc/callback": {
+   "get": {
+    "description": "Finish a login, exchanging the code, resolving the user, opening a session.",
+    "operationId": "callback_api_v1_auth_oidc_callback_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "code",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Code"
+      }
+     },
+     {
+      "in": "query",
+      "name": "state",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "State"
+      }
+     },
+     {
+      "in": "query",
+      "name": "error",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Error"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Callback",
+    "tags": [
+     "auth"
+    ]
+   }
+  },
+  "/api/v1/auth/oidc/login": {
+   "get": {
+    "description": "Start a login, redirecting to the IdP with the flow's state in a cookie.",
+    "operationId": "login_api_v1_auth_oidc_login_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "next",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Next"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Login",
     "tags": [
      "auth"
     ]

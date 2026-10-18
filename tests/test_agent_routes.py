@@ -67,6 +67,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.agent.session_view import session_responses
 from pypsa_app.backend.services.agent.turn_log import LogEntry
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
@@ -2069,6 +2070,53 @@ def test_viewer_demoted_after_starting_a_session_gets_403_on_next_message(
     assert r.status_code == 403
 
 
+def test_demoted_viewer_gets_403_from_every_editor_session_route(
+    app: FastAPI, agent_client, db: Session, stub_turn
+) -> None:
+    project = _add_project(db, add_user(db))
+    editor = add_user(db)
+    member = add_member(db, project, editor, ProjectRole.EDITOR)
+    authenticate_as(app, editor)
+    session_id = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "c", "project_id": str(project.id)}
+    ).json()["id"]
+    member.role = ProjectRole.VIEWER
+    db.commit()
+    message_id = uuid.uuid4()
+    base = f"{AGENT_PREFIX}/sessions/{session_id}/messages"
+
+    assert _post(agent_client, session_id, "x").status_code == 403
+    assert agent_client.post(f"{base}/{message_id}/regenerate").status_code == 403
+    r = agent_client.put(f"{base}/{message_id}/active-version", json={"index": 1})
+    assert r.status_code == 403
+
+
+def test_session_responses_batch_issues_one_query_per_lookup(
+    db: Session,
+) -> None:
+    user = _caller(db)
+    project = _add_project(db, user)
+    sessions = [AgentSession(user_id=user.id, project_id=project.id) for _ in range(10)]
+    db.add_all(sessions)
+    db.commit()
+
+    statements: list[str] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        responses = session_responses(db, sessions)
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert len(responses) == 10
+    assert sum("agent_monitors" in s for s in statements) == 1
+    assert sum("FROM agent_messages" in s for s in statements) == 1
+
+
 def _name(agent_client, session_id: str) -> str:
     listed = agent_client.get(f"{AGENT_PREFIX}/sessions/").json()
     return next(s["name"] for s in listed if s["id"] == session_id)
@@ -2777,6 +2825,33 @@ def test_agent_run_requires_a_token(agent_client: TestClient) -> None:
     assert r.status_code == 401
 
 
+def test_agent_run_status_carries_telemetry_missing(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    backend = _add_backend(agent_client.app, db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        agent_session_id=session.id,
+        project_id=project.id,
+        workflow="x",
+        status=RunStatus.COMPLETED,
+        telemetry_missing=True,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/runs/{run.id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200
+    assert r.json()["telemetry_missing"] is True
+
+
 def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
@@ -2818,6 +2893,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "scenarios_file": None,
         "shared_resources": None,
         "status_reason": None,
+        "telemetry_missing": None,
         "error": None,
         "failed_job": None,
         "staged_files": [],

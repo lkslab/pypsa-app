@@ -65,11 +65,11 @@ def _bus_side(
 @pytest.mark.parametrize("carrier", [None, "H2"])
 def test_map_metrics_buses_equal_the_engine(record: Path, carrier: str | None) -> None:
     body = network_map_metrics(record, carrier)
-    resolved = body["carrier"]
+    resolved = body.carrier
     assert resolved is not None
-    buses = body["buses"]
-    keys = list(zip(buses["bus"], buses["carrier"], strict=True))
-    dropped = body["transmission_carriers"]
+    buses = body.buses
+    keys = list(zip(buses.bus, buses.carrier, strict=True))
+    dropped = body.transmission_carriers
 
     for metric, column in {
         "installed_capacity": "installed_capacity",
@@ -78,7 +78,7 @@ def test_map_metrics_buses_equal_the_engine(record: Path, carrier: str | None) -
         "capex": "capex",
     }.items():
         expected = _bus_side(record, metric, resolved, dropped)
-        actual = dict(zip(keys, buses[column], strict=True))  # type: ignore[arg-type]
+        actual = dict(zip(keys, getattr(buses, column), strict=True))  # type: ignore[arg-type]
         assert expected
         for key in set(expected) | set(actual):
             assert actual.get(key, 0.0) == pytest.approx(
@@ -88,9 +88,9 @@ def test_map_metrics_buses_equal_the_engine(record: Path, carrier: str | None) -
 
 def test_map_metrics_branches_equal_the_engine(record: Path) -> None:
     body = network_map_metrics(record, None)
-    resolved = body["carrier"]
-    branches = body["branches"]
-    keys = list(zip(branches["component"], branches["name"], strict=True))
+    resolved = body.carrier
+    branches = body.branches
+    keys = list(zip(branches.component, branches.name, strict=True))
     assert keys
     with record_sql(record) as sql:
         members = branch_members(sql, resolved)
@@ -109,7 +109,7 @@ def test_map_metrics_branches_equal_the_engine(record: Path) -> None:
             at_port=0,
             groupby=["name", "carrier"],
         ).set_index(["component", "name"])["value"]
-        values = branches[column]
+        values = getattr(branches, column)
         assert values is not None
         for key, value in zip(keys, values, strict=True):
             assert value == pytest.approx(float(frame[key]), rel=1e-9, abs=1e-6)
@@ -136,10 +136,10 @@ def test_map_frames_equal_the_engine(
         )
         window = {"window": {"start": start, "end": end}}
     body = network_map_frames(record, None, step=step, start=start, end=end)  # type: ignore[arg-type]
-    resolved = body["carrier"]
-    assert body["has_results"]
+    resolved = body.carrier
+    assert body.has_results
     engine_step = None if step == "all" else step
-    carriers = body["transmission_carriers"]
+    carriers = body.transmission_carriers
 
     energy = _engine(
         record,
@@ -153,23 +153,21 @@ def test_map_frames_equal_the_engine(
     by_step = "step" in energy.columns
     keys = ["bus", "carrier", *(["step"] if by_step else [])]
     summed = energy.groupby(keys)["value"].sum()
-    buses = body["buses"]
-    assert buses["bus"]
+    buses = body.buses
+    assert buses.bus
     # The engine labels a bucket by its first snapshot, the frame by its start:
     # compare in step order.
     engine_steps = sorted({k[2] for k in summed.index}) if by_step else [None]
-    assert len(engine_steps) == len(body["steps"]["start"])
+    assert len(engine_steps) == len(body.steps.start)
     for k, engine_key in enumerate(engine_steps):
-        for j, (bus, carrier) in enumerate(
-            zip(buses["bus"], buses["carrier"], strict=True)
-        ):
+        for j, (bus, carrier) in enumerate(zip(buses.bus, buses.carrier, strict=True)):
             key = (bus, carrier, engine_key) if by_step else (bus, carrier)
-            assert buses["energy"][k][j] == pytest.approx(
+            assert buses.energy[k][j] == pytest.approx(
                 float(summed.get(key, 0.0)), rel=1e-9, abs=1e-6
             )
 
     nonzero_energy = {k for k, v in summed.items() if abs(v) > 1e-6}
-    listed = set(zip(buses["bus"], buses["carrier"], strict=True))
+    listed = set(zip(buses.bus, buses.carrier, strict=True))
     assert {k[:2] for k in nonzero_energy} <= listed
 
     flow = _engine(
@@ -181,20 +179,18 @@ def test_map_frames_equal_the_engine(
         step=engine_step,
         **window,
     ).set_index(["component", "name", *(["step"] if by_step else [])])["value"]
-    branches = body["branches"]
-    assert branches["name"]
+    branches = body.branches
+    assert branches.name
     for k, engine_key in enumerate(engine_steps):
         for i, (component, name) in enumerate(
-            zip(branches["component"], branches["name"], strict=True)
+            zip(branches.component, branches.name, strict=True)
         ):
             key = (component, name, engine_key) if by_step else (component, name)
-            assert branches["flow"][k][i] == pytest.approx(
+            assert branches.flow[k][i] == pytest.approx(
                 float(flow.get(key, 0.0)), rel=1e-9, abs=1e-6
             )
     with record_sql(record) as sql:
         members = branch_members(sql, resolved)
     member_keys = set(zip(members["component"], members["name"], strict=True))
     nonzero_flow = {k[:2] for k, v in flow.items() if abs(v) > 1e-6} & member_keys
-    assert nonzero_flow <= set(
-        zip(branches["component"], branches["name"], strict=True)
-    )
+    assert nonzero_flow <= set(zip(branches.component, branches.name, strict=True))

@@ -11,7 +11,10 @@ import { ApiError, errorMessage } from "@/lib/api/client"
 import { useLogin } from "@/lib/api/queries"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
+import type { paths } from "@/lib/api/schema"
 import { safeNext } from "./next"
+
+const OIDC_LOGIN_PATH = "/api/v1/auth/oidc/login" satisfies keyof paths
 
 const OIDC_ERROR_MESSAGES: Record<string, string> = {
   pending: "Your account is awaiting approval by an administrator.",
@@ -149,7 +152,7 @@ export default function LoginPage() {
                       className="w-full"
                       onClick={() =>
                         window.location.assign(
-                          "/api/v1/auth/oidc/login?next=" + encodeURIComponent(next),
+                          `${OIDC_LOGIN_PATH}?next=${encodeURIComponent(next)}`,
                         )
                       }
                     >

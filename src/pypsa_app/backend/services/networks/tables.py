@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import operator
 from functools import reduce
-from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import narwhals as nw
 
+from pypsa_app.backend.schemas.network import ComponentDataResponse
 from pypsa_app.backend.utils.serializers import is_nonfinite_float
 from recordstats.record import BOOKKEEPING_COLUMNS, NAME_COLUMN
 from recordstats.views import RecordSQL, record_sql
@@ -16,19 +17,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from duckdb import DuckDBPyRelation
-
-
-class ComponentPage(TypedDict):
-    """One page of a component's static table, as ComponentDataResponse expects."""
-
-    component: str
-    columns: list[str]
-    dtypes: dict[str, str]
-    index: list[str]
-    data: list[list[Any]]
-    total: int
-    offset: int
-    limit: int
 
 
 # The table client switches on `bool` and on an `int`/`float` prefix, so the
@@ -54,7 +42,7 @@ def component_page(  # noqa: PLR0913
     sort_dir: Literal["asc", "desc"] = "asc",
     search: str | None = None,
     name_eq: str | None = None,
-) -> ComponentPage:
+) -> ComponentDataResponse:
     """One page of `component`'s static table, read out of the record at `record_path`.
 
     Filtering, sorting and the slice run in the frame, never on a loaded network.
@@ -85,7 +73,7 @@ def _component_page(  # noqa: PLR0913
     sort_dir: Literal["asc", "desc"],
     search: str | None,
     name_eq: str | None,
-) -> ComponentPage:
+) -> ComponentDataResponse:
     frame = nw.from_native(sql.con.table(sql.static(component)))
     schema = frame.collect_schema()
     columns = [
@@ -106,19 +94,19 @@ def _component_page(  # noqa: PLR0913
         frame = frame.sort(sort_by, descending=sort_dir == "desc")
 
     rows = _sliced(frame, offset, limit).collect().rows()
-    return {
-        "component": component,
-        "columns": columns,
-        "dtypes": {name: _dtype_name(schema[name]) for name in columns},
-        "index": [str(row[0]) for row in rows],
-        "data": [
+    return ComponentDataResponse(
+        component=component,
+        columns=columns,
+        dtypes={name: _dtype_name(schema[name]) for name in columns},
+        index=[str(row[0]) for row in rows],
+        data=[
             [None if is_nonfinite_float(value) else value for value in row[1:]]
             for row in rows
         ],
-        "total": total,
-        "offset": offset,
-        "limit": limit,
-    }
+        total=total,
+        offset=offset,
+        limit=limit,
+    )
 
 
 def _search_expr(columns: list[str], search: str) -> nw.Expr:

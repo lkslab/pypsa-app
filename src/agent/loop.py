@@ -84,7 +84,8 @@ def _body_reason(body: object) -> str | None:
     return None
 
 
-def _to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
+def to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
+    """The model messages a request's history entries replay as."""
     history: list[ModelMessage] = []
     for entry in entries:
         if isinstance(entry, TextEntry):
@@ -96,6 +97,9 @@ def _to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
                 history.append(ModelResponse(parts=[TextPart(content=entry.content)]))
         elif isinstance(entry, RecordedEntry):
             history.extend(ModelMessagesTypeAdapter.validate_python(entry.messages))
+        else:
+            preamble = TREE.render("compacted-history", summary=entry.content)
+            history.append(ModelRequest(parts=[UserPromptPart(content=preamble)]))
     return history
 
 
@@ -168,7 +172,7 @@ async def turn_events(
             try:
                 model = build_model(role_config(request.roles, "chat"))
                 deps.model = model
-                history = _to_history(request.history)
+                history = to_history(request.history)
                 budget_message: str | None = None
                 async with agent.iter(
                     request.prompt,

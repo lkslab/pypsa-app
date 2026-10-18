@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from agent.context import TREE
 from agent.prompt import project_instructions_text
 from agent_contract.schemas import TurnRequest
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
@@ -27,6 +26,7 @@ from pypsa_app.backend.models import (
     UserRole,
 )
 from pypsa_app.backend.referee.specs import specs_scaffold
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm, turn_spec
 from pypsa_app.backend.services.agent.stage import session_stage, study_stage
 from pypsa_app.backend.services.agent.turn_spec import build_turn_request

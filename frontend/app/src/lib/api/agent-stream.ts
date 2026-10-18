@@ -201,11 +201,14 @@ export function useAgentTurn(
         ...partsRef.current,
         { type: "change-card", files: data.files, from_tree: data.from_tree, to_tree: data.to_tree },
       ]
-      // A change card means the turn touched the tree through something other
-      // than write_file/edit_file (run_shell, run_python, …), so the workdir
-      // view is stale too.
+      // End-of-turn safety net for projects with a workflow clone: covers
+      // tools without a row in the tool-effects table.
       const projectId = ctxRef.current?.projectId
       if (projectId) invalidateAll(qcRef.current, [keys.projectWorkdirRoot(projectId)])
+      dirty = true
+    })
+    source.addEventListener("compaction", () => {
+      partsRef.current = [...partsRef.current, { type: "compaction" }]
       dirty = true
     })
     source.addEventListener("chart", (e) => {

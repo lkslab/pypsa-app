@@ -37,7 +37,7 @@ dependencies = [
     # the PyPSA writer needs); drop once it lands upstream in datarecord.
     "datarecord @ git+https://github.com/lkslab/datarecord@adbcdd7138f50c67d74a1ac9a1eaf0d733be6619",
     # Already installed transitively via datarecord; declared directly since
-    # services/networks/sql.py's `SET allowed_directories` lockdown needs
+    # recordstats.views builds its SQL views on it, which needs
     # >=1.2.
     "duckdb>=1.2,<2",
     # datarecord collects non-DuckDB frames through narwhals' pyarrow backend
@@ -62,9 +62,6 @@ dependencies = [
     "limits>=5.8,<6",
     "argon2-cffi>=25.1,<26",
     "prefect>=3.4,<4",
-    # Already installed transitively via Prefect, declared directly since
-    # observability/metrics.py imports it.
-    "prometheus-client>=0.21,<1",
     # referee parses specs/bundle YAML in backend core.
     "pyyaml>=6,<7",
     "pydantic-ai-slim[anthropic,openai]>=2,<3",
@@ -235,8 +232,8 @@ type = "layers"
 layers = [
     "pypsa_app.backend.api",
     "pypsa_app.backend.services : pypsa_app.backend.tasks",
-    "pypsa_app.backend.kernel",
-    "pypsa_app.backend.process : pypsa_app.backend.utils",
+    "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
+    "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils",
 ]
 
 [[tool.importlinter.contracts]]
@@ -247,13 +244,63 @@ source_modules = [
     "pypsa_app.backend.tasks",
     "pypsa_app.backend.filters",
     "pypsa_app.backend.utils",
-    "pypsa_app.backend.schemas",
     "pypsa_app.backend.observability",
     "pypsa_app.backend.referee",
     "pypsa_app.backend.process",
-    "pypsa_app.backend.runtime_settings",
 ]
 forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
+
+[[tool.importlinter.contracts]]
+name = "settings-is-a-leaf"
+type = "forbidden"
+source_modules = ["pypsa_app.backend.settings", "pypsa_app.backend.workflows.profile"]
+# The wildcard is load-bearing: it matches submodules only, so naming the
+# `pypsa_app.backend` package itself never flags.
+forbidden_modules = ["pypsa_app.backend.*"]
+ignore_imports = ["pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile"]
+
+[[tool.importlinter.contracts]]
+name = "schemas-are-pure"
+type = "forbidden"
+source_modules = ["pypsa_app.backend.schemas"]
+forbidden_modules = [
+    "pypsa_app.backend.services",
+    "pypsa_app.backend.tasks",
+    "pypsa_app.backend.api",
+    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.auth",
+    "pypsa_app.backend.permissions",
+    "pypsa_app.backend.policy",
+    "pypsa_app.backend.settings",
+    "fastapi",
+]
+# Direct imports only: models reaches settings through database, so the direct
+# door is the rule.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "routes-stay-thin"
+type = "forbidden"
+source_modules = ["pypsa_app.backend.api.routes"]
+forbidden_modules = [
+    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.settings",
+    "pathlib",
+    "os",
+    "tempfile",
+]
+# Direct imports only: a route reaches the kernel, settings and the filesystem
+# through a service.
+allow_indirect_imports = true
+ignore_imports = [
+    # dev: the bundle stage route reads the knowledge root itself.
+    "pypsa_app.backend.api.routes.agent.backchannel.bundle -> pypsa_app.backend.settings",
+    # The backchannel still reads workdirs itself (#285).
+    "pypsa_app.backend.api.routes.agent.backchannel.reports -> pypsa_app.backend.kernel.workdir",
+    "pypsa_app.backend.api.routes.agent.backchannel.workdir -> pypsa_app.backend.kernel.workdir",
+    # OIDC reads settings directly (#287).
+    "pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings",
+]
 
 [[tool.importlinter.contracts]]
 name = "record-doors"
@@ -267,9 +314,11 @@ ignore_imports = ["pypsa_app.backend.kernel.record -> datarecord"]
 [[tool.importlinter.contracts]]
 name = "agent-stays-light"
 type = "forbidden"
-# Indirect imports count, so the agent reaches only recordstats.vocabulary.
+# Indirect imports count, so the agent imports nothing from recordstats.
 source_modules = ["agent", "agent_contract"]
-forbidden_modules = ["pypsa", "pandas", "duckdb", "datarecord"]
+forbidden_modules = ["pypsa", "pandas", "duckdb", "datarecord", "recordstats"]
+# dev: the statistics tool main retired (#468) still types its query.
+ignore_imports = ["agent.project_tools -> recordstats.vocabulary"]
 
 [[tool.importlinter.contracts]]
 name = "recordstats-standalone"
@@ -327,10 +376,9 @@ forbidden_modules = ["agent"]
 # Dev-only sanctioned edges. The Context tab renders the very instruction
 # text, tool definitions and registry answers a turn consumed, so its service
 # reads the agent package by design; the session service validates a landing
-# tile against the agent's study-type registry and the sessions route serves
-# the tab's tool specs. To settle before these features move to main.
+# tile against the agent's study-type registry. To settle before these
+# features move to main.
 ignore_imports = [
-    "pypsa_app.backend.api.routes.agent.sessions -> agent.inventory",
     "pypsa_app.backend.services.agent.session -> agent.study_types",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.deps",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.inventory",
@@ -455,7 +503,7 @@ ignore = [
 "src/pypsa_app/backend/api/backchannel_deps.py" = ['TID251']
 "src/pypsa_app/backend/api/error_handlers.py" = ['TID251']
 "src/pypsa_app/backend/api/utils/**" = ['TID251']
-"src/pypsa_app/backend/main.py" = ['TID251']
+"src/pypsa_app/backend/spa.py" = ['TID251']
 "src/pypsa_app/backend/auth/**" = ['TID251']
 "src/pypsa_app/backend/ratelimit.py" = ['TID251']
 "src/runner/**" = ['TID251']

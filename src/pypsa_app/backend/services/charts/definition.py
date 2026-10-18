@@ -10,38 +10,30 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ValidationError
 
-from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, VALUE
-from pypsa_app.backend.services.charts.sources.attribute import AttributeQuery
-from pypsa_app.backend.services.charts.sources.capacity_map import CapacityMapQuery
-from pypsa_app.backend.services.charts.sources.conversion_graph import (
+from pypsa_app.backend.schemas.charts import (
+    AttributeQuery,
+    CapacityMapQuery,
+    ChartDefinition,
     ConversionGraphQuery,
+    CostTreemapQuery,
+    SankeyQuery,
+    Source,
 )
-from pypsa_app.backend.services.charts.sources.cost_treemap import CostTreemapQuery
-from pypsa_app.backend.services.charts.sources.sankey import SankeyQuery
+from pypsa_app.backend.services.charts.encoding import TIME_COLUMNS, VALUE
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.vocabulary import MAX_NETWORKS, StatisticsParams
 
 __all__ = [
     "FORMS",
     "AttributeForm",
-    "ChartDefinition",
     "FormRule",
-    "Source",
     "StatisticsForm",
     "parse_definition",
     "query_model",
 ]
 
-Source = Literal[
-    "statistics",
-    "attribute",
-    "sankey",
-    "cost_treemap",
-    "capacity_map",
-    "conversion_graph",
-]
 StatisticsForm = Literal[
     "bar", "stacked_bar", "line", "area", "duration_curve", "heatmap"
 ]
@@ -132,18 +124,6 @@ _QUERY_MODELS: dict[Source, type[BaseModel]] = {
     "capacity_map": CapacityMapQuery,
     "conversion_graph": ConversionGraphQuery,
 }
-
-
-class ChartDefinition(BaseModel):
-    """A chart as data: the source, its form, the source's query and the networks."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    source: Source
-    form: str
-    query: dict[str, Any]
-    networks: list[str]
-    facet: str | None = None
 
 
 def query_model(source: Source) -> type[BaseModel]:

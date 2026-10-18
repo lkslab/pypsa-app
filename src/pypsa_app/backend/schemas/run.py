@@ -3,14 +3,18 @@
 import uuid
 from datetime import datetime
 from typing import Any, Literal
-from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
-from pypsa_app.backend.models import ProjectRole, RunJobCache, RunJobStatus, RunStatus
+from pypsa_app.backend.models import (
+    ProjectRole,
+    RunJobCache,
+    RunJobCauseClass,
+    RunJobStatus,
+    RunStatus,
+)
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
-from pypsa_app.backend.settings import settings
 
 # A plain study run, or one scenario of a bundle submission onto its folded
 # config.
@@ -60,26 +64,9 @@ class RunCreate(BaseModel):
         ),
     )
 
-    @field_validator("callback_url")
-    @classmethod
-    def _validate_callback_domain(cls, v: HttpUrl | None) -> HttpUrl | None:
-        if v is None:
-            return v
-        allowed = settings.resolved_callback_domains
-        if not allowed:
-            msg = "Callbacks are not enabled on this server"
-            raise ValueError(msg)
-        host = v.host or ""
-        if not any(host == d or host.endswith(f".{d}") for d in allowed):
-            msg = f"callback_url host '{host}' is not in the allowed domains"
-            raise ValueError(msg)
-        return v
-
 
 class RunSummary(BaseModel):
     """Lightweight run representation for list endpoints."""
-
-    model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     status: RunStatus
@@ -104,6 +91,8 @@ class RunSummary(BaseModel):
     # Set only when a forced terminal fires, null for a run that ended
     # through its own natural report.
     status_reason: str | None = None
+    # True when a job-reported terminal run emitted no events, null until decided.
+    telemetry_missing: bool | None = None
     # Whether a config snapshot was captured. The content is served separately.
     has_config_snapshot: bool = False
     # Whether the requesting user has an ARMED monitor on this run, stamped
@@ -127,6 +116,9 @@ class RunJobFailure(BaseModel):
     error_message: str | None = None
     traceback: str | None = None
     log_path: str | None = None
+    scheduler_job_id: str | None = None
+    cause_class: RunJobCauseClass | None = None
+    cause: str | None = None
 
 
 class RunJobResponse(BaseModel):
@@ -154,6 +146,9 @@ class RunJobResponse(BaseModel):
     io_out_mb: float | None = None
     cache: RunJobCache | None = None
     reason: str | None = None
+    scheduler_job_id: str | None = None
+    cause_class: RunJobCauseClass | None = None
+    cause: str | None = None
 
 
 class RuleAggregate(BaseModel):
@@ -193,14 +188,6 @@ class RunResponse(RunSummary):
     # Workdir-relative paths a collect found already newer at the hub and left
     # alone. Null until a collect has run, empty once one has and skipped none.
     skipped_paths: list[str] | None = None
-
-    @field_validator("callback_url", mode="before")
-    @classmethod
-    def _redact_callback_url(cls, v: str | None) -> str | None:
-        if not v:
-            return None
-        parsed = urlparse(v)
-        return f"{parsed.scheme}://{parsed.hostname}/***"
 
 
 class ConfigDeviation(BaseModel):

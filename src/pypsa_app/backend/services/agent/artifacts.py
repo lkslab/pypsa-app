@@ -21,6 +21,7 @@ from pypsa_app.backend.kernel.workdir import (
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.bundle_static import check_bundle_static
 from pypsa_app.backend.referee.specs import check_specs, runs_rewrite, specs_scaffold
+from pypsa_app.backend.schemas.artifacts import ArtifactContent
 from pypsa_app.backend.services.agent.staging import (
     empty_staging,
     needs_staging,
@@ -106,7 +107,7 @@ def read_artifact(session: AgentSession, name: str) -> str:
     return read_session_artifact(session.project, session.id, name)
 
 
-def peek_artifact(session: AgentSession, name: str) -> str:
+def peek_artifact(session: AgentSession, name: str) -> ArtifactContent:
     """Read an artifact without scaffolding.
 
     For an observer, not the model. Unlike `read_artifact`, a fresh
@@ -121,7 +122,7 @@ def peek_artifact(session: AgentSession, name: str) -> str:
     if not path.is_file():
         msg = f"{name} does not exist yet"
         raise ArtifactNotFoundError(msg)
-    return path.read_text()
+    return ArtifactContent(name=name, content=path.read_text())
 
 
 def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict:

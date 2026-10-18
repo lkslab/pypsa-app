@@ -27,12 +27,20 @@ benchmark'"`, so a plain `uv run pytest` skips those four. A command-line `-m` r
 | `kvm` | boots microVMs | `/dev/kvm` and a guest image |
 | `knowledge` | reads the real zygon-knowledge submodule | the submodule fetched |
 | `slurm` | needs the Slurm fixture container | a stack booted with `SLURM_STACK=1` |
-| `scale` | statistics over a full-year hourly record | run by the Statistics scale job; excluded by default |
+| `scale` | statistics over a full-year hourly record | run by the Statistics scale job on pushes to main; excluded by default |
 | `benchmark` | timed read-path cases with budgets | `make bench`, serial; excluded by default |
 
 The integration marker is carried by the directory: `tests/integration/conftest.py` auto-marks
 everything under it. The suite is strictly black-box: HTTP only, real auth endpoints, no app
 imports, no DB access.
+
+**Exec composition evals.** `tests/evals/test_exec_prompts.py` measures whether the model answers data
+questions with an exec read. One mode: every tool is visible, the first data read must be `run_python` or
+`run_shell`, no retired tool may be called, and
+the graded `ANSWER:` line must match within three exec calls. Set `EVAL_REPEATS=n` to sample each case n
+times. Each case prints `[eval] exec <case id> r<i>: pass=<bool> exec_calls=<n> failed_exec=<n>
+tools=<ordered names>`. `tests/test_eval_exec_cases.py` runs each case's reference script against its truth
+in the default suite, with no model.
 
 **Prefect.** Tests that submit or execute flows carry `pytest.mark.prefect` (usually a file-level
 `pytestmark`), which lazily boots the shared session harness. Unmarked tests skip the ~4s boot, and

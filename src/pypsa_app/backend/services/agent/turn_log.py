@@ -201,7 +201,7 @@ class RedisTurnLog:
 
 def build_turn_log(settings: "Settings") -> TurnLog:
     """Redis in server mode, where `redis_url` is required, memory in local mode."""
-    if settings.mode == "server":
+    if settings.redis_enabled:
         # Settings validation already requires redis_url in server mode.
         assert settings.redis_url  # noqa: S101
         return RedisTurnLog(settings.redis_url)

@@ -11,8 +11,7 @@ tagged Prefect flow run.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import httpx
 from prefect.client.orchestration import get_client
@@ -26,6 +25,7 @@ from pypsa_app.backend.errors import DomainError, ErrorCode
 from pypsa_app.backend.kernel import workdir as project_workdir
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import GitError
+from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.runs.limits import (
@@ -152,21 +152,7 @@ def _convert_checkout(project: Project) -> None:
         )
 
 
-WorkflowStatus = Literal["absent", "cloning", "ready", "failed"]
-
-
-@dataclass(frozen=True)
-class WorkflowStatusInfo:
-    """A project's workflow status, as `GET .../workflow` reports it."""
-
-    status: WorkflowStatus
-    error: str | None
-    workflow_url: str | None
-    workflow_sha: str | None
-    branch: str | None
-
-
-async def workflow_status(project: Project) -> WorkflowStatusInfo:
+async def workflow_status(project: Project) -> WorkflowStatusResponse:
     """The project's workflow status, from disk first, else the latest
     tagged flow run.
 
@@ -189,7 +175,7 @@ async def workflow_status(project: Project) -> WorkflowStatusInfo:
             branch = await run_in_threadpool(workdir_git.current_branch, project)
         except GitError:
             branch = None
-        return WorkflowStatusInfo(
+        return WorkflowStatusResponse(
             status="ready",
             error=None,
             workflow_url=project.workflow_url,
@@ -227,10 +213,10 @@ async def workflow_status(project: Project) -> WorkflowStatusInfo:
 
 def _from_task_status(
     project: Project, task_status: TaskStatusResponse
-) -> WorkflowStatusInfo:
+) -> WorkflowStatusResponse:
     """Map one task-status poll's result onto a workflow status."""
     if task_status.state in ("PENDING", "PROGRESS"):
-        return WorkflowStatusInfo(
+        return WorkflowStatusResponse(
             status="cloning",
             error=None,
             workflow_url=project.workflow_url,
@@ -238,7 +224,7 @@ def _from_task_status(
             branch=None,
         )
     if task_status.state in ("FAILURE", "REVOKED"):
-        return WorkflowStatusInfo(
+        return WorkflowStatusResponse(
             status="failed",
             error=task_status.error,
             workflow_url=project.workflow_url,
@@ -250,7 +236,7 @@ def _from_task_status(
     # itself is COMPLETED.
     result = task_status.result
     if isinstance(result, dict) and result.get("status") == "error":
-        return WorkflowStatusInfo(
+        return WorkflowStatusResponse(
             status="failed",
             error=result.get("error"),
             workflow_url=project.workflow_url,
@@ -260,8 +246,8 @@ def _from_task_status(
     return _absent(project)
 
 
-def _absent(project: Project) -> WorkflowStatusInfo:
-    return WorkflowStatusInfo(
+def _absent(project: Project) -> WorkflowStatusResponse:
+    return WorkflowStatusResponse(
         status="absent",
         error=None,
         workflow_url=project.workflow_url,

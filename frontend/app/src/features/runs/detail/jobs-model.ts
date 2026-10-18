@@ -1,3 +1,4 @@
+import type { BadgeVariant } from "@/components/ui/badge-variants"
 import type { RuleAggregate, RunJob, RunJobsResponse } from "@/lib/api/client"
 import { parseServerDate } from "@/lib/format"
 import { encodeUrlPath } from "@/lib/url-path"
@@ -226,4 +227,23 @@ export function axisTicks(domain: TimeDomain): { percent: number; label: string 
     ticks.push({ percent, label: `${i * step.amount} ${step.unit}` })
   }
   return ticks
+}
+
+const CAUSE_BADGES: Record<
+  Exclude<NonNullable<RunJob["cause_class"]>, "unknown">,
+  { label: string; variant: BadgeVariant }
+> = {
+  config: { label: "Config", variant: "warning" },
+  "input-data": { label: "Input data", variant: "warning" },
+  solver: { label: "Solver", variant: "destructive" },
+  "resource-kill": { label: "Resource kill", variant: "destructive" },
+  "external-transient": { label: "External outage", variant: "info" },
+  "scheduler-infra": { label: "Scheduler", variant: "muted" },
+}
+
+/** The badge for a failed job's cause class; `unknown` and absent say nothing. */
+export function causeClassBadge(
+  cls: RunJob["cause_class"],
+): { label: string; variant: BadgeVariant } | null {
+  return (cls && cls !== "unknown" && CAUSE_BADGES[cls]) || null
 }

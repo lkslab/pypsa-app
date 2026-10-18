@@ -87,6 +87,12 @@ repos:
     language: system
     files: ^src/pypsa_app/backend/api/routes/.*\.py$
     pass_filenames: true
+  - id: mode-reads
+    name: mode is resolved in Settings only
+    entry: uv run python scripts/check_mode_reads.py
+    language: system
+    files: ^src/pypsa_app/backend/.*\.py$
+    pass_filenames: true
   - id: dump-openapi
     name: openapi.json is current
     entry: uv run python scripts/dump_openapi.py

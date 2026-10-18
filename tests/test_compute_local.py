@@ -102,7 +102,7 @@ def _backend(
 
 
 def _set_microvm_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`runner_config_from_settings` builds `VmSettings()` straight from the
+    """`Settings` reads `VM_*` once in `build_vm` at construction, from the
     process env, so the microvm fields it maps have to land there, not on a
     `Settings(...)` kwarg."""
     monkeypatch.setenv("VM_IMAGE", "ghcr.io/example/runner:latest")

@@ -285,3 +285,20 @@ def test_a_facet_on_a_non_faceting_form_is_422(
 
     assert res.status_code == 422, res.text
     assert "draws no facets" in res.text
+
+
+def test_render_chart_response_422s_an_unknown_form() -> None:
+    from pypsa_app.backend.schemas.charts import ChartRenderRequest
+    from pypsa_app.backend.services.charts.render import render_chart_response
+    from pypsa_app.backend.services.charts.spec import ChartRenderError
+
+    body = ChartRenderRequest(
+        project_id=uuid.uuid4(),
+        source="statistics",
+        form="pie",
+        query={"metric": "capex"},
+        networks=["a.nc"],
+    )
+    with pytest.raises(ChartRenderError) as exc:
+        render_chart_response(None, body)  # type: ignore[arg-type]
+    assert exc.value.status_code == 422

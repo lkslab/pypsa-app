@@ -19,13 +19,13 @@ import agent.jobs as agent_jobs
 import pypsa_app.backend.settings as settings_module
 from agent.tools import agent
 from agent_contract.schemas import TurnRequest
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.auth.credentials import (
     ScopedCredential,
     mint_scoped_credential,
     verify_scoped_credential,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.client import start_agent_turn

@@ -533,6 +533,9 @@ class AgentMessage(Base):
     output_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     # The PydanticAI messages this turn produced, stored opaque and replayed as history.
     model_messages: Mapped[Any | None] = mapped_column(JSON, default=None)
+    # Set on the turn that compacted the history: later turns start from this
+    # summary plus that turn's own prompt and reply.
+    compact_summary: Mapped[str | None] = mapped_column(Text, default=None)
     cache_read_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     cache_write_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
 
@@ -744,6 +747,18 @@ class RunJobCache(enum.StrEnum):
     STORED = "STORED"
 
 
+class RunJobCauseClass(enum.StrEnum):
+    """Why a job failed, as filed by the hub's rules or the diagnostician."""
+
+    CONFIG = "config"
+    INPUT_DATA = "input-data"
+    SOLVER = "solver"
+    RESOURCE_KILL = "resource-kill"
+    EXTERNAL_TRANSIENT = "external-transient"
+    SCHEDULER_INFRA = "scheduler-infra"
+    UNKNOWN = "unknown"
+
+
 class RunJob(Base):
     """One Snakemake job within a run, projected from the backend's event stream.
 
@@ -791,6 +806,11 @@ class RunJob(Base):
         str_enum(RunJobCache, "run_job_cache"), nullable=True
     )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scheduler_job_id: Mapped[str | None] = mapped_column(String(64))
+    cause_class: Mapped[RunJobCauseClass | None] = mapped_column(
+        str_enum(RunJobCauseClass, "run_job_cause_class"), nullable=True
+    )
+    cause: Mapped[str | None] = mapped_column(Text)
 
 
 class Run(Base):
@@ -892,6 +912,8 @@ class Run(Base):
     # alone (hub-wins). Null until a collect has run, empty once one has and
     # found nothing to skip.
     skipped_paths: Mapped[Any | None] = mapped_column(JSON)
+    # True when a job-reported terminal run parsed no events, null until decided.
+    telemetry_missing: Mapped[bool | None] = mapped_column(Boolean)
     # Lease the reconcile pass claims the row with: due once NULL or past.
     next_check_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, index=True)
 

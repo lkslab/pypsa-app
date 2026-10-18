@@ -3,9 +3,6 @@
 from argon2 import PasswordHasher
 from argon2.exceptions import Argon2Error, InvalidHashError
 
-# Server-side floor. Routes enforce it. There are no complexity rules.
-MIN_PASSWORD_LENGTH: int = 8
-
 _hasher = PasswordHasher()
 
 

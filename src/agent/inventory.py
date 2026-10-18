@@ -11,7 +11,6 @@ does the same for a nested agent's toolset.
 
 from typing import Any
 
-from pydantic import BaseModel
 from pydantic_ai import RunContext
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.toolsets import CombinedToolset
@@ -20,14 +19,7 @@ from pydantic_ai.usage import RunUsage
 from agent.deps import TurnDeps
 from agent.nested_agents import SubagentSpec
 from agent.tools import agent
-
-
-class ToolSpec(BaseModel):
-    """One tool as the model sees it."""
-
-    name: str
-    description: str
-    parameters: dict[str, Any]
+from agent_contract.schemas import ToolSpec
 
 
 async def visible_tools(deps: TurnDeps) -> list[ToolSpec]:

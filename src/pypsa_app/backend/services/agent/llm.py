@@ -30,9 +30,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentModel, utcnow
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)

@@ -22,7 +22,11 @@ just the confirmed fix, call `submit_bundle` in the same turn, which reruns
 the whole set so the scenarios stay comparable. A study is redispatched only
 that way. At most two `submit_bundle` attempts per study leg, otherwise tell
 the user plainly why the study was not achieved. On infra-error, stop and
-tell the user; never retry an infrastructure failure yourself.
+tell the user; never retry an infrastructure failure yourself. On transient,
+the run died on an external outage named on the Cause line: tell the user so
+in one sentence, and that resubmitting the same bundle will most likely
+succeed. Once the user agrees, resubmit with one `submit_bundle` call, which
+counts against no attempt; never diagnose or change the bundle for it.
 
 When the user accepts a partial result instead of another attempt, write the
 chosen solved output's record path (as `list_networks` shows it) into

@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 import pytest
 from sqlalchemy import select
 
-from pypsa_app.backend import runtime_settings
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.kernel.record import write_network_record
@@ -46,6 +45,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.networks.store import require_network
 from pypsa_app.backend.services.projects.project import create_project
 from pypsa_app.backend.services.reports.report import create_report

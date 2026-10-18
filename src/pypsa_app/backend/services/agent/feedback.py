@@ -120,7 +120,7 @@ def _own_rating(db: Session, user: User, message_id: UUID) -> Feedback | None:
 
 def rate_message(
     db: Session, user: User, session_id: UUID, message_id: UUID, body: RatingRequest
-) -> Feedback:
+) -> FeedbackResponse:
     """Upsert a rating on a complete assistant message, snapshotting the
     conversation at rating time.
 
@@ -160,7 +160,7 @@ def rate_message(
 
     db.commit()
     db.refresh(row)
-    return row
+    return FeedbackResponse.model_validate(row)
 
 
 def clear_rating(db: Session, user: User, session_id: UUID, message_id: UUID) -> None:
@@ -178,7 +178,7 @@ def clear_rating(db: Session, user: User, session_id: UUID, message_id: UUID) ->
         db.commit()
 
 
-def submit_feedback(db: Session, user: User, body: FeedbackCreate) -> Feedback:
+def submit_feedback(db: Session, user: User, body: FeedbackCreate) -> FeedbackResponse:
     """Create a general report row, unattached to any message."""
     row = Feedback(
         user_id=user.id,
@@ -189,7 +189,7 @@ def submit_feedback(db: Session, user: User, body: FeedbackCreate) -> Feedback:
     db.add(row)
     db.commit()
     db.refresh(row)
-    return row
+    return FeedbackResponse.model_validate(row)
 
 
 def list_feedback_page(

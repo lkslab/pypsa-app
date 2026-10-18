@@ -148,7 +148,7 @@ def close_study(db: Session, run: Run) -> None:
 def _specs_text(session: AgentSession) -> str:
     """specs.yaml as written so far, empty when the session never wrote one."""
     try:
-        return peek_artifact(session, "specs.yaml")
+        return peek_artifact(session, "specs.yaml").content
     except ArtifactNotFoundError:
         return ""
 

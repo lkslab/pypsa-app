@@ -103,6 +103,93 @@ def test_lambda_parameter_shadows_session(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout
 
 
+_IMPORT = "from pypsa_app.backend.schemas.project import Schema, Params\n"
+
+
+def test_schema_construction_is_flagged(tmp_path: Path) -> None:
+    path = _route(tmp_path, _IMPORT + "def handler(x):\n    return Schema(x=1)\n")
+    result = _run(path)
+    assert result.returncode == 1
+    assert f"{path}:3: schema-call" in result.stdout
+
+
+def test_schema_model_validate_is_flagged(tmp_path: Path) -> None:
+    path = _route(
+        tmp_path, _IMPORT + "def handler(row):\n    return Schema.model_validate(row)\n"
+    )
+    result = _run(path)
+    assert result.returncode == 1
+    assert f"{path}:3: schema-call" in result.stdout
+
+
+def test_schema_call_through_a_module_alias_is_flagged(tmp_path: Path) -> None:
+    path = _route(
+        tmp_path,
+        "import pypsa_app.backend.schemas.runs as s\n"
+        "def handler():\n"
+        "    return s.RunOut()\n",
+    )
+    result = _run(path)
+    assert result.returncode == 1
+    assert f"{path}:3: schema-call" in result.stdout
+
+
+def test_schema_call_through_the_schemas_package_is_flagged(tmp_path: Path) -> None:
+    path = _route(
+        tmp_path,
+        "from pypsa_app.backend import schemas\n"
+        "def handler():\n"
+        "    return schemas.runs.RunOut()\n",
+    )
+    result = _run(path)
+    assert result.returncode == 1
+    assert f"{path}:3: schema-call" in result.stdout
+
+
+def test_response_model_is_flagged(tmp_path: Path) -> None:
+    path = _route(
+        tmp_path,
+        "@router.get('/', response_model=X)\ndef handler():\n    return 1\n",
+    )
+    result = _run(path)
+    assert result.returncode == 1
+    assert f"{path}:1: response-model" in result.stdout
+
+
+def test_schema_annotations_and_params_are_clean(tmp_path: Path) -> None:
+    path = _route(
+        tmp_path,
+        _IMPORT
+        + "from typing import Annotated\n"
+        + "def handler(\n"
+        + "    q: Annotated[Params, Query()], p: Params = Depends()\n"
+        + ") -> Schema:\n"
+        + "    return service.do(q)\n",
+    )
+    result = _run(path)
+    assert result.returncode == 0, result.stdout
+
+
+def test_schema_calls_under_debt_prefix_are_clean(tmp_path: Path) -> None:
+    folder = tmp_path / "api" / "routes" / "agent" / "backchannel"
+    folder.mkdir(parents=True)
+    path = folder / "route.py"
+    path.write_text(
+        _IMPORT
+        + "@router.get('/', response_model=X)\ndef h():\n    return Schema(x=1)\n"
+    )
+    result = _run(path)
+    assert result.returncode == 0, result.stdout
+
+
+def test_sqlalchemy_rules_apply_under_debt_prefix(tmp_path: Path) -> None:
+    folder = tmp_path / "api" / "routes" / "agent" / "backchannel"
+    folder.mkdir(parents=True)
+    path = folder / "route.py"
+    path.write_text("from sqlalchemy import select\n")
+    assert _run(path).returncode == 1
+
+
 def test_real_routes_tree_is_clean() -> None:
     result = _run()
     assert result.returncode == 0, result.stdout

@@ -11,6 +11,7 @@ from sqlalchemy.orm import joinedload
 from agent.study_types import PLAYGROUND as PLAYGROUND_TILE
 from agent.study_types import is_known_study_type
 from agent_contract.skills import PLAYGROUND_SKILL
+from pypsa_app.backend.audit import audit_admin_delete
 from pypsa_app.backend.errors import DomainError, NotFoundError
 from pypsa_app.backend.filters import (
     FieldMap,
@@ -30,6 +31,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
+    AgentCancelResponse,
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
@@ -45,8 +47,8 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import User
-    from pypsa_app.backend.pagination import FilteredListParams
     from pypsa_app.backend.schemas.agent import AgentSessionCreate, AgentSessionUpdate
+    from pypsa_app.backend.schemas.common import FilteredListParams
 
 logger = logging.getLogger(__name__)
 
@@ -146,8 +148,8 @@ def validate_study_type(study_type: str | None) -> str | None:
     return study_type
 
 
-def request_cancel(db: Session, session: AgentSession) -> bool:
-    """Flag ``session``'s streaming turn for cancellation, True when one was.
+def request_cancel(db: Session, session: AgentSession) -> AgentCancelResponse:
+    """Flag ``session``'s streaming turn for cancellation.
 
     The agent reads the flag off its next push ack and ends the turn, so any
     api replica can cancel a turn another replica started.
@@ -161,7 +163,7 @@ def request_cancel(db: Session, session: AgentSession) -> bool:
         .values(cancel_requested=True)
     )
     db.commit()
-    return cast("CursorResult[Any]", result).rowcount > 0
+    return AgentCancelResponse(cancelled=cast("CursorResult[Any]", result).rowcount > 0)
 
 
 def delete_agent_session(session: AgentSession, db: Session) -> None:
@@ -205,6 +207,14 @@ def _recorded_return(message: AgentMessage, call_id: str) -> Any:
             ):
                 return part.get("content")
     return None
+
+
+def admin_delete_session(db: Session, admin: User, session: AgentSession) -> None:
+    """Delete any session on an admin's behalf, auditing an override."""
+    audit_admin_delete(admin, session.project, "delete session")
+    session_id = session.id
+    delete_agent_session(session, db)
+    logger.info("Session deleted by admin: %s by %s", session_id, admin.username)
 
 
 def list_sessions_page(

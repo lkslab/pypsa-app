@@ -43,8 +43,8 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.process.command import GitError
+from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.charts.definition import ChartDefinition
 from pypsa_app.backend.services.charts.directive import chart_directive
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import project as project_service
@@ -784,6 +784,22 @@ def test_delete_cascade_rolls_back_pending_state_on_failure(
     assert not db.deleted
     assert not db.new
     assert not db.dirty
+
+
+def test_a_registered_project_reports_a_vanished_directory(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    project = add_project(db, admin_user(db))
+    project.path = str(root)
+    db.commit()
+    client = TestClient(app)
+    assert client.get(f"/projects/{project.id}").json()["path_missing"] is False
+
+    root.rmdir()
+
+    assert client.get(f"/projects/{project.id}").json()["path_missing"] is True
 
 
 def test_delete_of_a_registered_project_still_removes_its_report_files(

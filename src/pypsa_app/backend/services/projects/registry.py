@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 
 def register_project_dir(
-    db: Session, path: Path, user: User, registry: BackendRegistry | None = None
+    db: Session, path: str | Path, user: User, registry: BackendRegistry | None = None
 ) -> Project:
     """Adopt an existing checkout at ``path`` as a project owned by ``user``.
 
@@ -54,6 +54,7 @@ def register_project_dir(
     from the backend rows. The workflow url is read off `origin` for display
     only, so any scheme (or no remote at all) is fine.
     """
+    path = Path(path)
     _validate_checkout(path)
 
     project = _reattach(db, path, user)

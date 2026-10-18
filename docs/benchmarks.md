@@ -49,7 +49,7 @@ CI job runs on a 64 GB runner. The 16 GB baseline host below only gets through
 it on macOS memory compression and swap, which the tiled data compresses well. Never add `-n`: parallel workers skew the timings. A full run takes 70 to 90 minutes, almost all of it export at scale.
 The per-case table prints at the end of each module's run, and every run merges
 its cases into `.pytest_cache/d/benchmarks/results.json`, replacing the
-entries it re-measured; `make bench` clears the file first. The `Statistics scale` CI job runs the suite and uploads that file.
+entries it re-measured; `make bench` clears the file first. The `Statistics scale` CI job runs the suite on pushes to main and uploads that file.
 
 ## 2. Measuring host
 
