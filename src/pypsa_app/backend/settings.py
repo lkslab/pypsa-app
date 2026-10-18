@@ -30,8 +30,8 @@ DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
 # The job kinds a worker can claim, one per business row type.
-JobKind = Literal["run", "task"]
-JOB_KINDS: tuple[JobKind, ...] = ("run", "task")
+JobKind = Literal["run", "task", "turn", "cell_run"]
+JOB_KINDS: tuple[JobKind, ...] = ("run", "task", "turn", "cell_run")
 
 # Database pool settings (PostgreSQL only)
 DB_POOL_SIZE = 20
@@ -356,10 +356,10 @@ class Settings(BaseSettings):
 
     # Worker
     worker_kinds: str = Field(
-        default="run,task",
+        default="run,task,turn,cell_run",
         description=(
             "Comma-separated job kinds this worker claims, a subset of "
-            "'run' and 'task'."
+            "'run', 'task', 'turn' and 'cell_run'."
         ),
         json_schema_extra={"category": "Worker"},
     )
@@ -379,6 +379,25 @@ class Settings(BaseSettings):
         description=(
             "How many short tasks (imports, workflow clones) one worker "
             "executes at once. 0 never claims tasks."
+        ),
+        json_schema_extra={"category": "Worker"},
+    )
+    worker_turns: int = Field(
+        default=4,
+        ge=0,
+        description=(
+            "How many agent turns one worker executes at once. Turns run in "
+            "the worker process and mostly wait on the model. 0 never claims "
+            "turns."
+        ),
+        json_schema_extra={"category": "Worker"},
+    )
+    worker_cell_runs: int = Field(
+        default=2,
+        ge=0,
+        description=(
+            "How many report cell runs one worker executes at once. 0 never "
+            "claims cell runs."
         ),
         json_schema_extra={"category": "Worker"},
     )
@@ -779,7 +798,12 @@ class Settings(BaseSettings):
     @property
     def worker_caps(self) -> dict[JobKind, int]:
         """Concurrent jobs per kind; a kind capped at 0 is never claimed."""
-        return {"run": self.worker_runs, "task": self.worker_tasks}
+        return {
+            "run": self.worker_runs,
+            "task": self.worker_tasks,
+            "turn": self.worker_turns,
+            "cell_run": self.worker_cell_runs,
+        }
 
     @model_validator(mode="after")
     def validate_knowledge_dir(self) -> Self:

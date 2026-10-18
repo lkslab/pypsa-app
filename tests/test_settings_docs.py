@@ -119,7 +119,13 @@ def test_every_field_sits_under_its_category_heading() -> None:
 def test_generated_output_carries_the_worker_section() -> None:
     env_text = generate_env()
     docs_text = generate_docs()
-    for key in ("WORKER_KINDS", "WORKER_RUNS", "WORKER_TASKS"):
+    for key in (
+        "WORKER_KINDS",
+        "WORKER_RUNS",
+        "WORKER_TASKS",
+        "WORKER_TURNS",
+        "WORKER_CELL_RUNS",
+    ):
         assert f"{key}=" in env_text
         assert f"`{key}`" in docs_text
     assert "Worker" in docs_text

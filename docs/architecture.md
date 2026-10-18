@@ -523,7 +523,7 @@ The worker: claims jobs from the ``jobs`` table and runs each in a child process
 
 - `__main__.py`: The server-mode worker service: ``python -m pypsa_app.worker``.
 - `child.py`: The per-job child process: ``python -m pypsa_app.worker.child <kind> <ref_id>``.
-- `loop.py`: The worker loop that claims jobs, runs each in a child process and keeps the leases alive.
+- `loop.py`: The worker loop that claims jobs, runs each in a child process or in-loop task and keeps the leases alive.
 
 ## src/agent_contract
 

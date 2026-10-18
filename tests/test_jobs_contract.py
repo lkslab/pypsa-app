@@ -286,3 +286,12 @@ def test_concurrent_claimers_never_both_hold_one_group(engine_db) -> None:
         .all()
     )
     assert sum(wins) == len(held) == len(set(held))
+
+
+def test_claim_takes_all_four_kinds(engine_db) -> None:
+    kinds: tuple[JobKind, ...] = ("run", "task", "turn", "cell_run")
+    for kind in kinds:
+        _enqueue(engine_db, kind)
+    claimed = {_claim(engine_db, kinds=kinds).kind for _ in kinds}  # type: ignore[union-attr]
+    assert claimed == set(kinds)
+    assert _claim(engine_db, kinds=kinds) is None

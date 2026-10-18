@@ -348,4 +348,4 @@ def test_worker_settings_are_both_modes() -> None:
     s = Settings(worker_kinds="task", worker_runs=0, worker_tasks=3)
     assert s.mode == "local"
     assert s.worker_kind_set == {"task"}
-    assert s.worker_caps == {"run": 0, "task": 3}
+    assert s.worker_caps == {"run": 0, "task": 3, "turn": 4, "cell_run": 2}

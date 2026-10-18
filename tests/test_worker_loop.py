@@ -35,7 +35,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.worker import loop
-from pypsa_app.worker.loop import Worker
+from pypsa_app.worker.loop import JobSignals, Worker
 from tests.helpers.waiting import async_wait_for
 
 if TYPE_CHECKING:
@@ -99,6 +99,7 @@ def _worker(
     kinds: frozenset[JobKind] = frozenset({"run", "task"}),
     caps: dict[JobKind, int] | None = None,
     tick_interval: float = 1000.0,
+    runners: dict[JobKind, loop.InLoopRunner] | None = None,
 ) -> Worker:
     return Worker(
         kinds=kinds,
@@ -106,6 +107,7 @@ def _worker(
         log=MemoryTurnLog(),
         tick_interval=tick_interval,
         reconcile=False,
+        runners=runners,
         spawner=spawner,
         claim_interval=INTERVAL,
     )
@@ -129,6 +131,7 @@ async def _running(
 @pytest.fixture(autouse=True)
 def _fast_heartbeat(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(loop, "HEARTBEAT_INTERVAL", INTERVAL)
+    monkeypatch.setattr(loop, "INLOOP_HEARTBEAT_INTERVAL", INTERVAL)
 
 
 def _enqueue(kind: JobKind = "run", *, ref_id: uuid.UUID | None = None) -> uuid.UUID:
@@ -706,3 +709,191 @@ async def test_the_default_spawner_runs_the_child_module(
         "task",
         str(job.ref_id),
     ]
+
+
+# -- in-loop kinds ---------------------------------------------------------
+
+ALL_KINDS: frozenset[JobKind] = frozenset({"run", "task", "turn", "cell_run"})
+ALL_CAPS: dict[JobKind, int] = {"run": 2, "task": 2, "turn": 2, "cell_run": 2}
+
+
+class FakeRunner:
+    """An in-loop runner that waits on ``release`` and records what it was given."""
+
+    def __init__(self, *, raises: bool = False, ignore_stop: bool = False) -> None:
+        self.calls: list[tuple[Job, JobSignals]] = []
+        self.release = asyncio.Event()
+        self.cancelled = 0
+        self._raises = raises
+        self._ignore_stop = ignore_stop
+
+    async def __call__(self, job: Job, signals: JobSignals) -> None:
+        self.calls.append((job, signals))
+        if self._raises:
+            msg = "runner failed"
+            raise RuntimeError(msg)
+        try:
+            if self._ignore_stop:
+                await self.release.wait()
+            else:
+                await asyncio.wait(
+                    [
+                        asyncio.ensure_future(self.release.wait()),
+                        asyncio.ensure_future(signals.stop.wait()),
+                    ],
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            raise
+        with new_session() as db:
+            jobs.mark_done(db, job.kind, job.ref_id)  # type: ignore[arg-type]
+            db.commit()
+
+
+def _inloop_worker(
+    runner: FakeRunner,
+    spawner: FakeSpawner | None = None,
+    *,
+    kinds: frozenset[JobKind] = ALL_KINDS,
+    caps: dict[JobKind, int] | None = None,
+    kind: JobKind = "turn",
+) -> Worker:
+    return _worker(
+        spawner or FakeSpawner(),
+        kinds=kinds,
+        caps=caps or ALL_CAPS,
+        runners={kind: runner},
+    )
+
+
+async def test_an_in_loop_kind_is_claimed_up_to_its_cap_and_never_above(
+    engine_db,
+) -> None:
+    for _ in range(3):
+        _enqueue("turn")
+    runner = FakeRunner()
+    worker = _inloop_worker(runner, caps={**ALL_CAPS, "turn": 2})
+
+    async with _running(worker):
+        await _until(lambda: len(runner.calls) == 2, "two turns claimed")
+        await asyncio.sleep(INTERVAL * 6)
+        assert len(runner.calls) == 2
+        assert worker.held["turn"] == 2
+        runner.release.set()
+        await _until(lambda: len(runner.calls) == 3, "the third turn after a free slot")
+
+
+async def test_a_worker_without_a_runner_never_claims_the_kind(engine_db) -> None:
+    ref = _enqueue("turn")
+    spawner = FakeSpawner()
+    worker = _worker(spawner, kinds=ALL_KINDS, caps=ALL_CAPS)
+    assert worker.kinds == {"run", "task"}
+
+    async with _running(worker):
+        await asyncio.sleep(INTERVAL * 6)
+
+    assert spawner.children == []
+    assert _job(ref, "turn").claimed_by is None
+
+
+async def test_the_cancel_flag_reaches_the_runner_within_one_heartbeat(
+    engine_db,
+) -> None:
+    ref = _enqueue("turn")
+    runner = FakeRunner()
+    worker = _inloop_worker(runner)
+
+    async with _running(worker):
+        await _until(lambda: len(runner.calls) == 1, "claimed")
+        signals = runner.calls[0][1]
+        assert not signals.cancel.is_set()
+        with new_session() as db:
+            jobs.request_cancel(db, "turn", ref)
+            db.commit()
+        await _until(signals.cancel.is_set, "the cancel flag is set")
+        assert not signals.stop.is_set()
+        runner.release.set()
+
+
+async def test_a_lost_lease_cancels_the_runner_task(engine_db) -> None:
+    ref = _enqueue("turn")
+    runner = FakeRunner(ignore_stop=True)
+    worker = _inloop_worker(runner)
+
+    async with _running(worker):
+        await _until(lambda: len(runner.calls) == 1, "claimed")
+        with new_session() as db:
+            job = jobs.open_job(db, "turn", ref)
+            assert job is not None
+            job.claimed_by = uuid.uuid4()
+            db.commit()
+        await _until(lambda: runner.cancelled == 1, "the runner is cancelled")
+        await _until(lambda: worker.held["turn"] == 0, "the handle is dropped")
+
+    assert _job(ref, "turn").claimed_by is not None
+
+
+async def test_a_runner_that_raises_leaves_its_job_open_and_claiming_goes_on(
+    engine_db, caplog: pytest.LogCaptureFixture
+) -> None:
+    first = _enqueue("turn")
+    runner = FakeRunner(raises=True)
+    worker = _inloop_worker(runner, caps={**ALL_CAPS, "turn": 1})
+
+    async with _running(worker):
+        await _until(lambda: len(runner.calls) == 1, "claimed")
+        await _until(lambda: worker.held["turn"] == 0, "the handle is dropped")
+        job = _job(first, "turn")
+        assert job.done_at is None
+        assert job.claimed_by is not None
+        second = _enqueue("turn")
+        await _until(lambda: len(runner.calls) == 2, "the next turn is claimed")
+
+    assert {c[0].ref_id for c in runner.calls} == {first, second}
+    assert any(str(_job(first, "turn").id) in str(r.__dict__) for r in caplog.records)
+
+
+async def test_stop_signals_first_and_awaits_a_runner_inside_the_grace(
+    engine_db,
+) -> None:
+    ref = _enqueue("turn")
+    runner = FakeRunner()
+    worker = _inloop_worker(runner)
+    task = asyncio.create_task(worker.run())
+    await _until(lambda: len(runner.calls) == 1, "claimed")
+    signals = runner.calls[0][1]
+
+    worker.request_stop()
+    await asyncio.wait_for(task, timeout=5)
+
+    assert signals.stop.is_set()
+    assert runner.cancelled == 0
+    assert _job(ref, "turn").done_at is not None
+
+
+async def test_stop_cancels_a_runner_after_the_grace_while_a_child_is_terminated(
+    engine_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 0.3)
+    _enqueue("turn")
+    _enqueue("run")
+    runner = FakeRunner(ignore_stop=True)
+    spawner = FakeSpawner(exit_on_terminate=False)
+    worker = _inloop_worker(runner, spawner, caps={**ALL_CAPS, "turn": 1, "run": 1})
+    task = asyncio.create_task(worker.run())
+    await _until(lambda: len(runner.calls) == 1 and len(spawner.children) == 1, "both")
+    signals = runner.calls[0][1]
+
+    started = time.monotonic()
+    worker.request_stop()
+    await _until(lambda: spawner.children[0].terminated, "the child is terminated")
+    assert time.monotonic() - started < 0.3
+    assert signals.stop.is_set()
+    assert runner.cancelled == 0
+    spawner.children[0].finish(-15)
+    await asyncio.wait_for(task, timeout=5)
+
+    assert runner.cancelled == 1
+    assert time.monotonic() - started >= 0.3
+    assert worker.held == {"run": 0, "task": 0, "turn": 0}
