@@ -2,7 +2,7 @@
 
 These drive the real `local` compute backend against the fixture workflow the
 compose test overlay serves, so a green run here means the whole chain (API,
-the Prefect worker executing the run flow in-process, backend registry,
+the worker executing the run job, backend registry,
 runner, pixi, snakemake, the shared project tree) actually works together.
 """
 
