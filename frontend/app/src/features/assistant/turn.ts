@@ -23,7 +23,7 @@ export interface TurnView {
   versionCount?: number | null
 }
 
-/** Maps the stream's status onto a rendered turn's: not yet settled is streaming, an outcome passes through. */
+/** Maps the stream's status onto a rendered turn's, an unsettled one streaming and an outcome passing through. */
 export function liveStatus(status: AgentTurnStatus): TurnView["status"] {
   return status === "idle" || status === "streaming" ? "streaming" : status
 }

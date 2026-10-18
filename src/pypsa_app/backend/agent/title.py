@@ -165,14 +165,7 @@ async def title_turn(
     *,
     session_id: str = "",
 ) -> TitleProposed | None:
-    """The names a finished turn proposes as a `TitleProposed`.
-
-    A `first` plan names the session, and the project too when asked, both at
-    once; a `drift` plan names the session only when the decision model is
-    confident the conversation moved off its title. None when nothing is
-    proposed. Never raises: a failure is swallowed with a WARNING carrying the
-    session id.
-    """
+    """The names a finished turn proposes as a `TitleProposed`, if any."""
     try:
         if plan.kind == "drift":
             if not await _drifted(session_id, roles, plan, assistant_text):

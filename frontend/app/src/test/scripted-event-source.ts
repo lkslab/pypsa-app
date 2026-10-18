@@ -36,7 +36,7 @@ export class ScriptedEventSource {
     this.closed = true
   }
 
-  /** The SSE name comes from the event itself, as on the wire. A no-op once closed, like a real source. */
+  /** The SSE name comes from the event itself, as on the wire, and a closed source ignores it. */
   emit(event: WireEvent) {
     this.emitRaw(event.event, JSON.stringify(event))
   }

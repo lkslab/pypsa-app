@@ -1,5 +1,4 @@
-"""`TurnSink`: numbering, the typed log, the one fold over the parts, and the
-terminal writes that settle a turn together with its job."""
+"""`TurnSink` numbering, the typed log, the part fold and the terminal writes."""
 
 from __future__ import annotations
 

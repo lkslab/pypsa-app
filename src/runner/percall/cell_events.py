@@ -1,5 +1,4 @@
-"""The events a report cell run yields: one started and one result per cell,
-then a terminal end."""
+"""The events a report cell run yields, per-cell start and result then an end."""
 
 from dataclasses import dataclass
 from typing import Any, Literal

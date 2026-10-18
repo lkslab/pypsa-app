@@ -38,7 +38,7 @@ class LogFrame:
 
 
 def frame_of(entry: LogEntry) -> LogFrame:
-    """Serialise ``entry`` once; the log and the SSE stream pass the result on."""
+    """Serialise ``entry`` once, for both the log and the SSE stream."""
     return LogFrame(entry.seq, entry.event.event, entry.event.model_dump_json())
 
 

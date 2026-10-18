@@ -1,7 +1,4 @@
-"""Translate one PydanticAI run into the turn event protocol.
-
-`turn_events` yields typed wire events and sink signals for the worker's turn runner.
-"""
+"""Translate one PydanticAI run into typed wire events and sink signals."""
 
 import asyncio
 import json
@@ -142,11 +139,7 @@ async def _pump(run: AgentRun[Any, Any], deps: TurnDeps) -> None:
 
 
 async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEvent]:
-    """Run one turn and yield its wire events and sink signals.
-
-    The sink alone writes `done`. A bad config (no API key, say) becomes a
-    `FailureEvent`, not an exception.
-    """
+    """Run one turn, yielding wire events and sink signals."""
     telemetry.configure()
     with telemetry.turn_span(str(turn.session_id), str(turn.message_id)) as span:
         try:

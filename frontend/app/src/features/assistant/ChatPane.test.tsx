@@ -586,11 +586,6 @@ describe("ChatPane live turn", () => {
     expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy()
     expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
   })
-
-  // Which keys a tool result invalidates is `effectKeys`' own concern, covered
-  // in tool-effects.test.ts and agent-stream.test.tsx; this
-  // pane only needs to plumb a ctx through, which the regression coverage
-  // under "ChatPane waiting on monitors" below exercises end to end.
 })
 
 describe("ChatPane persisted turn states", () => {
@@ -1686,12 +1681,7 @@ describe("ChatPane waiting on monitors", () => {
   it(
     "arms live off a mid-turn snakemake dispatch, showing the card while still streaming without polling, then hands off to the resume turn once the turn ends",
     async () => {
-      // The real handoff, as opposed to the regression test above which
-      // starts with the monitor already sitting in the session fixture: a
-      // run dispatched mid-turn arms live off the tool-effects table (no
-      // poll needed - the turn's own live_message_id already covers it),
-      // the monitor shows up right away, and the now-idle session's own
-      // poll picks up its eventual settle once the turn ends.
+      // A run dispatched mid-turn arms live off the tool-result's `touched` resources, with no poll since the turn's live_message_id already covers it.
       setup({
         sessions: [session({ live_message_id: "m-live" })],
         runs: [],
@@ -1705,16 +1695,14 @@ describe("ChatPane waiting on monitors", () => {
         http.requests.filter((r) => r.method === "GET" && r.path === SESSION_PATH).length
       const beforeDispatch = sessionGets()
 
-      // The dispatch arms the monitor server-side; the turn is still live.
+      // The dispatch arms the monitor server-side while the turn is still live.
       http.route(SESSION_PATH, session({ monitors: [runMonitor()], live_message_id: "m-live" }), 200)
       act(() => {
         live.emit({ event: "part", index: 0, part: toolCall("t1", "snakemake") })
         live.emit({ event: "tool-result", id: "t1", summary: "dispatched", touched: ["runs", "session"] })
       })
 
-      // The snakemake row's own invalidation is what refetches the session
-      // mid-turn - trivially true just from the mount fetch otherwise, so
-      // this would still pass if that row stopped invalidating agentSession.
+      // The `session` in `touched` is what refetches the session mid-turn, beyond the mount fetch.
       await waitFor(() => expect(sessionGets()).toBeGreaterThan(beforeDispatch))
       const afterDispatch = sessionGets()
 

@@ -1,4 +1,4 @@
-"""The turn-event wire vocabulary: JSON round-trips, rejections, OpenAPI."""
+"""The turn-event wire vocabulary, covering JSON round-trips, rejections and OpenAPI."""
 
 import typing
 import uuid

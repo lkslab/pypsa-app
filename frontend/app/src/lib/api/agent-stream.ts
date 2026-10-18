@@ -1,18 +1,4 @@
-/** Typed SSE stream of one agent turn, resumed by cursor.
- *
- * Every server event carries `id: <seq>`, so the browser's native EventSource
- * reconnect sends `Last-Event-ID` and the server resumes strictly after it.
- * Accumulated state therefore survives a reconnect and only the missed events
- * fold in. A fresh join mid-turn opens with a `snapshot` of the parts folded
- * so far, which replaces local state without firing tool effects (those calls
- * ran before this viewer joined). `done` is always the last event and closes
- * the source; a `title` event, when there is one, arrives before it.
- *
- * The events are `WireEvent` from the generated schema, and the fold is three
- * generic moves: merge a delta into a trailing text part, set a part by
- * index, patch a tool call by id. The backend's sink owns identity (which
- * index a re-sent chart lands on); nothing here knows part kinds or tools.
- */
+/** Typed SSE stream of one agent turn, resumed by `Last-Event-ID`, whose `snapshot` replaces state without firing tool effects. */
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import type { MessagePart, TokenUsage, TurnOutcome, WireEvent } from "./client"
@@ -61,9 +47,7 @@ export function useAgentTurn(
     setError(null)
     setConfigError(false)
     setStatus("streaming")
-    // One fired set per message id, deliberately not cleared in `onopen`: a
-    // resume can redeliver a tool-result around the cursor, and one this
-    // client already invalidated for must not re-fire.
+    // Not cleared in `onopen`, since a resume can redeliver a tool-result this client already handled.
     const firedToolIds = new Set<string>()
 
     const source = new EventSource(
@@ -106,7 +90,6 @@ export function useAgentTurn(
         partsRef.current = partsRef.current.map((part) =>
           part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
         )
-        // A resume can redeliver a tool-result this client already handled.
         if (ctxRef.current && !firedToolIds.has(data.id)) {
           firedToolIds.add(data.id)
           for (const queryKey of effectKeys(data.touched, ctxRef.current))
@@ -124,8 +107,7 @@ export function useAgentTurn(
         }),
       failure: (data) => {
         setError(data.message)
-        // A provider 4xx other than 429 means the model or its credentials are
-        // wrong, so a resend cannot help and the admin has to fix the settings.
+        // A provider 4xx other than 429 is a settings fault, so a resend cannot help.
         const { status: code } = data
         setConfigError(
           data.kind === "provider" && typeof code === "number" && code >= 400 && code < 500 && code !== 429,
@@ -142,8 +124,7 @@ export function useAgentTurn(
       // A reconnect resumes after Last-Event-ID, so state is kept.
       reconnects = 0
     }
-    // A transport drop carries no payload. The browser retries on its own, so
-    // just count it, unless the source is already closed or the cap is hit.
+    // A transport drop carries no payload, so count it unless the source is closed or the cap is hit.
     source.onerror = () => {
       if (source.readyState === EventSource.CLOSED || ++reconnects > MAX_RECONNECTS) {
         source.close()

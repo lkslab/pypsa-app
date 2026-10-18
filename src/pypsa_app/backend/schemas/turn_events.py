@@ -1,4 +1,4 @@
-"""The turn stream's wire vocabulary: one model per SSE event, keyed by ``event``."""
+"""The turn stream's wire vocabulary, one model per SSE event keyed by ``event``."""
 
 from typing import Annotated, Literal
 from uuid import UUID
@@ -33,7 +33,7 @@ class TextDeltaEvent(BaseModel):
 
 
 class PartEvent(BaseModel):
-    """A part set at ``index``: appended when new, replaced when it exists."""
+    """A part set at ``index``, appended when new and replaced when it exists."""
 
     event: Literal["part"] = "part"
     index: int

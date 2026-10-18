@@ -1,4 +1,4 @@
-"""The tool-effects registry: every tool declares the resources it touches."""
+"""The tool-effects registry, where every tool declares the resources it touches."""
 
 from typing import Any
 

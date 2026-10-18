@@ -1,10 +1,4 @@
-"""Tool effects declared at registration.
-
-Every agent tool registers through `tool`, stating the resources a call can
-change. The turn stream carries them on `tool-result` so the frontend stales
-the matching caches. `tools.py` runs `verify_touches` at import, so a tool
-registered without a declaration fails at startup.
-"""
+"""Tool effects declared at registration, carried on each `tool-result`."""
 
 from collections.abc import Callable, Collection
 from typing import Any
@@ -25,13 +19,7 @@ def tool[F: Callable[..., Any]](
     prepare: ToolPrepareFunc[Any] | None = None,
     description: str | None = None,
 ) -> Callable[[F], F]:
-    """Register a function on `toolset`, recording the resources it touches.
-
-    A name registered twice on one toolset raises pydantic-ai's `UserError`.
-    The same name on another toolset (the diagnostician reuses the primary's
-    exec tools) must declare the same resources, since the table is keyed by
-    name.
-    """
+    """Register a function on `toolset`, recording the resources it touches."""
 
     def register(fn: F) -> F:
         tool_name = name or fn.__name__
@@ -55,7 +43,7 @@ def tool[F: Callable[..., Any]](
 
 
 def touched(tool_name: str) -> list[Resource]:
-    """The resources a tool touches, sorted; `KeyError` for an unregistered name."""
+    """The resources a tool touches, sorted, `KeyError` if unregistered."""
     return sorted(TOUCHES[tool_name])
 
 

@@ -68,19 +68,14 @@ def _done(outcome: Outcome) -> str:
 
 
 def _row_outcome(row: _Row | None) -> Outcome:
-    """How a turn whose log lost its ``done`` ended: by its row, cancelled if gone."""
+    """How a turn whose log lost its ``done`` ended, read from its row."""
     return _OUTCOMES.get(row.status, "cancelled") if row is not None else "cancelled"
 
 
 async def turn_sse(
     log: TurnLog, message_id: uuid.UUID, last_event_id: int | None
 ) -> AsyncIterator[str]:
-    """Yield the turn's SSE frames until ``done``.
-
-    Without a ``last_event_id`` cursor, an open row opens with a ``snapshot`` of its
-    parts and a settled row replays the log after them, or a synthetic ``done``
-    carrying the row's terminal status.
-    """
+    """Yield the turn's SSE frames until ``done``."""
     cursor = last_event_id
     if cursor is None:
         row = await asyncio.to_thread(_read_row, message_id)
@@ -88,8 +83,7 @@ async def turn_sse(
             yield _done("cancelled")
             return
         if row.settled:
-            # The log after parts_seq carries what the parts do not (failure,
-            # title); with no done logged, the row's status ends the stream.
+            # The log after parts_seq carries the failure and title the parts lack.
             for frame in await log.read_after(message_id, row.parts_seq):
                 yield _sse(frame)
                 if frame.event == "done":

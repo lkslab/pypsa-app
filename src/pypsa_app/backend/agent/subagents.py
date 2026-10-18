@@ -157,13 +157,7 @@ async def run_subagent[OutputT](
     brief: str,
     ctx: RunContext[TurnDeps],
 ) -> Delegated[OutputT] | DelegationFailure:
-    """Run `spec`'s agent in-process on the prose `brief` and return its typed output.
-
-    Child tool events ride the turn's queue tagged, before the closing
-    `DelegationEnd` signal. When the child hits its own request limit, one tool-less
-    request salvages a `partial` output from what it found so far. Every other
-    child failure, and a failed salvage, comes back as a `DelegationFailure`.
-    """
+    """Run `spec`'s agent on `brief`, returning its output or a `DelegationFailure`."""
     if ctx.tool_call_id is None:
         msg = "run_subagent must run inside a tool call"
         raise RuntimeError(msg)

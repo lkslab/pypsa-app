@@ -1,11 +1,4 @@
-/**
- * useAgentTurn resumes by cursor: a reconnect keeps its state and folds only
- * the resumed events, a fresh mid-turn join starts from a snapshot. Every
- * fixture is a complete `WireEvent`, so a renamed or dropped payload key fails
- * `tsc -b` instead of silently passing. Covers the three generic folds
- * (delta merge, part by index, tool-result patch by id), the outcomes, and
- * telling a failure apart from a transport drop.
- */
+/** `useAgentTurn` resumes by cursor and folds three generic moves, every fixture a complete `WireEvent` so a dropped payload key fails `tsc -b`. */
 import { act, renderHook } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
@@ -15,9 +8,7 @@ import { useAgentTurn } from "./agent-stream"
 import type { MessagePart, ToolCallPart, TurnOutcome, WireEvent } from "./client"
 import type { ToolEffectContext } from "./tool-effects"
 
-/** A fresh client per test: `useAgentTurn` reads it through context
- * (`useQueryClient`), not the app's module-level singleton, so a test can
- * spy on invalidations without touching shared state. */
+/** A fresh client per test, since `useAgentTurn` reads it through context. */
 let queryClient: QueryClient
 function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>

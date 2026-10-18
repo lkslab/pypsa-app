@@ -1,9 +1,4 @@
-"""The in-process half of a report cell run: fold the driver's events into its row.
-
-``CellRunSink`` takes the events ``run_cells`` yields (``CellStarted``,
-``CellResult``, ``CellRunEnd``), lands them on the run row and the outputs
-sidecar, and settles the row with its job on ``finish``.
-"""
+"""The in-process half of a report cell run, folding driver events into its row."""
 
 from __future__ import annotations
 
@@ -70,10 +65,7 @@ def write_cells(
 def fold_event(
     row: ReportCellRun, event: CellEvent, cells: dict[int, dict[str, Any]]
 ) -> None:
-    """Apply one cell-run event to ``row``, collecting a result's outputs in ``cells``.
-
-    Does nothing once the row has left RUNNING.
-    """
+    """Apply one cell-run event to ``row``, collecting outputs in ``cells``."""
     if row.status != ReportRunStatus.RUNNING:
         return
     match event:

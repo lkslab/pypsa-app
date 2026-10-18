@@ -137,10 +137,7 @@ async def stream_nodes(
     budget: TreeBudget,
     tag: Tag | None = None,
 ) -> AsyncIterator[TurnEvent]:
-    """Iterate one bound agent run's nodes, yielding its text and tool events.
-
-    With `tag` set (a child run) text is dropped and the tag joins every tool call.
-    """
+    """Yield one agent run's text and tool events, tagging tool calls under `tag`."""
     async for node in run:
         if Agent.is_model_request_node(node):
             budget.spend()

@@ -1,12 +1,4 @@
-/**
- * The query keys each resource a tool touched stales, given the turn's context
- * (which session, project and bound report it ran in). The backend declares
- * what a tool touches at registration and carries it on every `tool-result`
- * event; `useAgentTurn` turns that list into invalidations through
- * `effectKeys`, so neither the chat pane nor this file guesses per tool name.
- * Every key comes from the shared registry (`./queries/keys.ts`), never an
- * inline array.
- */
+/** The query keys each touched resource stales, given the turn's session, project and bound report. */
 import type { Resource } from "./client"
 import { keys } from "./queries/keys"
 

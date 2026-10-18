@@ -1,10 +1,4 @@
-"""The in-process half of a turn: the sink, its signals and the terminal writes.
-
-``TurnSink`` is the one fold over a message's parts. It numbers a turn's events,
-keeps the live parts list, logs the wire events and persists the whole list at
-each flush. ``fail_turn`` settles a turn that never started and ``interrupt_turn``
-one whose worker died mid-stream.
-"""
+"""The in-process half of a turn, with its sink, signals and terminal writes."""
 
 from __future__ import annotations
 
@@ -130,10 +124,7 @@ type TurnSignal = History | DelegationEnd | TitleProposed | Compacted | NewPart
 
 
 def place(parts: Sequence[MessagePart], part: MessagePart) -> int:
-    """The index ``part`` takes: its identity twin's, else the end.
-
-    A chart is identified by its ``directive``, a report ref by its ``report_id``.
-    """
+    """The index ``part`` takes, its identity twin's or else the end."""
     for i, existing in enumerate(parts):
         if (
             isinstance(part, ChartPart)
@@ -151,14 +142,7 @@ def place(parts: Sequence[MessagePart], part: MessagePart) -> int:
 def snapshot_turn(
     db: Session, session_id: uuid.UUID, message_id: uuid.UUID
 ) -> ChangeCardPart | None:
-    """Snapshot the workflow tree at turn end, store its SHA, and diff to a card.
-
-    Works on the caller's session and never commits, so the snapshot lands in
-    the caller's transaction. Degrades to a no-op (returns None) when the
-    session has no project or no local workflow clone. Stores the snapshot on
-    the message either way, but only returns a change card when the tree
-    moved from the previous turn's base.
-    """
+    """Snapshot the workflow tree without committing, returning a change card."""
     session = db.get(AgentSession, session_id)
     project = session.project if session is not None else None
     if project is None or not has_workflow(project):
@@ -276,10 +260,7 @@ def finalize_row(
     status: MessageStatus,
     parts: list[MessagePart],
 ) -> tuple[bool, ChangeCardPart | None]:
-    """Settle the locked row with ``parts``, the snapshot's change card appended.
-
-    Returns whether the guard won and the card appended, if any. Never commits.
-    """
+    """Settle the locked row with ``parts`` plus the snapshot's change card."""
     card: ChangeCardPart | None = None
     try:
         card = snapshot_turn(db, row.session_id, row.id)
@@ -339,12 +320,7 @@ def _logged(entries: Sequence[_Entry]) -> list[LogEntry]:
 
 
 class TurnSink:
-    """The one fold over a turn's message: numbers events, keeps the parts, persists.
-
-    ``put`` never blocks, a flush task drains the queue every ``window`` seconds.
-    ``gone`` is set when a flush finds the row deleted or settled by someone else.
-    ``parts`` seeds the list (chips already on the row before the turn starts).
-    """
+    """The one fold over a turn's message, numbering events and persisting the parts."""
 
     def __init__(
         self,
@@ -498,10 +474,7 @@ class TurnSink:
         outcome: Outcome | None,
         last_seq: int,
     ) -> _Flushed | None:
-        """The locked transaction of one flush. None when the row is gone or settled.
-
-        ``tail`` is the batch from its first title proposal on, logged after commit.
-        """
+        """The locked transaction of one flush, None when the row is gone or settled."""
         with new_session() as db:
             row = _lock_row(db, self._message_id)
             if row is None or row.status not in OPEN_STATUSES:
@@ -542,7 +515,7 @@ class TurnSink:
     def _apply(
         db: Session, row: AgentMessage, item: WireEvent | TurnSignal
     ) -> TitleEvent | None:
-        """The row-side effect of one put. The title to log when one landed."""
+        """The locked transaction of one flush, None when the row is gone or settled."""
         match item:
             case History():
                 row.model_messages = item.messages
@@ -573,7 +546,7 @@ def interrupt_turn(db: Session, message_id: uuid.UUID) -> bool:
 
 
 def _fail(message_id: uuid.UUID) -> bool:
-    """Settle the row ERROR and close its job. True when the closing is to be logged."""
+    """Settle the row ERROR and close its job, True when the closing is to be logged."""
     with new_session() as db:
         row = _lock_row(db, message_id)
         # A row already ERROR was settled by a refusing claim, which left the log empty.
@@ -588,20 +561,13 @@ def _fail(message_id: uuid.UUID) -> bool:
 
 
 async def announce_cancelled(log: TurnLog, message_ids: list[uuid.UUID]) -> None:
-    """End the streams of turns cancelled before any worker claimed them.
-
-    Such a turn never wrote to its log, so ``done`` takes seq 1.
-    """
+    """End the streams of turns cancelled before any worker claimed them."""
     for message_id in message_ids:
         await log.append(message_id, [LogEntry(1, DoneEvent(outcome="cancelled"))])
 
 
 async def fail_turn(log: TurnLog, message_id: uuid.UUID, failure: FailureEvent) -> None:
-    """Settle a turn ERROR through the guard, close its job and tell its viewers.
-
-    The failure and ``done`` take seqs 1 and 2 and reach the log after the commit.
-    A gone row, or one settled other than by a refusing claim, is left alone.
-    """
+    """Settle a turn ERROR through the guard, close its job and tell its viewers."""
     if await asyncio.to_thread(_fail, message_id):
         await log.append(
             message_id,

@@ -1,8 +1,4 @@
-"""run_cells: drives `cell_driver.py` through the generic `stream_script`
-seam. Yields a `CellStarted` as each cell begins, one `CellResult` per finished
-cell and a terminal `CellRunEnd`, so a caller can forward the stream without
-buffering the whole run.
-"""
+"""Drives `cell_driver.py` through the generic `stream_script` seam."""
 
 import importlib.resources
 import json
@@ -25,9 +21,7 @@ from runner.percall.script_run import stream_script
 
 logger = logging.getLogger(__name__)
 
-# How much of stderr's tail rides in the `CellRunEnd`'s detail when a run
-# ended on a failure no cell event already explained (a driver crash, not a
-# reported cell failure).
+# The stderr tail kept in a `CellRunEnd` detail no cell event explains.
 _STDERR_TAIL_BYTES = 4000
 
 # A malformed NDJSON line can itself be up to STREAM_LINE_CAP bytes; log only
@@ -74,17 +68,7 @@ def _reduce_outcome(
     received: int,
     last_ok: bool,
 ) -> tuple[CellOutcome, str | None]:
-    """Reduce one run's terminal `ExecResult` plus its cell-event bookkeeping
-    into the `CellRunEnd`'s `outcome`/`detail`.
-
-    `done` requires every requested cell to have reported in (the driver
-    emits cells in order and stops at the first failure, so
-    `received == requested` is the completeness check); a run that stopped
-    early *because* the last reported cell failed is the driver's own
-    documented behaviour, not a missing report. Anything else that leaves
-    cells unreported - a crash, an `os._exit`, a corrupted line - is `error`
-    with a detail naming the gap.
-    """
+    """Reduce a run's `ExecResult` and cell bookkeeping into a `CellRunEnd` outcome."""
     complete = received == requested
     explained_stop = not complete and not last_ok
 
@@ -139,14 +123,7 @@ async def run_cells(
     project: ExecProject,
     policy: MountPolicy,
 ) -> AsyncGenerator[CellEvent]:
-    """Run `cells` in one driver process and stream their outcome.
-
-    Each cell yields a `CellStarted` before it runs and a `CellResult` once it
-    finishes, built from the driver's NDJSON lines (a line that isn't a JSON
-    object carrying `index`/`hash`/`ok` is a protocol violation - logged and
-    skipped rather than failing the whole run, and counted as a missing report
-    by `_reduce_outcome`). Exactly one terminal `CellRunEnd` follows.
-    """
+    """Run `cells` in one driver process, streaming their events."""
     networks = {n.path: n.record_path for n in project.networks}
     driver_input = json.dumps(
         {"cells": [c.model_dump() for c in cells], "networks": networks}

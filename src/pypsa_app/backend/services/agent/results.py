@@ -1,7 +1,4 @@
-"""Result shapes the agent's session actions and tools return.
-
-Built by `turn_actions`, `run_view` and `session_report`; not API response models.
-"""
+"""Result shapes the agent's session actions and tools return."""
 
 from datetime import datetime
 from typing import Any, Literal
@@ -29,7 +26,7 @@ class AgentReportResponse(BaseModel):
 
 
 class AgentReportSaved(BaseModel):
-    """A save's receipt: the report and the token for the next save."""
+    """A save's receipt, holding the report and the token for the next save."""
 
     report_id: UUID
     name: str
@@ -43,7 +40,6 @@ class AgentReportSaved(BaseModel):
 
 class AgentRunCreatedResponse(BaseModel):
     run_id: UUID
-    # RunStatus serializes to its value since it is a StrEnum.
     status: str
     name: str
     monitor_id: UUID
