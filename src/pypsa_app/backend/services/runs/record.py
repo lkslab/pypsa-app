@@ -76,7 +76,7 @@ class Applied:
     """What `apply_events` leaves for its caller."""
 
     failures: list[FailedJobLogs]
-    # The header's version when it is not `SCHEMA_VERSION`; the batch was not applied.
+    # A header version other than `SCHEMA_VERSION`, which leaves the batch unapplied.
     schema_mismatch: int | None = None
 
 

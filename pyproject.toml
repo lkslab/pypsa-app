@@ -27,8 +27,7 @@ dependencies = [
     "sqlalchemy>=2.0.51,<3",
     # The turn log's Redis stream (services/agent/turn_log.py imports it in every mode).
     "redis>=6.4,<9",
-    # runner.events imports the plugin package's event schema, and importing
-    # the package loads its handler, which builds on this interface package.
+    # Importing the plugin package for its event schema loads its handler.
     "snakemake-interface-logger-plugins>=2.1,<3",
     # excel + hdf5 extras: the ingest formats the app accepts besides netCDF
     # are read by pandas, which needs openpyxl and pytables to do it. The
@@ -484,8 +483,7 @@ ignore = [
 "src/pypsa_app/backend/auth/**" = ['TID251']
 "src/pypsa_app/backend/ratelimit.py" = ['TID251']
 "src/runner/**" = ['TID251']
-# The deployed package reaches its sibling by relative import, the only form
-# that resolves both in-repo and deployed.
+# Relative imports are the only form that resolves both in-repo and deployed.
 "src/runner/plugin/snakemake_logger_plugin_pypsa_app/*.py" = ['TID252']
 "src/recordstats/**" = ['TID251']
 "src/pypsa_app/backend/kernel/record.py" = ['TID251']

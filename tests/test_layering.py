@@ -262,12 +262,7 @@ def _non_standalone_imports(package_dir: Path) -> dict[str, set[str]]:
 
 
 def test_plugin_package_is_standalone(tmp_path: Path) -> None:
-    """The logger plugin package is copied into a run's control directory and
-    imported by Snakemake under the workflow's own pixi environment, which
-    may not have `pypsa_app` or even the app's Python version on it. Its
-    files may import only the standard library,
-    `snakemake_interface_logger_plugins` and each other (relatively).
-    """
+    """Plugin files import only the stdlib, the logger interface and each other."""
     assert list(_PLUGIN_DIR.glob("*.py"))
     assert not _non_standalone_imports(_PLUGIN_DIR)
 

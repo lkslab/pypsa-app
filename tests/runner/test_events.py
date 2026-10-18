@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import typing
 
 import pytest
 
@@ -15,12 +16,14 @@ from runner.events import (
     JobStarted,
     Progress,
     Rulegraph,
+    RunEvent,
     Sacct,
     Section,
     WorkflowStarted,
     parse_events,
     serialize,
 )
+from runner.plugin.snakemake_logger_plugin_pypsa_app.events import EVENT_TYPES
 from tests.helpers.events import (
     TS,
     benchmark,
@@ -64,6 +67,9 @@ def _valid(**overrides: object) -> str:
 class TestParseEvents:
     def test_valid_lines_parse_to_equal_dataclasses(self):
         assert parse_events(jsonl(*EVENTS)) == EVENTS
+
+    def test_run_event_lists_the_plugin_event_types(self):
+        assert typing.get_args(RunEvent) == EVENT_TYPES
 
     def test_every_kind_is_covered(self):
         assert {type(event) for event in EVENTS} == {

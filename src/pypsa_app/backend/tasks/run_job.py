@@ -500,8 +500,7 @@ class _Outcome:
     # A push could have happened (a fresh run reached `launch`, or the job was
     # adopted), so the outputs are pulled back.
     pull: bool = True
-    # Set only for a job-reported ending, True when monitor parsed no events or the
-    # stream's schema version was not the one this worker reads.
+    # Set only for a job-reported ending.
     telemetry_missing: bool | None = None
 
     @classmethod

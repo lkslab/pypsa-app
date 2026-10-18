@@ -1,10 +1,4 @@
-"""Parsing the JSONL event stream the logger plugin writes.
-
-The wire format is one JSON object per line, typed by
-`runner/plugin/snakemake_logger_plugin_pypsa_app/events.py`, which also writes
-it. `parse_events` is the read side, shared by anything that tails or replays
-`events.jsonl`.
-"""
+"""Parse the JSONL event stream the logger plugin writes."""
 
 from __future__ import annotations
 
@@ -50,11 +44,9 @@ _ADAPTER: TypeAdapter[RunEvent] = TypeAdapter(
 
 
 def parse_events(text: str) -> list[RunEvent]:
-    """Validate one event per non-empty line.
+    """Validate one event per non-empty line, skipping invalid lines with a WARNING.
 
-    A line that is not JSON or not a valid event is skipped with a WARNING
-    naming its line number. This never raises, since a run's events file may
-    be read mid-write.
+    Never raises, since the events file may be read mid-write.
     """
     events: list[RunEvent] = []
     for lineno, line in enumerate(text.splitlines(), start=1):

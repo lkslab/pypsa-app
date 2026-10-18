@@ -1,12 +1,9 @@
 """The run telemetry's wire schema: one frozen dataclass per event kind.
 
-The plugin serializes these into `events.jsonl`, the backend validates each
-line against them. Stdlib only, because the plugin deploys this file into
-the workflow's environment next to its handler.
-
-The header's shape (`ts`, `event`, `schema_version`) never changes: the
-backend detects a `SCHEMA_VERSION` mismatch only after validation runs, so a
-changed header would be skipped as an invalid line instead of reported.
+Stdlib only, because the plugin deploys this file into the workflow's
+environment next to its handler. The header's shape (`ts`, `event`,
+`schema_version`) must never change, or a version mismatch would be skipped as
+an invalid line instead of reported.
 """
 
 from __future__ import annotations

@@ -460,8 +460,7 @@ EVENT_NAMES = frozenset(_EVENT_BUILDERS) | {"benchmark"}
 
 @dataclass
 class LogHandlerSettings(LogHandlerSettingsBase):
-    """CLI settings for the `pypsa-app` logger plugin: the events path and the
-    output-cache directory, when the run has one."""
+    """CLI settings for the `pypsa-app` logger plugin."""
 
     events: str | None = field(
         default=None,
