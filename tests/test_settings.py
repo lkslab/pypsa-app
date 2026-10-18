@@ -53,8 +53,8 @@ def test_registration_with_auth_is_accepted() -> None:
 
 def test_worker_defaults() -> None:
     s = Settings()
-    assert s.worker_kind_set == {"run", "task"}
-    assert s.worker_caps == {"run": 2, "task": 2}
+    assert s.worker_kind_set == {"run", "task", "turn", "cell_run"}
+    assert s.worker_caps == {"run": 2, "task": 2, "turn": 4, "cell_run": 2}
 
 
 def test_worker_kinds_parse_a_subset() -> None:
@@ -70,7 +70,7 @@ def test_worker_kinds_reject_unknown_or_empty(kinds: str) -> None:
 
 def test_worker_runs_zero_is_accepted() -> None:
     s = Settings(worker_runs=0)
-    assert s.worker_caps == {"run": 0, "task": 2}
+    assert s.worker_caps == {"run": 0, "task": 2, "turn": 4, "cell_run": 2}
 
 
 def test_worker_caps_reject_negative_and_non_integer() -> None:
@@ -136,17 +136,6 @@ def test_server_exec_host_url_alone_requires_the_secret() -> None:
         Settings(
             **_auth_kwargs(
                 exec_runtime="disabled", exec_host_url="http://exec-host:8000"
-            )
-        )
-
-
-def test_server_agent_service_url_requires_exec_host() -> None:
-    with pytest.raises(ValueError, match="EXEC_HOST_URL"):
-        Settings(
-            **_auth_kwargs(
-                agent_service_url="http://agent:9000",
-                agent_service_secret="s",
-                agent_app_url="http://api:8000",
             )
         )
 
@@ -224,3 +213,11 @@ def test_oidc_fields_are_server_only() -> None:
             oidc_only=True,
             oidc_initial_admin="admin@example.com",
         )
+
+
+def test_worker_kinds_accept_the_in_loop_kinds() -> None:
+    s = Settings(worker_kinds="turn,cell_run", worker_turns=0)
+    assert s.worker_kind_set == {"turn", "cell_run"}
+    assert s.worker_caps["turn"] == 0
+    with pytest.raises(ValidationError):
+        Settings(worker_cell_runs=-1)

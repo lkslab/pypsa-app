@@ -18,7 +18,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, object_session
 
-import pypsa_app.backend.api.routes.projects as projects_module
+import pypsa_app.backend.services.projects.workflow as workflow_module
 from agent_contract.errors import ErrorCode
 from pypsa_app.backend.api.routes.project_networks import (
     router as project_networks_router,
@@ -64,8 +64,6 @@ from tests.helpers.users import (
     admin_user,
     anonymous,
     authenticate_as,
-    bearer_identity,
-    credential_headers,
 )
 
 
@@ -935,7 +933,7 @@ def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
         calls.append({"kind": kind, **kwargs})
         return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
 
-    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
+    monkeypatch.setattr(workflow_module, "queue_task", fake_queue_task)
 
     res = TestClient(app).post(f"/projects/{project.id}/workflow", json={})
 
@@ -971,7 +969,7 @@ def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
         calls.append({"kind": kind, **kwargs})
         return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
 
-    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
+    monkeypatch.setattr(workflow_module, "queue_task", fake_queue_task)
 
     res = TestClient(app).post(
         f"/projects/{project.id}/workflow",
@@ -1153,7 +1151,7 @@ def test_clone_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
         msg = "submission failed"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(projects_module, "queue_task", boom_queue_task)
+    monkeypatch.setattr(workflow_module, "queue_task", boom_queue_task)
     client = TestClient(app, raise_server_exceptions=False)
 
     res = client.post(
@@ -1252,48 +1250,3 @@ def test_response_reports_instance_visible_false_when_disabled_even_if_the_row_i
     assert res.json()["instance_visible"] is False
     db.refresh(project)
     assert project.instance_visible is True
-
-
-# --- scoped credential --------------------------------------------------------
-
-
-def test_network_listing_is_marked_for_scoped_credentials(
-    app: FastAPI, db: Session
-) -> None:
-    """A credential reaches the listing: the marked route answers 200, not the
-    credential gate's 403."""
-    owner = add_user(db)
-    project = add_project(db, owner)
-
-    # Same app instance, real bearer resolution.
-    mp = pytest.MonkeyPatch()
-    try:
-        bearer_identity(app, mp)
-        res = TestClient(app).get(
-            f"/projects/{project.id}/networks",
-            headers=credential_headers(owner, project),
-        )
-    finally:
-        mp.undo()
-
-    assert res.status_code == 200, res.text
-
-
-def test_a_credential_for_another_project_cannot_read_workflow(
-    app: FastAPI, db: Session
-) -> None:
-    owner = add_user(db)
-    mine = add_project(db, owner)
-    other = add_project(db, owner)
-
-    mp = pytest.MonkeyPatch()
-    try:
-        bearer_identity(app, mp)
-        res = TestClient(app).get(
-            f"/projects/{other.id}/workflow",
-            headers=credential_headers(owner, mine),
-        )
-    finally:
-        mp.undo()
-
-    assert res.status_code == 404

@@ -154,14 +154,6 @@ class MonitorResponse(BaseModel):
     run_status: RunStatus | None = None
 
 
-class AgentMonitorArm(BaseModel):
-    """Arm a watch over a run or task the caller did not itself start."""
-
-    subject_id: UUID
-    # Seconds. Left unset, a task gets its default deadline and a run none.
-    timeout: int | None = Field(default=None, ge=1, le=7200)
-
-
 class AgentSessionResponse(BaseModel):
     id: UUID
     name: str
@@ -297,9 +289,7 @@ class ActiveVersionRequest(BaseModel):
 
 
 class AgentReportResponse(BaseModel):
-    """The session's bound report as the back channel hands it to the model,
-    ``updated_at`` doubling as the optimistic-concurrency token a later
-    ``save_report`` call must echo back."""
+    """The session's bound report, ``updated_at`` being the ``save_report`` token."""
 
     report_id: UUID
     name: str
@@ -310,23 +300,6 @@ class AgentReportResponse(BaseModel):
     @property
     def ref(self) -> str:
         return report_ref(self.report_id)
-
-
-class AgentReportSave(BaseModel):
-    """``updated_at`` is the concurrency token a save must echo, required once
-    the session already has a report and ignored for the first save that
-    creates one."""
-
-    markdown: str = Field(max_length=200_000)
-    updated_at: datetime | None = None
-
-
-class AgentReportEdit(BaseModel):
-    """Replace one unique snippet of the current text. An empty ``old_string``
-    matches only an empty document, so it writes the first text."""
-
-    old_string: str = Field(max_length=200_000)
-    new_string: str = Field(max_length=200_000)
 
 
 class AgentReportSaved(BaseModel):
@@ -340,15 +313,6 @@ class AgentReportSaved(BaseModel):
     @property
     def ref(self) -> str:
         return report_ref(self.report_id)
-
-
-class AgentRunCreate(BaseModel):
-    configfile: str = Field(min_length=1, max_length=512)
-    targets: list[str] | None = None
-    snakemake_args: list[str] | None = None
-    # A name from the caller's own backends, omitted picks the default.
-    backend: str | None = None
-    pull: list[str] | None = None
 
 
 class AgentRunCreatedResponse(BaseModel):
@@ -421,18 +385,6 @@ class AgentRunStatusResponse(BaseModel):
         return run_ref(self.run_id)
 
 
-class AgentWorkflowClone(BaseModel):
-    """Clone ``workflow`` at ``ref`` into the session project's workdir.
-
-    ``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous
-    since a URL has a scheme). A null value falls back to the app's default
-    workflow.
-    """
-
-    workflow: str | None = None
-    ref: str | None = None
-
-
 class AgentWorkflowClonedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
@@ -446,14 +398,6 @@ class AgentLiveRunResponse(BaseModel):
     status: str | None
     name: str | None
     cancellable: bool
-
-
-class AgentBackendCreate(BaseModel):
-    """Register a slurm-ssh backend from an ssh alias (local mode only)."""
-
-    alias: str = Field(min_length=1)
-    name: str | None = None
-    remote_root: str | None = None
 
 
 class AgentBackendCreatedResponse(BaseModel):
@@ -472,12 +416,6 @@ class AgentArtifactCheckResponse(BaseModel):
     run_prefix: str | None
     specs: Verdict
     passed: bool
-
-
-class AgentBundleSubmitRequest(BaseModel):
-    """Submit the session's bundle, optionally naming the backend."""
-
-    backend: str | None = None
 
 
 class AgentBundleSubmitResponse(BaseModel):

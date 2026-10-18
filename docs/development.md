@@ -30,11 +30,11 @@ bumped id makes an old one refuse to boot). Staging data is disposable.
 - Tests build settings with `settings_override(**overrides)` from `tests/helpers/settings.py`,
   the one way to get a validated, installed `Settings`. Attribute patches
   (`monkeypatch.setattr(settings, ...)`) are legacy (#309).
-- Server mode needs `EXEC_HOST_SECRET` (shared by `api`, `worker`, `agent` and `exec-host`) with
+- Server mode needs `EXEC_HOST_SECRET` (shared by `api`, `worker` and `exec-host`) with
   `EXEC_HOST_URL` whenever `EXEC_RUNTIME` is not `disabled`; `compose/.env.local` sets a dev value.
 - Local mode's env surface is `MODE` + `DATA_DIR` + `PIXI_PATH` + `KNOWLEDGE_DIR` plus the
   both-mode `worker` knobs (the Worker settings: `WORKER_KINDS`, `WORKER_RUNS`,
-  `WORKER_TASKS`); every other setting is server-only and rejected with "is a server-mode setting".
+  `WORKER_TASKS`, `WORKER_TURNS`, `WORKER_CELL_RUNS`); every other setting is server-only and rejected with "is a server-mode setting".
 
 Workflow profiles live as `backend/workflows/profiles/<id>.yaml`, one file per model: the repo pin
 and retrieved inputs plus the result-path templates and specs rules. Adding a profiled model is a
@@ -75,8 +75,7 @@ legitimately lazy-import deep feature paths.
 **API types.** Regenerate after backend route or schema changes with the two commands in the
 README's Frontend section: `scripts/dump_openapi.py` merges server and local mode into repo-root
 `openapi.json` (auth, feedback and admin mount when `auth_enabled`, OIDC when `auth_enabled` and
-`oidc_enabled`, `projects.local_router` when `is_local`, runs when `runs_enabled`, the agent when
-`is_local or agent_enabled`, settings always), then `openapi-typescript`
+`oidc_enabled`, `projects.local_router` when `is_local`, runs when `runs_enabled`, the agent and settings always), then `openapi-typescript`
 pinned to typescript 5.9.3, because the repo's typescript 7 native preview breaks a bare
 `npx openapi-typescript`.
 
@@ -97,14 +96,14 @@ else in a service. The `route-thinness` pre-commit hook (`scripts/check_route_th
 any `sqlalchemy` import other than `Session` (`sqlalchemy-import`), any attribute call on a
 `Session` parameter (`session-call`), any call to a name imported from `backend/schemas`
 (`schema-call`) and any `response_model` keyword on a decorator (`response-model`) under
-`api/routes/`; `agent/backchannel/` is exempt from the two schema rules until #285. The
+`api/routes/`. The
 `routes-stay-thin` import-linter contract forbids routes importing `kernel`, `settings`, `pathlib`,
 `os` and `tempfile`.
 
 **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from
 `backend/errors.py` or their own module, never `fastapi.HTTPException`. Ruff's `TID251` bans it
 everywhere except the per-file ignores in `pyproject.toml`: the `api/` top-level modules listed by
-name (`deps.py`, `backchannel_deps.py`, `error_handlers.py`, since ruff's `*` crosses `/`),
+name (`deps.py`, `error_handlers.py`, since ruff's `*` crosses `/`),
 `api/utils/**`, `main.py`, `auth/**`, `ratelimit.py`, `src/runner/**` and `tests/**`.
 `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never
 `try/except` a domain error to re-raise it as HTTP. Background jobs and `sanitize_task_error`

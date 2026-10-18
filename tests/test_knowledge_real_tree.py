@@ -10,9 +10,9 @@ from typing import get_args
 
 import pytest
 
-from agent import registry
 from agent_contract import knowledge
 from agent_contract.knowledge import Model
+from pypsa_app.backend.agent import registry
 from pypsa_app.backend.settings import KNOWLEDGE_ROOT
 
 pytestmark = pytest.mark.knowledge

@@ -1,6 +1,4 @@
-"""The wire contract shared by the backend and the agent service.
+"""The vocabulary the agent layer and the backend agree on.
 
-Needs only the standard library, pydantic, yaml and `runner.percall.models`,
-so neither side imports the other's code to agree on a request, an error code
-or a knowledge card.
+Needs only the standard library, pydantic, yaml and `runner.percall.models`.
 """

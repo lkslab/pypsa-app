@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 
 from tests.integration.conftest import (
+    OPEN_MESSAGE_STATUSES,
     POLL_INTERVAL,
     RUN_TIMEOUT,
     TOOL_TIMEOUT,
@@ -127,7 +128,7 @@ def test_an_unprofiled_workflow_runs_a_study_to_a_passing_verdict(
         if (
             verdict is not None
             and resumed_message is not None
-            and resumed_message["status"] != "streaming"
+            and resumed_message["status"] not in OPEN_MESSAGE_STATUSES
         ):
             break
         time.sleep(POLL_INTERVAL)
@@ -136,5 +137,5 @@ def test_an_unprofiled_workflow_runs_a_study_to_a_passing_verdict(
     assert resumed_message is not None, (
         f"no assistant message followed the verdict in session {session_id}"
     )
-    assert resumed_message["status"] != "streaming", resumed_message
+    assert resumed_message["status"] not in OPEN_MESSAGE_STATUSES, resumed_message
     assert "Bundle verdict: pass" in verdict, verdict

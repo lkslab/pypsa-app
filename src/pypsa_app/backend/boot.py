@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from pypsa_app.backend import liveness, spa
 from pypsa_app.backend.__version__ import __version__
+from pypsa_app.backend.agent.runners import agent_runners
 from pypsa_app.backend.auth import session
 from pypsa_app.backend.auth.authenticate import ensure_system_user
 from pypsa_app.backend.cache import CacheProbe, get_cache_service
@@ -23,12 +24,6 @@ from pypsa_app.backend.observability.health import (
     healthy,
     unhealthy,
 )
-from pypsa_app.backend.services.agent import endpoint
-from pypsa_app.backend.services.agent.endpoint import AgentProbe
-from pypsa_app.backend.services.agent.local_process import (
-    start_local_agent,
-    stop_local_agent,
-)
 from pypsa_app.backend.services.runs.backend_registry import load_configured_backends
 from pypsa_app.backend.services.runs.exec_host import (
     ExecHostHealthProbe,
@@ -37,6 +32,7 @@ from pypsa_app.backend.services.runs.exec_host import (
 from pypsa_app.backend.settings import JobKind, settings
 from pypsa_app.backend.tasks.tick import ReconcileProbe
 from pypsa_app.worker.loop import Worker
+from runner.percall.runtime import DisabledRuntime, ProcessRuntime
 
 logger = logging.getLogger(__name__)
 
@@ -92,15 +88,6 @@ async def _sync_backend_registry(app: FastAPI) -> None:
         logger.info("No compute backends configured")
 
 
-async def _start_agent_endpoint(app: FastAPI) -> None:
-    """Spawn the local agent (local mode) or point at the agent service."""
-    if settings.is_local:
-        await start_local_agent(app)
-        logger.info("Local agent subprocess started")
-    elif settings.agent_service_url:
-        endpoint.configure(settings.agent_service_url)
-
-
 def _start_liveness(kinds: Sequence[JobKind]) -> asyncio.Task[None]:
     """Register this process as an instance serving ``kinds``, and start its heartbeat.
 
@@ -126,12 +113,10 @@ async def _stop_liveness(task: asyncio.Task[None]) -> None:
 
 
 async def _abort_boot(app: FastAPI, heartbeat_task: asyncio.Task[None]) -> None:
-    """Undo what a failed boot started: worker, heartbeat, its row, local agent."""
+    """Undo what a failed boot started: worker, heartbeat, its row."""
     await _stop_worker(app)
     await _stop_liveness(heartbeat_task)
     await app.state.turn_log.aclose()
-    if settings.is_local:
-        await stop_local_agent(app)
 
 
 class WorkerProbe:
@@ -184,9 +169,13 @@ def build_worker(app: FastAPI) -> Worker | None:
     return Worker(
         kinds=settings.worker_kind_set,
         caps=settings.worker_caps,
-        log=app.state.turn_log,
         tick_interval=settings.run_sync_interval,
         reconcile=settings.runs_enabled,
+        runners=agent_runners(
+            log=app.state.turn_log,
+            runtime=ProcessRuntime() if settings.exec_active else DisabledRuntime(),
+            registry=app.state.backend_registry,
+        ),
     )
 
 
@@ -196,12 +185,20 @@ def install_health_probes(app: FastAPI) -> None:
     A dependency the shape does not use is a `SkippedProbe`, so the report keeps every
     key.
     """
-    kinds: tuple[JobKind, ...] = ("run", "task") if settings.runs_enabled else ("task",)
-    agent: Probe = AgentProbe() if settings.agent_enabled else SkippedProbe("agent")
+    available: dict[JobKind, bool] = {
+        "run": settings.runs_enabled,
+        "task": True,
+        "turn": True,
+        "cell_run": settings.exec_active,
+    }
+    caps = settings.worker_caps
+    kinds: tuple[JobKind, ...] = tuple(
+        kind
+        for kind, usable in available.items()
+        if usable and kind in settings.worker_kind_set and caps[kind] > 0
+    )
     exec_host: Probe = (
-        ExecHostHealthProbe()
-        if settings.exec_active or settings.agent_enabled
-        else SkippedProbe("exec_host")
+        ExecHostHealthProbe() if settings.exec_active else SkippedProbe("exec_host")
     )
     reconcile: Probe = (
         ReconcileProbe(
@@ -214,7 +211,6 @@ def install_health_probes(app: FastAPI) -> None:
         DatabaseProbe(),
         CacheProbe(),
         WorkerProbe(local_task=lambda: app.state.worker_task, kinds=kinds),
-        agent,
         exec_host,
         reconcile,
     ]
@@ -263,7 +259,6 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
         app.state.worker = worker
         heartbeat_task = _start_liveness(sorted(worker.kinds) if worker else ())
         try:
-            await _start_agent_endpoint(app)
             await _sync_backend_registry(app)
 
             await verify_exec_host_runtime(settings)
@@ -288,8 +283,6 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
         await _stop_worker(app)
         await _stop_liveness(heartbeat_task)
         await app.state.turn_log.aclose()
-        if settings.is_local:
-            await stop_local_agent(app)
         get_engine().dispose()
         logger.info("Shutdown complete")
 

@@ -42,6 +42,7 @@ from tests.helpers.compute import (
 from tests.helpers.flows import create_project, create_project_full, local_git_origin
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.users import editor_access
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
@@ -520,7 +521,8 @@ def test_upload_succeeds_right_after_cancel(local_app: TestClient) -> None:
     _materialize_workspace(project_id)
     run_id = _add_live_run(project_id, RunStatus.RUNNING)
     with new_session() as db:
-        control.cancel_run(db, db.get(Run, run_id))
+        run = db.get(Run, run_id)
+        control.cancel_run(db, editor_access(run.project), run)
 
     assert _upload(local_app, project_id).status_code == 201
 

@@ -1,7 +1,5 @@
 """Assistant chat sessions. Private to their creator, everyone else including
-admins gets 404 on the ordinary routes. A project's other members and
-editors reach a session's project-scoped side effects through the back
-channel instead, gated by role rather than ownership."""
+admins gets 404 on the ordinary routes."""
 
 import logging
 import uuid
@@ -10,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import (
     get_active_user,
@@ -63,6 +62,7 @@ from pypsa_app.backend.services.agent.turn_open import (
     start_interactive_turn,
     start_regenerate_turn,
 )
+from pypsa_app.backend.services.agent.turn_sink import announce_cancelled
 from pypsa_app.backend.services.agent.turn_stream import turn_sse
 from pypsa_app.backend.services.agent.versions import (
     set_active_version,
@@ -177,45 +177,32 @@ def get_session_artifact(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> ArtifactContent:
-    """Peek a session artifact, owner only, never scaffolding it.
-
-    Unlike the model's own back-channel read, an observer leaves no trace.
-    A fresh specs.yaml stays unwritten.
-    """
+    """Peek a session artifact, owner only, without scaffolding a fresh specs.yaml."""
     return peek_artifact(get_own_session(db, user, session_id), name)
 
 
 @router.post("/sessions/{session_id}/messages")
-async def post_message(
+def post_message(
     body: AgentMessageCreate,
     db: Annotated[Session, Depends(get_db)],
     session: Annotated[AgentSession, Depends(require_editable_session)],
-    log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> TurnStartedResponse:
-    """Async on purpose. start_turn needs the running event loop, and a sync
-    route would execute in a threadpool thread without one. Every DB touch
-    behind the refusals and the new message pair happens in
-    `open_interactive_turn`, off the loop.
+    """Queue a turn for the message, the worker runs it.
 
-    Starting a turn demands EDITOR on the session's project, not just
-    ownership. A caller demoted to viewer since the session was created still
-    owns the session but gets 403 here."""
-    return await start_interactive_turn(
-        log, db, session, body.content, skill=body.skill
-    )
+    Demands EDITOR on the session's project, so a demoted owner gets 403."""
+    return start_interactive_turn(db, session, body.content, skill=body.skill)
 
 
 @router.post("/sessions/{session_id}/messages/{message_id}/regenerate")
-async def regenerate_message(
+def regenerate_message(
     session_id: uuid.UUID,  # noqa: ARG001 path param the session dependency resolves
     message_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     session: Annotated[AgentSession, Depends(require_editable_session)],
-    log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> TurnStartedResponse:
     """Answer the session's last prompt again as a new version of its last
-    reply. Async for the same reason as `post_message`."""
-    return await start_regenerate_turn(log, db, session, message_id)
+    reply, queued like `post_message`."""
+    return start_regenerate_turn(db, session, message_id)
 
 
 @router.put(
@@ -262,10 +249,17 @@ def stream_events(
 
 
 @router.post("/sessions/{session_id}/cancel")
-def cancel(
+async def cancel(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> AgentCancelResponse:
-    """Flag the session's streaming turn, the agent stops on its next ack."""
-    return request_cancel(db, get_own_session(db, user, session_id))
+    """Flag the session's open turn, its worker stops it within seconds."""
+
+    def flag() -> tuple[AgentCancelResponse, list[uuid.UUID]]:
+        return request_cancel(db, get_own_session(db, user, session_id))
+
+    response, settled = await run_in_threadpool(flag)
+    await announce_cancelled(log, settled)
+    return response

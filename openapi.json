@@ -140,79 +140,6 @@
     "title": "AgentArtifactCheckResponse",
     "type": "object"
    },
-   "AgentBackendCreate": {
-    "description": "Register a slurm-ssh backend from an ssh alias (local mode only).",
-    "properties": {
-     "alias": {
-      "minLength": 1,
-      "title": "Alias",
-      "type": "string"
-     },
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Name"
-     },
-     "remote_root": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Remote Root"
-     }
-    },
-    "required": [
-     "alias"
-    ],
-    "title": "AgentBackendCreate",
-    "type": "object"
-   },
-   "AgentBackendCreatedResponse": {
-    "description": "The entry written, and whether the cluster's Snakemake profile was found.",
-    "properties": {
-     "entry": {
-      "title": "Entry",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "profile_found": {
-      "title": "Profile Found",
-      "type": "boolean"
-     },
-     "profile_hint": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Profile Hint"
-     }
-    },
-    "required": [
-     "name",
-     "entry",
-     "profile_found",
-     "profile_hint"
-    ],
-    "title": "AgentBackendCreatedResponse",
-    "type": "object"
-   },
    "AgentBootstrapRefusal": {
     "properties": {
      "checked_at": {
@@ -230,83 +157,6 @@
      "checked_at"
     ],
     "title": "AgentBootstrapRefusal",
-    "type": "object"
-   },
-   "AgentBundleSubmitRequest": {
-    "description": "Submit the session's bundle, optionally naming the backend.",
-    "properties": {
-     "backend": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Backend"
-     }
-    },
-    "title": "AgentBundleSubmitRequest",
-    "type": "object"
-   },
-   "AgentBundleSubmitResponse": {
-    "description": "Where a submitted bundle run landed and what it will build.",
-    "properties": {
-     "configfile": {
-      "title": "Configfile",
-      "type": "string"
-     },
-     "manifest_path": {
-      "title": "Manifest Path",
-      "type": "string"
-     },
-     "model": {
-      "title": "Model",
-      "type": "string"
-     },
-     "monitor_id": {
-      "format": "uuid",
-      "title": "Monitor Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "ref": {
-      "readOnly": true,
-      "title": "Ref",
-      "type": "string"
-     },
-     "run_id": {
-      "format": "uuid",
-      "title": "Run Id",
-      "type": "string"
-     },
-     "status": {
-      "$ref": "#/components/schemas/RunStatus"
-     },
-     "targets": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Targets",
-      "type": "array"
-     }
-    },
-    "required": [
-     "run_id",
-     "name",
-     "status",
-     "model",
-     "configfile",
-     "targets",
-     "manifest_path",
-     "monitor_id",
-     "ref"
-    ],
-    "title": "AgentBundleSubmitResponse",
     "type": "object"
    },
    "AgentCancelResponse": {
@@ -535,57 +385,6 @@
      }
     },
     "title": "AgentLLMSettingsUpdate",
-    "type": "object"
-   },
-   "AgentLiveRunResponse": {
-    "description": "The run currently blocking workdir writes, all null when idle.",
-    "properties": {
-     "cancellable": {
-      "title": "Cancellable",
-      "type": "boolean"
-     },
-     "name": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Name"
-     },
-     "run_id": {
-      "anyOf": [
-       {
-        "format": "uuid",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Run Id"
-     },
-     "status": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Status"
-     }
-    },
-    "required": [
-     "run_id",
-     "status",
-     "name",
-     "cancellable"
-    ],
-    "title": "AgentLiveRunResponse",
     "type": "object"
    },
    "AgentMessageCreate": {
@@ -962,509 +761,6 @@
     "title": "AgentModelsResponse",
     "type": "object"
    },
-   "AgentMonitorArm": {
-    "description": "Arm a watch over a run or task the caller did not itself start.",
-    "properties": {
-     "subject_id": {
-      "format": "uuid",
-      "title": "Subject Id",
-      "type": "string"
-     },
-     "timeout": {
-      "anyOf": [
-       {
-        "maximum": 7200.0,
-        "minimum": 1.0,
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Timeout"
-     }
-    },
-    "required": [
-     "subject_id"
-    ],
-    "title": "AgentMonitorArm",
-    "type": "object"
-   },
-   "AgentReportEdit": {
-    "description": "Replace one unique snippet of the current text. An empty ``old_string``\nmatches only an empty document, so it writes the first text.",
-    "properties": {
-     "new_string": {
-      "maxLength": 200000,
-      "title": "New String",
-      "type": "string"
-     },
-     "old_string": {
-      "maxLength": 200000,
-      "title": "Old String",
-      "type": "string"
-     }
-    },
-    "required": [
-     "old_string",
-     "new_string"
-    ],
-    "title": "AgentReportEdit",
-    "type": "object"
-   },
-   "AgentReportResponse": {
-    "description": "The session's bound report as the back channel hands it to the model,\n``updated_at`` doubling as the optimistic-concurrency token a later\n``save_report`` call must echo back.",
-    "properties": {
-     "markdown": {
-      "title": "Markdown",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "ref": {
-      "readOnly": true,
-      "title": "Ref",
-      "type": "string"
-     },
-     "report_id": {
-      "format": "uuid",
-      "title": "Report Id",
-      "type": "string"
-     },
-     "updated_at": {
-      "format": "date-time",
-      "title": "Updated At",
-      "type": "string"
-     }
-    },
-    "required": [
-     "report_id",
-     "name",
-     "markdown",
-     "updated_at",
-     "ref"
-    ],
-    "title": "AgentReportResponse",
-    "type": "object"
-   },
-   "AgentReportSave": {
-    "description": "``updated_at`` is the concurrency token a save must echo, required once\nthe session already has a report and ignored for the first save that\ncreates one.",
-    "properties": {
-     "markdown": {
-      "maxLength": 200000,
-      "title": "Markdown",
-      "type": "string"
-     },
-     "updated_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Updated At"
-     }
-    },
-    "required": [
-     "markdown"
-    ],
-    "title": "AgentReportSave",
-    "type": "object"
-   },
-   "AgentReportSaved": {
-    "description": "A save's receipt: the report and the token for the next save.",
-    "properties": {
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "ref": {
-      "readOnly": true,
-      "title": "Ref",
-      "type": "string"
-     },
-     "report_id": {
-      "format": "uuid",
-      "title": "Report Id",
-      "type": "string"
-     },
-     "updated_at": {
-      "format": "date-time",
-      "title": "Updated At",
-      "type": "string"
-     }
-    },
-    "required": [
-     "report_id",
-     "name",
-     "updated_at",
-     "ref"
-    ],
-    "title": "AgentReportSaved",
-    "type": "object"
-   },
-   "AgentRunCancelResponse": {
-    "properties": {
-     "cancelled": {
-      "title": "Cancelled",
-      "type": "boolean"
-     },
-     "cancelling": {
-      "title": "Cancelling",
-      "type": "boolean"
-     },
-     "run_id": {
-      "format": "uuid",
-      "title": "Run Id",
-      "type": "string"
-     },
-     "status": {
-      "title": "Status",
-      "type": "string"
-     }
-    },
-    "required": [
-     "run_id",
-     "status",
-     "cancelled",
-     "cancelling"
-    ],
-    "title": "AgentRunCancelResponse",
-    "type": "object"
-   },
-   "AgentRunCreate": {
-    "properties": {
-     "backend": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Backend"
-     },
-     "configfile": {
-      "maxLength": 512,
-      "minLength": 1,
-      "title": "Configfile",
-      "type": "string"
-     },
-     "pull": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Pull"
-     },
-     "snakemake_args": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Snakemake Args"
-     },
-     "targets": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Targets"
-     }
-    },
-    "required": [
-     "configfile"
-    ],
-    "title": "AgentRunCreate",
-    "type": "object"
-   },
-   "AgentRunCreatedResponse": {
-    "properties": {
-     "monitor_id": {
-      "format": "uuid",
-      "title": "Monitor Id",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "ref": {
-      "readOnly": true,
-      "title": "Ref",
-      "type": "string"
-     },
-     "run_id": {
-      "format": "uuid",
-      "title": "Run Id",
-      "type": "string"
-     },
-     "status": {
-      "title": "Status",
-      "type": "string"
-     }
-    },
-    "required": [
-     "run_id",
-     "status",
-     "name",
-     "monitor_id",
-     "ref"
-    ],
-    "title": "AgentRunCreatedResponse",
-    "type": "object"
-   },
-   "AgentRunJob": {
-    "properties": {
-     "finished_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Finished At"
-     },
-     "rule": {
-      "title": "Rule",
-      "type": "string"
-     },
-     "snakemake_job_id": {
-      "title": "Snakemake Job Id",
-      "type": "integer"
-     },
-     "started_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Started At"
-     },
-     "status": {
-      "title": "Status",
-      "type": "string"
-     },
-     "wildcards": {
-      "anyOf": [
-       {
-        "additionalProperties": true,
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Wildcards"
-     }
-    },
-    "required": [
-     "snakemake_job_id",
-     "rule",
-     "status"
-    ],
-    "title": "AgentRunJob",
-    "type": "object"
-   },
-   "AgentRunStatusResponse": {
-    "properties": {
-     "cancelling": {
-      "title": "Cancelling",
-      "type": "boolean"
-     },
-     "completed_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Completed At"
-     },
-     "configfile": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Configfile"
-     },
-     "dispatched_by_session": {
-      "title": "Dispatched By Session",
-      "type": "boolean"
-     },
-     "error": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Error"
-     },
-     "exit_code": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Exit Code"
-     },
-     "failed_job": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/RunJobFailure"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "failed_jobs": {
-      "items": {
-       "$ref": "#/components/schemas/RunJobFailure"
-      },
-      "title": "Failed Jobs",
-      "type": "array"
-     },
-     "jobs_finished": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Jobs Finished"
-     },
-     "log_tail": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Log Tail"
-     },
-     "recent_jobs": {
-      "items": {
-       "$ref": "#/components/schemas/AgentRunJob"
-      },
-      "title": "Recent Jobs",
-      "type": "array"
-     },
-     "ref": {
-      "readOnly": true,
-      "title": "Ref",
-      "type": "string"
-     },
-     "run_id": {
-      "format": "uuid",
-      "title": "Run Id",
-      "type": "string"
-     },
-     "running_jobs": {
-      "items": {
-       "$ref": "#/components/schemas/AgentRunJob"
-      },
-      "title": "Running Jobs",
-      "type": "array"
-     },
-     "status": {
-      "title": "Status",
-      "type": "string"
-     },
-     "status_reason": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Status Reason"
-     },
-     "telemetry_missing": {
-      "anyOf": [
-       {
-        "type": "boolean"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Telemetry Missing"
-     },
-     "total_job_count": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Total Job Count"
-     }
-    },
-    "required": [
-     "run_id",
-     "status",
-     "cancelling",
-     "dispatched_by_session",
-     "ref"
-    ],
-    "title": "AgentRunStatusResponse",
-    "type": "object"
-   },
    "AgentSessionAdminResponse": {
     "description": "One session as the admin listing sees it, identity and placement, no messages.",
     "properties": {
@@ -1737,60 +1033,6 @@
     "title": "AgentSessionUpdate",
     "type": "object"
    },
-   "AgentWorkflowClone": {
-    "description": "Clone ``workflow`` at ``ref`` into the session project's workdir.\n\n``workflow`` accepts a profiled model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the app's default\nworkflow.",
-    "properties": {
-     "ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Ref"
-     },
-     "workflow": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Workflow"
-     }
-    },
-    "title": "AgentWorkflowClone",
-    "type": "object"
-   },
-   "AgentWorkflowClonedResponse": {
-    "properties": {
-     "monitor_id": {
-      "format": "uuid",
-      "title": "Monitor Id",
-      "type": "string"
-     },
-     "status": {
-      "const": "pending",
-      "default": "pending",
-      "title": "Status",
-      "type": "string"
-     },
-     "task_id": {
-      "title": "Task Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "task_id",
-     "monitor_id"
-    ],
-    "title": "AgentWorkflowClonedResponse",
-    "type": "object"
-   },
    "ArtifactContent": {
     "properties": {
      "content": {
@@ -1807,58 +1049,6 @@
      "content"
     ],
     "title": "ArtifactContent",
-    "type": "object"
-   },
-   "ArtifactEdit": {
-    "properties": {
-     "new_string": {
-      "maxLength": 200000,
-      "title": "New String",
-      "type": "string"
-     },
-     "old_string": {
-      "maxLength": 200000,
-      "minLength": 1,
-      "title": "Old String",
-      "type": "string"
-     }
-    },
-    "required": [
-     "old_string",
-     "new_string"
-    ],
-    "title": "ArtifactEdit",
-    "type": "object"
-   },
-   "ArtifactVerdict": {
-    "properties": {
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "verdict": {
-      "$ref": "#/components/schemas/Verdict"
-     }
-    },
-    "required": [
-     "name",
-     "verdict"
-    ],
-    "title": "ArtifactVerdict",
-    "type": "object"
-   },
-   "ArtifactWrite": {
-    "properties": {
-     "content": {
-      "maxLength": 200000,
-      "title": "Content",
-      "type": "string"
-     }
-    },
-    "required": [
-     "content"
-    ],
-    "title": "ArtifactWrite",
     "type": "object"
    },
    "AuthCapabilities": {
@@ -4277,9 +3467,10 @@
     "type": "object"
    },
    "MessageStatus": {
-    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nSTREAMING is the only open status. Every move off it goes through\n``services/agent/status.py``. INTERRUPTED is a turn stranded mid-stream by\na stopped instance, settled by the reaper.",
+    "description": "An ``AgentMessage``'s status, stored as a plain string.\n\nQUEUED and STREAMING are the open statuses (``status.OPEN_STATUSES``). Every\nmove off an open status goes through ``services/agent/status.py``.",
     "enum": [
      "complete",
+     "queued",
      "streaming",
      "error",
      "cancelled",
@@ -5179,84 +4370,6 @@
     "title": "ProjectUpdate",
     "type": "object"
    },
-   "PushAck": {
-    "description": "The api's answer to a push: how far it holds, and whether to stop.",
-    "properties": {
-     "acked_seq": {
-      "title": "Acked Seq",
-      "type": "integer"
-     },
-     "cancel": {
-      "title": "Cancel",
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "acked_seq",
-     "cancel"
-    ],
-    "title": "PushAck",
-    "type": "object"
-   },
-   "PushBatch": {
-    "description": "A contiguous run of events, optionally closing the job. Empty is a keepalive.",
-    "properties": {
-     "events": {
-      "items": {
-       "$ref": "#/components/schemas/PushEvent"
-      },
-      "title": "Events",
-      "type": "array"
-     },
-     "final": {
-      "anyOf": [
-       {
-        "enum": [
-         "complete",
-         "error",
-         "cancelled"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Final"
-     }
-    },
-    "required": [
-     "events"
-    ],
-    "title": "PushBatch",
-    "type": "object"
-   },
-   "PushEvent": {
-    "description": "One numbered turn event the agent pushes to the api.",
-    "properties": {
-     "data": {
-      "additionalProperties": true,
-      "title": "Data",
-      "type": "object"
-     },
-     "event": {
-      "title": "Event",
-      "type": "string"
-     },
-     "seq": {
-      "minimum": 1.0,
-      "title": "Seq",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "seq",
-     "event",
-     "data"
-    ],
-    "title": "PushEvent",
-    "type": "object"
-   },
    "RatingRequest": {
     "additionalProperties": false,
     "description": "A thumbs rating on one assistant message. The message and rater come\nfrom the route path and session, never the body.",
@@ -5563,6 +4676,10 @@
    "ReportRun": {
     "description": "One run's own progress/outcome, the sidecar's ``run`` key.",
     "properties": {
+     "cancelling": {
+      "title": "Cancelling",
+      "type": "boolean"
+     },
      "current": {
       "anyOf": [
        {
@@ -5629,7 +4746,8 @@
      "finished",
      "total",
      "index",
-     "reason"
+     "reason",
+     "cancelling"
     ],
     "title": "ReportRun",
     "type": "object"
@@ -8141,7 +7259,6 @@
     "properties": {
      "agent": {
       "enum": [
-       "unavailable",
        "unconfigured",
        "ready"
       ],
@@ -9613,547 +8730,6 @@
     ]
    }
   },
-  "/api/v1/agent/artifacts/check": {
-   "get": {
-    "description": "Run the specs check at the session's derived stage. Read-only, scaffolds\non first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name.",
-    "operationId": "check_agent_artifacts_api_v1_agent_artifacts_check_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentArtifactCheckResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Check Agent Artifacts",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/artifacts/{name}": {
-   "get": {
-    "description": "Read a session artifact, scaffolding specs.yaml on first read.",
-    "operationId": "get_agent_artifact_api_v1_agent_artifacts__name__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "name",
-      "required": true,
-      "schema": {
-       "title": "Name",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ArtifactContent"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Agent Artifact",
-    "tags": [
-     "agent"
-    ]
-   },
-   "put": {
-    "description": "Write a session artifact and run its referee check. Persists regardless.",
-    "operationId": "put_agent_artifact_api_v1_agent_artifacts__name__put",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "name",
-      "required": true,
-      "schema": {
-       "title": "Name",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/ArtifactWrite"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ArtifactVerdict"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Put Agent Artifact",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/artifacts/{name}/edit": {
-   "post": {
-    "description": "Replace the unique occurrence of old_string, then run the referee check.",
-    "operationId": "edit_agent_artifact_api_v1_agent_artifacts__name__edit_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "name",
-      "required": true,
-      "schema": {
-       "title": "Name",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/ArtifactEdit"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ArtifactVerdict"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Edit Agent Artifact",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/backends": {
-   "post": {
-    "description": "Register `alias` as a slurm-ssh backend, live at once. Needs no project role.",
-    "operationId": "create_agent_backend_api_v1_agent_backends_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentBackendCreate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentBackendCreatedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Agent Backend",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/bundle/submit": {
-   "post": {
-    "description": "Gate the session's bundle.yaml and dispatch it as a bundle run.\n\nThe body only names a backend. The model and every input are\nread off the session's own artifacts, never handed in by the caller.\nBackend selection is `create_agent_run`'s, `submit_bundle` then refuses\nanything but the local backend.",
-    "operationId": "create_agent_bundle_submit_api_v1_agent_bundle_submit_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentBundleSubmitRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentBundleSubmitResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Agent Bundle Submit",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/monitors": {
-   "post": {
-    "description": "Arm a watch over a project run the session did not start, or a task\nthe caller queued in an earlier turn. Either way, viewer access is\nenough, arming only ever watches and never dispatches anything new.",
-    "operationId": "create_agent_monitor_api_v1_agent_monitors_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentMonitorArm"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MonitorResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Agent Monitor",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/reports": {
-   "get": {
-    "description": "Read the session's bound report, markdown plus the ``updated_at``\ntoken a later ``POST`` must echo back.",
-    "operationId": "get_agent_report_api_v1_agent_reports_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentReportResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Agent Report",
-    "tags": [
-     "agent"
-    ]
-   },
-   "post": {
-    "description": "Save the whole document as the session's own report (\"Findings\").\n\nOne report per session, created by its first write and updated by every\nlater one. The markdown is stored verbatim. Once the session has a\nreport, ``updated_at`` must match its current value: a missing or stale\ntoken 409s with the current report instead of overwriting it.",
-    "operationId": "save_agent_report_api_v1_agent_reports_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentReportSave"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentReportSaved"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Save Agent Report",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/reports/edit": {
-   "post": {
-    "description": "Replace one unique snippet of the session's report, no token needed.",
-    "operationId": "edit_agent_report_api_v1_agent_reports_edit_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentReportEdit"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentReportResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Edit Agent Report",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/runs": {
-   "post": {
-    "description": "Dispatch a run in the session's project workdir, in place for a registered\nproject.",
-    "operationId": "create_agent_run_api_v1_agent_runs_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentRunCreate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentRunCreatedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Agent Run",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/runs/{run_id}": {
-   "get": {
-    "description": "Status of a run on this turn's project, read from the DB only.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so this never calls the backend. A run on another project is a 404,\nsame as a missing one, to not leak it.",
-    "operationId": "get_agent_run_api_v1_agent_runs__run_id__get",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "log_lines",
-      "required": false,
-      "schema": {
-       "default": 0,
-       "maximum": 200,
-       "minimum": 0,
-       "title": "Log Lines",
-       "type": "integer"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentRunStatusResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Agent Run",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/runs/{run_id}/cancel": {
-   "post": {
-    "description": "Cancel a run this session dispatched, a 403 for any other run.\n\nA run a worker holds only gets the cancel flag and answers ``cancelled: true,\ncancelling: true``, a settled run answers ``cancelled: false``.",
-    "operationId": "cancel_agent_run_api_v1_agent_runs__run_id__cancel_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentRunCancelResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Cancel Agent Run",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
   "/api/v1/agent/sessions/": {
    "get": {
     "operationId": "list_sessions_api_v1_agent_sessions__get",
@@ -10423,7 +8999,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
    "get": {
-    "description": "Peek a session artifact, owner only, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh specs.yaml stays unwritten.",
+    "description": "Peek a session artifact, owner only, without scaffolding a fresh specs.yaml.",
     "operationId": "get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get",
     "parameters": [
      {
@@ -10476,7 +9052,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/cancel": {
    "post": {
-    "description": "Flag the session's streaming turn, the agent stops on its next ack.",
+    "description": "Flag the session's open turn, its worker stops it within seconds.",
     "operationId": "cancel_api_v1_agent_sessions__session_id__cancel_post",
     "parameters": [
      {
@@ -10634,7 +9210,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. start_turn needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in\n`open_interactive_turn`, off the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
+    "description": "Queue a turn for the message, the worker runs it.\n\nDemands EDITOR on the session's project, so a demoted owner gets 403.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {
@@ -10852,7 +9428,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/messages/{message_id}/regenerate": {
    "post": {
-    "description": "Answer the session's last prompt again as a new version of its last\nreply. Async for the same reason as `post_message`.",
+    "description": "Answer the session's last prompt again as a new version of its last\nreply, queued like `post_message`.",
     "operationId": "regenerate_message_api_v1_agent_sessions__session_id__messages__message_id__regenerate_post",
     "parameters": [
      {
@@ -10899,125 +9475,6 @@
      }
     },
     "summary": "Regenerate Message",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/turns/{message_id}/push": {
-   "post": {
-    "description": "Take a batch of a turn's events from its agent.\n\nOnly the credential minted for this turn may call it.",
-    "operationId": "push_turn_events_api_v1_agent_turns__message_id__push_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "message_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Message Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/PushBatch"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PushAck"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Push Turn Events",
-    "tags": [
-     "agent"
-    ],
-    "x-scoped-credential": "turn"
-   }
-  },
-  "/api/v1/agent/workdir/live-run": {
-   "get": {
-    "description": "The run blocking workdir writes on the session's project, if any.",
-    "operationId": "get_workdir_live_run_api_v1_agent_workdir_live_run_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentLiveRunResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Workdir Live Run",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/workflow": {
-   "post": {
-    "description": "Clone the session project's workflow into its workdir in the background.",
-    "operationId": "create_agent_workflow_clone_api_v1_agent_workflow_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentWorkflowClone"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentWorkflowClonedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Agent Workflow Clone",
     "tags": [
      "agent"
     ]
@@ -11388,8 +9845,7 @@
     "summary": "Render Chart Route",
     "tags": [
      "charts"
-    ],
-    "x-scoped-credential": "turn"
+    ]
    }
   },
   "/api/v1/charts/sources": {
@@ -11415,8 +9871,7 @@
     "summary": "Get Chart Sources",
     "tags": [
      "charts"
-    ],
-    "x-scoped-credential": "turn"
+    ]
    }
   },
   "/api/v1/feedback": {
@@ -11893,7 +10348,7 @@
   },
   "/api/v1/projects/{project_id}/close-study": {
    "post": {
-    "description": "End a completed bundle run's study once its specs settle `solved_network`.",
+    "description": "End a completed bundle run's study once its specs settle `solved_network`.\n\nNeeds the EDITOR role, a viewer is refused.",
     "operationId": "close_project_study_api_v1_projects__project_id__close_study_post",
     "parameters": [
      {
@@ -11937,8 +10392,7 @@
     "summary": "Close Project Study",
     "tags": [
      "projects"
-    ],
-    "x-scoped-credential": "turn"
+    ]
    }
   },
   "/api/v1/projects/{project_id}/contents": {
@@ -12354,8 +10808,7 @@
     "summary": "List Project Networks",
     "tags": [
      "projects"
-    ],
-    "x-scoped-credential": "turn"
+    ]
    }
   },
   "/api/v1/projects/{project_id}/networks/components/{component_name}": {
@@ -13492,11 +11945,10 @@
     "summary": "Get Project Workflow",
     "tags": [
      "projects"
-    ],
-    "x-scoped-credential": "turn"
+    ]
    },
    "post": {
-    "description": "Clone the project's workflow into its workdir in the background.",
+    "description": "Clone the project's workflow into its workdir in the background.\n\nNeeds the EDITOR role, a viewer is refused.",
     "operationId": "clone_project_workflow_api_v1_projects__project_id__workflow_post",
     "parameters": [
      {
@@ -13976,71 +12428,6 @@
     ]
    }
   },
-  "/api/v1/reports/{report_id}/runs/{run_id}/push": {
-   "post": {
-    "description": "Take a batch of a report run's cell events from its agent job.",
-    "operationId": "push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "report_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Report Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/PushBatch"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PushAck"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Push Report Run Events",
-    "tags": [
-     "reports"
-    ],
-    "x-scoped-credential": "report_run"
-   }
-  },
   "/api/v1/runs/": {
    "get": {
     "description": "List runs visible to the current user.",
@@ -14152,7 +12539,7 @@
     ]
    },
    "post": {
-    "description": "Queue a run in its project's workdir, demanding EDITOR on ``body.project_id``.\n\nInserts the QUEUED row and its ``run`` job together, a worker claims the job.",
+    "description": "Queue a run in its project's workdir, needing EDITOR on ``body.project_id``.\n\nInserts the QUEUED row and its ``run`` job together, a worker claims the job.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
@@ -14310,7 +12697,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a run, keeping its record visible.\n\nA run a worker holds only gets the cancel flag and reports ``cancelling`` until the\nworker settles it.",
+    "description": "Cancel a run, keeping its record visible. Needs the EDITOR role.\n\nA run a worker holds only gets the cancel flag and reports ``cancelling`` until the\nworker settles it.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {

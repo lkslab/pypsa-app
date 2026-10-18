@@ -59,7 +59,7 @@ const versionWith = (auth: Record<string, boolean> | null) => ({
   version: "test",
   pypsa_version: "0",
   runs_enabled: false,
-  agent: "unavailable",
+  agent: "unconfigured",
   agent_models: [],
   ...(auth ? { auth } : {}),
 })

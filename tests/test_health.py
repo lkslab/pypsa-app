@@ -7,13 +7,10 @@ probes swapped. Each concrete probe is tested beside its subject.
 
 import asyncio
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
-import respx
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
@@ -30,20 +27,16 @@ from pypsa_app.backend.observability.health import (
     unconfined,
     unhealthy,
 )
-from pypsa_app.backend.services.agent import endpoint
-from pypsa_app.backend.services.agent.endpoint import AgentProbe
 from pypsa_app.backend.services.runs.exec_host import ExecHostHealthProbe
 from pypsa_app.backend.tasks.tick import ReconcileProbe
 from tests.test_app_wiring import build
 from tests.test_app_wiring import build_authenticated as _build_authenticated
 
-AGENT_URL = "http://agent:9000"
 EXEC_HOST_URL = "http://exec-host:8000"
 PROBE_NAMES = [
     "database",
     "cache",
     "worker",
-    "agent",
     "exec_host",
     "reconcile",
 ]
@@ -55,13 +48,6 @@ def _isolated_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         settings_module.settings, "database_url", f"sqlite:///{tmp_path}/health.db"
     )
-
-
-@pytest.fixture(autouse=True)
-def _agent_endpoint() -> Iterator[None]:
-    endpoint.configure(AGENT_URL)
-    yield
-    endpoint.reset()
 
 
 def build_authenticated(**overrides: object) -> Any:
@@ -87,15 +73,6 @@ def _with_backend(tmp_path: Path, **overrides: object) -> Any:
     )
     return build_authenticated(
         backends_file=str(backends_path),
-        **overrides,
-    )
-
-
-def _with_agent(**overrides: object) -> Any:
-    return build_authenticated(
-        agent_service_url=AGENT_URL,
-        agent_service_secret="s",
-        agent_app_url="http://api:8000",
         **overrides,
     )
 
@@ -250,18 +227,19 @@ def test_local_build_assembles_probes() -> None:
     assert isinstance(probes["database"], DatabaseProbe)
     assert isinstance(probes["cache"], CacheProbe)
     assert isinstance(probes["worker"], WorkerProbe)
-    assert isinstance(probes["agent"], AgentProbe)
     assert isinstance(probes["exec_host"], ExecHostHealthProbe)
     assert isinstance(probes["reconcile"], ReconcileProbe)
+    assert probes["worker"]._kinds == ("run", "task", "turn", "cell_run")
 
 
-def test_server_build_skips_agent_exec_host_and_reconcile() -> None:
+def test_server_build_skips_exec_host_and_reconcile() -> None:
     app = build_authenticated()
 
     probes = {probe.name: probe for probe in app.state.health_probes}
     assert _probe_names(app) == PROBE_NAMES
     assert isinstance(probes["worker"], WorkerProbe)
-    for name in ("agent", "exec_host", "reconcile"):
+    assert probes["worker"]._kinds == ("task", "turn")
+    for name in ("exec_host", "reconcile"):
         assert isinstance(probes[name], SkippedProbe)
     assert app.state.worker is None
 
@@ -271,15 +249,34 @@ def test_server_build_with_backends_probes_worker(tmp_path: Path) -> None:
 
     probes = {probe.name: probe for probe in app.state.health_probes}
     assert isinstance(probes["worker"], WorkerProbe)
+    assert probes["worker"]._kinds == ("run", "task", "turn")
     assert isinstance(probes["reconcile"], SkippedProbe)
 
 
-def test_server_build_with_agent_probes_agent_and_exec_host() -> None:
-    app = _with_agent(exec_host_url=EXEC_HOST_URL, exec_host_secret="s" * 16)
+def test_server_build_with_an_exec_host_probes_it_and_demands_cell_run_workers() -> (
+    None
+):
+    app = build_authenticated(
+        exec_runtime="unsafe-process",
+        exec_host_url=EXEC_HOST_URL,
+        exec_host_secret="s" * 16,
+    )
 
     probes = {probe.name: probe for probe in app.state.health_probes}
-    assert isinstance(probes["agent"], AgentProbe)
     assert isinstance(probes["exec_host"], ExecHostHealthProbe)
+    assert probes["worker"]._kinds == ("run", "task", "turn", "cell_run")
+
+
+def test_a_disabled_kind_is_not_demanded_of_the_workers() -> None:
+    app = build_authenticated(worker_turns=0, worker_kinds="run,task,turn")
+
+    assert {p.name: p for p in app.state.health_probes}["worker"]._kinds == ("task",)
+
+
+def test_a_kind_outside_worker_kinds_is_not_demanded() -> None:
+    app = build_authenticated(worker_kinds="task,cell_run")
+
+    assert {p.name: p for p in app.state.health_probes}["worker"]._kinds == ("task",)
 
 
 # --- real probes, local smoke ---------------------------------------------------
@@ -289,10 +286,7 @@ def test_local_health_over_real_probes(app_factory) -> None:
     app_factory()  # migrated sqlite under tmp_path for the lifespan
     app = build()
 
-    with respx.mock(assert_all_called=False), TestClient(app) as client:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(200, json={"status": "ok"})
-        )
+    with TestClient(app) as client:
         response = client.get("/health")
 
     assert response.status_code == 200

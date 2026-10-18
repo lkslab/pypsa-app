@@ -27,7 +27,6 @@ from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
-from pypsa_app.backend.services.agent.turn_spec import LOCAL_APP_URL_ENV
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.worker.loop import Worker
@@ -36,7 +35,10 @@ from runner.vmhost import kvm_available
 from tests.helpers.settings import repatch_runs_enabled, settings_override
 
 # Shared workdir-store fixtures (workdir tests).
-pytest_plugins = ["tests.helpers.workdir", "tests.helpers.agent_asgi"]
+pytest_plugins = [
+    "tests.helpers.workdir",
+    "tests.helpers.fakellm_server",
+]
 
 # Repo root, used to resolve the default guest test image path below.
 _REPO_ROOT = Path(__file__).parent.parent
@@ -223,16 +225,6 @@ def fake_session_store(
     monkeypatch.setattr(authenticate_module, "get_session_store", lambda: store)
     monkeypatch.setattr(oidc_module, "get_session_store", lambda: store)
     return store
-
-
-@pytest.fixture(autouse=True)
-def _local_app_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every test gets the pinned local app URL `cli.py` exports before
-    serving, so local-mode turn tests don't each need to set it themselves.
-    Tests exercising the absent-var 503 path override with
-    `monkeypatch.delenv(LOCAL_APP_URL_ENV)`.
-    """
-    monkeypatch.setenv(LOCAL_APP_URL_ENV, "http://127.0.0.1:8000")
 
 
 @pytest.fixture(autouse=True)
@@ -430,19 +422,6 @@ def _keep_caplog_handler(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "pypsa_app.backend.observability.bootstrap.configure_logging", lambda *_: None
     )
-
-
-@pytest.fixture(autouse=True)
-def _in_process_local_agent(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Serve the agent app in-process in local-mode lifespans instead of spawning it."""
-    from pypsa_app.backend import boot
-    from pypsa_app.backend.services.agent import endpoint
-    from tests.helpers.agent_asgi import start_asgi_agent, stop_asgi_agent
-
-    monkeypatch.setattr(boot, "start_local_agent", start_asgi_agent)
-    monkeypatch.setattr(boot, "stop_local_agent", stop_asgi_agent)
-    yield
-    endpoint.reset()
 
 
 @pytest.fixture(autouse=True)

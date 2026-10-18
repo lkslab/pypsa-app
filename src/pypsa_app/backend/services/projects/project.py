@@ -528,6 +528,6 @@ def project_response(project: Project, access: Access) -> ProjectResponse:
     )
 
 
-def owner_project_response(project: Project) -> ProjectResponse:
+def owner_project_response(project: Project, owner: User) -> ProjectResponse:
     """A freshly created project's response, its creator being the owner."""
-    return project_response(project, Access(role=ProjectRole.OWNER, via_admin=False))
+    return project_response(project, Access(owner, project, role=ProjectRole.OWNER))

@@ -51,7 +51,6 @@ class CellSpec(BaseModel):
 
 
 class CellRunRequest(BaseModel):
-    user_id: str
     cells: list[CellSpec]
     exec: ExecConfig
     project: ExecProject

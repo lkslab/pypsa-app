@@ -548,6 +548,26 @@ def test_me_with_only_a_bearer_header_is_401(
     assert res.status_code == 401
 
 
+def test_a_bearer_header_does_not_displace_the_session_cookie(
+    build_app: Callable[..., FastAPI],
+) -> None:
+    app = build_app()
+    with TestClient(app) as client:
+        client.post(
+            "/auth/setup",
+            json={
+                "username": "root",
+                "email": "root@example.com",
+                "password": GOOD_PASSWORD,
+            },
+        )
+
+        res = client.get("/auth/me", headers={"Authorization": "Bearer junk"})
+
+    assert res.status_code == 200
+    assert res.json()["username"] == "root"
+
+
 # --- password change --------------------------------------------------------
 
 

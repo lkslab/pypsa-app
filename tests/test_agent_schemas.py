@@ -3,18 +3,16 @@
 import pytest
 from pydantic import ValidationError
 
-from agent_contract.schemas import (
-    ExecConfig,
-    KnowledgeConfig,
-    ModelConfig,
-    ProjectDirInfo,
-    TurnRequest,
-    role_config,
-)
 from pypsa_app.backend.schemas.agent import (
     AgentMessageParts,
     AgentMessageResponse,
     AgentSessionUpdate,
+)
+from pypsa_app.backend.schemas.turn import (
+    ModelConfig,
+    ProjectDirInfo,
+    SummaryEntry,
+    role_config,
 )
 
 
@@ -97,57 +95,6 @@ def test_change_card_part_roundtrip() -> None:
     assert card.files[1].additions is None
 
 
-def _base_turn_request() -> dict:
-    return {
-        "session_id": "s1",
-        "message_id": "m1",
-        "user_id": "u1",
-        "prompt": "hi",
-        "history": [{"kind": "text", "role": "user", "content": "earlier"}],
-        "roles": {"chat": {"model": "claude", "base_url": "http://llm"}},
-        "app": {"base_url": "http://x", "turn_token": "t"},
-    }
-
-
-def test_turn_request_requires_user_id() -> None:
-    raw = _base_turn_request()
-    del raw["user_id"]
-    with pytest.raises(ValidationError):
-        TurnRequest.model_validate(raw)
-
-
-def test_turn_request_requires_prompt() -> None:
-    raw = _base_turn_request()
-    del raw["prompt"]
-    with pytest.raises(ValidationError):
-        TurnRequest.model_validate(raw)
-
-
-def test_turn_request_rejects_an_unknown_top_level_field() -> None:
-    raw = _base_turn_request()
-    raw["bogus_field"] = "nope"
-    with pytest.raises(ValidationError):
-        TurnRequest.model_validate(raw)
-
-
-def test_turn_request_nested_blocks_reject_extras() -> None:
-    raw = _base_turn_request()
-    raw["roles"] = {"chat": {**raw["roles"]["chat"], "bogus_field": "nope"}}
-    with pytest.raises(ValidationError):
-        TurnRequest.model_validate(raw)
-
-
-def test_turn_request_project_block_rejects_extras() -> None:
-    raw = _base_turn_request()
-    raw["project"] = {
-        "project_id": "p1",
-        "workdir": "/data/projects/p1",
-        "bogus_field": "nope",
-    }
-    with pytest.raises(ValidationError):
-        TurnRequest.model_validate(raw)
-
-
 def test_model_config_rejects_extras() -> None:
     with pytest.raises(ValidationError):
         ModelConfig.model_validate(
@@ -160,55 +107,6 @@ def test_project_dir_info_rejects_extras() -> None:
         ProjectDirInfo.model_validate(
             {"project_id": "p1", "workdir": "/data/p1", "bogus_field": "nope"}
         )
-
-
-def test_turn_request_parses_without_exec_and_project() -> None:
-    parsed = TurnRequest.model_validate(_base_turn_request())
-    assert parsed.exec is None
-    assert parsed.project is None
-    assert parsed.knowledge is None
-
-
-def test_turn_request_parses_with_knowledge() -> None:
-    raw = _base_turn_request()
-    raw["knowledge"] = {"root": "/data/knowledge", "model": "pypsa-eur"}
-    parsed = TurnRequest.model_validate(raw)
-    assert parsed.knowledge == KnowledgeConfig(
-        root="/data/knowledge", model="pypsa-eur"
-    )
-
-
-def test_turn_request_history_discriminates_text_and_recorded_entries() -> None:
-    raw = _base_turn_request()
-    raw["history"] = [
-        {"kind": "text", "role": "user", "content": "earlier"},
-        {"kind": "recorded", "messages": [{"kind": "request", "parts": []}]},
-    ]
-    parsed = TurnRequest.model_validate(raw)
-    assert parsed.history[0].kind == "text"
-    assert parsed.history[1].kind == "recorded"
-    assert parsed.history[1].messages == [{"kind": "request", "parts": []}]
-
-
-def test_turn_request_roundtrips_exec_and_project() -> None:
-    raw = _base_turn_request()
-    raw["exec"] = {
-        "python": "/usr/bin/python3",
-        "timeout": 120,
-        "output_cap": 32768,
-        "default_repo_url": "https://github.com/PyPSA/pypsa-eur",
-        "dryrun_timeout": 300,
-        "report_run_timeout": 600,
-    }
-    raw["project"] = {
-        "project_id": "p1",
-        "workflow_url": "https://github.com/PyPSA/pypsa-eur",
-        "workdir": "/data/projects/p1",
-    }
-    parsed = TurnRequest.model_validate(raw)
-    assert parsed.exec == ExecConfig(**raw["exec"])
-    assert parsed.project == ProjectDirInfo(**raw["project"])
-    assert TurnRequest.model_validate(parsed.model_dump()) == parsed
 
 
 def test_agent_session_update_distinguishes_omitted_from_null_instructions() -> None:
@@ -290,42 +188,6 @@ def test_agent_message_response_cache_tokens_default_to_null() -> None:
     assert dumped["cache_write_tokens"] is None
 
 
-def _roles_request(roles: dict) -> dict:
-    return {**_base_turn_request(), "roles": roles}
-
-
-CHAT = {"model": "claude", "base_url": "http://llm"}
-
-
-def test_turn_request_requires_a_chat_role() -> None:
-    with pytest.raises(ValidationError, match="chat"):
-        TurnRequest.model_validate(_roles_request({"title": CHAT}))
-
-
-def test_turn_request_rejects_a_decision_kind_on_the_chat_role() -> None:
-    with pytest.raises(ValidationError, match="chat"):
-        TurnRequest.model_validate(
-            _roles_request({"chat": {**CHAT, "kind": "decision"}})
-        )
-
-
-def test_turn_request_rejects_a_decision_kind_on_a_subagent_role() -> None:
-    with pytest.raises(ValidationError, match="decision"):
-        TurnRequest.model_validate(
-            _roles_request(
-                {"chat": CHAT, "subagent:helper": {**CHAT, "kind": "decision"}}
-            )
-        )
-
-
-def test_turn_request_accepts_a_decision_kind_on_the_decision_role() -> None:
-    parsed = TurnRequest.model_validate(
-        _roles_request({"chat": CHAT, "decision": {**CHAT, "kind": "decision"}})
-    )
-    assert parsed.roles["decision"].kind == "decision"
-    assert parsed.roles["chat"].kind == "chat"
-
-
 def test_role_config_falls_back_to_chat() -> None:
     chat = ModelConfig(model="c", base_url="http://c")
     title = ModelConfig(model="t", base_url="http://t")
@@ -334,21 +196,6 @@ def test_role_config_falls_back_to_chat() -> None:
     assert role_config(roles, "subagent:x") is chat
 
 
-def test_a_summary_entry_validates_in_a_turn_request_history() -> None:
-    from agent_contract.schemas import SummaryEntry, TurnRequest
-
-    request = TurnRequest.model_validate(
-        {
-            "session_id": "s",
-            "message_id": "m",
-            "user_id": "u",
-            "prompt": "p",
-            "history": [{"kind": "summary", "content": "gist"}],
-            "roles": {"chat": {"model": "m", "base_url": "http://llm"}},
-            "app": {"base_url": "http://app", "turn_token": "t"},
-            "timeout": 30.0,
-        }
-    )
-    assert request.history == [SummaryEntry(content="gist")]
+def test_a_summary_entry_rejects_extras() -> None:
     with pytest.raises(ValidationError):
         SummaryEntry.model_validate({"content": "x", "extra": 1})

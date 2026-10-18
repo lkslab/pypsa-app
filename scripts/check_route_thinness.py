@@ -29,8 +29,6 @@ ROUTES_DIR = (
     / "routes"
 )
 
-# Exempt from the schema rules only, the backchannel still builds schemas (#285).
-SCHEMA_RULE_DEBT = ("api/routes/agent/backchannel/",)
 SCHEMAS_MODULE = "pypsa_app.backend.schemas"
 
 
@@ -182,9 +180,7 @@ def _walk(node: ast.AST, sessions: frozenset[str]) -> Iterator[tuple[int, str]]:
 def check(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(), filename=str(path))
     found = set(_walk(tree, frozenset()))
-    posix = path.resolve().as_posix()
-    if not any(prefix in posix for prefix in SCHEMA_RULE_DEBT):
-        found.update(_schema_rules(tree))
+    found.update(_schema_rules(tree))
     return [f"{path}:{line}: {rule}" for line, rule in sorted(found)]
 
 

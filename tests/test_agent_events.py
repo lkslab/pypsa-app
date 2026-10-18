@@ -8,7 +8,7 @@ from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from agent.events import TreeBudget, TreeBudgetExceeded, stream_nodes
+from pypsa_app.backend.agent.events import TreeBudget, TreeBudgetExceeded, stream_nodes
 
 
 def _model() -> FunctionModel:
@@ -67,8 +67,9 @@ async def test_budget_spends_per_model_request() -> None:
 async def test_closing_the_turn_stream_cancels_a_running_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from agent import loop
-    from agent_contract.schemas import AppConfig, ModelConfig, TurnRequest
+    from pypsa_app.backend.agent import loop
+    from pypsa_app.backend.schemas.turn import ModelConfig
+    from tests.helpers.agent import bare_deps, make_turn
 
     started = asyncio.Event()
     cancelled: list[bool] = []
@@ -88,16 +89,10 @@ async def test_closing_the_turn_stream_cancels_a_running_tool(
 
     monkeypatch.setattr(loop, "agent", child)
     monkeypatch.setattr(loop, "build_model", lambda cfg: _model())
-    request = TurnRequest(
-        session_id="s",
-        message_id="m",
-        user_id="u",
-        prompt="hi",
-        history=[],
-        roles={"chat": ModelConfig(model="x", api_key="k", base_url="http://x/")},
-        app=AppConfig(base_url="http://app:8000", turn_token="t"),
+    request = make_turn(
+        roles={"chat": ModelConfig(model="x", api_key="k", base_url="http://x/")}
     )
-    stream = loop.turn_events(request)
+    stream = loop.turn_events(request, bare_deps())
     async for event, _ in stream:
         if event == "tool-call":
             break

@@ -3,33 +3,129 @@
 from __future__ import annotations
 
 import uuid
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, overload
 
 from pydantic_ai import RunContext
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
+from sqlalchemy import select
 
-from agent import tools
-from pypsa_app.backend.auth.credentials import mint_scoped_credential
+from pypsa_app.backend import jobs
+from pypsa_app.backend.agent import tools
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.loop import turn_deps, turn_events
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
+    Job,
+    MessageStatus,
     Project,
     ProjectMember,
     ProjectRole,
 )
-from pypsa_app.backend.services.agent.turn_spec import TurnSpec
-from tests.helpers.users import add_user
+from pypsa_app.backend.schemas.turn import ModelConfig, MonitorContext, ProjectDirInfo
+from pypsa_app.backend.services.agent.history import build_history
+from pypsa_app.backend.services.agent.monitors import monitor_context
+from pypsa_app.backend.services.agent.turn_input import TurnInput, build_turn_input
+from pypsa_app.backend.services.agent.turn_open import (
+    open_interactive_turn,
+    open_regenerate_turn,
+)
+from pypsa_app.backend.services.agent.versions import prompt_text
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from runner.percall.executor import Executor, LocalExecutor
+from tests.helpers.agent_monitors import add_session
+from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
     import pytest
     from sqlalchemy.orm import Session
 
-    from agent.deps import TurnDeps
     from pypsa_app.backend.models import User
+
+
+def make_turn(**fields: Any) -> TurnInput:
+    """A `TurnInput` over made-up ids and a chat role, ``fields`` overriding any."""
+    project_id = fields.pop("project_id", uuid.uuid4())
+    defaults: dict[str, Any] = {
+        "session_id": uuid.uuid4(),
+        "message_id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "project_id": project_id,
+        "prompt": "hi",
+        "history": [],
+        "instructions": None,
+        "skills": (),
+        "invoked_skills": (),
+        "monitors": MonitorContext(),
+        "roles": {"chat": ModelConfig(model="test", base_url="http://llm")},
+        "exec": None,
+        "project": ProjectDirInfo(project_id=str(project_id), workdir=""),
+        "knowledge": None,
+        "backends": [],
+        "local_mode": False,
+        "timeout": 300.0,
+        "title": None,
+    }
+    merged = defaults | fields
+    merged["skills"] = tuple(merged["skills"])
+    merged["invoked_skills"] = tuple(merged["invoked_skills"])
+    return TurnInput(**merged)
+
+
+async def collect_events(
+    turn: TurnInput,
+    *,
+    executor: Executor | None = None,
+    registry: BackendRegistry | None = None,
+) -> list[tuple[str, dict[str, Any]]]:
+    """Every `(event, data)` pair the turn yields, run over a local executor."""
+    deps = turn_deps(
+        turn,
+        executor=executor or LocalExecutor(),
+        registry=registry or BackendRegistry(),
+    )
+    return [event async for event in turn_events(turn, deps)]
+
+
+def bare_deps(**fields: Any) -> TurnDeps:
+    """`TurnDeps` over made-up ids, for a tool or prompt that reaches no service."""
+    return TurnDeps(
+        user_id=uuid.uuid4(),
+        project_id=uuid.uuid4(),
+        session_id=uuid.uuid4(),
+        message_id=uuid.uuid4(),
+        registry=fields.pop("registry", BackendRegistry()),
+        **fields,
+    )
+
+
+def deps_for(
+    db: Session,
+    *,
+    user: User | None = None,
+    project_row: Project | None = None,
+    session: AgentSession | None = None,
+    **fields: Any,
+) -> TurnDeps:
+    """`TurnDeps` over committed rows: the user (a fresh one unless given), a project
+    they own and a session of theirs. ``fields`` set the deps' own fields."""
+    user = user or add_user(db)
+    project_row = project_row or add_project(db, user)
+    session = session or add_session(db, user, project_row)
+    return TurnDeps(
+        user_id=user.id,
+        project_id=project_row.id,
+        session_id=session.id,
+        message_id=uuid.uuid4(),
+        registry=fields.pop("registry", BackendRegistry()),
+        **fields,
+    )
 
 
 async def tool_names(deps: TurnDeps) -> set[str]:
@@ -54,8 +150,8 @@ def run_context(deps: TurnDeps) -> RunContext[TurnDeps]:
     return RunContext(deps=deps, model=TestModel(), usage=RunUsage())
 
 
-def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
-    """A session in ``project`` with one turn, plus the turn's token.
+def mint_turn(db: Session, user: User, project: Project) -> AgentSession:
+    """A session in ``project`` with one turn.
 
     Creates the session's dir eagerly, mirroring what the create-session route
     does, so callers see the same guarantee a real session carries.
@@ -67,29 +163,83 @@ def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSess
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
-    return mint_scoped_credential(user.id, project.id, turn.id, kind="turn"), session
+    return session
 
 
-def make_turn_spec(**overrides: Any) -> TurnSpec:
-    """A `TurnSpec` with sane defaults, one keyword away from any test's edge
-    case (a set model, project fields, ...)."""
-    defaults: dict[str, Any] = {
-        "session_id": uuid.uuid4(),
-        "message_id": uuid.uuid4(),
-        "user_id": uuid.uuid4(),
-        "prompt": "hi",
-        "history": [],
-        "project_id": uuid.uuid4(),
-        "workflow_url": None,
-        "workdir": Path("/data/x"),
-        "model": None,
-        "instructions": None,
-        "skills": (),
-        "invoked_skills": (),
-        "monitors": {"armed": [], "notes": []},
-    }
-    defaults.update(overrides)
-    return TurnSpec(**defaults)
+def queue_turn(
+    db: Session,
+    session: AgentSession,
+    prompt: str = "hi",
+    status: MessageStatus = MessageStatus.QUEUED,
+) -> AgentMessage:
+    """A prompt row and an assistant reply at ``status`` in ``session``, committed.
+
+    A queued reply is open, so pass a settled ``status`` to stack several.
+    """
+    prompt_row = AgentMessage(
+        session_id=session.id,
+        role="user",
+        parts={"version": 1, "parts": [{"type": "text", "text": prompt}]},
+    )
+    db.add(prompt_row)
+    db.flush()
+    reply = AgentMessage(
+        session_id=session.id,
+        prompt_id=prompt_row.id,
+        role="assistant",
+        parts={},
+        status=status,
+    )
+    db.add(reply)
+    db.commit()
+    return reply
+
+
+def enqueue_turn(
+    db: Session, session: AgentSession, prompt: str = "hi"
+) -> AgentMessage:
+    """`queue_turn`, plus the open `turn` job a worker claims it through."""
+    reply = queue_turn(db, session, prompt)
+    jobs.enqueue(db, "turn", reply.id, group_key=f"session:{session.id}")
+    db.commit()
+    return reply
+
+
+def turn_input_for(
+    db: Session, session: AgentSession, *, skills: list[str] | None = None
+) -> TurnInput:
+    """The input of a fresh turn in ``session``, whose skills ``skills`` sets.
+
+    The turn's reply is settled ERROR, so a test can build several in one session.
+    """
+    if skills is not None:
+        session.skills = skills
+        db.commit()
+    return build_turn_input(db, queue_turn(db, session, status=MessageStatus.ERROR))
+
+
+def seed_turn(
+    db: Session,
+    *,
+    user: User | None = None,
+    project: Project | None = None,
+    workflow_url: str | None = None,
+    prompt: str = "hi",
+    **session_fields: Any,
+) -> AgentMessage:
+    """A queued turn in a fresh session: the user, the project (the user owns
+    it) and the session are created unless given. ``session_fields`` set the
+    session's own columns (``model``, ``instructions``, ``skills``)."""
+    user = user or add_user(db)
+    if project is None:
+        project = Project(name="p", workflow_url=workflow_url)
+        project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
+        db.add(project)
+        db.flush()
+    session = AgentSession(user_id=user.id, project_id=project.id, **session_fields)
+    db.add(session)
+    db.flush()
+    return queue_turn(db, session, prompt)
 
 
 def seed_first_exchange_session(
@@ -125,25 +275,102 @@ def seed_first_exchange_session(
     return user, session, reply
 
 
-def capture_turn_specs(monkeypatch: pytest.MonkeyPatch) -> list[TurnSpec]:
-    """Record every spec `start_turn` hands over, in order, and run no turn.
+@dataclass(frozen=True)
+class OpenedTurn:
+    """What an opened turn's hand-over carried: the fields tests read, cheap to
+    build with no model configured."""
 
-    Replaces the request build and the hand-off to the agent, so the opened
-    rows are real and the agent is never reached.
+    session_id: uuid.UUID
+    message_id: uuid.UUID
+    prompt: str
+    history: list[dict[str, Any]]
+    instructions: str | None
+    skills: tuple[str, ...]
+    invoked_skills: tuple[str, ...]
+    monitors: dict[str, Any]
+
+
+def opened_turn(db: Session, message_id: uuid.UUID) -> OpenedTurn:
+    """The hand-over fields of the committed turn ``message_id``, claiming the
+    monitors it carries as the real input build does, and committing them."""
+    message = db.get(AgentMessage, message_id)
+    assert message is not None
+    session = message.session
+    prompt_row = db.get(AgentMessage, message.prompt_id)
+    opened = OpenedTurn(
+        session_id=session.id,
+        message_id=message_id,
+        prompt=prompt_text(prompt_row),
+        history=build_history(session),
+        instructions=session.instructions,
+        skills=tuple(session.skills),
+        invoked_skills=tuple(session.invoked_skills),
+        monitors=monitor_context(db, session, delivered_message_id=message.prompt_id),
+    )
+    db.commit()
+    return opened
+
+
+def open_interactive(
+    db: Session,
+    session: AgentSession,
+    content: str,
+    *,
+    skill: str | None = None,
+) -> OpenedTurn:
+    """`open_interactive_turn`, then the opened turn's hand-over fields."""
+    message_id = uuid.uuid4()
+    open_interactive_turn(db, session, content, message_id, skill=skill)
+    return opened_turn(db, message_id)
+
+
+def open_regenerate(
+    db: Session, session: AgentSession, target_id: uuid.UUID
+) -> OpenedTurn:
+    """`open_regenerate_turn`, then the opened turn's hand-over fields."""
+    message_id = uuid.uuid4()
+    open_regenerate_turn(db, session, target_id, message_id)
+    return opened_turn(db, message_id)
+
+
+class OpenedTurns(Sequence[OpenedTurn]):
+    """The turns opened so far, read off the `turn` jobs in the order they queued.
+
+    Each entry is built from the committed rows on first access and kept.
     """
-    from pypsa_app.backend.services.agent import turn_open
 
-    captured: list[TurnSpec] = []
+    def __init__(self) -> None:
+        self._seen: dict[uuid.UUID, OpenedTurn] = {}
 
-    def _build(db: object, spec: TurnSpec) -> Any:
-        captured.append(spec)
+    def _all(self) -> list[OpenedTurn]:
+        with new_session() as db:
+            ids = db.scalars(
+                select(Job.ref_id).where(Job.kind == "turn").order_by(Job.created_at)
+            ).all()
+            for message_id in ids:
+                if message_id not in self._seen:
+                    self._seen[message_id] = opened_turn(db, message_id)
+            return [self._seen[message_id] for message_id in ids]
 
-    async def _start(request: object) -> None:
-        return None
+    def __len__(self) -> int:
+        return len(self._all())
 
-    monkeypatch.setattr(turn_open, "build_turn_request", _build)
-    monkeypatch.setattr(turn_open, "start_agent_turn", _start)
-    return captured
+    @overload
+    def __getitem__(self, index: int) -> OpenedTurn: ...
+    @overload
+    def __getitem__(self, index: slice) -> list[OpenedTurn]: ...
+    def __getitem__(self, index: int | slice) -> OpenedTurn | list[OpenedTurn]:
+        return self._all()[index]
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, list) and self._all() == other
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+def capture_opened_turns(monkeypatch: pytest.MonkeyPatch) -> OpenedTurns:
+    """The turns opened from here on, to read their hand-over fields. No turn runs."""
+    return OpenedTurns()
 
 
 STUDY_HEADINGS = ("## Scoping", "## Pre-bundle", "## Post-oracle")

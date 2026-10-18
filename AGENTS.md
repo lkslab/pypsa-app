@@ -48,25 +48,23 @@ fixtures typecheck against `schema.d.ts`: complete the fixture, never cast past 
 
 ## Deployment modes
 
-- **local**: single-user, SQLite, auth off, the worker loop inside the api process; the assistant runs as a
-  subprocess the backend supervises. Non-local settings are rejected with "is a server-mode setting".
-- **server**: multi-user Docker stack with PostgreSQL, Redis, auth and four services around
-  them: `api`, `worker`, `agent`, `exec-host`.
-- `exec-host` runs jobs and tool calls (`EXEC_RUNTIME`), alone holds `/dev/kvm`, no DB or agent
+- **local**: single-user, SQLite, auth off, the worker loop inside the api process, which also runs the assistant's turns. Non-local settings are rejected with "is a server-mode setting".
+- **server**: multi-user Docker stack with PostgreSQL, Redis, auth and the services `api`, `worker` and `exec-host`
+  around them.
+- The `worker` runs workflow runs, tasks, assistant turns and report cell runs.
+- `exec-host` runs jobs and tool calls (`EXEC_RUNTIME`), alone holds `/dev/kvm`, no DB or LLM
   credentials; the others call it with `EXEC_HOST_SECRET`. Local mode runs both in process.
 
 Mode is resolved in `Settings` once. Code reads capability properties (`redis_enabled`,
-`backends_editable`, `data_dir_confined`, `agent_enabled`, ...), never
+`backends_editable`, `data_dir_confined`, `runs_enabled`, ...), never
 `is_local`, outside `settings.py`, `boot.py` and `main.py`. `mode` may be read only to report it.
 `scripts/check_mode_reads.py` enforces this.
 
 ## Placement rules
 
-- New agent-facing services go in `services/agent/`.
-- A new agent need goes on the public API as a route marked `SCOPED_CREDENTIAL_ROUTE`
-  (`backend/auth/credentials.py`). A private module under `routes/agent/backchannel/` needs a row in
-  the [docs/threat-model.md](docs/threat-model.md) inventory; `tests/test_backchannel_inventory.py`
-  enforces it.
+- New agent-facing services go in `services/agent/`; the agent itself lives in `backend/agent/`.
+- A new agent need is a service that takes an `Access`, called from `backend/agent/calls.py`; no
+  service acts without an `Access`.
 - `src/recordstats` (standalone, like `runner`) owns read-side record opening, the SQL views over
   an opened record, the statistics vocabulary the agent imports and the read errors the backend maps
   to statuses (`RECORDSTATS_STATUS`). `backend/kernel/record.py` is the write-side door (conversion,
@@ -80,15 +78,15 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
   write policy.
 - Import direction is gated by `[tool.importlinter]` in `pyproject.toml` (the `lint-imports`
   hook); [docs/architecture.md](docs/architecture.md)'s "Import contracts" section renders every
-  contract. `backend` never imports `agent`; shared types go in `src/agent_contract`.
+  contract. `backend/agent` sits beside `api`, imports services and nothing below them
+  (`agent-above-services`); shared types go in `src/agent_contract`.
 
 ## Invariants
 
 - **Replicas.** api replicas hold no per-process state; periodic work claims rows
   (`claims.claim`) or takes an advisory xact lock; rows owned in
   flight carry an owner instance id the reaper fails on a stale heartbeat. Only `TickHealth` stays
-  per-process, by design: it feeds `/health`'s `reconcile` check. The agent is
-  the one stateful tier.
+  per-process, by design: it feeds `/health`'s `reconcile` check.
 - Every status change of an existing run row goes through `transition()` in
   `services/runs/status.py`.
 - Work is a `jobs` row claimed by `claims.claim_job`; lease and heartbeat writes belong to
@@ -129,7 +127,7 @@ Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/test
 - Request, run and task ids come from the `observability/correlation.py` contextvars and are never passed in `extra`; a log line names its subject via `extra` only when that subject is not the bound context.
 - `backend/policy.py` is the only place a project role is computed: 404 with no role, 403 when the
   role ranks too low ([docs/authorization.md](docs/authorization.md)).
-- mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/agent_contract`, `src/runner`, `src/recordstats`.
+- mypy strict and coverage span `src/pypsa_app`, `src/agent_contract`, `src/runner`, `src/recordstats`.
 - Frontend: one feature domain per `src/features/<domain>/` with a curated `index.ts` barrel;
   cross-feature imports go through the barrel, enforced by oxlint `no-restricted-imports`. The
   README's Frontend section has the full layout.
@@ -140,7 +138,7 @@ Full prose for each rule: [docs/development.md](docs/development.md).
 
 - API calls (`curl`, scripts) need `Accept: application/json`, otherwise the SPA catch-all serves
   HTML ([docs/runs.md](docs/runs.md)).
-- Assistant instruction text is markdown under `src/agent/context/`, not Python strings
+- Assistant instruction text is markdown under `src/pypsa_app/backend/agent/context/`, not Python strings
   ([docs/agent.md](docs/agent.md)).
 - After editing `settings.py`, regenerate `compose/.env.example` and `docs/configuration.md` with
   `scripts/generate_settings_docs.py`.
@@ -151,8 +149,8 @@ Full prose for each rule: [docs/development.md](docs/development.md).
   import contracts; generated by the `generate-architecture-docs` hook,
   which fails when the regeneration changes the file.
 - [docs/authorization.md](docs/authorization.md): project roles and admin permissions.
-- [docs/threat-model.md](docs/threat-model.md): the agent's credential, sandbox boundary,
-  backchannel inventory.
+- [docs/threat-model.md](docs/threat-model.md): the sandbox boundary, the worker's trust, the
+  write funnel.
 - [docs/backends.md](docs/backends.md): compute backends and `backends.yaml`.
 - [docs/runs.md](docs/runs.md): runtimes, the KVM overlay, pixi cache, run concurrency, execution
   flow, creating runs via the API.

@@ -138,7 +138,7 @@ where = ["src"]
 "pypsa_app" = ["knowledge/**/*", "backend/workflows/profiles/*.yaml"]
 "pypsa_app.backend" = ["static/**/*"]
 "pypsa_app.backend.services.charts" = ["basemaps/*.json"]
-"agent" = ["context/**/*"]
+"pypsa_app.backend.agent" = ["context/**/*"]
 
 [tool.setuptools_scm]
 version_scheme = "no-guess-dev"
@@ -172,7 +172,6 @@ python_version = "3.13"
 platform = "linux"
 files = [
     "src/pypsa_app",
-    "src/agent",
     "src/agent_contract",
     "src/runner",
     "src/recordstats",
@@ -202,7 +201,7 @@ addopts = "-m 'not integration and not eval and not scale and not benchmark'"
 
 [tool.coverage.run]
 branch = true
-source = ["pypsa_app", "agent", "agent_contract", "runner", "recordstats"]
+source = ["pypsa_app", "agent_contract", "runner", "recordstats"]
 omit = ["tests/*", "src/pypsa_app/backend/alembic/*"]
 
 [tool.coverage.report]
@@ -216,16 +215,16 @@ exclude_also = [
 # behind this) parses every .py under these three packages, including the
 # knowledge submodule's standalone scripts under
 # src/pypsa_app/knowledge/{toymodels,policy/tools,archive}/**. None of them
-# import fastapi, pypsa_app.backend.api, agent or runner, so no contract below
+# import fastapi, pypsa_app.backend.api or runner, so no contract below
 # needs to carve them out.
-root_packages = ["pypsa_app", "agent", "agent_contract", "runner", "recordstats"]
+root_packages = ["pypsa_app", "agent_contract", "runner", "recordstats"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "backend-layers"
 type = "layers"
 layers = [
-    "pypsa_app.backend.api",
+    "pypsa_app.backend.api : pypsa_app.backend.agent",
     "pypsa_app.backend.services : pypsa_app.backend.tasks",
     "pypsa_app.backend.kernel : pypsa_app.backend.schemas",
     "pypsa_app.backend.observability : pypsa_app.backend.process : pypsa_app.backend.utils",
@@ -288,10 +287,6 @@ forbidden_modules = [
 # through a service.
 allow_indirect_imports = true
 ignore_imports = [
-    # The backchannel still reads workdirs itself (#285).
-    "pypsa_app.backend.api.routes.agent.backchannel.bundle -> pypsa_app.backend.kernel.workdir",
-    "pypsa_app.backend.api.routes.agent.backchannel.reports -> pypsa_app.backend.kernel.workdir",
-    "pypsa_app.backend.api.routes.agent.backchannel.workdir -> pypsa_app.backend.kernel.workdir",
     # OIDC reads settings directly (#287).
     "pypsa_app.backend.api.routes.auth_oidc -> pypsa_app.backend.settings",
 ]
@@ -299,18 +294,12 @@ ignore_imports = [
 [[tool.importlinter.contracts]]
 name = "record-doors"
 type = "forbidden"
-source_modules = ["pypsa_app", "agent", "agent_contract", "runner"]
+source_modules = ["pypsa_app", "agent_contract", "runner"]
 forbidden_modules = ["datarecord"]
 # Direct imports only: recordstats owns the read-side door, and consumers reach it.
 allow_indirect_imports = true
 ignore_imports = ["pypsa_app.backend.kernel.record -> datarecord"]
 
-[[tool.importlinter.contracts]]
-name = "agent-stays-light"
-type = "forbidden"
-# Indirect imports count, so the agent imports nothing from recordstats.
-source_modules = ["agent", "agent_contract"]
-forbidden_modules = ["pypsa", "pandas", "duckdb", "datarecord", "recordstats"]
 
 [[tool.importlinter.contracts]]
 name = "recordstats-standalone"
@@ -318,7 +307,6 @@ type = "forbidden"
 source_modules = ["recordstats"]
 forbidden_modules = [
     "pypsa_app",
-    "agent",
     "agent_contract",
     "runner",
     "fastapi",
@@ -330,7 +318,7 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "only-runner-imports-microsandbox"
 type = "forbidden"
-source_modules = ["pypsa_app", "agent"]
+source_modules = ["pypsa_app"]
 forbidden_modules = ["microsandbox"]
 # Direct imports only: runner reaches it, and consumers reach runner.
 allow_indirect_imports = true
@@ -339,12 +327,12 @@ allow_indirect_imports = true
 name = "runner-standalone"
 type = "forbidden"
 source_modules = ["runner"]
-forbidden_modules = ["pypsa_app", "agent", "agent_contract"]
+forbidden_modules = ["pypsa_app", "agent_contract"]
 
 [[tool.importlinter.contracts]]
 name = "runner-toolkit"
 type = "forbidden"
-source_modules = ["pypsa_app", "agent", "agent_contract"]
+source_modules = ["pypsa_app", "agent_contract"]
 forbidden_modules = [
     "runner.backend",
     "runner.transport",
@@ -367,11 +355,19 @@ ignore_imports = [
     "pypsa_app.backend.services.runs.compute.local -> runner.config",
 ]
 
+
 [[tool.importlinter.contracts]]
-name = "backend-never-imports-agent"
+name = "agent-above-services"
 type = "forbidden"
-source_modules = ["pypsa_app"]
-forbidden_modules = ["agent"]
+source_modules = ["pypsa_app.backend.agent"]
+forbidden_modules = [
+    "pypsa_app.backend.database",
+    "pypsa_app.backend.models",
+    "pypsa_app.backend.auth",
+    "pypsa_app.backend.kernel",
+    "pypsa_app.backend.process",
+]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "worker-above-backend"
@@ -385,30 +381,11 @@ type = "forbidden"
 source_modules = ["pypsa_app.backend"]
 forbidden_modules = ["pypsa_app.worker"]
 # The api lifespan hosts the worker loop in local mode.
-ignore_imports = ["pypsa_app.backend.boot -> pypsa_app.worker.loop"]
-
-[[tool.importlinter.contracts]]
-name = "contract-standalone"
-type = "forbidden"
-source_modules = ["agent_contract"]
-forbidden_modules = [
-    "pypsa_app",
-    "agent",
-    "pydantic_ai",
-    "sqlalchemy",
-    "fastapi",
-    "httpx",
-    "runner.backend",
-    "runner.transport",
-    "runner.transports",
-    "runner.config",
+ignore_imports = [
+    "pypsa_app.backend.boot -> pypsa_app.worker.loop",
 ]
 
-[[tool.importlinter.contracts]]
-name = "agent-standalone"
-type = "forbidden"
-source_modules = ["agent"]
-forbidden_modules = ["pypsa_app"]
+
 
 [[tool.importlinter.contracts]]
 name = "service-domains"
@@ -497,7 +474,6 @@ ignore = [
     'SLF001',   # private-member-access, tests legitimately reach into internals
 ]
 "src/pypsa_app/backend/api/deps.py" = ['TID251']
-"src/pypsa_app/backend/api/backchannel_deps.py" = ['TID251']
 "src/pypsa_app/backend/api/error_handlers.py" = ['TID251']
 "src/pypsa_app/backend/api/utils/**" = ['TID251']
 "src/pypsa_app/backend/spa.py" = ['TID251']

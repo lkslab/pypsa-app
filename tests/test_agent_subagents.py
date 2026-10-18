@@ -7,9 +7,9 @@ import pytest
 from pydantic import BaseModel
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent import subagents
-from agent.context import ContextError, ContextTree, load_tree
-from agent.subagents import (
+from pypsa_app.backend.agent import subagents
+from pypsa_app.backend.agent.context import ContextError, ContextTree, load_tree
+from pypsa_app.backend.agent.subagents import (
     SubagentDeps,
     SubagentSpec,
     define,

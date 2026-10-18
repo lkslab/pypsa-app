@@ -18,6 +18,7 @@ import pytest
 from sqlalchemy import select
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import jobs
 from pypsa_app.backend.claims import SweepLock, db_now, try_advisory_xact_lock
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.liveness import STALE_AFTER, as_instance
@@ -25,6 +26,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     Instance,
+    Job,
     MessageStatus,
     MonitorKind,
     MonitorState,
@@ -34,7 +36,6 @@ from pypsa_app.backend.models import (
     RunStatus,
 )
 from pypsa_app.backend.services.agent.status import TURN_STALE_AFTER
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog, TurnLog
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.status import REASON_TIMED_OUT
 from pypsa_app.backend.tasks import tick
@@ -62,7 +63,7 @@ class _Recorder:
         async def _send(pending: PendingCallback) -> None:
             self.callbacks.append(pending)
 
-        async def _resume(delivery: Delivery, _log: TurnLog) -> None:
+        def _resume(delivery: Delivery) -> None:
             self.deliveries.append(delivery)
 
         monkeypatch.setattr(reconcile, "stop_job", self.stopped.append)
@@ -75,7 +76,7 @@ class _Recorder:
 
         async def _pass(instance_id: uuid.UUID, health: tick.TickHealth) -> None:
             with as_instance(instance_id):
-                await tick.tick_once(health, MemoryTurnLog(), self.tasks.append)
+                await tick.tick_once(health, self.tasks.append)
 
         await asyncio.gather(
             *(_pass(i, h) for i, h in zip(instances, healths, strict=True))
@@ -228,7 +229,6 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
             role="assistant",
             parts={"version": 1, "parts": []},
             status=MessageStatus.STREAMING,
-            heartbeat_at=db_now(),
         )
         claim_session = add_session(engine_db, user, project)
         run = _running(engine_db, project, age={"started_at": 1})
@@ -242,6 +242,11 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
             claimed_by_instance_id=owner,
         )
         engine_db.add_all([message, monitor])
+        engine_db.flush()
+        job = jobs.enqueue(
+            engine_db, "turn", message.id, group_key=f"session:{session.id}"
+        )
+        job.heartbeat_at = db_now()
         engine_db.commit()
         return message.id, monitor.id
 
@@ -259,9 +264,9 @@ def test_a_stopped_instances_rows_are_reaped_and_a_live_ones_stay(
         row = db.get(Instance, instance_a)
         row.heartbeat_at = db_now(-STALE_AFTER - timedelta(seconds=30))
         # The turn's own heartbeat is what the reaper reads for it.
-        db.get(AgentMessage, a_message).heartbeat_at = db_now(
-            -TURN_STALE_AFTER - timedelta(seconds=30)
-        )
+        db.scalars(
+            select(Job).where(Job.ref_id == a_message)
+        ).one().heartbeat_at = db_now(-TURN_STALE_AFTER - timedelta(seconds=30))
         db.commit()
     asyncio.run(rec.tick((instance_b,)))
 

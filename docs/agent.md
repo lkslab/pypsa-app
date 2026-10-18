@@ -4,21 +4,20 @@ Where the assistant runs, where its instructions and knowledge come from, and ho
 
 ## Where it runs
 
-The assistant runs in both deployment modes. In local mode it is a subprocess the backend spawns
-and supervises (`services/agent/local_process.py`), reached over a private Unix socket with the
-same HTTP surface as the server-mode `agent` container. `services/agent/endpoint.py` says where it
-is.
+The assistant runs inside the worker, in both deployment modes: local mode's in-process worker
+loop and the server-mode `worker` service claim `turn` jobs (`backend/agent/runners.py`) and run
+each as an asyncio task. The agent calls services directly with the turn's own `Access`; there is no
+HTTP between it and the api.
 
-The agent executes tool calls through the exec host's call surface (`POST /calls/{run,stream,write-text}`)
-in server mode, over `AGENT_EXEC_HOST_URL` and `AGENT_EXEC_HOST_SECRET`, and in process under
-`unsafe-process` in local mode (`AGENT_EXEC_RUNTIME`, the local-mode in-process switch). Runner owns
-both execution shapes: per-job transports and per-call `runner.percall`. The backend reaches
-per-call execution through `services/execution.py`, over HTTP to the agent. The agent is the one
-stateful tier, a single replica; it holds no VM and no KVM device.
+The worker executes tool calls through `runner.percall`: over the exec host's call surface
+(`POST /calls/{run,stream,write-text}`) in server mode, with `EXEC_HOST_URL` and
+`EXEC_HOST_SECRET`, and in process under `unsafe-process` in local mode. Runner owns both
+execution shapes: per-job transports and per-call `runner.percall`. The worker holds no VM and no KVM
+device.
 
 ## Instruction text
 
-`src/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
+`src/pypsa_app/backend/agent/context/` is the assistant's whole instruction text, markdown instead of Python string
 constants:
 
 - `SYSTEM.md`, the root.
@@ -28,37 +27,37 @@ constants:
 - `fragments/<name>.md`, composable text that code renders with the values only it has (paths,
   workflow urls, monitor state).
 
-`src/agent/context.py`'s loader (`load_tree`, the packaged `TREE`) parses and validates the tree at
+`src/pypsa_app/backend/agent/context.py`'s loader (`load_tree`, the packaged `TREE`) parses and validates the tree at
 import, so a malformed file refuses to boot instead of failing at first use; tests point
-`load_tree` at fixture trees under `tests/fixtures/context/`. `src/agent/tools.py` composes each
+`load_tree` at fixture trees under `tests/fixtures/context/`. `src/pypsa_app/backend/agent/tools.py` composes each
 turn's instructions from `TREE` and gates every toolset on one filter: a tool shows up only while
 the turn has not halted and its toolset is named by the primary or a loaded skill
 (`skill_tools.toolsets_in_effect`).
 
-`src/agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
+`src/pypsa_app/backend/agent/subagents.py` holds the in-process subagent primitive (`define`, `register`,
 `run_subagent`, and the boot-time `verify_registry` check against the context tree).
 `run_subagent` is the primitive, and the core `delegate(agent, brief)` tool is the only
 model-facing entry, with no wrapper tools.
 
-`src/agent/policy_tools.py` exposes the country policy registry (`get_policy_coverage`,
+`src/pypsa_app/backend/agent/policy_tools.py` exposes the country policy registry (`get_policy_coverage`,
 `query_policy`) as two model-facing tools, coverage checked before any table query, so a study's
 Policy Context section cites real targets and rules instead of the model's memory.
 
 ## Tools
 
-A model-facing tool must cross the auth boundary (backchannel or scoped routes), emit a UI-rendered
+A model-facing tool must cross the auth boundary (a service call with the turn's `Access`), emit a UI-rendered
 ref event, or be a reliability-critical structured op; anything else is skill instructions plus
 exec. Analysis is the exec path (`run_python` over the project's records); actions the app must own
 stay typed. Each current family stands on at least one leg:
 
 - Runs and workflow (`snakemake`, `run_config`, `cancel_run`, `clone_workflow`, `get_run_status`):
-  auth boundary and reliability, since dispatch goes through the back channel and never a script.
+  auth boundary and reliability, since dispatch goes through the services and never a script.
 - `delegate`: reliability-critical structured op. It runs an in-process subagent (`run_subagent`)
   and returns its typed output, with the child's tool events tagged on the turn's stream.
 - `monitor`: reliability-critical structured op. It arms a watch over a run or task the session did
   not start and ends the turn; the session resumes when the watch fires.
-- `add_backend`: auth boundary, since it registers a cluster from an ssh alias through the back
-  channel. Local mode only.
+- `add_backend`: auth boundary, since it registers a cluster from an ssh alias through the
+  backend service. Local mode only.
 - `load_skill`: reliability-critical structured op. It loads a skill by name and widens the toolsets
   its `allowed-tools` name.
 - Exec primitives (`run_python`, `run_shell`, `read_file`, `write_file`, `edit_file`): the
@@ -80,22 +79,24 @@ stay typed. Each current family stands on at least one leg:
 The knowledge base is the `src/pypsa_app/knowledge` submodule (private `lkslab/zygon-knowledge`),
 shipped as `pypsa_app` package data and read in place at `settings.knowledge_path`. Bump the
 gitlink to ship new knowledge content. `KNOWLEDGE_DIR` overrides the root, for local mode or a
-checkout visible at the same path in the `api` and `agent` containers.
+checkout visible at the same path in the `api` and `worker` containers.
 
 `src/agent_contract/knowledge.py` resolves cards under that root, and the retrieval toolset
-(`src/agent/knowledge_tools.py`) is hidden when the turn carries no knowledge config. The Docker
+(`src/pypsa_app/backend/agent/knowledge_tools.py`) is hidden when the turn carries no knowledge config. The Docker
 image and the wheel refuse to build without the tree (`make knowledge` initialises it; CI uses the
 `KNOWLEDGE_REPO_TOKEN` Actions secret), so unit tests never need it and point at
 `tests/fixtures/knowledge` instead.
 
 ## Turns
 
-The api opens a turn (the streaming row commits first), hands the request to the agent
-(`POST /turns`, 202), and the agent runs it detached, pushing numbered events to
-`/agent/turns/{id}/push`. Events land in the turn log (Redis Streams, or memory in local mode), and
-any api replica serves the SSE from it, resuming on `Last-Event-ID`. Cancel is a flag on the row
-that the agent reads off its next push ack.
+The api opens a turn by inserting the assistant row `queued` and a `turn` job in one commit; the
+worker claims the job, moves the row to `streaming` and runs it as a task, writing numbered events
+through `TurnSink`. Events land in the turn log (Redis Streams, or memory in local mode), and any api
+replica serves the SSE from it, resuming on `Last-Event-ID`. One open (queued or streaming) turn per
+session, enforced by a partial unique index. Cancel is a flag on the turn's job: the api settles an
+unclaimed job `cancelled` at once and leaves a held one to its worker, which sees the flag within
+seconds. The reaper interrupts a turn whose job heartbeat is older than 30 s.
 
-Report cell runs take the same shape: the api inserts a `report_runs` row (one running per report,
-partial unique index), the agent runs the job detached and pushes to
-`/reports/{id}/runs/{run_id}/push`, and the reaper errors a stale heartbeat.
+Report cell runs take the same shape: the api inserts a `report_runs` row (one running per
+report, partial unique index) and a `cell_run` job, the worker runs the cells and lands each event
+on the row and the outputs sidecar, and the reaper errors a stale job heartbeat.

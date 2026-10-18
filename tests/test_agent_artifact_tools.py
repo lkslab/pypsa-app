@@ -1,55 +1,59 @@
 """Artifact tools: read_artifact, write_artifact, edit_artifact.
 
-Thin wrappers over the artifact back-channel (task 5). Visibility is gated
-on a study being active, not on exec being enabled, so artifacts work in
-server mode with code execution off.
+Thin wrappers over the artifact services, driven over real session rows and
+session directories. Visibility is gated on a study being active, not on exec
+being enabled, so artifacts work in server mode with code execution off.
 """
 
-import json
-
-import httpx
 import pytest
-import respx
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy.orm import Session
 
-from agent import artifact_tools, tools
-from agent.deps import TurnDeps
-from agent.loop import turn_events
-from agent_contract.schemas import (
-    AppConfig,
-    ModelConfig,
-    ProjectDirInfo,
-    TurnRequest,
-)
+from pypsa_app.backend.agent import artifact_tools, tools
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.kernel.workdir import create_session_dir, session_dir
+from pypsa_app.backend.models import Project, ProjectRole, User
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
+from pypsa_app.backend.services.agent import artifacts
 from runner.percall.models import ExecConfig
-from tests.helpers.agent import tool_names
-from tests.helpers.back_channel import refusal
-
-ARTIFACTS_BACKCHANNEL = "http://app:8000/api/v1/agent/artifacts"
-PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+from tests.helpers.agent import collect_events, deps_for, make_turn, tool_names
+from tests.helpers.agent_monitors import add_session
+from tests.helpers.agent_services import stub_service
+from tests.helpers.users import add_member, add_user
 
 ARTIFACT_TOOLS = {"read_artifact", "write_artifact", "edit_artifact"}
 
 
 @pytest.fixture
-def project() -> ProjectDirInfo:
-    return ProjectDirInfo(
-        project_id=PROJECT_ID,
-        workflow_url="http://repo",
-        workdir=f"/nonexistent/projects/{PROJECT_ID}",
+def env(store_env) -> tuple[Session, User, Project, TurnDeps]:
+    db, user, project = store_env
+    session = add_session(db, user, project)
+    create_session_dir(project, session.id)
+    deps = deps_for(
+        db,
+        user=user,
+        project_row=project,
+        session=session,
+        project=ProjectDirInfo(
+            project_id=str(project.id),
+            workflow_url="http://repo",
+            workdir=f"/nonexistent/projects/{project.id}",
+        ),
+        skills={"study"},
     )
+    return db, user, project, deps
 
 
 @pytest.fixture
-async def deps(project: ProjectDirInfo):
-    async with httpx.AsyncClient() as http:
-        yield TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            project=project,
-            skills={"study"},
-        )
+def deps(env: tuple[Session, User, Project, TurnDeps]) -> TurnDeps:
+    return env[3]
+
+
+@pytest.fixture
+def project(deps: TurnDeps) -> ProjectDirInfo:
+    assert deps.project is not None
+    return deps.project
 
 
 # --- visibility gate --------------------------------------------------------
@@ -78,189 +82,166 @@ async def test_artifact_tools_hidden_without_study_skill(deps: TurnDeps) -> None
 # --- read --------------------------------------------------------------------
 
 
-@respx.mock
-async def test_read_artifact_returns_route_content(deps: TurnDeps) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
-        return_value=httpx.Response(
-            200, json={"name": "specs.yaml", "content": "# scaffold"}
-        )
-    )
-
+async def test_read_artifact_scaffolds_specs_on_first_read(deps: TurnDeps) -> None:
     result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
-    assert result == {"name": "specs.yaml", "content": "# scaffold"}
+    assert result["name"] == "specs.yaml"
+    assert "schema_version" in result["content"]
+    again = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
+    assert again == result
 
 
-@respx.mock
-async def test_read_artifact_422_returns_the_detail_as_an_error(
+async def test_read_artifact_refusal_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/bundle.yaml").mock(
-        return_value=refusal(422, "bundle.yaml does not exist yet")
-    )
-
     result = await artifact_tools.read_artifact_impl(deps, "bundle.yaml")
 
     assert result == {"error": "bundle.yaml does not exist yet"}
 
 
-@respx.mock
-async def test_read_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
-        return_value=refusal(500, "internal error")
-    )
-
-    result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
-
-    assert result == {"error": "GET /agent/artifacts/specs.yaml failed: internal error"}
-
-
-@respx.mock
-async def test_read_artifact_surfaces_transport_error(
-    deps: TurnDeps,
+async def test_read_artifact_surfaces_a_service_failure_as_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
-        side_effect=httpx.ConnectError("boom")
+    stub_service(
+        monkeypatch,
+        artifacts,
+        "read_artifact",
+        raises=DomainError("internal error", status_code=500),
     )
 
     result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
 
-    assert result == {"error": "GET /agent/artifacts/specs.yaml failed: boom"}
+    assert result == {"error": "read_artifact failed: internal error"}
+
+
+async def test_read_artifact_surfaces_an_unexpected_exception(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(monkeypatch, artifacts, "read_artifact", raises=OSError("boom"))
+
+    result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
+
+    assert result == {"error": "read_artifact failed: boom"}
+
+
+async def test_a_viewer_reads_but_cannot_write(
+    env: tuple[Session, User, Project, TurnDeps],
+) -> None:
+    db, _, project, _ = env
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    session = add_session(db, viewer, project)
+    create_session_dir(project, session.id)
+    deps = deps_for(db, user=viewer, project_row=project, session=session)
+
+    read = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
+    written = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "x")
+
+    assert read["name"] == "specs.yaml"
+    assert written == {"error": "You need the editor role on this project."}
 
 
 # --- write -------------------------------------------------------------------
 
 
-@respx.mock
-async def test_write_artifact_posts_content_and_returns_verdict(
-    deps: TurnDeps,
+async def test_write_artifact_persists_the_content_and_returns_the_verdict(
+    env: tuple[Session, User, Project, TurnDeps],
 ) -> None:
-    route = respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "name": "specs.yaml",
-                "verdict": {
-                    "checker": "specs",
-                    "findings": [{"level": "pass", "code": "ok", "msg": "fine"}],
-                },
-            },
-        )
-    )
+    _, _, project, deps = env
 
     result = await artifact_tools.write_artifact_impl(
         deps, "specs.yaml", "phases: []\n"
     )
 
-    assert route.called
-    body = json.loads(route.calls[0].request.content)
-    assert body == {"content": "phases: []\n"}
     assert result["name"] == "specs.yaml"
     assert result["verdict"]["checker"] == "specs"
+    assert (session_dir(project, deps.session_id) / "specs.yaml").read_text() == (
+        "phases: []\n"
+    )
 
 
-@respx.mock
-async def test_write_artifact_422_returns_the_detail_as_an_error(
+async def test_write_artifact_refusal_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
-    respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
-        return_value=refusal(422, "unknown artifact: nope")
-    )
+    result = await artifact_tools.write_artifact_impl(deps, "nope.yaml", "x")
 
-    result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "x")
-
-    assert result == {"error": "unknown artifact: nope"}
+    assert result == {"error": "unknown artifact: nope.yaml"}
 
 
-@respx.mock
-async def test_write_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
-    respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
-        return_value=refusal(500, "internal error")
-    )
-
-    result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "# x")
-
-    assert result == {"error": "PUT /agent/artifacts/specs.yaml failed: internal error"}
-
-
-@respx.mock
-async def test_write_artifact_surfaces_transport_error(deps: TurnDeps) -> None:
-    respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
-        side_effect=httpx.ConnectError("boom")
+async def test_write_artifact_surfaces_a_service_failure_as_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(
+        monkeypatch,
+        artifacts,
+        "write_artifact",
+        raises=DomainError("internal error", status_code=500),
     )
 
     result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "# x")
 
-    assert "error" in result
+    assert result == {"error": "write_artifact failed: internal error"}
+
+
+async def test_write_artifact_surfaces_an_unexpected_exception(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(monkeypatch, artifacts, "write_artifact", raises=OSError("boom"))
+
+    result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "# x")
+
+    assert result == {"error": "write_artifact failed: boom"}
 
 
 # --- edit --------------------------------------------------------------------
 
 
-@respx.mock
-async def test_edit_artifact_posts_old_and_new_string(deps: TurnDeps) -> None:
-    route = respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
-        return_value=httpx.Response(
-            200,
-            json={
-                "name": "specs.yaml",
-                "verdict": {"checker": "specs", "findings": []},
-            },
-        )
-    )
+async def test_edit_artifact_replaces_the_snippet_and_returns_the_verdict(
+    env: tuple[Session, User, Project, TurnDeps],
+) -> None:
+    _, _, project, deps = env
+    await artifact_tools.write_artifact_impl(deps, "specs.yaml", "keys: a\n")
 
     result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "a", "b")
 
-    assert route.called
-    body = json.loads(route.calls[0].request.content)
-    assert body == {"old_string": "a", "new_string": "b"}
     assert result["verdict"]["checker"] == "specs"
+    assert (session_dir(project, deps.session_id) / "specs.yaml").read_text() == (
+        "keys: b\n"
+    )
 
 
-@respx.mock
-async def test_edit_artifact_422_returns_the_detail_as_an_error(
+async def test_edit_artifact_refusal_returns_the_detail_as_an_error(
     deps: TurnDeps,
 ) -> None:
-    respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
-        return_value=refusal(422, "old_string not found in specs.yaml")
-    )
+    await artifact_tools.write_artifact_impl(deps, "specs.yaml", "keys: a\n")
 
     result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "missing", "x")
 
     assert result == {"error": "old_string not found in specs.yaml"}
 
 
-@respx.mock
-async def test_edit_artifact_surfaces_500_as_error(deps: TurnDeps) -> None:
-    respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
-        return_value=refusal(500, "internal error")
+async def test_edit_artifact_surfaces_a_service_failure_as_error(
+    deps: TurnDeps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_service(
+        monkeypatch,
+        artifacts,
+        "edit_artifact",
+        raises=DomainError("internal error", status_code=500),
     )
 
     result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "a", "b")
 
-    assert result == {
-        "error": "POST /agent/artifacts/specs.yaml/edit failed: internal error"
-    }
+    assert result == {"error": "edit_artifact failed: internal error"}
 
 
 # --- instructions ------------------------------------------------------------
 
 
-def _exec_request(project: ProjectDirInfo) -> TurnRequest:
-    return TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
+def _exec_request(project: ProjectDirInfo):
+    return make_turn(
         prompt="update the report",
-        skills={"study"},
-        roles={
-            "chat": ModelConfig(
-                model="claude-sonnet-4-5",
-                api_key="k",
-                base_url="https://api.anthropic.com/v1/",
-            )
-        },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        skills=["study"],
         exec=ExecConfig(
             python="python3",
             timeout=30,
@@ -273,7 +254,6 @@ def _exec_request(project: ProjectDirInfo) -> TurnRequest:
     )
 
 
-@respx.mock
 async def test_revised_pypsa_app_sentence_reaches_the_model(
     project: ProjectDirInfo,
 ) -> None:
@@ -284,7 +264,7 @@ async def test_revised_pypsa_app_sentence_reaches_the_model(
         yield "ok"
 
     with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_exec_request(project))]
+        await collect_events(_exec_request(project))
 
     assert received
     instructions = received[0][-1].instructions or ""
@@ -292,7 +272,6 @@ async def test_revised_pypsa_app_sentence_reaches_the_model(
     assert "off limits" in instructions
 
 
-@respx.mock
 async def test_artifact_instructions_reach_the_model_without_exec(
     project: ProjectDirInfo,
 ) -> None:
@@ -303,24 +282,9 @@ async def test_artifact_instructions_reach_the_model_without_exec(
         received.append(list(messages))
         yield "ok"
 
-    request = TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
-        prompt="update the report",
-        skills={"study"},
-        roles={
-            "chat": ModelConfig(
-                model="claude-sonnet-4-5",
-                api_key="k",
-                base_url="https://api.anthropic.com/v1/",
-            )
-        },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
-        project=project,
-    )
+    request = make_turn(prompt="update the report", skills=["study"], project=project)
     with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(request)]
+        await collect_events(request)
 
     assert received
     instructions = received[0][-1].instructions or ""

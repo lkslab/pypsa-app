@@ -310,7 +310,7 @@ describe("CodeCellNodeView", () => {
     it("disables Run to here while a run is already in progress", async () => {
       http.route(OUTPUTS_ROUTE, {
         cells: [],
-        run: { state: "running", started: "2026-01-01T00:00:00Z", finished: null, total: 1, index: 0, reason: null },
+        run: { state: "running", started: "2026-01-01T00:00:00Z", finished: null, total: 1, index: 0, reason: null, cancelling: false },
       })
       const { editor, container } = mount("```{python}\nx = 1\n```")
       await waitFor(() => expect(cells(container)).toHaveLength(1))

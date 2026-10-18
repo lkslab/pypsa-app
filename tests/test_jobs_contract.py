@@ -13,8 +13,23 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend import jobs
 from pypsa_app.backend.claims import claim_job, db_now
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Job, Task, TaskStatus
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentSession,
+    Job,
+    MessageStatus,
+    Report,
+    ReportCellRun,
+    ReportRunStatus,
+    Task,
+    TaskStatus,
+)
+from pypsa_app.backend.services.agent.status import TURN_STALE_AFTER
+from pypsa_app.backend.services.agent.turn_begin import begin_turn
 from pypsa_app.backend.settings import JobKind
+from pypsa_app.backend.tasks import reaper
+from tests.helpers.agent_monitors import add_session
+from tests.helpers.users import add_project, add_user
 
 WORKER = uuid.uuid4()
 OTHER = uuid.uuid4()
@@ -286,3 +301,113 @@ def test_concurrent_claimers_never_both_hold_one_group(engine_db) -> None:
         .all()
     )
     assert sum(wins) == len(held) == len(set(held))
+
+
+def test_claim_takes_all_four_kinds(engine_db) -> None:
+    kinds: tuple[JobKind, ...] = ("run", "task", "turn", "cell_run")
+    for kind in kinds:
+        _enqueue(engine_db, kind)
+    claimed = {_claim(engine_db, kinds=kinds).kind for _ in kinds}  # type: ignore[union-attr]
+    assert claimed == set(kinds)
+    assert _claim(engine_db, kinds=kinds) is None
+
+
+# --- turn and cell_run jobs carry their business rows' liveness -----------------
+
+
+def _turn_row(db: Session, status: MessageStatus, *, session=None) -> AgentMessage:
+    if session is None:
+        user = add_user(db)
+        session = add_session(db, user, add_project(db, user))
+    row = AgentMessage(
+        session_id=session.id,
+        role="assistant",
+        parts={"version": 1, "parts": [{"type": "text", "text": "kept"}]},
+        status=status,
+    )
+    db.add(row)
+    db.flush()
+    jobs.enqueue(db, "turn", row.id, group_key=f"session:{session.id}")
+    db.commit()
+    return row
+
+
+def _stale_heartbeat(db: Session, kind: JobKind, ref_id: uuid.UUID) -> None:
+    db.execute(
+        update(Job)
+        .where(Job.kind == kind, Job.ref_id == ref_id)
+        .values(heartbeat_at=db_now(-TURN_STALE_AFTER - timedelta(seconds=30)))
+    )
+    db.commit()
+
+
+def _done(db: Session, kind: JobKind, ref_id: uuid.UUID) -> bool:
+    db.expire_all()
+    job = db.scalars(select(Job).where(Job.kind == kind, Job.ref_id == ref_id)).one()
+    return job.done_at is not None
+
+
+def test_the_reaper_interrupts_a_stale_turn_job_with_parts_kept_and_closes_it(
+    engine_db,
+) -> None:
+    row = _turn_row(engine_db, MessageStatus.STREAMING)
+    _stale_heartbeat(engine_db, "turn", row.id)
+
+    assert reaper.reap().turns == 1
+
+    engine_db.expire_all()
+    settled = engine_db.get(AgentMessage, row.id)
+    assert settled is not None
+    assert settled.status == MessageStatus.INTERRUPTED
+    assert settled.parts["parts"][0]["text"] == "kept"
+    assert _done(engine_db, "turn", row.id)
+
+
+def test_the_reaper_errors_a_stale_cell_run_job_and_closes_it(engine_db) -> None:
+    user = add_user(engine_db)
+    project = add_project(engine_db, user)
+    report = Report(project_id=project.id, name="r")
+    engine_db.add(report)
+    engine_db.flush()
+    run = ReportCellRun(
+        report_id=report.id, status=ReportRunStatus.RUNNING, total=1, cells=[]
+    )
+    engine_db.add(run)
+    engine_db.flush()
+    jobs.enqueue(engine_db, "cell_run", run.id, group_key=f"report:{report.id}")
+    engine_db.commit()
+    _stale_heartbeat(engine_db, "cell_run", run.id)
+
+    assert reaper.reap().report_runs == 1
+
+    engine_db.expire_all()
+    settled = engine_db.get(ReportCellRun, run.id)
+    assert settled is not None
+    assert settled.status == ReportRunStatus.ERROR
+    assert _done(engine_db, "cell_run", run.id)
+
+
+def test_a_reclaimed_streaming_turn_is_interrupted_not_rerun(engine_db) -> None:
+    row = _turn_row(engine_db, MessageStatus.STREAMING)
+    assert claim_job(engine_db, kinds=("turn",), claimed_by=WORKER) is not None
+
+    assert begin_turn(row.id) is None
+
+    engine_db.expire_all()
+    settled = engine_db.get(AgentMessage, row.id)
+    assert settled is not None
+    assert settled.status == MessageStatus.INTERRUPTED
+    assert settled.parts["parts"][0]["text"] == "kept"
+    assert _done(engine_db, "turn", row.id)
+
+
+@pytest.mark.parametrize("second", [MessageStatus.QUEUED, MessageStatus.STREAMING])
+def test_one_open_turn_per_session_refuses_a_second_insert(
+    engine_db, second: MessageStatus
+) -> None:
+    first = _turn_row(engine_db, MessageStatus.QUEUED)
+    session = engine_db.get(AgentSession, first.session_id)
+
+    with pytest.raises(IntegrityError):
+        _turn_row(engine_db, second, session=session)
+    engine_db.rollback()

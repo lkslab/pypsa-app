@@ -45,6 +45,10 @@ FIXTURE_WORKFLOW_URL = "http://gitserver/workflow.git"
 REQUEST_TIMEOUT = 30.0
 POLL_INTERVAL = 2.0
 
+# An assistant message in one of these has not settled yet: queued waits for a
+# worker to claim its turn, streaming is the turn running.
+OPEN_MESSAGE_STATUSES = frozenset({"queued", "streaming"})
+
 _STACK_HINT = "Start it with `make test-stack-up`."
 
 
@@ -439,7 +443,7 @@ def run_turn(
         found = next((m for m in listed.json() if m["id"] == message_id), None)
         if found is not None:
             last_status = found["status"]
-            if last_status != "streaming":
+            if last_status not in OPEN_MESSAGE_STATUSES:
                 message = found
                 break
         time.sleep(POLL_INTERVAL)

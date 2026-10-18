@@ -1,16 +1,13 @@
 """The api's half of titling: which plan, if any, a turn's request carries.
 
-The agent does the model work after the turn and pushes its proposals back
-(``turn_ingest`` applies them through the guarded writers). Here the database
-alone decides whether this turn is a session's first exchange (``first``) or
-lands a drift check (``drift``) every ``RETITLE_CADENCE`` answered turns after
-a generated title.
+The database alone decides whether this turn is a session's first exchange
+(``first``) or lands a drift check (``drift``) every ``RETITLE_CADENCE`` answered
+turns after a generated title.
 """
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from agent_contract.schemas import TitlePlan
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -18,6 +15,7 @@ from pypsa_app.backend.models import (
     Project,
     TitleSource,
 )
+from pypsa_app.backend.schemas.turn import TitlePlan
 from pypsa_app.backend.services.agent.session import parts_text, titling_guard_text
 from pypsa_app.backend.services.agent.versions import active_messages
 

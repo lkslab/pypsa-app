@@ -60,6 +60,7 @@ from tests.helpers.compute import (
 )
 from tests.helpers.git import mark_checkout
 from tests.helpers.jobs import drain_jobs
+from tests.helpers.users import editor_access
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -638,7 +639,8 @@ class _CancelsThenReports(FakeComputeBackend):
         if not self._done:
             self._done = True
             with new_session() as other:
-                outcome = control.cancel_run(other, other.get(Run, self._run_id))
+                run = other.get(Run, self._run_id)
+                outcome = control.cancel_run(other, editor_access(run.project), run)
             self._callbacks.append(outcome.callback)
         return super().status(job_id, workdir)
 

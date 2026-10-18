@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, MessageStatus
+from pypsa_app.backend.models import AgentMessage
+from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.agent.turn_log import LogEntry, TurnLog
 
 SSE_WAIT = 15.0
@@ -35,7 +36,7 @@ def _read_row(message_id: uuid.UUID) -> _Row | None:
             return None
         stored = row.parts if isinstance(row.parts, dict) else {}
         return _Row(
-            row.status != MessageStatus.STREAMING,
+            row.status not in OPEN_STATUSES,
             list(stored.get("parts", [])),
             row.parts_seq,
         )
@@ -55,10 +56,8 @@ async def turn_sse(
 ) -> AsyncIterator[str]:
     """Yield the turn's SSE frames until ``done``.
 
-    ``last_event_id`` is the cursor a reconnecting client sends. Without one,
-    a streaming row opens with a ``snapshot`` of its folded parts, and a
-    settled row replays the log after its folded parts, or a bare ``done``
-    when the log is gone.
+    Without a ``last_event_id`` cursor, an open row opens with a ``snapshot`` of its
+    folded parts and a settled row replays the log after them, or a bare ``done``.
     """
     cursor = last_event_id
     if cursor is None:

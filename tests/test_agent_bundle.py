@@ -15,13 +15,10 @@ from pathlib import Path
 import pytest
 import yaml
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.record import convert_to_record
 from pypsa_app.backend.kernel.workdir import (
@@ -32,7 +29,6 @@ from pypsa_app.backend.kernel.workdir import (
     record_dest,
 )
 from pypsa_app.backend.models import (
-    AgentMessage,
     AgentMonitor,
     AgentSession,
     BackendType,
@@ -60,8 +56,8 @@ from pypsa_app.backend.services.agent.bundle import (
     verdict_block,
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
-from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.agent import capture_turn_specs
+from pypsa_app.backend.services.agent.turn_actions import submit_session_bundle
+from tests.helpers.agent import capture_opened_turns
 from tests.helpers.bundle import (
     MODEL,
     bundle_run,
@@ -70,8 +66,8 @@ from tests.helpers.bundle import (
     registered_project,
     write_manifest,
 )
+from tests.helpers.users import editor_access
 
-AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 # What the pypsa-eur profile renders to for the fixture workdir's config.
@@ -212,18 +208,7 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
-    return app_factory(
-        (agent_router, AGENT_PREFIX),
-        mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
-        knowledge_root=KNOWLEDGE_ROOT,
-    )
-
-
-@pytest.fixture
-def client(app: FastAPI) -> TestClient:
-    return TestClient(app)
+    return app_factory(mode="server", knowledge_root=KNOWLEDGE_ROOT)
 
 
 def add_user(
@@ -248,16 +233,6 @@ def _add_backend(
 
 
 FIXTURE_URL = "http://gitserver/workflow.git"
-
-
-def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
-    session = AgentSession(user_id=user.id, project_id=project.id)
-    db.add(session)
-    db.flush()
-    turn = AgentMessage(session_id=session.id, role="user", parts={})
-    db.add(turn)
-    db.commit()
-    return mint_scoped_credential(user.id, project.id, turn.id, kind="turn"), session
 
 
 # --- gate_bundle / build_run_spec (pure functions) ---------------------------
@@ -734,7 +709,7 @@ async def test_submit_bundle_dispatches_a_run(
     backend = _add_backend(db)
 
     run, index = await submit_bundle(
-        db, user=user, session=session, project=project, backend=backend
+        db, access=editor_access(project, user), session=session, backend=backend
     )
 
     assert index == 1
@@ -754,7 +729,7 @@ async def test_submit_bundle_dispatches_a_run(
     assert "variant" not in manifest
 
     second_run, second_index = await submit_bundle(
-        db, user=user, session=session, project=project, backend=backend
+        db, access=editor_access(project, user), session=session, backend=backend
     )
     assert second_index == 2
     assert second_run.id != run.id
@@ -775,7 +750,7 @@ async def test_submit_bundle_pull_is_the_files_pull_plus_anchored_verify_paths(
     backend = _add_backend(db)
 
     run, index = await submit_bundle(
-        db, user=user, session=session, project=project, backend=backend
+        db, access=editor_access(project, user), session=session, backend=backend
     )
 
     verify = [e["path"] for e in read_manifest(project, session.id, index)["verify"]]
@@ -798,7 +773,7 @@ async def test_submit_bundle_without_a_layout_file_pulls_everything(
     backend = _add_backend(db)
 
     run, _ = await submit_bundle(
-        db, user=user, session=session, project=project, backend=backend
+        db, access=editor_access(project, user), session=session, backend=backend
     )
 
     assert run.pull is None
@@ -818,129 +793,100 @@ async def test_submit_bundle_on_hpc_backend_raises(
 
     with pytest.raises(BundleError, match="local backend"):
         await submit_bundle(
-            db, user=user, session=session, project=project, backend=backend
+            db, access=editor_access(project, user), session=session, backend=backend
         )
 
 
-def test_route_submits_and_returns_manifest_path(
-    client: TestClient, db: Session, tmp_path: Path, pixi: None
-) -> None:
+def _bundle_session(
+    db: Session, tmp_path: Path, bundle: str | None = None
+) -> tuple[User, Project, AgentSession]:
     user = add_user(db, UserRole.ADMIN)
-    repo = local_git_repo(tmp_path)
-    project = registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
+    project = registered_project(db, user, local_git_repo(tmp_path))
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
     create_session_dir(project, session.id)
-    _write_passing_session(db, project, session, _bundle_text())
+    _write_passing_session(db, project, session, bundle)
+    return user, project, session
+
+
+async def test_session_bundle_submit_returns_the_manifest_path_and_arms_a_monitor(
+    db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user, project, session = _bundle_session(db, tmp_path, _bundle_text())
     _add_backend(db)
 
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
+    body = await submit_session_bundle(
+        db, editor_access(project, user), session, backend=None
     )
 
-    assert r.status_code == 201, r.text
-    body = r.json()
-    assert body["name"] == "bundle-o1"
-    assert body["model"] == MODEL
-    assert body["manifest_path"] == "runs/1/manifest.json"
-    assert RENDERED_TARGET in body["targets"]
-    assert body["ref"] == f':run{{id="{body["run_id"]}"}}'
-    monitor_id = uuid.UUID(body["monitor_id"])
+    assert body.name == "bundle-o1"
+    assert body.model == MODEL
+    assert body.manifest_path == "runs/1/manifest.json"
+    assert RENDERED_TARGET in body.targets
+    assert body.ref == f':run{{id="{body.run_id}"}}'
     with new_session() as fresh:
-        monitor = fresh.get(AgentMonitor, monitor_id)
+        monitor = fresh.get(AgentMonitor, body.monitor_id)
         assert monitor is not None
         assert monitor.session_id == session.id
-        assert monitor.subject_id == uuid.UUID(body["run_id"])
+        assert monitor.subject_id == body.run_id
         assert monitor.kind == MonitorKind.RUN
         assert monitor.name == "bundle-o1"
         assert monitor.state == MonitorState.ARMED
 
 
-def test_route_no_bundle_yet_is_422(
-    client: TestClient, db: Session, tmp_path: Path
+async def test_session_bundle_submit_with_no_bundle_yet_is_refused(
+    db: Session, tmp_path: Path
 ) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    repo = local_git_repo(tmp_path)
-    project = registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
-    create_session_dir(project, session.id)
-    _write_passing_session(db, project, session)
+    from pypsa_app.backend.services.agent.artifacts import ArtifactError
+
+    user, project, session = _bundle_session(db, tmp_path)
     _add_backend(db)
 
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 422, r.text
+    with pytest.raises(ArtifactError):
+        await submit_session_bundle(
+            db, editor_access(project, user), session, backend=None
+        )
 
 
-def test_route_on_hpc_backend_is_422_with_local_only_message(
-    client: TestClient, db: Session, tmp_path: Path
+async def test_session_bundle_submit_on_an_hpc_backend_is_the_local_only_refusal(
+    db: Session, tmp_path: Path
 ) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    repo = local_git_repo(tmp_path)
-    project = registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
-    create_session_dir(project, session.id)
-    _write_passing_session(db, project, session, _bundle_text())
+    user, project, session = _bundle_session(db, tmp_path, _bundle_text())
     _add_backend(db, name="remote", local=False)
 
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 422, r.text
-    assert "local backend" in r.json()["detail"]
+    with pytest.raises(BundleError, match="local backend"):
+        await submit_session_bundle(
+            db, editor_access(project, user), session, backend=None
+        )
 
 
-def test_route_beside_a_cluster_lands_on_local(
-    client: TestClient, db: Session, tmp_path: Path, pixi: None
+async def test_session_bundle_submit_beside_a_cluster_lands_on_local(
+    db: Session, tmp_path: Path, pixi: None
 ) -> None:
-    """An empty body with the local sentinel beside a cluster picks local."""
-    user = add_user(db, UserRole.ADMIN)
-    repo = local_git_repo(tmp_path)
-    project = registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
-    create_session_dir(project, session.id)
-    _write_passing_session(db, project, session, _bundle_text())
+    """No backend named, with the local one beside a cluster, picks local."""
+    user, project, session = _bundle_session(db, tmp_path, _bundle_text())
     local = _add_backend(db)
     _add_backend(db, name="zecm", local=False)
 
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
+    body = await submit_session_bundle(
+        db, editor_access(project, user), session, backend=None
     )
 
-    assert r.status_code == 201, r.text
-    assert db.get(Run, uuid.UUID(r.json()["run_id"])).backend_id == local.id
+    assert db.get(Run, body.run_id).backend_id == local.id
 
 
-def test_route_naming_a_cluster_is_the_local_only_refusal(
-    client: TestClient, db: Session, tmp_path: Path
+async def test_session_bundle_submit_naming_a_cluster_is_the_local_only_refusal(
+    db: Session, tmp_path: Path
 ) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    repo = local_git_repo(tmp_path)
-    project = registered_project(db, user, repo)
-    token, session = _mint_turn(db, user, project)
-    create_session_dir(project, session.id)
-    _write_passing_session(db, project, session, _bundle_text())
+    user, project, session = _bundle_session(db, tmp_path, _bundle_text())
     _add_backend(db)
     _add_backend(db, name="zecm", local=False)
 
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={"backend": "zecm"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 422, r.text
-    assert "local backend" in r.json()["detail"]
+    with pytest.raises(BundleError, match="local backend"):
+        await submit_session_bundle(
+            db, editor_access(project, user), session, backend="zecm"
+        )
 
 
 # --- settle_bundle_run --------------------------------------------------------
@@ -1026,12 +972,12 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
         message="watching the bundle run",
     )
 
-    calls = capture_turn_specs(monkeypatch)
+    calls = capture_opened_turns(monkeypatch)
 
     asyncio.run(monitors_module.evaluate_monitors())
     deliveries = monitors_module.claim_deliveries()
     assert len(deliveries) == 1
-    asyncio.run(start_resume_turn(deliveries[0], app.state.turn_log))
+    start_resume_turn(deliveries[0])
 
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]

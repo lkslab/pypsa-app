@@ -15,8 +15,8 @@ import { api, unwrap, type UserResponse, type VersionResponse } from "@/lib/api/
  */
 export type AuthMode = "loading" | "authenticated" | "anonymous" | "single-user" | "error"
 
-/** The assistant surface, missing from the instance, present but lacking an LLM config, or usable. */
-export type AgentState = "unavailable" | "unconfigured" | "ready"
+/** The assistant surface, lacking an LLM config or usable. */
+export type AgentState = "unconfigured" | "ready"
 
 /** A local single-user install or a shared server. */
 export type DeploymentMode = "local" | "server"
@@ -59,7 +59,7 @@ export const AuthContext = createContext<AuthState>({
   user: null,
   version: null,
   runsEnabled: false,
-  agent: "unavailable",
+  agent: "unconfigured",
   agentModels: [],
   execEnabled: false,
   setupRequired: false,

@@ -26,7 +26,6 @@ from pypsa_app.backend.api.utils.streaming import (
     file_download_response,
     iter_upload_file,
 )
-from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.schemas.common import FilteredListParams, MessageResponse
 from pypsa_app.backend.schemas.project import (
@@ -66,11 +65,12 @@ from pypsa_app.backend.services.projects.workdir import (
     workdir_listing,
 )
 from pypsa_app.backend.services.projects.workflow import (
-    prepare_workflow_clone,
+    clone_project_workflow as queue_workflow_clone,
+)
+from pypsa_app.backend.services.projects.workflow import (
     workflow_status,
 )
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.services.tasks.queue import queue_task
 from pypsa_app.backend.tasks.conversions import queue_due_conversions
 
 router = APIRouter()
@@ -100,7 +100,7 @@ def create_project_endpoint(
     project = create_project(
         db, owner=user, name=body.name, description=body.description
     )
-    return owner_project_response(project)
+    return owner_project_response(project, user)
 
 
 @router.get("/{project_id}")
@@ -159,7 +159,7 @@ async def register_project(
     """
     project = await run_in_threadpool(register_project_dir, db, body.path, user)
     background.add_task(queue_due_conversions, project.id)
-    return owner_project_response(project)
+    return owner_project_response(project, user)
 
 
 @local_router.post("/open-file", status_code=201)
@@ -172,7 +172,7 @@ async def open_project_file(
     into its `networks/` folder. Synchronous, and the file is never written to.
     """
     project = await run_in_threadpool(open_network_file, db, body.path, user)
-    return owner_project_response(project)
+    return owner_project_response(project, user)
 
 
 @local_router.get(
@@ -192,24 +192,17 @@ def browse_directories(
 @router.post("/{project_id}/workflow", status_code=202)
 async def clone_project_workflow(
     body: WorkflowCloneRequest,
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
-    """Clone the project's workflow into its workdir in the background."""
-    project = auth.model
-    url, ref = await prepare_workflow_clone(db, project, body.workflow, body.ref)
-    return await queue_task(
-        db,
-        kind="clone",
-        owner=auth.user,
-        project=project,
-        label="Workflow clone",
-        payload={"project_id": str(project.id), "url": url, "ref": ref},
-        group_key=f"project:{project.id}",
-    )
+    """Clone the project's workflow into its workdir in the background.
+
+    Needs the EDITOR role, a viewer is refused.
+    """
+    return await queue_workflow_clone(db, auth.access, body.workflow, body.ref)
 
 
-@router.get("/{project_id}/workflow", openapi_extra=SCOPED_CREDENTIAL_ROUTE)
+@router.get("/{project_id}/workflow")
 async def get_project_workflow(
     auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
@@ -221,15 +214,17 @@ async def get_project_workflow(
 @router.post(
     "/{project_id}/close-study",
     status_code=204,
-    openapi_extra=SCOPED_CREDENTIAL_ROUTE,
 )
 def close_project_study(
     body: CloseStudyRequest,
-    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
 ) -> None:
-    """End a completed bundle run's study once its specs settle `solved_network`."""
-    close_study_for_run(db, auth.model, body.run_id)
+    """End a completed bundle run's study once its specs settle `solved_network`.
+
+    Needs the EDITOR role, a viewer is refused.
+    """
+    close_study_for_run(db, auth.access, body.run_id)
 
 
 @router.get("/{project_id}/workdir")

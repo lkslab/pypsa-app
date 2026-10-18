@@ -1,9 +1,7 @@
 """Artifact service: specs.yaml and bundle.yaml (session-dir files).
 
-Each artifact is read, written, and edited through the back-channel. Every
-write runs the matching referee check, so the returned Verdict tells the
-caller whether the file it just wrote passes -- the write itself persists
-even on a failing verdict, so the agent can fix the file in a follow-up edit.
+Every write runs the matching referee check and returns its Verdict. The write
+persists even on a failing verdict, so the agent can fix the file in a follow-up edit.
 The one refusal is a specs.yaml write that rewrites the append-only `runs`.
 """
 
@@ -16,7 +14,8 @@ from pypsa_app.backend.kernel.workdir import (
     project_dir,
     session_dir,
 )
-from pypsa_app.backend.models import RunStatus
+from pypsa_app.backend.models import ProjectRole, RunStatus
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.config_static import check_config_static
 from pypsa_app.backend.referee.specs import (
@@ -38,6 +37,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import AgentSession
+    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.referee.verdict import Verdict
 
 ARTIFACT_NAMES: frozenset[str] = frozenset({"specs.yaml", "bundle.yaml"})
@@ -114,7 +114,7 @@ def _check_bundle(session: AgentSession, text: str) -> Verdict:
 
 
 def write_artifact(
-    db: Session, session: AgentSession, name: str, content: str
+    db: Session, access: Access, session: AgentSession, name: str, content: str
 ) -> Verdict:
     """Write an artifact and return its verdict. Persists even on a failing verdict.
 
@@ -123,6 +123,7 @@ def write_artifact(
     A specs.yaml write that rewrites `runs` raises ArtifactError before
     anything persists, since a persisted rewrite would erase the history.
     """
+    require(access, ProjectRole.EDITOR)
     _require_known(name)
     sdir = session_dir(session.project, session.id)
     if name == "specs.yaml":
@@ -138,6 +139,7 @@ def write_artifact(
 
 def edit_artifact(
     db: Session,
+    access: Access,
     session: AgentSession,
     name: str,
     old_string: str,
@@ -148,6 +150,7 @@ def edit_artifact(
     Not-found and non-unique old_string both raise ArtifactError, before
     anything is written.
     """
+    require(access, ProjectRole.EDITOR)
     _require_known(name)
     content = read_artifact(session, name)
     count = content.count(old_string)
@@ -158,7 +161,7 @@ def edit_artifact(
         msg = f"old_string is not unique in {name} ({count} matches), add more context"
         raise ArtifactError(msg)
     new_content = content.replace(old_string, new_string)
-    return write_artifact(db, session, name, new_content)
+    return write_artifact(db, access, session, name, new_content)
 
 
 def check_artifacts(db: Session, session: AgentSession) -> AgentArtifactCheckResponse:

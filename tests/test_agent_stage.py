@@ -2,17 +2,13 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
-import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from agent.context import TREE
-from agent.deps import TurnDeps
-from agent.tools import project_instructions
-from agent_contract.schemas import TurnRequest
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.tools import project_instructions
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
     project_dir,
@@ -28,15 +24,15 @@ from pypsa_app.backend.models import (
     UserRole,
 )
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent import artifacts, llm, turn_spec
+from pypsa_app.backend.services.agent import artifacts, llm, turn_input
 from pypsa_app.backend.services.agent.stage import (
     SETTLED,
     latest_bundle_run_id,
     session_stage,
 )
-from pypsa_app.backend.services.agent.turn_spec import build_turn_request
+from pypsa_app.backend.services.agent.turn_input import TurnInput
 from runner.percall.models import ExecConfig
-from tests.helpers.agent import make_turn_spec, run_context, tool_names
+from tests.helpers.agent import bare_deps, run_context, tool_names, turn_input_for
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.test_agent_artifacts import _SPECS_WITHOUT_EMISSIONS
 from tests.test_referee_specs import GOOD_SPECS
@@ -47,7 +43,7 @@ _T0 = datetime(2026, 1, 1, tzinfo=UTC)
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     """The db fixture wants an app; a bare server-mode one, no routes needed."""
-    return app_factory(mode="server", agent_service_secret="test-secret")
+    return app_factory(mode="server")
 
 
 EUR_URL = "https://github.com/lkslab/pypsa-eur"
@@ -205,54 +201,27 @@ def test_no_settled_run_is_none(db: Session) -> None:
 def test_build_turn_request_carries_the_stage(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(turn_spec.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turn_spec.settings, "agent_app_url", "http://app:8000")
     llm._discovery_cache.clear()
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
     seed_agent_models(db, "default-model")
-    user, project, session = _session(db)
+    _, project, session = _session(db)
     _write_specs(project, session, GOOD_SPECS)
 
-    request = build_turn_request(
-        db,
-        make_turn_spec(
-            session_id=session.id,
-            user_id=user.id,
-            project_id=project.id,
-            workdir=Path("/data/projects/x"),
-        ),
-    )
+    request = turn_input_for(db, session)
 
     assert request.project is not None
     assert request.project.stage == "pre-bundle"
 
 
-def test_a_turn_without_a_project_has_no_stage() -> None:
-    request = TurnRequest.model_validate(
-        {
-            "session_id": "s",
-            "message_id": "m",
-            "user_id": "u",
-            "prompt": "hi",
-            "history": [],
-            "roles": {"chat": {"model": "x", "api_key": "k", "base_url": "http://m"}},
-            "app": {"base_url": "http://a", "turn_token": "t"},
-        }
-    )
-    assert request.project is None
-
-
 async def test_a_study_session_walks_through_its_stages(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(turn_spec.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turn_spec.settings, "agent_app_url", "http://app:8000")
     llm._discovery_cache.clear()
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
     seed_agent_models(db, "default-model")
-    user, project, session = _session(db)
+    _, project, session = _session(db)
     exec_config = ExecConfig(
         python="python3",
         timeout=30,
@@ -265,27 +234,14 @@ async def test_a_study_session_walks_through_its_stages(
 
     async def next_turn(*, study: bool = True) -> tuple[str, set[str], str]:
         """Stage, visible tools and project instructions of the next turn."""
-        request = build_turn_request(
-            db,
-            make_turn_spec(
-                session_id=session.id,
-                user_id=user.id,
-                project_id=project.id,
-                workdir=Path("/data/projects/x"),
-                skills=("study",) if study else (),
-            ),
-        )
+        request = turn_input_for(db, session, skills=["study"] if study else [])
         assert request.project is not None
-        async with httpx.AsyncClient() as http:
-            deps = TurnDeps(
-                app_base_url="http://app:8000",
-                turn_token="tok",
-                http=http,
-                project=request.project,
-                exec_config=exec_config,
-                skills=set(request.skills),
-            )
-            names = await tool_names(deps)
+        deps = bare_deps(
+            project=request.project,
+            exec_config=exec_config,
+            skills=set(request.skills),
+        )
+        names = await tool_names(deps)
         text = project_instructions(run_context(deps))
         return str(request.project.stage), names, text
 
@@ -323,36 +279,19 @@ async def test_a_study_session_walks_through_its_stages(
 
 def _turn_for(
     db: Session, monkeypatch: pytest.MonkeyPatch, workflow_url: str | None
-) -> TurnRequest:
-    monkeypatch.setattr(turn_spec.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turn_spec.settings, "agent_app_url", "http://app:8000")
+) -> TurnInput:
     llm._discovery_cache.clear()
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
     seed_agent_models(db, "default-model")
-    user, project, session = _session(db, workflow_url)
-    return build_turn_request(
-        db,
-        make_turn_spec(
-            session_id=session.id,
-            user_id=user.id,
-            project_id=project.id,
-            workflow_url=workflow_url,
-            workdir=Path("/data/projects/x"),
-        ),
-    )
+    _, _, session = _session(db, workflow_url)
+    return turn_input_for(db, session)
 
 
-async def _project_text(request: TurnRequest) -> str:
+async def _project_text(request: TurnInput) -> str:
     assert request.project is not None
-    async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            project=request.project,
-        )
-        return project_instructions(run_context(deps))
+    deps = bare_deps(project=request.project)
+    return project_instructions(run_context(deps))
 
 
 async def test_a_profiled_project_turn_carries_its_knowledge_model(
@@ -388,7 +327,7 @@ async def test_an_unprofiled_project_turn_has_no_knowledge_model(
 def test_a_project_without_a_workflow_takes_the_default_profile(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(turn_spec.settings, "default_workflow", "pypsa-eur")
+    monkeypatch.setattr(turn_input.settings, "default_workflow", "pypsa-eur")
     request = _turn_for(db, monkeypatch, None)
 
     assert request.knowledge is not None

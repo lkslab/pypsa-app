@@ -10,13 +10,20 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import ThreadingHTTPServer
 from typing import TYPE_CHECKING
 
 import httpx
 import pytest
 
-from tests.helpers.fakellm import MODEL_ID, _Handler, parse_directive, reply_for
+from tests.helpers.fakellm import (
+    MODEL_ID,
+    _Handler,
+    parse_directive,
+    parse_hold,
+    reply_for,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -229,3 +236,57 @@ def test_reply_for_ignores_unrelated_tools() -> None:
     reply = reply_for([{"role": "user", "content": "!shell id"}], tools)
     assert reply.tool_call is not None
     assert reply.tool_call.name == "run_shell"
+
+
+def test_parse_hold_reads_the_seconds() -> None:
+    assert parse_hold("!hold 2.5") == 2.5
+    assert parse_hold("!hold 1\nmore") == 1.0
+    assert parse_hold("!shell id") is None
+
+
+def test_reply_for_a_hold_directive_is_a_paused_text_reply() -> None:
+    reply = reply_for([{"role": "user", "content": "!hold 0.1"}])
+
+    assert reply.tool_call is None
+    assert reply.hold == 0.1
+    assert reply.text == "held"
+
+
+def test_a_hold_line_after_a_directive_pauses_the_final_answer() -> None:
+    messages = [
+        {"role": "user", "content": "!skill study\n!hold 7"},
+        {"role": "tool", "content": "loaded"},
+    ]
+
+    reply = reply_for(messages)
+
+    assert (reply.text, reply.hold) == ("loaded", 7.0)
+    assert (
+        reply_for([{"role": "user", "content": "!skill study"}, messages[1]]).hold
+        is None
+    )
+
+
+def test_a_streamed_hold_sends_the_first_chunk_before_the_pause(
+    server_url: str,
+) -> None:
+    arrivals: list[tuple[float, str]] = []
+    with httpx.stream(
+        "POST",
+        f"{server_url}/v1/chat/completions",
+        json={
+            "model": MODEL_ID,
+            "messages": [{"role": "user", "content": "!hold 0.4"}],
+            "stream": True,
+        },
+    ) as response:
+        for line in response.iter_lines():
+            if not line.startswith("data: {"):
+                continue
+            delta = json.loads(line.removeprefix("data: "))["choices"][0]["delta"]
+            if delta.get("content"):
+                arrivals.append((time.monotonic(), delta["content"]))
+
+    assert "".join(text for _, text in arrivals) == "held"
+    assert len(arrivals) == 2
+    assert arrivals[1][0] - arrivals[0][0] >= 0.35

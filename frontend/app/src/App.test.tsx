@@ -64,9 +64,10 @@ function LocationProbe() {
 }
 
 const setup = (path: string, extra?: (http: FetchStub) => void) => {
-  http.route("/api/v1/version/", VERSION)
+  http.route("/api/v1/version/", { ...VERSION, agent: "unconfigured" })
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/reports/", [])
+  http.route("/api/v1/agent/sessions/", [])
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   http.route("/api/v1/projects/p1/networks", { data: [] })
   http.route("/api/v1/projects/p1/networks/components/Carrier", {
@@ -127,7 +128,7 @@ describe("AppRoutes", () => {
   it("mounts the workspace under a project, chat filling the empty editor", async () => {
     setup("/projects/p1")
     expect(
-      await screen.findByText(/assistant is not configured/i, undefined, { timeout: 5000 }),
+      await screen.findByText(/enable a model/i, undefined, { timeout: 5000 }),
     ).toBeInTheDocument()
     expect(location()).toBe("/projects/p1")
   })
@@ -218,14 +219,6 @@ describe("AppRoutes zero-projects landing", () => {
   it("still redirects when the assistant is unconfigured, even with no projects", async () => {
     setup("/", (h) => {
       h.route("/api/v1/version/", { ...VERSION, agent: "unconfigured" })
-    })
-
-    await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
-  })
-
-  it("still redirects when the assistant is unavailable, even with no projects", async () => {
-    setup("/", (h) => {
-      h.route("/api/v1/version/", { ...VERSION, agent: "unavailable" })
     })
 
     await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
@@ -567,7 +560,7 @@ describe("AppRoutes bare project route", () => {
     })
 
     expect(
-      await screen.findByText(/assistant is not configured/i, undefined, { timeout: 5000 }),
+      await screen.findByText(/enable a model/i, undefined, { timeout: 5000 }),
     ).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
     expect(screen.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()
@@ -616,7 +609,7 @@ describe("AppRoutes bare project route", () => {
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`), { timeout: 5000 })
     expect(
-      await screen.findByText(/assistant is not configured/i, undefined, { timeout: 5000 }),
+      await screen.findByText(/enable a model/i, undefined, { timeout: 5000 }),
     ).toBeInTheDocument()
     const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
     expect(post?.body).toEqual({})
@@ -631,7 +624,7 @@ describe("AppRoutes bare project route", () => {
     })
 
     expect(
-      await screen.findByText(/assistant is not configured/i, undefined, { timeout: 5000 }),
+      await screen.findByText(/enable a model/i, undefined, { timeout: 5000 }),
     ).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
     expect(screen.queryByText("https://github.com/PyPSA/pypsa-eur")).not.toBeInTheDocument()

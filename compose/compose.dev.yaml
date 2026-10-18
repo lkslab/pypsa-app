@@ -32,6 +32,3 @@ services:
   exec-host:
     labels:
       com.centurylinklabs.watchtower.enable: "true"
-  agent:
-    labels:
-      com.centurylinklabs.watchtower.enable: "true"

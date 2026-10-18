@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-from agent.settings import AgentSettings
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
 from runner.exechost.settings import ExecHostSettings
 from runner.settings import VmSettings
@@ -27,7 +26,6 @@ _ENV_VAR_RE = re.compile(r"^(?:# )?([A-Z_][A-Z0-9_]*)=", re.MULTILINE)
 def _expected_env_keys() -> set[str]:
     """Every env var name the settings classes render, shared ones once."""
     keys = {name.upper() for name in Settings.model_fields}
-    keys |= {f"AGENT_{name.upper()}" for name in AgentSettings.model_fields}
     keys |= {
         "EXEC_RUNTIME" if name == "runtime" else f"EXEC_HOST_{name.upper()}"
         for name in ExecHostSettings.model_fields
@@ -119,7 +117,13 @@ def test_every_field_sits_under_its_category_heading() -> None:
 def test_generated_output_carries_the_worker_section() -> None:
     env_text = generate_env()
     docs_text = generate_docs()
-    for key in ("WORKER_KINDS", "WORKER_RUNS", "WORKER_TASKS"):
+    for key in (
+        "WORKER_KINDS",
+        "WORKER_RUNS",
+        "WORKER_TASKS",
+        "WORKER_TURNS",
+        "WORKER_CELL_RUNS",
+    ):
         assert f"{key}=" in env_text
         assert f"`{key}`" in docs_text
     assert "Worker" in docs_text

@@ -10,7 +10,6 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_body_project
-from pypsa_app.backend.auth.credentials import SCOPED_CREDENTIAL_ROUTE
 from pypsa_app.backend.models import ProjectRole, User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.charts import (
@@ -24,7 +23,7 @@ from pypsa_app.backend.services.charts.render import render_chart_response
 router = APIRouter()
 
 
-@router.get("/charts/sources", openapi_extra=SCOPED_CREDENTIAL_ROUTE)
+@router.get("/charts/sources")
 def get_chart_sources() -> list[ChartSourceInfo]:
     """Every chart source with its forms and query schema."""
     return source_infos()
@@ -33,7 +32,6 @@ def get_chart_sources() -> list[ChartSourceInfo]:
 @router.post(
     "/charts/render",
     dependencies=[Depends(rate_limit_expensive)],
-    openapi_extra=SCOPED_CREDENTIAL_ROUTE,
 )
 def render_chart_route(
     body: ChartRenderRequest,

@@ -41,10 +41,12 @@ from pypsa_app.backend.kernel.workdir import (
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
+    ProjectRole,
     Run,
     RunJobCauseClass,
     RunStatus,
 )
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.referee.bundle import Bundle, ConfigChange, check_bundle, fold
 from pypsa_app.backend.referee.citations import CARRIER_BOOKS
 from pypsa_app.backend.referee.config_static import check_config_static
@@ -83,7 +85,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import ComputeBackendRow, User
+    from pypsa_app.backend.models import ComputeBackendRow
+    from pypsa_app.backend.policy import Access
     from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 logger = logging.getLogger(__name__)
@@ -272,9 +275,8 @@ def build_run_spec(session: AgentSession) -> BundleRunSpec:
 async def submit_bundle(
     db: Session,
     *,
-    user: User,
+    access: Access,
     session: AgentSession,
-    project: Project,
     backend: ComputeBackendRow,
 ) -> tuple[Run, int]:
     """Gate the session's bundle, materialize its run, and dispatch it.
@@ -282,6 +284,8 @@ async def submit_bundle(
     A registered project runs in place, a provisioned one runs its pinned
     workflow. Local backend only.
     """
+    require(access, ProjectRole.EDITOR)
+    project = access.project
     if not is_local_backend(backend):
         msg = "Bundle runs execute on the local backend only in this phase"
         raise BundleError(msg)
@@ -311,9 +315,7 @@ async def submit_bundle(
         agent_session_id=session.id,
         kind="bundle",
     )
-    run = await dispatch_run(
-        db, user=user, project=project, backend=backend, params=params
-    )
+    run = await dispatch_run(db, access=access, backend=backend, params=params)
 
     bundle_text = read_artifact(session, "bundle.yaml")
     manifest = {

@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import ComputeBackendRow
+from pypsa_app.backend.models import ComputeBackendRow, Project
 from pypsa_app.backend.services.agent.backends import (
     BackendRegistrationError,
     add_backend,
@@ -23,6 +23,9 @@ from pypsa_app.backend.services.runs.backends_file import load_backends_file
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
 from pypsa_app.backend.settings import settings
 from tests.helpers.slurm_shim import write_slurm_profile, write_slurm_shims
+from tests.helpers.users import editor_access
+
+ACCESS = editor_access(Project(name="p"))
 
 
 @pytest.fixture
@@ -58,7 +61,7 @@ def test_add_backend_writes_syncs_and_registers(
 ) -> None:
     registry = BackendRegistry()
 
-    result = add_backend(db, registry, alias="z3")
+    result = add_backend(db, ACCESS, registry, alias="z3")
 
     assert result.name == "z3"
     assert result.entry == "- {name: z3, type: slurm-ssh, host: z3}"
@@ -84,7 +87,9 @@ def test_add_backend_keeps_comments_and_existing_entries(
     )
     settings.backends_file_path.write_text(before)
 
-    add_backend(db, BackendRegistry(), alias="z3", remote_root="/scratch/me/pypsa-app")
+    add_backend(
+        db, ACCESS, BackendRegistry(), alias="z3", remote_root="/scratch/me/pypsa-app"
+    )
 
     text = settings.backends_file_path.read_text()
     assert text.startswith(before)
@@ -113,7 +118,7 @@ def test_add_backend_refuses_with_the_ssh_error_and_writes_nothing(
     )
 
     with pytest.raises(BackendRegistrationError) as exc:
-        add_backend(db, BackendRegistry(), alias="z3")
+        add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
     assert exc.value.status_code == 400
     assert "ssh z3 failed: Host key verification failed." == exc.value.detail
@@ -136,7 +141,7 @@ def test_add_backend_refuses_when_sinfo_fails(
     )
 
     with pytest.raises(BackendRegistrationError) as exc:
-        add_backend(db, BackendRegistry(), alias="z3")
+        add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
     assert exc.value.status_code == 400
     assert exc.value.detail == "sinfo on z3 failed: Unable to contact slurm controller"
@@ -151,7 +156,7 @@ def test_add_backend_refuses_an_existing_name(
     settings.backends_file_path.write_text(before)
 
     with pytest.raises(BackendRegistrationError) as exc:
-        add_backend(db, BackendRegistry(), alias="other", name=name)
+        add_backend(db, ACCESS, BackendRegistry(), alias="other", name=name)
 
     assert exc.value.status_code == 409
     assert repr(name) in exc.value.detail
@@ -164,7 +169,7 @@ def test_add_backend_refuses_in_server_mode(
     monkeypatch.setattr(settings, "mode", "server")
 
     with pytest.raises(BackendRegistrationError) as exc:
-        add_backend(db, BackendRegistry(), alias="z3")
+        add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
     assert exc.value.status_code == 403
     assert not (shim_dir / "calls.log").exists()
@@ -180,7 +185,7 @@ def test_add_backend_reports_a_missing_profile_and_still_writes(
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "empty-xdg"))
 
-    result = add_backend(db, BackendRegistry(), alias="z3")
+    result = add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
     assert result.profile_found is False
     assert result.profile_hint is not None
@@ -192,7 +197,7 @@ def test_add_backend_reports_a_missing_profile_and_still_writes(
 def test_add_backend_name_defaults_to_the_alias_and_another_name_is_taken(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
-    result = add_backend(db, BackendRegistry(), alias="z3", name="zib")
+    result = add_backend(db, ACCESS, BackendRegistry(), alias="z3", name="zib")
 
     assert result.name == "zib"
     assert result.entry == "- {name: zib, type: slurm-ssh, host: z3}"
@@ -202,7 +207,9 @@ def test_add_backend_rejects_a_relative_remote_root(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
     with pytest.raises(BackendRegistrationError) as exc:
-        add_backend(db, BackendRegistry(), alias="z3", remote_root="scratch/pypsa-app")
+        add_backend(
+            db, ACCESS, BackendRegistry(), alias="z3", remote_root="scratch/pypsa-app"
+        )
 
     assert exc.value.status_code == 422
     assert "remote_root" in exc.value.detail
@@ -216,7 +223,7 @@ def test_add_backend_refuses_a_file_it_cannot_append_to(
     settings.backends_file_path.write_text(before)
 
     with pytest.raises(BackendRegistrationError) as exc:
-        add_backend(db, BackendRegistry(), alias="z3")
+        add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
     assert exc.value.status_code == 409
     assert "backends.yaml could not take the new entry" in exc.value.detail
@@ -231,7 +238,7 @@ def test_add_backend_refuses_a_malformed_file_without_its_path(
     settings.backends_file_path.write_text(before)
 
     with pytest.raises(BackendRegistrationError) as exc:
-        add_backend(db, BackendRegistry(), alias="z3")
+        add_backend(db, ACCESS, BackendRegistry(), alias="z3")
 
     assert exc.value.status_code == 409
     assert str(settings.backends_file_path) not in exc.value.detail
@@ -242,6 +249,6 @@ def test_add_backend_refuses_a_malformed_file_without_its_path(
 def test_add_backend_treats_an_empty_remote_root_as_unset(
     app: FastAPI, db: Session, shim_dir: Path
 ) -> None:
-    result = add_backend(db, BackendRegistry(), alias="z3", remote_root="")
+    result = add_backend(db, ACCESS, BackendRegistry(), alias="z3", remote_root="")
 
     assert result.entry == "- {name: z3, type: slurm-ssh, host: z3}"

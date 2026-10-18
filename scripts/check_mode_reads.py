@@ -1,10 +1,8 @@
 """Fail when backend code reads the deployment mode outside the assembly modules.
 
 Reports ``path:line: rule`` for ``is-local-read`` (any ``.is_local`` attribute)
-and ``mode-compare`` (``==``/``!=`` against ``settings.mode``). Mode is resolved
-into capability properties in ``Settings``; ``settings.py``, ``boot.py`` and
-``main.py`` at the backend root are exempt. Scans ``src/pypsa_app/backend`` by
-default. Stdlib only.
+and ``mode-compare`` (``==``/``!=`` against ``settings.mode``). ``settings.py``,
+``boot.py`` and ``main.py`` at the backend root are exempt.
 """
 
 from __future__ import annotations
@@ -13,7 +11,8 @@ import ast
 import sys
 from pathlib import Path
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent / "src" / "pypsa_app" / "backend"
+SRC_DIR = Path(__file__).resolve().parent.parent / "src" / "pypsa_app"
+KNOWLEDGE_DIR = SRC_DIR / "knowledge"
 EXEMPT = {"settings.py", "boot.py", "main.py"}
 
 
@@ -48,7 +47,9 @@ def check(path: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    paths = [Path(a) for a in argv] or sorted(BACKEND_DIR.rglob("*.py"))
+    paths = [Path(a) for a in argv] or sorted(
+        p for p in SRC_DIR.rglob("*.py") if KNOWLEDGE_DIR not in p.parents
+    )
     violations = [v for p in paths for v in check(p)]
     for v in violations:
         print(v)  # noqa: T201

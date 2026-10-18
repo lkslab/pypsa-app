@@ -2,7 +2,7 @@
 
 Environment variables for PyPSA App.
 
-The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable read directly by `runner.settings.VmSettings` (`VM_` prefix), shared by the exec host and the agent; `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls; `agent` marks a variable read by the separate agent service (`AGENT_` prefix). None of these is set through the app's own env file.
+The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable read directly by `runner.settings.VmSettings` (`VM_` prefix), shared by the exec host; `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls. Neither is set through the app's own env file.
 
 ## Application
 
@@ -59,9 +59,11 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `WORKER_KINDS` | Comma-separated job kinds this worker claims, a subset of 'run' and 'task'. | `run,task` | both |
+| `WORKER_KINDS` | Comma-separated job kinds this worker claims, a subset of 'run', 'task', 'turn' and 'cell_run'. | `run,task,turn,cell_run` | both |
 | `WORKER_RUNS` | How many workflow runs one worker executes at once. Every run, local or HPC, only launches and polls a compute backend job, so a server worker can afford more than one. 0 never claims runs. | `2` | both |
 | `WORKER_TASKS` | How many short tasks (imports, workflow clones) one worker executes at once. 0 never claims tasks. | `2` | both |
+| `WORKER_TURNS` | How many agent turns one worker executes at once. Turns run in the worker process and mostly wait on the model. 0 never claims turns. | `4` | both |
+| `WORKER_CELL_RUNS` | How many report cell runs one worker executes at once. 0 never claims cell runs. | `2` | both |
 
 ## Runs
 
@@ -79,16 +81,13 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `EXEC_RUNTIME` | The runtime the exec host runs jobs and tool calls under, which this app expects it to report: 'disabled' refuses runs and tool calls, 'unsafe-process' runs them unconfined on the exec host, 'microvm' runs each in an ephemeral microVM. Local mode always resolves to 'unsafe-process' (see resolved_exec_runtime). | `disabled` | server |
-| `EXEC_HOST_URL` | Base URL of the exec host that runs jobs and tool calls. Required in server mode when EXEC_RUNTIME is not 'disabled' or the assistant is configured. | - | server |
+| `EXEC_HOST_URL` | Base URL of the exec host that runs jobs and tool calls. Required in server mode when EXEC_RUNTIME is not 'disabled'. | - | server |
 | `EXEC_HOST_SECRET` | Bearer secret the exec host requires; shared with it. Required whenever EXEC_HOST_URL is set. | - | server |
 
 ## Agent
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `AGENT_SERVICE_URL` | URL of the agent service (e.g. http://agent:8000). Unset disables the assistant. | - | server |
-| `AGENT_SERVICE_SECRET` | Shared secret signing scoped agent credentials, honored on the back-channel and on marked public routes. | - | server |
-| `AGENT_APP_URL` | URL the agent service uses to reach the app API. Required whenever AGENT_SERVICE_URL is set. | - | server |
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
 | `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
@@ -166,13 +165,3 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `EXEC_HOST_LAUNCH_TIMEOUT` | Seconds to wait for a launched run's pid file to appear. | `10.0` | exec-host |
 | `EXEC_HOST_HOST` | Interface the exec host binds. | `0.0.0.0` | exec-host |
 | `EXEC_HOST_PORT` | Port the exec host binds. | `8000` | exec-host |
-
-## Agent service
-
-| Variable | Description | Default | Mode |
-|----------|-------------|---------|------|
-| `AGENT_EXEC_RUNTIME` | Local mode's in-process runtime for tool calls: unsafe-process runs them unconfined on the host, disabled refuses every one. Ignored when AGENT_EXEC_HOST_URL is set, since the exec host then runs the calls. | `disabled` | agent |
-| `AGENT_EXEC_HOST_URL` | Base URL of the exec host the agent runs tool calls on in server mode. Requires AGENT_EXEC_HOST_SECRET. | - | agent |
-| `AGENT_EXEC_HOST_SECRET` | Bearer secret for the exec host. Required with AGENT_EXEC_HOST_URL. | - | agent |
-| `AGENT_PARENT_PID` | Pid of the process that spawned the agent. Once set, the agent exits when its parent changes, so it never outlives the api. | - | agent |
-| `AGENT_DRAIN_GRACE` | Seconds a shutting-down agent waits for in-flight turns to finish before cancelling them, which must fit inside the container's stop grace period. | `25.0` | agent |

@@ -1,43 +1,70 @@
 """The diagnostician subagent behind the generic `delegate` tool, via `turn_events`."""
 
 import json
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
-import respx
 from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from agent.context import TREE
-from agent.diagnostician import Diagnosis
-from agent.loop import turn_events
-from agent.subagents import REGISTRY, SALVAGE_PROMPT
-from agent.tools import TurnDeps, agent
-from agent_contract.schemas import (
-    AppConfig,
-    ExecConfig,
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.diagnostician import Diagnosis
+from pypsa_app.backend.agent.loop import turn_deps, turn_events
+from pypsa_app.backend.agent.subagents import REGISTRY, SALVAGE_PROMPT
+from pypsa_app.backend.agent.tools import agent
+from pypsa_app.backend.models import (
+    AgentSession,
+    Project,
+    ProjectMember,
+    ProjectRole,
+    User,
+    UserRole,
+    UserStatus,
+)
+from pypsa_app.backend.schemas.agent import (
+    AgentLiveRunResponse,
+    AgentRunStatusResponse,
+)
+from pypsa_app.backend.schemas.run import RunJobFailure
+from pypsa_app.backend.schemas.turn import (
     ModelConfig,
     ProjectDirInfo,
-    TurnRequest,
 )
+from pypsa_app.backend.services.agent import turn_actions
+from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import ExecResult
+from runner.percall.models import ExecConfig
 from runner.percall.policy import MountPolicy
-from tests.helpers.agent import tool_description, tool_names
+from tests.helpers.agent import bare_deps, make_turn, tool_description, tool_names
+from tests.helpers.agent_services import stub_service
 
-RUN_ID = "run-1"
-RUN_URL = f"http://app:8000/api/v1/agent/runs/{RUN_ID}"
+USER_ID = uuid.UUID("0000beef-0000-0000-0000-000000000000")
+PROJECT_ID = uuid.UUID("dead0000-0000-0000-0000-000000000000")
+SESSION_ID = uuid.UUID("5e550000-0000-0000-0000-000000000000")
+RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
 CAUSE = "the solver time limit is too low"
-FAILED_RUN = {
-    "run_id": RUN_ID,
-    "status": "FAILED",
-    "configfile": "config/run.yaml",
-    "error": "rule solve failed",
-    "failed_jobs": [{"rule": "solve", "exception": "TimeLimit", "traceback": "tb"}],
-}
+FAILED_RUN = AgentRunStatusResponse(
+    run_id=uuid.UUID(RUN_ID),
+    status="FAILED",
+    cancelling=False,
+    configfile="config/run.yaml",
+    error="rule solve failed",
+    failed_jobs=[
+        RunJobFailure(
+            snakemake_job_id=1,
+            rule="solve",
+            error_message="TimeLimit",
+            traceback="tb",
+        )
+    ],
+    dispatched_by_session=True,
+)
+IDLE = AgentLiveRunResponse(run_id=None, status=None, name=None, cancellable=False)
 
 
 class RecordingExecutor:
@@ -210,23 +237,55 @@ def workdir(tmp_path: Path) -> Path:
     return root
 
 
-def _request(workdir: Path) -> TurnRequest:
-    return TurnRequest(
-        session_id="s1",
-        message_id="m1",
-        user_id="u1",
+@pytest.fixture(autouse=True)
+def _rows(engine_db) -> None:
+    """The user, project and session every request carries, so the child's
+    service calls resolve the turn's access on a real row."""
+    engine_db.add(
+        User(
+            id=USER_ID,
+            username="diag-user",
+            role=UserRole.MEMBER,
+            status=UserStatus.ACTIVE,
+        )
+    )
+    project = Project(id=PROJECT_ID, name="p")
+    project.members.append(ProjectMember(user_id=USER_ID, role=ProjectRole.OWNER))
+    engine_db.add(project)
+    engine_db.add(AgentSession(id=SESSION_ID, user_id=USER_ID, project_id=PROJECT_ID))
+    engine_db.commit()
+
+
+def _request(workdir: Path) -> TurnInput:
+    return make_turn(
+        session_id=SESSION_ID,
+        user_id=USER_ID,
+        project_id=PROJECT_ID,
         prompt="why did my run fail",
         roles={
             "chat": ModelConfig(
                 model="claude-sonnet-4-5", api_key="k", base_url="http://x/"
             )
         },
-        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         exec=_exec_config(),
         project=ProjectDirInfo(
-            project_id="p1", workflow_url="http://repo", workdir=str(workdir)
+            project_id=str(PROJECT_ID),
+            workflow_url="http://repo",
+            workdir=str(workdir),
         ),
     )
+
+
+def _serve_run(
+    monkeypatch: pytest.MonkeyPatch, view: AgentRunStatusResponse = FAILED_RUN
+) -> None:
+    stub_service(monkeypatch, turn_actions, "session_run_view", returns=view)
+    stub_service(monkeypatch, turn_actions, "session_live_run", returns=IDLE)
+
+
+async def _events(turn: TurnInput, executor: RecordingExecutor) -> list:
+    deps = turn_deps(turn, executor=executor, registry=BackendRegistry())
+    return [e async for e in turn_events(turn, deps)]
 
 
 @pytest.fixture(autouse=True)
@@ -236,26 +295,21 @@ def _reset() -> None:
 
 
 async def _run(
-    workdir: Path, executor: RecordingExecutor
+    workdir: Path, executor: RecordingExecutor, monkeypatch: pytest.MonkeyPatch
 ) -> list[tuple[str, dict[str, Any]]]:
-    respx.get(RUN_URL).mock(return_value=httpx.Response(200, json=FAILED_RUN))
-    respx.get(RUN_URL.rsplit("/runs", 1)[0] + "/workdir/live-run").mock(
-        return_value=httpx.Response(
-            200,
-            json={"run_id": None, "status": None, "name": None, "cancellable": False},
-        )
-    )
+    _serve_run(monkeypatch)
     with agent.override(model=FunctionModel(stream_function=_model)):
-        return [e async for e in turn_events(_request(workdir), executor=executor)]
+        return await _events(_request(workdir), executor)
 
 
 def _results(events: list[tuple[str, dict[str, Any]]], name: str) -> list[dict]:
     return [d for n, d in events if n == "tool-result" and d["name"] == name]
 
 
-@respx.mock
-async def test_parent_result_summary_carries_the_diagnosis(workdir: Path) -> None:
-    events = await _run(workdir, RecordingExecutor())
+async def test_parent_result_summary_carries_the_diagnosis(
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
     (result,) = [d for d in _results(events, "delegate") if "agent" not in d]
     assert CAUSE in result["summary"]
@@ -267,28 +321,31 @@ async def test_parent_result_summary_carries_the_diagnosis(workdir: Path) -> Non
     assert "partial" not in SCRIPT.returned
 
 
-@respx.mock
-async def test_child_get_run_status_result_carries_failed_jobs(workdir: Path) -> None:
-    events = await _run(workdir, RecordingExecutor())
+async def test_child_get_run_status_result_carries_the_run(
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
     (status,) = _results(events, "get_run_status")
-    assert "failed_jobs" in status["summary"]
+    assert '"status": "FAILED"' in status["summary"]
     assert status["agent"] == "diagnostician"
 
 
-@respx.mock
-async def test_edit_file_writes_through_the_executor(workdir: Path) -> None:
+async def test_edit_file_writes_through_the_executor(
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     executor = RecordingExecutor()
-    await _run(workdir, executor)
+    await _run(workdir, executor, monkeypatch)
 
     assert executor.writes == [("config/config.yaml", "time_limit: 100\n")]
     assert (workdir / "config" / "config.yaml").read_text() == "time_limit: 100\n"
 
 
-@respx.mock
-async def test_dry_run_is_a_dryrun_job_of_snakemake_n(workdir: Path) -> None:
+async def test_dry_run_is_a_dryrun_job_of_snakemake_n(
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     executor = RecordingExecutor()
-    await _run(workdir, executor)
+    await _run(workdir, executor, monkeypatch)
 
     ((argv, job),) = executor.runs
     assert argv[:4] == ["pixi", "run", "snakemake", "-n"]
@@ -296,11 +353,10 @@ async def test_dry_run_is_a_dryrun_job_of_snakemake_n(workdir: Path) -> None:
     assert job == "dryrun"
 
 
-@respx.mock
 async def test_child_events_are_tagged_under_the_delegate_call(
-    workdir: Path,
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    events = await _run(workdir, RecordingExecutor())
+    events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
     call = next(d for n, d in events if n == "tool-call" and d["name"] == "delegate")
     child = [
@@ -312,10 +368,11 @@ async def test_child_events_are_tagged_under_the_delegate_call(
     assert all(d["parent_id"] == call["id"] for d in child)
 
 
-@respx.mock
-async def test_a_child_cut_short_yields_a_partial_diagnosis(workdir: Path) -> None:
+async def test_a_child_cut_short_yields_a_partial_diagnosis(
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     SCRIPT.child = "loop"
-    events = await _run(workdir, RecordingExecutor())
+    events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
     (end,) = [d for n, d in events if n == "delegation-end"]
     assert end["status"] == "succeeded"
@@ -328,11 +385,12 @@ async def test_a_child_cut_short_yields_a_partial_diagnosis(workdir: Path) -> No
     assert SCRIPT.returned["dry_run_ok"] is False
 
 
-@respx.mock
-async def test_a_failed_salvage_yields_a_failed_delegation(workdir: Path) -> None:
+async def test_a_failed_salvage_yields_a_failed_delegation(
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     SCRIPT.child = "loop"
     SCRIPT.salvage = "text"
-    events = await _run(workdir, RecordingExecutor())
+    events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
     (end,) = [d for n, d in events if n == "delegation-end"]
     assert end["status"] == "failed"
@@ -341,17 +399,22 @@ async def test_a_failed_salvage_yields_a_failed_delegation(workdir: Path) -> Non
     assert "partial" not in SCRIPT.returned
 
 
-@respx.mock
 async def test_a_live_run_yields_not_diagnosable_from_the_child(
-    workdir: Path,
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     SCRIPT.live = True
-    respx.get(RUN_URL).mock(
-        return_value=httpx.Response(200, json={"run_id": RUN_ID, "status": "RUNNING"})
+    _serve_run(
+        monkeypatch,
+        AgentRunStatusResponse(
+            run_id=uuid.UUID(RUN_ID),
+            status="RUNNING",
+            cancelling=False,
+            dispatched_by_session=True,
+        ),
     )
     executor = RecordingExecutor()
     with agent.override(model=FunctionModel(stream_function=_model)):
-        events = [e async for e in turn_events(_request(workdir), executor=executor)]
+        events = await _events(_request(workdir), executor)
 
     (end,) = [d for n, d in events if n == "delegation-end"]
     assert end["status"] == "succeeded"
@@ -360,10 +423,11 @@ async def test_a_live_run_yields_not_diagnosable_from_the_child(
     assert SCRIPT.returned["outcome"] == "not_diagnosable"
 
 
-@respx.mock
-async def test_an_unknown_agent_errors_without_delegating(workdir: Path) -> None:
+async def test_an_unknown_agent_errors_without_delegating(
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     SCRIPT.agent = "nobody"
-    events = await _run(workdir, RecordingExecutor())
+    events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
     (result,) = [d for d in _results(events, "delegate") if "agent" not in d]
     assert "unknown agent nobody" in result["summary"]
@@ -371,26 +435,23 @@ async def test_an_unknown_agent_errors_without_delegating(workdir: Path) -> None
     assert not [n for n, _ in events if n == "delegation-start"]
 
 
-@respx.mock
-async def test_delegation_start_carries_the_brief(workdir: Path) -> None:
-    events = await _run(workdir, RecordingExecutor())
+async def test_delegation_start_carries_the_brief(
+    workdir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events = await _run(workdir, RecordingExecutor(), monkeypatch)
 
     (start,) = [d for n, d in events if n == "delegation-start"]
     assert start["input"] == {"brief": BRIEF}
 
 
 async def test_the_delegate_description_lists_the_catalog(tmp_path: Path) -> None:
-    async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            exec_config=_exec_config(),
-            project=ProjectDirInfo(
-                project_id="p1", workflow_url="http://repo", workdir=str(tmp_path)
-            ),
-        )
-        description = await tool_description(deps, "delegate")
+    deps = bare_deps(
+        exec_config=_exec_config(),
+        project=ProjectDirInfo(
+            project_id="p1", workflow_url="http://repo", workdir=str(tmp_path)
+        ),
+    )
+    description = await tool_description(deps, "delegate")
     assert f"- diagnostician: {REGISTRY['diagnostician'].description}" in description
 
 
@@ -416,15 +477,8 @@ async def test_delegate_gate(
         if project_on
         else None
     )
-    async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            exec_config=_exec_config() if exec_on else None,
-            project=project,
-        )
-        assert ("delegate" in await tool_names(deps)) is visible
+    deps = bare_deps(exec_config=_exec_config() if exec_on else None, project=project)
+    assert ("delegate" in await tool_names(deps)) is visible
 
 
 def test_the_packaged_tree_lists_exactly_the_diagnostician() -> None:

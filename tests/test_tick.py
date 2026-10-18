@@ -36,14 +36,14 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.monitors import Delivery
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog, TurnLog
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
 )
 from pypsa_app.backend.tasks import tick
-from tests.helpers.agent import capture_turn_specs
+from tests.helpers.agent import capture_opened_turns
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -83,7 +83,7 @@ async def _ticks(
         task.add_done_callback(tasks.discard)
 
     for _ in range(n):
-        await tick.tick_once(health, MemoryTurnLog(), _track, reconcile=reconcile)
+        await tick.tick_once(health, _track, reconcile=reconcile)
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
@@ -207,7 +207,7 @@ async def test_tick_monitor_failure_does_not_skip_resume_delivery_for_claimed(
     def _claim() -> list[Delivery]:
         return [delivery]
 
-    async def _start_resume_turn(d: Delivery, _log: TurnLog) -> None:
+    def _start_resume_turn(d: Delivery) -> None:
         delivered.append(d)
 
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
@@ -361,7 +361,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
         message="watching",
     )
 
-    turn_calls = capture_turn_specs(monkeypatch)
+    turn_calls = capture_opened_turns(monkeypatch)
 
     await _ticks()
 
@@ -400,7 +400,6 @@ def test_lifespan_runs_the_worker_and_exposes_its_state(app_factory) -> None:
         "database",
         "cache",
         "worker",
-        "agent",
         "exec_host",
         "reconcile",
     ]

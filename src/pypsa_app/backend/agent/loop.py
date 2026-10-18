@@ -1,0 +1,206 @@
+"""Translate one PydanticAI run into the turn event protocol.
+
+`turn_events` yields `(event, data)` pairs for the worker's turn runner to persist.
+"""
+
+import asyncio
+import json
+import logging
+from collections.abc import AsyncGenerator
+from typing import Any
+
+from opentelemetry.trace import StatusCode
+from pydantic_ai import AgentRun
+from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    UserPromptPart,
+)
+from pydantic_ai.usage import UsageLimits
+
+from pypsa_app.backend.agent import telemetry
+from pypsa_app.backend.agent.context import TREE
+from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.agent.events import (
+    StreamEnd,
+    TreeBudgetExceeded,
+    TurnEvent,
+    stream_nodes,
+    usage_event,
+)
+from pypsa_app.backend.agent.llm import build_model
+from pypsa_app.backend.agent.tools import TOOL_CALL_BUDGET, agent
+from pypsa_app.backend.schemas.turn import (
+    HistoryEntry,
+    RecordedEntry,
+    TextEntry,
+    role_config,
+)
+from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from runner.percall.executor import Executor
+
+logger = logging.getLogger(__name__)
+
+
+def _provider_message(e: Exception) -> str:
+    """The provider's own message for an HTTP refusal, else the exception text."""
+    if isinstance(e, ModelHTTPError) and isinstance(e.body, dict):
+        err = e.body.get("error")
+        found = err.get("message") if isinstance(err, dict) else e.body.get("message")
+        if isinstance(found, str) and found.strip():
+            return found.strip()
+    return str(e)
+
+
+def to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
+    """The model messages a request's history entries replay as."""
+    history: list[ModelMessage] = []
+    for entry in entries:
+        if isinstance(entry, TextEntry):
+            if entry.role == "user":
+                history.append(
+                    ModelRequest(parts=[UserPromptPart(content=entry.content)])
+                )
+            else:
+                history.append(ModelResponse(parts=[TextPart(content=entry.content)]))
+        elif isinstance(entry, RecordedEntry):
+            history.extend(ModelMessagesTypeAdapter.validate_python(entry.messages))
+        else:
+            preamble = TREE.render("compacted-history", summary=entry.content)
+            history.append(ModelRequest(parts=[UserPromptPart(content=preamble)]))
+    return history
+
+
+def _loaded_skills(turn: TurnInput) -> set[str]:
+    """The turn's skills the tree still carries, warning on each dropped one."""
+    skills = set()
+    for name in turn.skills:
+        if name in TREE.skill_names:
+            skills.add(name)
+            continue
+        logger.warning(
+            "Unknown skill, dropped",
+            extra={"session_id": str(turn.session_id), "skill": name},
+        )
+    return skills
+
+
+def turn_deps(
+    turn: TurnInput, *, executor: Executor, registry: BackendRegistry
+) -> TurnDeps:
+    """The `TurnDeps` a turn runs with."""
+    skills = _loaded_skills(turn)
+    return TurnDeps(
+        user_id=turn.user_id,
+        project_id=turn.project_id,
+        session_id=turn.session_id,
+        message_id=turn.message_id,
+        registry=registry,
+        exec_config=turn.exec,
+        project=turn.project,
+        instructions=turn.instructions,
+        skills=skills,
+        invoked_skills=frozenset(turn.invoked_skills) & skills,
+        knowledge=turn.knowledge,
+        monitors=turn.monitors,
+        backends=turn.backends,
+        local_mode=turn.local_mode,
+        executor=executor,
+        roles=turn.roles,
+    )
+
+
+class _StreamClosed(Exception):  # noqa: N818 internal control flow, not an error
+    """The consumer closed the turn stream."""
+
+
+async def _pump(run: AgentRun[Any, Any], deps: TurnDeps) -> None:
+    """Feed the run's events onto the turn queue, then the end sentinel."""
+    try:
+        async for event in stream_nodes(run, budget=deps.budget):
+            await deps.events.put(event)
+    finally:
+        await deps.events.put(StreamEnd.END)
+
+
+async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEvent]:
+    """Run one turn and yield `(event, data)` pairs, ending with exactly one `done`.
+
+    A bad config (no API key, say) becomes an `error` event, not an exception.
+    """
+    telemetry.configure()
+    with telemetry.turn_span(str(turn.session_id), str(turn.message_id)) as span:
+        try:
+            model = build_model(role_config(turn.roles, "chat"))
+            deps.model = model
+            history = to_history(turn.history)
+            budget_message: str | None = None
+            async with agent.iter(
+                turn.prompt,
+                deps=deps,
+                model=model,
+                message_history=history,
+                usage_limits=UsageLimits(
+                    tool_calls_limit=TOOL_CALL_BUDGET,
+                    # The tree budget is the only request cap across delegations.
+                    request_limit=None,
+                ),
+            ) as run:
+                pump = asyncio.create_task(_pump(run, deps))
+                try:
+                    while (item := await deps.events.get()) is not StreamEnd.END:
+                        yield item
+                    await pump
+                except GeneratorExit:
+                    # `iter` awaits while unwinding, which GeneratorExit cannot do.
+                    raise _StreamClosed from None
+                except UsageLimitExceeded as exc:
+                    budget_message = (
+                        str(exc)
+                        if isinstance(exc, TreeBudgetExceeded)
+                        else (
+                            f"Tool-call budget of {TOOL_CALL_BUDGET} "
+                            "exhausted for this turn"
+                        )
+                    )
+                    logger.warning(
+                        "Turn hit a request budget",
+                        extra={
+                            "message_id": str(turn.message_id),
+                            "budget": budget_message,
+                        },
+                    )
+                finally:
+                    # Closing the stream cancels the run and its tool tasks.
+                    pump.cancel()
+                    await asyncio.gather(pump, return_exceptions=True)
+            usage = run.usage
+            # build_history never replays an error row's blob.
+            yield ("history", {"messages": json.loads(run.new_messages_json())})
+            yield usage_event(usage)
+            if budget_message is not None:
+                yield (
+                    "error",
+                    {
+                        "kind": "budget",
+                        "message": budget_message,
+                    },
+                )
+        except _StreamClosed:
+            return
+        except Exception as e:
+            logger.exception("Turn failed")
+            span.record_exception(e)
+            span.set_status(StatusCode.ERROR)
+            status = e.status_code if isinstance(e, ModelHTTPError) else None
+            message = _provider_message(e)
+            yield (
+                "error",
+                {"kind": "provider", "message": message[:500], "status": status},
+            )
+        yield ("done", {})

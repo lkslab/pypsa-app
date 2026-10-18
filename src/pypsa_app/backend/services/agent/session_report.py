@@ -14,7 +14,8 @@ from pypsa_app.backend.kernel.workdir import (
     read_report_file,
     write_report_file,
 )
-from pypsa_app.backend.models import AgentSession, Report
+from pypsa_app.backend.models import AgentSession, ProjectRole, Report
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.schemas.agent import AgentReportResponse
 from pypsa_app.backend.services.agent.errors import (
     ReportConflictError,
@@ -33,13 +34,14 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project
+    from pypsa_app.backend.policy import Access
 
 
 REPORT_NAME = "Findings"
 
 
 def _current_body(report: Report) -> dict[str, Any]:
-    """The report as the back channel hands it out, for a 409's ``current``."""
+    """The report as the tools hand it out, for a 409's ``current``."""
     return AgentReportResponse(
         report_id=report.id,
         name=report.name,
@@ -94,12 +96,13 @@ def _ensure(db: Session, session: AgentSession) -> tuple[Report, bool]:
 
 
 def edit_session_report(
-    db: Session, session: AgentSession, old: str, new: str
+    db: Session, access: Access, session: AgentSession, old: str, new: str
 ) -> Report:
     """Snippet-edit the session's report, a session with none reads as "".
 
     So only an empty ``old`` can apply, and any refused edit leaves no row.
     """
+    require(access, ProjectRole.EDITOR)
     if session.report_id is None and old != "":
         raise ReportSnippetNotFoundError
     report, _ = _ensure(db, session)
@@ -108,6 +111,7 @@ def edit_session_report(
 
 def save_session_report(
     db: Session,
+    access: Access,
     session: AgentSession,
     *,
     expected: datetime | None,
@@ -117,6 +121,7 @@ def save_session_report(
 
     The save that creates the row needs no token, every later one does.
     """
+    require(access, ProjectRole.EDITOR)
     report, created = _ensure(db, session)
     return save_report(
         db,

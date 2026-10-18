@@ -5,6 +5,7 @@ set and the middleware order were only ever exercised in production. These
 build the real thing.
 """
 
+import json
 import logging
 import time
 from pathlib import Path
@@ -20,7 +21,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import Instance, User, UserRole, UserStatus
-from pypsa_app.backend.services.agent import endpoint, llm
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.worker.loop import Worker
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
@@ -249,24 +250,18 @@ def test_version_agent_flags_flip_after_a_settings_put(
     assert after["agent_models"] == ["gpt-4o"]
 
 
-def test_version_reports_agent_tri_state_in_server_mode(
+def test_version_reports_agent_state_in_server_mode(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """No agent service is unavailable, a service without a key is unconfigured."""
+    """No usable model is unconfigured, a saved key makes it ready."""
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     _migrate(monkeypatch, tmp_path)
     stub_models_fetch(monkeypatch, {"data": [{"id": "gpt-4o"}]})
 
-    # The version route reads the module-global settings, so the tri-state is
+    # The version route reads the module-global settings, so the state is
     # driven by patching those rather than the app's own Settings.
     client = TestClient(build_authenticated())
 
-    assert client.get(VERSION_PATH).json()["agent"] == "unavailable"
-
-    monkeypatch.setattr(
-        settings_module.settings, "agent_service_url", "http://agent:8000"
-    )
-    monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
     assert client.get(VERSION_PATH).json()["agent"] == "unconfigured"
 
     monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
@@ -442,9 +437,9 @@ def test_local_lifespan_registers_the_worker_kinds(
             assert row is not None
             kinds = sorted(settings_module.settings.worker_kind_set)
             assert row.kinds == "," + "".join(f"{k}," for k in kinds)
-            assert liveness.live_worker_exists(db, "run")
-            assert liveness.live_worker_exists(db, "task")
-    endpoint.reset()
+            for kind in ("run", "task", "turn", "cell_run"):
+                assert liveness.live_worker_exists(db, kind)
+            assert kinds == ["cell_run", "run", "task", "turn"]
 
 
 def test_local_lifespan_builds_a_fresh_worker_per_entry(app_factory) -> None:
@@ -457,7 +452,6 @@ def test_local_lifespan_builds_a_fresh_worker_per_entry(app_factory) -> None:
         second = app.state.worker
         assert second is not first
         assert not second._stopping.is_set()
-    endpoint.reset()
 
 
 def test_a_crashed_worker_loop_is_logged_and_unhealthy(
@@ -485,4 +479,12 @@ def test_a_crashed_worker_loop_is_logged_and_unhealthy(
     record = next(r for r in caplog.records if r.name == boot.__name__)
     assert record.exc_info is not None
     assert "loop broke" in str(record.exc_info[1])
-    endpoint.reset()
+
+
+def test_the_agent_api_carries_only_the_session_routes() -> None:
+    spec = json.loads((Path(__file__).parents[1] / "openapi.json").read_text())
+
+    agent_paths = [p for p in spec["paths"] if p.startswith(f"{API_V1_PREFIX}/agent/")]
+
+    assert agent_paths
+    assert all(p.startswith(f"{API_V1_PREFIX}/agent/sessions") for p in agent_paths)

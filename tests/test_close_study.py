@@ -18,7 +18,6 @@ from pypsa_app.backend.models import (
     User,
     utcnow,
 )
-from pypsa_app.backend.settings import settings
 from tests.helpers.agent import mint_turn
 from tests.helpers.networks import add_network
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
@@ -30,7 +29,6 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def app(app_factory, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     return app_factory((projects_router, "/projects"))
 
 
@@ -68,7 +66,7 @@ def _bundle_run(
 def _study_session(
     db: Session, owner: User, project: Project
 ) -> tuple[Project, AgentSession]:
-    _token, session = mint_turn(db, owner, project)
+    session = mint_turn(db, owner, project)
     session.skills = ["study"]
     db.commit()
     return project, session

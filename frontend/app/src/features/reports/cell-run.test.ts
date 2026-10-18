@@ -17,6 +17,7 @@ function run(overrides: Partial<NonNullable<ReportOutputs["run"]>> = {}): NonNul
     total: 3,
     index: 1,
     reason: null,
+    cancelling: false,
     ...overrides,
   }
 }

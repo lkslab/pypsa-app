@@ -1,8 +1,6 @@
 """Application configuration using environment variables"""
 
 import logging
-import os
-import secrets
 import urllib.parse
 from pathlib import Path
 from typing import Any, Literal, Self, cast
@@ -19,9 +17,6 @@ logger = logging.getLogger(__name__)
 # package data. Tests point at a fixture tree by monkeypatching this constant.
 KNOWLEDGE_ROOT = Path(__file__).resolve().parents[1] / "knowledge"
 
-# Set by the CLI before `uvicorn.run`, never through Settings.
-LOCAL_APP_URL_ENV = "PYPSA_APP_LOCAL_APP_URL"
-
 API_V1_PREFIX = "/api/v1"
 SESSION_COOKIE_NAME = "pypsa_session"
 
@@ -30,8 +25,8 @@ DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
 # The job kinds a worker can claim, one per business row type.
-JobKind = Literal["run", "task"]
-JOB_KINDS: tuple[JobKind, ...] = ("run", "task")
+JobKind = Literal["run", "task", "turn", "cell_run"]
+JOB_KINDS: tuple[JobKind, ...] = ("run", "task", "turn", "cell_run")
 
 # Database pool settings (PostgreSQL only)
 DB_POOL_SIZE = 20
@@ -314,20 +309,13 @@ class Settings(BaseSettings):
         return self.mode == "server"
 
     @property
-    def resolved_agent_app_url(self) -> str | None:
-        """The URL the agent reaches this app on, the CLI-pinned one locally."""
-        if self.is_local:
-            return os.environ.get(LOCAL_APP_URL_ENV)
-        return self.agent_app_url
-
-    @property
     def auth_enabled(self) -> bool:
         """Auth is on in server mode, off in local mode."""
         return self.mode == "server"
 
     @property
     def oidc_enabled(self) -> bool:
-        """OIDC needs an issuer, client id and secret, mirroring agent_enabled."""
+        """OIDC needs an issuer, client id and secret."""
         return bool(
             self.oidc_issuer_url and self.oidc_client_id and self.oidc_client_secret
         )
@@ -356,10 +344,10 @@ class Settings(BaseSettings):
 
     # Worker
     worker_kinds: str = Field(
-        default="run,task",
+        default="run,task,turn,cell_run",
         description=(
             "Comma-separated job kinds this worker claims, a subset of "
-            "'run' and 'task'."
+            "'run', 'task', 'turn' and 'cell_run'."
         ),
         json_schema_extra={"category": "Worker"},
     )
@@ -379,6 +367,25 @@ class Settings(BaseSettings):
         description=(
             "How many short tasks (imports, workflow clones) one worker "
             "executes at once. 0 never claims tasks."
+        ),
+        json_schema_extra={"category": "Worker"},
+    )
+    worker_turns: int = Field(
+        default=4,
+        ge=0,
+        description=(
+            "How many agent turns one worker executes at once. Turns run in "
+            "the worker process and mostly wait on the model. 0 never claims "
+            "turns."
+        ),
+        json_schema_extra={"category": "Worker"},
+    )
+    worker_cell_runs: int = Field(
+        default=2,
+        ge=0,
+        description=(
+            "How many report cell runs one worker executes at once. 0 never "
+            "claims cell runs."
         ),
         json_schema_extra={"category": "Worker"},
     )
@@ -470,8 +477,7 @@ class Settings(BaseSettings):
         default=None,
         description=(
             "Base URL of the exec host that runs jobs and tool calls. "
-            "Required in server mode when EXEC_RUNTIME is not 'disabled' or "
-            "the assistant is configured."
+            "Required in server mode when EXEC_RUNTIME is not 'disabled'."
         ),
         json_schema_extra={"server_only": True, "category": "Execution"},
     )
@@ -497,46 +503,10 @@ class Settings(BaseSettings):
         return self.resolved_exec_runtime != "disabled"
 
     # Agent
-    agent_service_url: str | None = Field(
-        default=None,
-        description=(
-            "URL of the agent service (e.g. http://agent:8000). "
-            "Unset disables the assistant."
-        ),
-        json_schema_extra={"server_only": True, "category": "Agent"},
-    )
-    agent_service_secret: str | None = Field(
-        default=None,
-        description=(
-            "Shared secret signing scoped agent credentials, honored on the "
-            "back-channel and on marked public routes."
-        ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
-    )
-    agent_app_url: str | None = Field(
-        default=None,
-        description=(
-            "URL the agent service uses to reach the app API. Required whenever "
-            "AGENT_SERVICE_URL is set."
-        ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
-    )
     agent_llm_api_key: str | None = Field(
         default=None,
         description="API key for the LLM provider. Optional for local endpoints.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_llm_base_url: str = Field(
         default="https://openrouter.ai/api/v1",
@@ -545,57 +515,33 @@ class Settings(BaseSettings):
             "reaches every provider through one key. "
             "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
         ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_turn_timeout: int = Field(
         default=600,
         description="Wall clock limit in seconds for one agent turn.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_exec_timeout: int = Field(
         default=120,
         description="Wall clock limit in seconds for one execution tool call.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_exec_output_cap: int = Field(
         default=32768,
         description="Max bytes of combined stdout/stderr kept per execution call.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_exec_python: str = Field(
         default="python3",
         description="Interpreter used for the run_python tool.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     agent_dryrun_timeout: int = Field(
         default=300,
         ge=1,
         description="Wall clock limit in seconds for one snakemake dry-run call.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
     report_run_timeout: int = Field(
         default=600,
@@ -609,24 +555,13 @@ class Settings(BaseSettings):
             "GitHub token for cloning the private knowledge base repo. "
             "Unset relies on ambient git credentials."
         ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
+        json_schema_extra={"server_only": True, "category": "Agent"},
     )
 
     @property
     def report_run_job_timeout(self) -> int:
         """The outer bound on one report run, past the driver's own timeout."""
         return self.report_run_timeout + 30
-
-    @property
-    def agent_enabled(self) -> bool:
-        """Local always spawns an agent, server needs a service URL and a secret."""
-        return self.is_local or bool(
-            self.agent_service_url and self.agent_service_secret
-        )
 
     # Redis
     redis_url: str | None = Field(
@@ -779,7 +714,12 @@ class Settings(BaseSettings):
     @property
     def worker_caps(self) -> dict[JobKind, int]:
         """Concurrent jobs per kind; a kind capped at 0 is never claimed."""
-        return {"run": self.worker_runs, "task": self.worker_tasks}
+        return {
+            "run": self.worker_runs,
+            "task": self.worker_tasks,
+            "turn": self.worker_turns,
+            "cell_run": self.worker_cell_runs,
+        }
 
     @model_validator(mode="after")
     def validate_knowledge_dir(self) -> Self:
@@ -810,19 +750,14 @@ class Settings(BaseSettings):
         if not self.redis_url:
             msg = "REDIS_URL is required for MODE=server"
             raise ValueError(msg)
-        # Scoped to agent_service_url rather than agent_enabled. A server
-        # without the assistant configured at all needs no app URL either.
-        if self.agent_service_url and not self.agent_app_url:
-            msg = "AGENT_APP_URL is required when AGENT_SERVICE_URL is set"
-            raise ValueError(msg)
-        needs_exec_host = self.exec_runtime != "disabled" or self.agent_service_url
+        needs_exec_host = self.exec_runtime != "disabled"
         if (needs_exec_host or self.exec_host_url) and not (
             self.exec_host_url and self.exec_host_secret
         ):
             msg = (
                 "EXEC_HOST_URL and EXEC_HOST_SECRET are required when "
-                "EXEC_RUNTIME is not 'disabled' or AGENT_SERVICE_URL is set, "
-                "and EXEC_HOST_SECRET whenever EXEC_HOST_URL is set"
+                "EXEC_RUNTIME is not 'disabled', and EXEC_HOST_SECRET whenever "
+                "EXEC_HOST_URL is set"
             )
             raise ValueError(msg)
         return self
@@ -879,14 +814,6 @@ class Settings(BaseSettings):
             "catalog model id nor an http(s) git URL"
         )
         raise ValueError(msg)
-
-    @model_validator(mode="after")
-    def mint_local_agent_secret(self) -> Self:
-        # Server-only, so an override copy must not carry the minted secret.
-        if self.is_local and not self.agent_service_secret:
-            self.agent_service_secret = secrets.token_urlsafe(32)
-            self.__pydantic_fields_set__.discard("agent_service_secret")
-        return self
 
 
 # Field names that only make sense in server mode, collected from each field's

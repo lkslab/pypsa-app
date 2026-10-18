@@ -16,12 +16,13 @@ from starlette.concurrency import run_in_threadpool
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError, ErrorCode
 from pypsa_app.backend.kernel import workdir as project_workdir
-from pypsa_app.backend.models import Project
+from pypsa_app.backend.models import Project, ProjectRole
+from pypsa_app.backend.policy import require
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.tasks.queue import latest_task, task_status
+from pypsa_app.backend.services.tasks.queue import latest_task, queue_task, task_status
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
 from pypsa_app.backend.workflows.profile import (
@@ -35,7 +36,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.schemas.task import TaskStatusResponse
+    from pypsa_app.backend.policy import Access
+    from pypsa_app.backend.schemas.task import TaskQueuedResponse, TaskStatusResponse
     from pypsa_app.backend.workflows.profile import WorkflowProfile
 
 logger = logging.getLogger(__name__)
@@ -194,12 +196,9 @@ def resolve_workflow_selection(
 ) -> tuple[str, str | None]:
     """The (url, ref) a `workflow`/`ref` request pair resolves to.
 
-    The one choke point every clone path routes through, so the project
-    route, the agent back-channel and local registration all validate
-    identically. `default_workflow_ref` only applies to a raw URL that reached
-    here via the default substitution, never to a catalog id or a
-    caller-supplied URL. Anything unresolvable raises `WorkflowRequestError`
-    (422).
+    The one choke point every clone path routes through. `default_workflow_ref`
+    only applies to a URL that came from the default substitution. Anything
+    unresolvable raises `WorkflowRequestError` (422).
     """
     selection = workflow
     from_default = False
@@ -243,9 +242,8 @@ async def prepare_workflow_clone(
 ) -> tuple[str, str | None]:
     """Validate a workflow-clone request, resolving it to a (url, ref) pair.
 
-    The one choke point for the project route and the agent back channel. A registered
-    project refuses, as do a ready workflow and a clone in progress, with a code the
-    agent branches on (`WORKFLOW_READY`, `WORKFLOW_NOT_READY`).
+    A registered project, a ready workflow and a clone in progress all refuse, with
+    a code the agent branches on (`WORKFLOW_READY`, `WORKFLOW_NOT_READY`).
     """
     if project.path is not None:
         raise WorkflowRequestError(409, "registered projects use their own checkout")
@@ -256,3 +254,22 @@ async def prepare_workflow_clone(
         msg = "workflow clone already running"
         raise project_workdir.WorkflowNotReadyError(msg)
     return resolve_workflow_selection(workflow, ref)
+
+
+async def clone_project_workflow(
+    db: Session, access: Access, workflow: str | None, ref: str | None
+) -> TaskQueuedResponse:
+    """Validate a workflow-clone request and queue the clone task, the project's
+    runs and clones sharing one group key."""
+    require(access, ProjectRole.EDITOR)
+    project = access.project
+    url, ref = await prepare_workflow_clone(db, project, workflow, ref)
+    return await queue_task(
+        db,
+        kind="clone",
+        owner=access.user,
+        project=project,
+        label="Workflow clone",
+        payload={"project_id": str(project.id), "url": url, "ref": ref},
+        group_key=f"project:{project.id}",
+    )
