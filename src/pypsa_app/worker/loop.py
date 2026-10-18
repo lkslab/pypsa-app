@@ -36,10 +36,10 @@ import contextlib
 import logging
 import sys
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.claims import claim_job
@@ -73,7 +73,7 @@ KILL_AFTER = 5.0
 # How long a stop waits for in-loop tasks to finish after ``JobSignals.stop`` before
 # cancelling them, run in parallel with the child wait, and then for the cancelled ones.
 # With BACKGROUND_GRACE the whole stop stays under 25 s.
-TURN_STOP_GRACE = 20.0
+TURN_STOP_GRACE = 18.0
 TASK_CANCEL_WAIT = 0.5
 # How long a stop waits for in-flight background work (callbacks, tick side effects).
 BACKGROUND_GRACE = 4.0
@@ -104,7 +104,10 @@ class JobSignals:
     stop: asyncio.Event
 
 
-InLoopRunner = Callable[[Job, JobSignals], Awaitable[None]]
+InLoopRunner = Callable[[Job, JobSignals], Coroutine[Any, Any, None]]
+
+# What a lease renewal found: cancel requested, job done, lease lost, or all well.
+LeaseState = Literal["ok", "cancel", "done", "lost"]
 
 
 async def spawn_child(job: Job) -> ChildProcess:
@@ -174,6 +177,8 @@ class Worker:
         self._held: dict[uuid.UUID, _Held | _TaskHeld] = {}
         self._stopping = asyncio.Event()
         self._background: set[asyncio.Task[object]] = set()
+        # Tasks that outlived their cancel; referenced so they are not collected.
+        self._abandoned: list[asyncio.Task[None]] = []
         self._tick_task: asyncio.Task[None] | None = None
         self.tick_health = TickHealth()
 
@@ -334,25 +339,11 @@ class Worker:
     def _tasks(self) -> list[_TaskHeld]:
         return [h for h in self._held.values() if isinstance(h, _TaskHeld)]
 
-    async def _renew_tasks(self) -> None:
-        for held in self._tasks():
-            if held.task.done():
-                continue
-            try:
-                cancel = await asyncio.to_thread(self._renew, held.job_id)
-                if cancel is None:
-                    await self._on_task_renew_none(held)
-                elif cancel:
-                    held.signals.cancel.set()
-            except Exception:
-                logger.warning(
-                    "Renewing a lease failed",
-                    exc_info=True,
-                    extra={"job_id": str(held.job_id), "kind": held.kind},
-                )
-
-    async def _on_task_renew_none(self, held: _TaskHeld) -> None:
-        """Done leaves the task to end, a lapsed own lease is re-acquired."""
+    async def _renew_state(self, held: _Held | _TaskHeld) -> LeaseState:
+        """Renew the lease; a lapsed own lease is re-acquired."""
+        cancel = await asyncio.to_thread(self._renew, held.job_id)
+        if cancel is not None:
+            return "cancel" if cancel else "ok"
         job = await asyncio.to_thread(self._open_job, held)
         if job is not None and job.claimed_by == current_instance_id():
             if await asyncio.to_thread(self._reclaim, held.job_id):
@@ -360,55 +351,56 @@ class Worker:
                     "Lease had lapsed, re-acquired it",
                     extra={"job_id": str(held.job_id), "kind": held.kind},
                 )
-                return
+                return "ok"
+            # The job may have finished between the read and the reclaim.
             job = await asyncio.to_thread(self._open_job, held)
-        if job is None:
-            return
-        logger.warning(
-            "Lease lost, cancelling the job task",
-            extra={"job_id": str(held.job_id), "kind": held.kind},
-        )
-        held.task.cancel()
+        return "done" if job is None else "lost"
+
+    async def _renew_tasks(self) -> None:
+        for held in self._tasks():
+            if held.task.done():
+                continue
+            try:
+                state = await self._renew_state(held)
+                if state == "cancel":
+                    held.signals.cancel.set()
+                elif state == "lost":
+                    logger.warning(
+                        "Lease lost, cancelling the job task",
+                        extra={"job_id": str(held.job_id), "kind": held.kind},
+                    )
+                    held.task.cancel()
+            except Exception:
+                logger.warning(
+                    "Renewing a lease failed",
+                    exc_info=True,
+                    extra={"job_id": str(held.job_id), "kind": held.kind},
+                )
 
     async def _renew_children(self) -> None:
         for held in self._children():
             if held.terminating or held.waiter.done():
                 continue
             try:
-                cancel = await asyncio.to_thread(self._renew, held.job_id)
-                if cancel is None:
-                    await self._on_renew_none(held)
-                elif cancel and held.kind == "task":
+                state = await self._renew_state(held)
+                if state == "cancel" and held.kind == "task":
                     self._terminate(held)
                     await asyncio.to_thread(self._settle_cancelled, held.ref_id)
+                elif state == "done":
+                    if held.leave_until is None:
+                        held.leave_until = time.monotonic() + DONE_GRACE
+                elif state == "lost":
+                    logger.warning(
+                        "Lease lost, terminating the job child",
+                        extra={"job_id": str(held.job_id), "kind": held.kind},
+                    )
+                    self._terminate(held)
             except Exception:
                 logger.warning(
                     "Renewing a lease failed",
                     exc_info=True,
                     extra={"job_id": str(held.job_id), "kind": held.kind},
                 )
-
-    async def _on_renew_none(self, held: _Held) -> None:
-        """Done leaves the child to exit, a lapsed own lease is re-acquired."""
-        job = await asyncio.to_thread(self._open_job, held)
-        if job is not None and job.claimed_by == current_instance_id():
-            if await asyncio.to_thread(self._reclaim, held.job_id):
-                logger.warning(
-                    "Lease had lapsed, re-acquired it",
-                    extra={"job_id": str(held.job_id), "kind": held.kind},
-                )
-                return
-            # The job may have finished between the read and the reclaim.
-            job = await asyncio.to_thread(self._open_job, held)
-        if job is None:
-            if held.leave_until is None:
-                held.leave_until = time.monotonic() + DONE_GRACE
-            return
-        logger.warning(
-            "Lease lost, terminating the job child",
-            extra={"job_id": str(held.job_id), "kind": held.kind},
-        )
-        self._terminate(held)
 
     async def _enforce_deadlines(self) -> None:
         now = time.monotonic()
@@ -493,7 +485,15 @@ class Worker:
         for task in pending:
             task.cancel()
         if pending:
-            await asyncio.wait(pending, timeout=TASK_CANCEL_WAIT)
+            _, stuck = await asyncio.wait(pending, timeout=TASK_CANCEL_WAIT)
+            if stuck:
+                logger.warning(
+                    "Job tasks ignored cancellation, abandoning them",
+                    extra={
+                        "job_ids": [str(t.job_id) for t in tasks if t.task in stuck]
+                    },
+                )
+                self._abandoned.extend(stuck)
         for held in tasks:
             if held.task.done():
                 self._log_task_end(held)
