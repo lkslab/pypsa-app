@@ -17,7 +17,7 @@ from pypsa_app.backend.observability.tracking import (
     init_error_tracking,
 )
 from pypsa_app.backend.settings import Settings
-from pypsa_app.backend.tasks.scope import flow_scope
+from pypsa_app.backend.tasks.scope import job_scope
 from tests.helpers.settings import settings_override
 
 POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
@@ -148,7 +148,7 @@ def test_capture_exception_forwards_to_the_sdk_under_a_dsn(
     assert calls == [exc]
 
 
-def test_flow_scope_binds_ids_and_initialises_sentry_in_a_flow_subprocess(
+def test_job_scope_binds_ids_and_initialises_sentry_in_a_flow_subprocess(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[dict[str, object]] = []
@@ -161,7 +161,7 @@ def test_flow_scope_binds_ids_and_initialises_sentry_in_a_flow_subprocess(
     )
     run_id = uuid.uuid4()
 
-    with flow_scope(run_id=run_id):
+    with job_scope(run_id=run_id):
         assert current_context()["run_id"] == str(run_id)
     assert "run_id" not in current_context()
     assert [call["dsn"] for call in calls] == ["https://key@example.com/1"]

@@ -23,8 +23,6 @@ from tests.helpers.agent import capture_turn_specs
 from tests.helpers.agent_llm import stub_models_fetch
 from tests.test_agent_routes import _add_project, _caller, _create_session
 
-pytestmark = pytest.mark.prefect
-
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
 

@@ -5,15 +5,30 @@ Staleness comparisons and lease writes use ``db_now`` so skewed clocks agree.
 
 import enum
 import uuid
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import ColumnElement, DateTime, Select, func, or_, select, text, update
+from sqlalchemy import (
+    DateTime,
+    Select,
+    exists,
+    or_,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.compiler import compiles
-from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql.expression import FunctionElement
 from sqlalchemy.sql.type_api import TypeEngine
 from sqlalchemy.sql.visitors import InternalTraversal
+
+from pypsa_app.backend.models import Job
+from pypsa_app.backend.settings import JobKind
+
+JOB_LEASE = timedelta(seconds=60)
 
 
 class db_now(FunctionElement[datetime]):  # noqa: N801 - reads as a SQL function
@@ -52,76 +67,78 @@ def claim[S: Select[Any]](stmt: S) -> S:
     return stmt.with_for_update(skip_locked=True)
 
 
-def claim_due_leases(
+def _next_job(
+    kinds: Collection[JobKind], exclude: Collection[uuid.UUID] = ()
+) -> Select[tuple[uuid.UUID]]:
+    """Oldest due open job of ``kinds``, not in ``exclude``, with a free group."""
+    held = aliased(Job)
+    group_busy = exists().where(
+        held.group_key == Job.group_key,
+        held.claimed_by.is_not(None),
+        held.done_at.is_(None),
+        held.id != Job.id,
+    )
+    return (
+        select(Job.id)
+        .where(
+            Job.done_at.is_(None),
+            Job.kind.in_(kinds),
+            or_(Job.lease_until.is_(None), Job.lease_until <= db_now()),
+            ~group_busy,
+            *([Job.id.not_in(exclude)] if exclude else []),
+        )
+        .order_by(Job.created_at, Job.id)
+        .limit(1)
+    )
+
+
+def claim_job(
     db: Session,
-    column: InstrumentedAttribute[object],
-    where: ColumnElement[bool],
-    lease: timedelta,
     *,
-    limit: int | None = None,
-) -> dict[uuid.UUID, datetime]:
-    """Lease the due rows matching ``where``, returning ``{id: token}``, committed.
+    kinds: Collection[JobKind],
+    claimed_by: uuid.UUID,
+    lease: timedelta = JOB_LEASE,
+    exclude: Collection[uuid.UUID] = (),
+) -> Job | None:
+    """Lease the oldest due job of ``kinds`` to ``claimed_by``, committed.
 
-    Due means ``column`` is NULL or not after the DB clock. Commits at once, since
-    a lease only excludes others once visible. ``renew_claim`` fences on the token.
+    ``exclude`` ids are never candidates, and a group_key admits one held row at a time
+    (``uq_jobs_group_held``). ``db`` must have no transaction begun, a SQLite claim
+    taking the write lock up front. The returned row is detached with its values
+    loaded, so reading it never begins a transaction.
     """
-    table = column.class_.__table__
-    due_stmt = select(table.c.id).where(
-        where, or_(column.is_(None), column <= db_now())
-    )
-    if limit is not None:
-        due_stmt = due_stmt.limit(limit)
+    sqlite = db.get_bind().dialect.name == "sqlite"
+    if sqlite:
+        if db.in_transaction():
+            msg = "claim_job needs a session with no transaction begun"
+            raise RuntimeError(msg)
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    candidate = _next_job(kinds, exclude)
+    if not sqlite:
+        candidate = claim(candidate)
     stmt = (
-        update(table)
-        .where(table.c.id.in_(claim(due_stmt)))
-        .values({column.key: db_now(lease)})
-        .returning(table.c.id, table.c[column.key])
+        update(Job)
+        .where(
+            Job.id == candidate.scalar_subquery() if sqlite else Job.id.in_(candidate)
+        )
+        .values(
+            claimed_by=claimed_by,
+            lease_until=db_now(lease),
+            heartbeat_at=db_now(),
+            attempts=Job.attempts + 1,
+        )
+        .returning(Job)
+        .execution_options(synchronize_session=False, populate_existing=True)
     )
-    leases = {row_id: token for row_id, token in db.execute(stmt)}  # noqa: C416 - Row is not a 2-tuple for mypy
-    db.commit()
-    return leases
-
-
-def claim_due(
-    db: Session,
-    column: InstrumentedAttribute[object],
-    where: ColumnElement[bool],
-    lease: timedelta,
-    *,
-    limit: int | None = None,
-) -> list[uuid.UUID]:
-    """``claim_due_leases`` for callers that only need the ids."""
-    return list(claim_due_leases(db, column, where, lease, limit=limit))
-
-
-def renew_claim(
-    db: Session,
-    column: InstrumentedAttribute[object],
-    row_id: uuid.UUID,
-    token: datetime,
-    lease: timedelta,
-) -> datetime | None:
-    """Re-stamp a lease only while ``column`` still holds ``token``, committed.
-
-    Returns the new token, or None when another instance has claimed the row since.
-    """
-    table = column.class_.__table__
-    col = table.c[column.key]
-    if db.get_bind().dialect.name == "sqlite":
-        # SQLite stamps are millisecond text, a microsecond datetime never matches.
-        stamp = f"{token:%Y-%m-%d %H:%M:%S}.{token.microsecond // 1000:03d}"
-        held: ColumnElement[bool] = func.strftime("%Y-%m-%d %H:%M:%f", col) == stamp
-    else:
-        held = col == token
-    stmt = (
-        update(table)
-        .where(table.c.id == row_id, held)
-        .values({column.key: db_now(lease)})
-        .returning(col)
-    )
-    renewed = db.execute(stmt).scalar_one_or_none()
-    db.commit()
-    return renewed
+    try:
+        job = db.execute(stmt).scalars().one_or_none()
+        if job is not None:
+            db.expunge(job)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return None
+    return job
 
 
 class SweepLock(enum.IntEnum):

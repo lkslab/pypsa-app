@@ -87,14 +87,10 @@ async def check_health(
 ) -> HealthReport:
     """The report `/health` publishes, one status per probe plus an overall status.
 
-    `unhealthy` when the database is down, `degraded` when only some other
-    check failed, `healthy` otherwise. `unconfined` is informational (an
-    honestly reported unsafe runtime, not a failure) and never degrades the
-    aggregate. `checks` never disagrees with `status` about whether the app
-    can serve requests.
-
-    The probes run concurrently, so an unreachable agent and a hanging prefect
-    API don't sum past the compose healthcheck's own 5s client timeout.
+    `unhealthy` when the database is down, `degraded` when only some other check failed,
+    `healthy` otherwise. `unconfined` is informational and never degrades the aggregate.
+    The probes run concurrently, so a slow agent and exec host stay under the compose
+    healthcheck's own 5s client timeout.
     """
     results = await asyncio.gather(*(_guarded(probe) for probe in probes))
     checks = {probe.name: result for probe, result in zip(probes, results, strict=True)}

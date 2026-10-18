@@ -1,37 +1,18 @@
-"""Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
+"""Run status writes: the guarded ``transition`` and backend status application.
 
-Prefect's StateType is collapsed onto the six RunStatus members here, for
-``services/runs/reconcile.py``'s crash-net poller, which reads every run as a
-Prefect flow run. Forward-only: a terminal row is never re-derived from a
-state read after the fact.
-
-The Prefect table is exhaustive over its source enum. An unmapped Prefect
-state cannot happen since ``StateType`` is a closed enum, covered member for
-member below.
-
-``transition`` is the one writer of an existing row's status: a guarded
-conditional UPDATE, so one writer wins and one callback fires.
-``apply_backend_status`` copies the backend's git fields and moves QUEUED to
-RUNNING through it, used
-by the run flow (``tasks/run_flow.py``) at launch and on each monitor tick. It
-never writes a terminal, the flow's ``finalize`` does after the pull. Job counts
-(``total_job_count``/``jobs_finished``) come from ``apply_events`` instead
-(``services/runs/record.py``), projected off the same events tail the flow
-already drains, so there is no separate progress-application entry point here.
-
-``bump_heartbeat`` is the liveness signal the run flow (``tasks/run_flow.py``)
-writes while it runs, for the reconcile poller's dead-worker check.
+``transition`` is the one writer of an existing row's status, a guarded conditional
+UPDATE so one writer wins and one callback fires. A terminal status also closes the
+run's open ``jobs`` row. ``apply_backend_status`` copies the backend's git fields and
+moves QUEUED to RUNNING through it, and never writes a terminal.
 """
 
-import logging
 import uuid
 from typing import TYPE_CHECKING, NamedTuple
 
-from prefect.client.schemas.objects import StateType
 from sqlalchemy import and_, func, update
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend import jobs
 from pypsa_app.backend.models import Run, RunStatus, utcnow
 from pypsa_app.backend.services.runs.callback import (
     PendingCallback,
@@ -41,8 +22,6 @@ from runner.models import JobStatusResponse
 
 if TYPE_CHECKING:
     from sqlalchemy.sql.elements import ColumnElement
-
-logger = logging.getLogger(__name__)
 
 # Statuses where a run is finished: polling and callbacks stop, resumes fire.
 TERMINAL_STATUSES = frozenset(
@@ -54,68 +33,17 @@ TERMINAL_STATUSES = frozenset(
     }
 )
 
-# Client-facing reason strings for forced terminals, written to
-# ``Run.status_reason`` by the reconcile loop's two caps and by the flows'
-# own forced-terminal sites. No filesystem paths or Prefect jargon, these
-# are shown to users as-is.
+# Client-facing reasons for forced terminals, shown as-is so they carry no paths.
 REASON_NO_WORKER = "No worker picked up the run within the allowed queue time"
 REASON_TIMED_OUT = "The run exceeded the maximum allowed duration and was stopped"
 REASON_WORKER_LOST = "The worker executing the run stopped responding"
-REASON_RECORD_LOST = "The run's execution record was lost before it reported a result"
 REASON_PREPARATION_FAILED = "The workflow directory could not be prepared"
 REASON_NONZERO_EXIT = "snakemake exited with code {code}"
 REASON_PROCESS_DIED = "The snakemake process ended without reporting an exit code"
 REASON_JOB_UNKNOWN = "The execution backend no longer knows the job"
 REASON_ADOPTION_FAILED = "Monitoring could not be resumed after the run was re-adopted"
 REASON_BACKEND_UNREACHABLE = "The execution backend stopped answering status polls"
-REASON_PULL_SKIPPED = (
-    "skipped, the run was settled while waiting to retake its slots after a restart"
-)
 REASON_SUBMIT_FAILED = "Submitting the job to the execution backend failed"
-
-
-def bump_heartbeat(run_id: uuid.UUID) -> None:
-    """Mark the run as still alive, for the reconcile poller's dead-worker check.
-
-    Best-effort and exception-proof: a bump is a liveness signal, not part of
-    the run's own result, so a failure here (a DB blip, a row that vanished)
-    must never take the run down with it.
-    """
-    try:
-        with new_session() as db:
-            run = db.get(Run, run_id)
-            if run is not None:
-                run.heartbeat_at = utcnow()
-                db.commit()
-    except Exception:
-        logger.warning("Failed to bump heartbeat for run %s", run_id, exc_info=True)
-
-
-_PREFECT_STATE_TO_COARSE: dict[StateType, RunStatus] = {
-    StateType.SCHEDULED: RunStatus.QUEUED,
-    StateType.PENDING: RunStatus.QUEUED,
-    StateType.PAUSED: RunStatus.QUEUED,
-    StateType.RUNNING: RunStatus.RUNNING,
-    StateType.CANCELLING: RunStatus.RUNNING,
-    StateType.COMPLETED: RunStatus.COMPLETED,
-    StateType.FAILED: RunStatus.FAILED,
-    StateType.CANCELLED: RunStatus.CANCELLED,
-    StateType.CRASHED: RunStatus.CRASHED,
-}
-
-
-def coarse_from_prefect_state(
-    state_type: StateType, *, missing: bool = False
-) -> RunStatus:
-    """Map a Prefect flow-run StateType to the app's coarse RunStatus.
-
-    ``missing`` is set when the poller cannot find the flow run at all (e.g.
-    Prefect garbage collected it); that always reads as CRASHED regardless of
-    the last known state, since there is nothing left to trust.
-    """
-    if missing:
-        return RunStatus.CRASHED
-    return _PREFECT_STATE_TO_COARSE[state_type]
 
 
 # --- backend status application ---------------------------------------------
@@ -163,7 +91,6 @@ def transition(
             "completed_at": now,
             "exit_code": exit_code,
             "status_reason": reason,
-            "concurrency_lease_id": None,
         }
     else:
         guard = Run.status == RunStatus.QUEUED
@@ -183,18 +110,16 @@ def transition(
         db.refresh(instance)
     if row is None:
         return None
+    if to in TERMINAL_STATUSES:
+        jobs.mark_done(db, "run", run_id)
     return Transitioned(pending_callback(run_id, to, row[0]))
 
 
 def apply_backend_status(db: Session, run: Run, status: JobStatusResponse) -> None:
-    """Apply a backend ``JobStatusResponse`` onto a Run row, never a terminal.
+    """Apply a backend ``JobStatusResponse`` onto a Run row, never writing a terminal.
 
-    Copies the git fields onto ``run`` and moves QUEUED to RUNNING through
-    ``transition`` on a ``running`` or ``exited`` report (the job did start, and
-    the pull-back that follows an exit runs as RUNNING). The caller commits. A
-    ``queued`` report writes no status, and none writes a terminal. The run
-    flow's ``finalize`` is the one terminal writer, after the results are pulled
-    back.
+    Copies the git fields and moves QUEUED to RUNNING on a ``running`` or ``exited``
+    report. The caller commits.
     """
     if status.git_sha is not None:
         run.git_sha = status.git_sha
@@ -215,14 +140,11 @@ __all__ = [
     "REASON_NO_WORKER",
     "REASON_PREPARATION_FAILED",
     "REASON_PROCESS_DIED",
-    "REASON_RECORD_LOST",
     "REASON_SUBMIT_FAILED",
     "REASON_TIMED_OUT",
     "REASON_WORKER_LOST",
     "TERMINAL_STATUSES",
     "Transitioned",
     "apply_backend_status",
-    "bump_heartbeat",
-    "coarse_from_prefect_state",
     "transition",
 ]

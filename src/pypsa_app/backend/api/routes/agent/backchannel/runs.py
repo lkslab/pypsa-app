@@ -42,12 +42,8 @@ async def create_agent_run(
     context: Annotated[TurnContext, Depends(require_editor)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> AgentRunCreatedResponse:
-    """Dispatch a run in the session's project workdir.
-
-    A provisioned project runs its workflow checkout in place. A registered
-    project runs the user's checkout in place, like the runs route. One
-    creation path for every backend, ``dispatch_run`` picks the flow that
-    executes it.
+    """Dispatch a run in the session's project workdir, in place for a registered
+    project.
     """
     user = context.user
     session = context.turn.session
@@ -120,17 +116,24 @@ def cancel_agent_run(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentRunCancelResponse:
-    """Cancel a run this session dispatched.
+    """Cancel a run this session dispatched, a 403 for any other run.
 
-    Settles the row, the job stop and callback run after the response. A run
-    already settled answers ``cancelled: false``. A run the user or another
-    session started is a 403, the same 404 scope as the status read.
+    A run a worker holds only gets the cancel flag and answers ``cancelled: true,
+    cancelling: true``, a settled run answers ``cancelled: false``.
     """
     run = get_project_run(db, context.project, run_id)
     outcome = control.cancel_session_run(db, run, context.turn.session.id)
     if outcome is not None:
         control.schedule_cancel_followup(background_tasks.add_task, run.id, outcome)
-        logger.info("Agent run cancelled", extra={"run_id": str(run.id)})
+        message = (
+            "Agent run cancelled"
+            if outcome.settled
+            else ("Agent run cancellation requested")
+        )
+        logger.info(message, extra={"run_id": str(run.id)})
     return AgentRunCancelResponse(
-        run_id=run.id, status=run.status, cancelled=outcome is not None
+        run_id=run.id,
+        status=run.status,
+        cancelled=outcome is not None,
+        cancelling=outcome is not None and not outcome.settled,
     )

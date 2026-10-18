@@ -51,20 +51,33 @@ def test_registration_with_auth_is_accepted() -> None:
     assert s.auth_registration_enabled is True
 
 
-def test_concurrency_defaults() -> None:
+def test_worker_defaults() -> None:
     s = Settings()
-    assert s.worker_concurrency == 2
-    assert s.run_concurrency == 1
+    assert s.worker_kind_set == {"run", "task"}
+    assert s.worker_caps == {"run": 2, "task": 2}
 
 
-def test_run_concurrency_rejects_zero() -> None:
+def test_worker_kinds_parse_a_subset() -> None:
+    s = Settings(worker_kinds=" task ")
+    assert s.worker_kind_set == {"task"}
+
+
+@pytest.mark.parametrize("kinds", ["bogus", "run,bogus", ""])
+def test_worker_kinds_reject_unknown_or_empty(kinds: str) -> None:
+    with pytest.raises(ValidationError, match="WORKER_KINDS"):
+        Settings(worker_kinds=kinds)
+
+
+def test_worker_runs_zero_is_accepted() -> None:
+    s = Settings(worker_runs=0)
+    assert s.worker_caps == {"run": 0, "task": 2}
+
+
+def test_worker_caps_reject_negative_and_non_integer() -> None:
     with pytest.raises(ValidationError):
-        Settings(run_concurrency=0)
-
-
-def test_run_concurrency_rejects_non_integer() -> None:
+        Settings(worker_tasks=-1)
     with pytest.raises(ValidationError):
-        Settings(run_concurrency="many")
+        Settings(worker_runs="many")
 
 
 # --- Exec runtime ---------------------------------------------------------

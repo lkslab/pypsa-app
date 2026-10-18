@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0052
+Revision ID: 0055
 Revises:
-Create Date: 2026-10-17 07:13:58.044501
+Create Date: 2026-10-18 00:53:06.526812
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0052"
+revision: str = "0055"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -69,7 +69,49 @@ def upgrade() -> None:
         sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=False),
         sa.Column("hostname", sa.String(length=255), nullable=False),
         sa.Column("pid", sa.Integer(), nullable=False),
+        sa.Column("kinds", sa.String(length=64), server_default=",", nullable=False),
         sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_table(
+        "jobs",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("kind", sa.String(length=16), nullable=False),
+        sa.Column("ref_id", sa.Uuid(), nullable=False),
+        sa.Column("group_key", sa.String(length=255), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column("claimed_by", sa.Uuid(), nullable=True),
+        sa.Column("lease_until", sa.TIMESTAMP(), nullable=True),
+        sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column(
+            "cancel_requested", sa.Boolean(), server_default=sa.false(), nullable=False
+        ),
+        sa.Column("attempts", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("done_at", sa.TIMESTAMP(), nullable=True),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        "ix_jobs_claim", "jobs", ["kind", "done_at", "lease_until"], unique=False
+    )
+    op.create_index(
+        "uq_jobs_group_held",
+        "jobs",
+        ["group_key"],
+        unique=True,
+        sqlite_where=sa.text("claimed_by IS NOT NULL AND done_at IS NULL"),
+        postgresql_where=sa.text("claimed_by IS NOT NULL AND done_at IS NULL"),
+    )
+    op.create_index(
+        "uq_jobs_ref_open",
+        "jobs",
+        ["kind", "ref_id"],
+        unique=True,
+        sqlite_where=sa.text("done_at IS NULL"),
+        postgresql_where=sa.text("done_at IS NULL"),
     )
     op.create_table(
         "projects",
@@ -222,25 +264,43 @@ def upgrade() -> None:
         op.f("ix_reports_project_id"), "reports", ["project_id"], unique=False
     )
     op.create_table(
-        "task_owners",
-        sa.Column("task_id", sa.String(length=155), nullable=False),
-        sa.Column("user_id", sa.Uuid(), nullable=False),
+        "tasks",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("kind", sa.String(length=16), nullable=False),
+        sa.Column(
+            "status",
+            sa.Enum(
+                "queued",
+                "running",
+                "succeeded",
+                "failed",
+                "cancelled",
+                name="task_status",
+            ),
+            nullable=False,
+        ),
+        sa.Column("user_id", sa.Uuid(), nullable=True),
+        sa.Column("project_id", sa.Uuid(), nullable=True),
         sa.Column("label", sa.String(length=255), nullable=False),
+        sa.Column("payload", sa.JSON(), nullable=False),
+        sa.Column("result", sa.JSON(), nullable=True),
+        sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("idempotency_key", sa.String(length=255), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
             server_default=sa.text("(CURRENT_TIMESTAMP)"),
             nullable=False,
         ),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("task_id"),
+        sa.Column("started_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column("finished_at", sa.TIMESTAMP(), nullable=True),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("idempotency_key"),
     )
-    op.create_index(
-        op.f("ix_task_owners_created_at"), "task_owners", ["created_at"], unique=False
-    )
-    op.create_index(
-        op.f("ix_task_owners_user_id"), "task_owners", ["user_id"], unique=False
-    )
+    op.create_index(op.f("ix_tasks_project_id"), "tasks", ["project_id"], unique=False)
+    op.create_index(op.f("ix_tasks_user_id"), "tasks", ["user_id"], unique=False)
     op.create_table(
         "agent_sessions",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -488,15 +548,12 @@ def upgrade() -> None:
         sa.Column("status_reason", sa.Text(), nullable=True),
         sa.Column("started_at", sa.TIMESTAMP(), nullable=True),
         sa.Column("completed_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("concurrency_lease_id", sa.Uuid(), nullable=True),
         sa.Column("total_job_count", sa.Integer(), nullable=True),
         sa.Column("jobs_finished", sa.Integer(), nullable=True),
         sa.Column("rulegraph", sa.JSON(), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
         sa.Column("skipped_paths", sa.JSON(), nullable=True),
         sa.Column("telemetry_missing", sa.Boolean(), nullable=True),
-        sa.Column("next_check_at", sa.TIMESTAMP(), nullable=True),
         sa.ForeignKeyConstraint(
             ["agent_session_id"], ["agent_sessions.id"], ondelete="SET NULL"
         ),
@@ -511,9 +568,6 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_runs_backend_id"), "runs", ["backend_id"], unique=False)
     op.create_index(op.f("ix_runs_kind"), "runs", ["kind"], unique=False)
-    op.create_index(
-        op.f("ix_runs_next_check_at"), "runs", ["next_check_at"], unique=False
-    )
     op.create_index(op.f("ix_runs_project_id"), "runs", ["project_id"], unique=False)
     op.create_table(
         "agent_runs",

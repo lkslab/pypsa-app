@@ -17,12 +17,8 @@ from pypsa_app.backend.schemas.agent import (
     AgentWorkflowClonedResponse,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.projects.workflow import (
-    WORKFLOW_CLONE_TAG,
-    prepare_workflow_clone,
-    project_tag,
-)
-from pypsa_app.backend.tasks import clone_workflow_flow, queue_task
+from pypsa_app.backend.services.projects.workflow import prepare_workflow_clone
+from pypsa_app.backend.services.tasks.queue import queue_task
 
 router = APIRouter()
 
@@ -35,16 +31,15 @@ async def create_agent_workflow_clone(
 ) -> AgentWorkflowClonedResponse:
     """Clone the session project's workflow into its workdir in the background."""
     project = context.project
-    url, ref = await prepare_workflow_clone(project, body.workflow, body.ref)
+    url, ref = await prepare_workflow_clone(db, project, body.workflow, body.ref)
     queued = await queue_task(
-        clone_workflow_flow,
+        db,
+        kind="clone",
         owner=context.user,
-        db=db,
+        project=project,
         label="Workflow clone",
-        tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)],
-        project_id=str(project.id),
-        url=url,
-        ref=ref,
+        payload={"project_id": str(project.id), "url": url, "ref": ref},
+        group_key=f"project:{project.id}",
     )
     monitor = arm_monitor(
         db,

@@ -1,13 +1,13 @@
 """Queueing network conversions, for the listing and for triggers without a request.
 
-A project's network listing queues one conversion flow per due source, keyed by
-the source's stat, so the same file in the same state is converted once however
-often it is listed. An upload is queued once its file is staged, and lists as
-converting until its flow run is final.
+A project's network listing queues one conversion task per due source, keyed by the
+source's stat so an unchanged file converts once. An upload is queued once its file is
+staged and lists as converting until its task is final.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import time
 from pathlib import PurePosixPath
@@ -19,26 +19,21 @@ from starlette.concurrency import run_in_threadpool
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel import workdir
-from pypsa_app.backend.models import Project
+from pypsa_app.backend.models import Project, TaskStatus
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.services.networks.store import (
     drop_orphans,
     mark_interrupted,
     scan_project_networks,
 )
-from pypsa_app.backend.tasks.dispatch import (
-    queue_flow,
+from pypsa_app.backend.services.tasks.queue import (
+    TERMINAL,
+    enqueue_task,
     queue_task,
-    read_flow_runs_by_ids,
-)
-from pypsa_app.backend.tasks.flows import (
-    convert_network_flow,
-    upload_network_flow,
-    upload_network_from_url_flow,
+    tasks_by_ids,
 )
 
 if TYPE_CHECKING:
-    from prefect.client.schemas.objects import FlowRun
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.kernel.workdir import ScannedSource
@@ -47,8 +42,28 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# How long a staged upload may wait for its flow run to be recorded.
+# How long a staged upload may wait for its task to be recorded.
 STAGED_GRACE = 3600.0
+
+
+def _convert_key(composite: str) -> str:
+    """A fixed-length idempotency key, within `Task.idempotency_key`'s column."""
+    return f"network-convert:{hashlib.sha256(composite.encode()).hexdigest()}"
+
+
+def _enqueue_convert(
+    project: Project, source: ScannedSource, key: str
+) -> tuple[UUID, TaskStatus]:
+    with new_session() as db:
+        task = enqueue_task(
+            db,
+            kind="convert",
+            project=project,
+            payload={"project_id": str(project.id), "source_path": source.path},
+            label=f"Convert {source.path}",
+            idempotency_key=key,
+        )
+        return task.id, task.status
 
 
 async def _queue(project: Project, sources: list[ScannedSource]) -> None:
@@ -61,27 +76,24 @@ async def _queue(project: Project, sources: list[ScannedSource]) -> None:
             and (verdict.size, verdict.mtime_ns) == (source.size, source.mtime_ns)
             else 0
         )
-        # The attempt count keeps a retry from deduplicating against the failed flow.
-        key = (
-            f"network-convert:{project.id}:{source.path}"
-            f":{source.size}:{source.mtime_ns}:{attempts}"
+        # The attempt count keeps a retry from deduplicating against the failed task.
+        composite = (
+            f"{project.id}:{source.path}:{source.size}:{source.mtime_ns}:{attempts}"
         )
+        key = _convert_key(composite)
         while True:
-            flow_run = await queue_flow(
-                convert_network_flow,
-                idempotency_key=key,
-                project_id=str(project.id),
-                source_path=source.path,
+            task_id, status = await run_in_threadpool(
+                _enqueue_convert, project, source, key
             )
-            state = flow_run.state
-            if state is None or not state.is_final():
+            if status not in TERMINAL:
                 break
-            if not state.is_completed():
+            if status is not TaskStatus.SUCCEEDED:
                 # The conversion died without a verdict.
                 await run_in_threadpool(mark_interrupted, project, source)
                 break
-            # The finished run left a record or verdict, so the record is gone since.
-            key = f"{key}:{flow_run.id}"
+            # The finished task left a record or verdict, so the record is gone since.
+            composite = f"{composite}:{task_id}"
+            key = _convert_key(composite)
 
 
 async def list_networks(db: Session, project: Project) -> ProjectNetworkListResponse:
@@ -102,42 +114,27 @@ async def list_networks(db: Session, project: Project) -> ProjectNetworkListResp
     )
 
 
-async def _uploading(project: Project) -> list[NetworkEntry]:
-    """Entries for the uploads still converting, dropping any whose flow run ended.
+def _read_tasks(task_ids: list[UUID]) -> dict[UUID, TaskStatus]:
+    with new_session() as db:
+        return {t.id: t.status for t in tasks_by_ids(db, task_ids).values()}
 
-    A flow run that ended without cleaning up (a crash) leaves its staging
-    behind, and this is where it is collected.
+
+async def _uploading(project: Project) -> list[NetworkEntry]:
+    """Entries for the uploads still converting, collecting the staging of any whose
+    task ended without cleaning up.
     """
     staged = await run_in_threadpool(workdir.list_staged_uploads, project)
-    flow_run_ids = [UUID(upload.flow_run_id) for upload in staged if upload.flow_run_id]
-    flow_runs: dict[UUID, FlowRun] | None = {}
-    if flow_run_ids:
-        try:
-            flow_runs = await read_flow_runs_by_ids(flow_run_ids)
-        except Exception:
-            # Best effort: an unreachable Prefect leaves every upload converting.
-            logger.warning(
-                "Could not read the flow runs of staged uploads",
-                extra={"project_id": str(project.id)},
-                exc_info=True,
-            )
-            flow_runs = None
+    task_ids = [UUID(upload.task_id) for upload in staged if upload.task_id]
+    statuses = await run_in_threadpool(_read_tasks, task_ids) if task_ids else {}
     now = time.time()
     entries: list[NetworkEntry] = []
     for upload in staged:
-        flow_run = (
-            flow_runs.get(UUID(upload.flow_run_id))
-            if flow_runs is not None and upload.flow_run_id
-            else None
-        )
-        # No flow run was queued within the grace period, or Prefect forgot it.
-        orphaned = flow_runs is not None and (
-            (upload.flow_run_id is None and now - upload.staged_at > STAGED_GRACE)
-            or (upload.flow_run_id is not None and flow_run is None)
-        )
-        if orphaned or (
-            flow_run is not None and flow_run.state and flow_run.state.is_final()
-        ):
+        status = statuses.get(UUID(upload.task_id)) if upload.task_id else None
+        # No task was queued within the grace period, or its row is gone.
+        orphaned = (
+            upload.task_id is None and now - upload.staged_at > STAGED_GRACE
+        ) or (upload.task_id is not None and status is None)
+        if orphaned or (status is not None and status in TERMINAL):
             await run_in_threadpool(
                 workdir.drop_staged_upload, project, upload.upload_id
             )
@@ -161,35 +158,34 @@ async def queue_upload(
     *,
     url: str | None = None,
 ) -> TaskQueuedResponse:
-    """Queue the conversion of a staged upload, from the file or from `url`.
-
-    A flow that cannot be queued takes the staging down with it.
+    """Queue the conversion of a staged upload, from the file or from `url`, taking the
+    staging down if it cannot be queued.
     """
+    payload = {"project_id": str(project.id), "upload_id": upload_id}
     try:
         if url is None:
             queued = await queue_task(
-                upload_network_flow,
+                db,
+                kind="upload",
                 owner=owner,
-                db=db,
+                project=project,
                 label="Upload network",
-                project_id=str(project.id),
-                upload_id=upload_id,
+                payload=payload,
             )
         else:
             queued = await queue_task(
-                upload_network_from_url_flow,
+                db,
+                kind="upload_url",
                 owner=owner,
-                db=db,
+                project=project,
                 label="Upload network from URL",
-                project_id=str(project.id),
-                upload_id=upload_id,
-                url=url,
+                payload={**payload, "url": url},
             )
     except Exception:
         await run_in_threadpool(workdir.drop_staged_upload, project, upload_id)
         raise
     await run_in_threadpool(
-        workdir.set_staged_upload_flow, project, upload_id, queued.task_id
+        workdir.set_staged_upload_task, project, upload_id, queued.task_id
     )
     return queued
 

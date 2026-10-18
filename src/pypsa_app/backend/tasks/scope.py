@@ -1,4 +1,4 @@
-"""The scope every flow entry point runs inside."""
+"""The scope every job entry point runs inside."""
 
 import uuid
 from collections.abc import Iterator
@@ -10,14 +10,13 @@ from pypsa_app.backend.settings import settings
 
 
 @contextmanager
-def flow_scope(
+def job_scope(
     *,
     run_id: uuid.UUID | str | None = None,
     task_id: uuid.UUID | str | None = None,
 ) -> Iterator[None]:
-    """Bind the correlation ids and bootstrap the process for one flow run.
-
-    Each flow run is a fresh subprocess that has not bootstrapped.
+    """Bind the correlation ids and bootstrap the process for one job, each job running
+    in a fresh subprocess.
     """
     with bound(run_id=run_id, task_id=task_id):
         bootstrap(settings)

@@ -1,33 +1,23 @@
 """How a run executes in local mode, end to end through the real seam.
 
-`LocalComputeBackend` (`services/runs/compute/local.py`) wraps a genuine
-`ShellBackend` over `ProcessTransport`: a real detached subprocess, a real
-process group, real control-directory files, with only `pixi` faked
-(`tests/runner/fakes.py`'s `write_fake_pixi`) so no real snakemake
-executes. Driven through `POST /runs/` on the local sentinel backend, the
-eager seam runs the dispatched flow for real but in-thread, which covers
-create, console/job output, and the terminal snapshot fast; cancelling a live
-subprocess needs the one thing the eager seam cannot give it (a real
-subprocess Prefect can signal through its own worker), so that lands in the
-single test marked `prefect_serve`, which drives the real local run
-deployment end to end. Everything scripted (retries, transient errors,
-forced terminals) lives in `test_run_flow.py` against a `FakeComputeBackend`
-instead.
+`LocalComputeBackend` wraps a genuine `ShellBackend` over `ProcessTransport`, a real
+detached subprocess with only `pixi` faked (`tests/runner/fakes.py`'s
+`write_fake_pixi`). `POST /runs/` inserts the run and its job, and `drain_jobs` executes
+the job in-process the way the worker child does. Scripted cases (retries, transient
+errors, forced terminals) live in `test_run_job.py` against a `FakeComputeBackend`.
 """
 
 from __future__ import annotations
 
-import asyncio
 import os
 import subprocess
-import time
+import threading
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
-from prefect.client.orchestration import get_client
 from sqlalchemy import select
 from sqlalchemy.orm import object_session
 
@@ -45,18 +35,16 @@ from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
-from pypsa_app.backend.settings import settings
 from runner import control
 from runner.caching import output_cache_path, storage_prefix_path
 from tests.helpers.git import git
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.waiting import wait_for
 from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
     from sqlalchemy.orm import Session
-
-pytestmark = pytest.mark.prefect
 
 API = "/runs"
 JSON = {"Accept": "application/json"}
@@ -127,27 +115,19 @@ def pixi_bin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return bindir
 
 
-def _wait_for_terminal_row(run_id: uuid.UUID, timeout: float = 30.0) -> Run:
-    """The run's row once it is terminal and its flow run has finished.
+def _settled_row(run_id: uuid.UUID) -> Run:
+    """Execute the queued run job, then read the settled row."""
+    drain_jobs(kinds=("run",))
+    return _terminal_row(run_id)
 
-    A terminal row alone is no sync point: a job that exits before `create()`
-    returns is settled by `launch` itself, ahead of `monitor`'s first drain of
-    the console and events streams. The flow run (whose id is the run id) only
-    goes final after `monitor` and `finalize` return.
-    """
 
-    def _check() -> Run | None:
-        with new_session() as session:
-            row = session.get(Run, run_id)
-        if row is None or row.status not in TERMINAL_STATUSES:
-            return None
-        with get_client(sync_client=True) as client:
-            state = client.read_flow_run(run_id).state
-        return row if state is not None and state.is_final() else None
-
-    return wait_for(
-        _check, timeout=timeout, message=f"run {run_id} never reached a terminal status"
-    )
+def _terminal_row(run_id: uuid.UUID) -> Run:
+    with new_session() as session:
+        row = session.get(Run, run_id)
+        assert row is not None
+        assert row.status in TERMINAL_STATUSES, f"run {run_id} never settled"
+        session.expunge(row)
+        return row
 
 
 def _wait_dead(pid: int, timeout: float = 10.0) -> bool:
@@ -214,7 +194,7 @@ def test_local_run_completes_end_to_end_through_the_api(
     assert res.status_code == 201, res.text
     run_id = uuid.UUID(res.json()["id"])
 
-    row = _wait_for_terminal_row(run_id)
+    row = _settled_row(run_id)
     assert seen_at_collect == [RunStatus.RUNNING]
     assert row.status is RunStatus.COMPLETED
     assert row.exit_code == 0
@@ -258,7 +238,7 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
     )
     assert res.status_code == 201, res.text
 
-    row = _wait_for_terminal_row(uuid.UUID(res.json()["id"]))
+    row = _settled_row(uuid.UUID(res.json()["id"]))
     assert row.status is RunStatus.COMPLETED
 
     argv = argv_log.read_text().splitlines()
@@ -300,7 +280,7 @@ def test_registered_project_run_shares_the_app_wide_cache(
     res = client.post(f"{API}/", headers=JSON, json={"project_id": str(project.id)})
     assert res.status_code == 201, res.text
 
-    row = _wait_for_terminal_row(uuid.UUID(res.json()["id"]))
+    row = _settled_row(uuid.UUID(res.json()["id"]))
     assert row.status is RunStatus.COMPLETED
 
     argv = argv_log.read_text().splitlines()
@@ -309,72 +289,37 @@ def test_registered_project_run_shares_the_app_wide_cache(
     assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_path(cache_dir)}"
 
 
-def _wait_for_deployment(name: str, timeout: float = 60) -> None:
-    """Block until the serve loop has registered ``name`` with the API."""
-    from prefect.client.orchestration import get_client
-
-    async def _exists() -> bool:
-        async with get_client() as client:
-            try:
-                await client.read_deployment_by_name(name)
-            except Exception:  # noqa: BLE001 probe, any failure means "not yet"
-                return False
-            return True
-
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if asyncio.run(_exists()):
-            return
-        time.sleep(0.5)
-    raise AssertionError(f"deployment {name} never registered")
-
-
-@pytest.mark.prefect_serve
-def test_cancel_through_the_real_serve_loop_kills_the_process_group(
+def test_cancel_kills_the_process_group_and_settles_the_run(
     app: FastAPI,
     db: Session,
     origin_repo: Path,
     pixi_bin: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The real path: a serve-loop deployment worker runs the flow as a
-    genuine subprocess, so cancelling it exercises Prefect's own cancellation
-    manager (real signal delivery) rather than the eager seam's in-thread
-    call, which nothing outside the process could ever signal.
+    """The run job executes on a thread against a genuine subprocess while the cancel
+    route settles the row and stops the process group.
     """
-    from prefect.settings import PREFECT_SERVER_DATABASE_CONNECTION_URL
-
-    from pypsa_app.backend.tasks.run_flow import RUN_FLOW_NAME
-    from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME, LocalPrefect
-
-    # The flow subprocess builds its own app Settings() straight from the
-    # environment, not from this process's monkeypatched settings object.
-    monkeypatch.setenv("DATA_DIR", settings.data_dir)
-    monkeypatch.setenv(
-        "PREFECT_SERVER_DATABASE_CONNECTION_URL",
-        PREFECT_SERVER_DATABASE_CONNECTION_URL.value(),
-    )
     write_fake_pixi(pixi_bin, sleep=300)
     project = _project(db, workflow_url=str(origin_repo))
     _materialize_clone(project, origin_repo)
     add_local_backend(app, db)
-
-    LocalPrefect().start()
-    _wait_for_deployment(f"{RUN_FLOW_NAME}/{RUN_DEPLOYMENT_NAME}")
-
     client = TestClient(app)
     res = client.post(f"{API}/", headers=JSON, json={"project_id": str(project.id)})
     assert res.status_code == 201, res.text
     run_id = uuid.UUID(res.json()["id"])
 
-    pid = _wait_for_pid(project_dir(project), run_id)
+    worker = threading.Thread(target=drain_jobs, kwargs={"kinds": ("run",)})
+    worker.start()
+    try:
+        pid = _wait_for_pid(project_dir(project), run_id)
 
-    cancel = client.post(f"{API}/{run_id}/cancel")
-    assert cancel.status_code == 200, cancel.text
+        cancel = client.post(f"{API}/{run_id}/cancel")
+        assert cancel.status_code == 200, cancel.text
 
-    assert _wait_dead(pid), "the workflow's process group outlived cancellation"
-    row = _wait_for_terminal_row(run_id)
-    assert row.status is RunStatus.CANCELLED
+        assert _wait_dead(pid), "the workflow's process group outlived cancellation"
+    finally:
+        worker.join(timeout=60)
+    assert not worker.is_alive()
+    assert _terminal_row(run_id).status is RunStatus.CANCELLED
 
 
 def test_registered_project_runs_in_place_and_leaves_workflow_sha_untouched(
@@ -394,7 +339,7 @@ def test_registered_project_runs_in_place_and_leaves_workflow_sha_untouched(
     assert res.status_code == 201, res.text
     run_id = uuid.UUID(res.json()["id"])
 
-    row = _wait_for_terminal_row(run_id)
+    row = _settled_row(run_id)
     assert row.status is RunStatus.COMPLETED
     assert row.git_sha == _head_sha(origin_repo)
     with new_session() as db2:

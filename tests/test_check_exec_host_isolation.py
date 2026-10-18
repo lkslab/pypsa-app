@@ -55,7 +55,7 @@ def _compliant() -> dict[str, Any]:
                     }
                 ],
             },
-            "prefect-worker": {
+            "worker": {
                 "environment": {
                     "DATABASE_URL": "postgresql://x",
                     "EXEC_RUNTIME": "microvm",
@@ -94,10 +94,10 @@ def test_crafted_render_reports_each_violation_class(tmp_path: Path) -> None:
     render = _compliant()
     services = render["services"]
     services["api"]["devices"] = ["/dev/kvm:/dev/kvm"]
-    services["prefect-worker"]["environment"]["VM_IMAGE"] = "x"
-    services["prefect-worker"]["environment"]["PIXI_CACHE_DIR"] = "/c"
+    services["worker"]["environment"]["VM_IMAGE"] = "x"
+    services["worker"]["environment"]["PIXI_CACHE_DIR"] = "/c"
     services["agent"]["environment"]["KVM_GID"] = "1"
-    services["prefect-worker"]["volumes"] = [
+    services["worker"]["volumes"] = [
         {"type": "bind", "source": "/r/data/guest-image", "target": "/data/guest-image"}
     ]
     host = services["exec-host"]
@@ -115,13 +115,13 @@ def test_crafted_render_reports_each_violation_class(tmp_path: Path) -> None:
     lines = result.stdout.splitlines() + result.stderr.splitlines()
     text = "\n".join(lines)
     assert "api: /dev/kvm device" in text
-    assert "prefect-worker: env VM_IMAGE" in text
-    assert "prefect-worker: env PIXI_CACHE_DIR" in text
+    assert "worker: env VM_IMAGE" in text
+    assert "worker: env PIXI_CACHE_DIR" in text
     assert "agent: env KVM_GID" in text
     assert "exec-host: env DATABASE_URL" in text
     assert "exec-host: env EXEC_HOST_URL" in text
     assert "exec-host: volume targeting /etc/pypsa-app" in text
-    assert "prefect-worker: guest-image volume" in text
+    assert "worker: guest-image volume" in text
     assert len(lines) == 8
 
 
@@ -145,7 +145,7 @@ def test_a_bind_that_contains_exec_host_only_paths_is_a_violation(
     render["services"]["api"]["volumes"].append(
         {"type": "bind", "source": "/r/data", "target": "/data"}
     )
-    render["services"]["prefect-worker"]["volumes"] = [
+    render["services"]["worker"]["volumes"] = [
         {"type": "bind", "source": "/r/data/runner", "target": "/x"},
         {"type": "bind", "source": "/r/data/projects", "target": "/data/projects"},
     ]
@@ -155,9 +155,7 @@ def test_a_bind_that_contains_exec_host_only_paths_is_a_violation(
     lines = result.stdout.splitlines() + result.stderr.splitlines()
     assert len(lines) == 2
     assert any(line.startswith("api: volume /r/data contains") for line in lines)
-    assert any(
-        line.startswith("prefect-worker: volume /r/data/runner") for line in lines
-    )
+    assert any(line.startswith("worker: volume /r/data/runner") for line in lines)
 
 
 def test_sibling_binds_outside_the_exec_host_tree_pass(tmp_path: Path) -> None:

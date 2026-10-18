@@ -211,19 +211,13 @@ class SlurmSshComputeBackend:
 
     @classmethod
     def from_spec(cls, spec: SlurmSshBackendSpec) -> SlurmSshComputeBackend:
-        """Build over a fresh `SshSession`, its ControlMaster socket
-        directly under `_ssh_control_root()`.
+        """Build over a fresh `SshSession`, its ControlMaster socket directly under
+        `_ssh_control_root()`.
 
-        Deliberately not under the app's data dir: a mux socket is
-        per-process runtime state, not durable data. A bind or network mount
-        (a gRPC-FUSE/VirtioFS Docker Desktop mount, NFS, ...) can refuse the
-        link() a unix socket needs there, and `/data` is shared between the
-        api and prefect-worker containers, either of which may build this
-        backend, so a path under it would let two processes in different
-        containers collide on the same socket path for one master neither
-        of them can reach. Not one subdirectory per backend name either: the
-        name lives in `SshSession`'s own socket filename digest instead, so
-        the path length stays independent of how long a backend's name is.
+        Not under the app's data dir, since `/data` is shared between the api and worker
+        containers and a bind or network mount can refuse the link() a unix socket
+        needs. The backend name enters the socket filename as a digest, so the path
+        length does not depend on it.
         """
         return cls(spec, SshSession(spec, _ssh_control_root()))
 

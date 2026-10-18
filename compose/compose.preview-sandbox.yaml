@@ -29,6 +29,6 @@ services:
     environment:
       EXEC_RUNTIME: microvm
 
-  prefect-worker:
+  worker:
     environment:
       EXEC_RUNTIME: microvm

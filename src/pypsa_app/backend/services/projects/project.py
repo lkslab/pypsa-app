@@ -139,17 +139,11 @@ def _delete_project_contents_sync(
     registry: BackendRegistry,
     contents: ProjectContents,
 ) -> None:
-    """The cascade's synchronous remainder: each report's
-    file and row, then sessions and runs, then the workdir tree and the
-    project row itself.
+    """The cascade's synchronous remainder, run off the event loop.
 
-    Runs entirely off the event loop -- `delete_project_cascade` reaches this
-    through `run_in_threadpool` -- since it can carry a Prefect cancel that
-    blocks a thread pool for its own result
-    (`runs.control._cancel_prefect_run_blocking`), launcher HTTP round trips,
-    and a multi-GB `shutil.rmtree` of a provisioned project's workdir, any of
-    which would otherwise freeze the whole API process for the request's
-    duration. Runs go last because deleting one talks to the backend.
+    Each report's file and row, then sessions and runs, then the workdir tree and the
+    project row. Runs go last because deleting one settles a live run CANCELLED and
+    talks to the backend.
     """
     for report in contents.reports:
         fence_report(db, report.id)
@@ -184,20 +178,12 @@ async def delete_project_cascade(
 ) -> MessageResponse:
     """Delete a project and everything attached to it.
 
-    Every report row/file, session and run delete, the Prefect cancel
-    a run's own delete can block on, launcher HTTP calls, and the workdir's
-    `shutil.rmtree` runs off the event loop, in one `run_in_threadpool` call
-    (`_delete_project_contents_sync`), so a single project delete can never
-    freeze the whole API process the way running that on the event loop
-    directly would.
+    The blocking work runs in one `run_in_threadpool` call
+    (`_delete_project_contents_sync`). A report's running cell run needs no cancel, its
+    row goes with the report and the agent's next push gets 410.
 
-    A report's running cell run needs no cancel here: its row goes with the
-    report, and the agent's next push gets 410 and stops. The api never
-    recreates a deleted report's sidecar or `.pypsa-app/`.
-
-    Deletes commit per object, so a failure leaves the project partly emptied.
-    The session is rolled back, undoing only what is still pending, and the
-    error propagates to the catch-all handler's 500.
+    Deletes commit per object, so a failure leaves the project partly emptied, rolls
+    back what is still pending and propagates to the catch-all handler's 500.
     """
     registered = project.path is not None
     try:

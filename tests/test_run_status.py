@@ -1,69 +1,30 @@
-"""Unit tests for the status mapping tables in services/runs/status.py.
+"""Unit tests for the run status writes in services/runs/status.py.
 
-Two external vocabularies collapse onto the app's six coarse RunStatus members:
-the backend's job state (server-mode runs) and Prefect's StateType (the
-poller, once local runs go through Prefect). The Prefect table is exhaustive
-over its source enum, so a new member either lands in the switch below or
-fails loudly here instead of silently defaulting somewhere downstream.
+``transition`` is the one guarded writer of a run row and closes the run's open job on a
+terminal write. ``apply_backend_status`` folds the backend's job state onto the row
+without writing a terminal.
 """
 
 import uuid
 
 import pytest
-from prefect.client.schemas.objects import StateType
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus
 from pypsa_app.backend.services.runs.status import (
     TERMINAL_STATUSES,
     apply_backend_status,
-    coarse_from_prefect_state,
     transition,
 )
 from runner.models import JobStatusResponse
-
-pytestmark = pytest.mark.prefect
 
 
 @pytest.fixture
 def db(engine_db: Session) -> Session:
     """The migrated session, parametrised over sqlite and postgres."""
     return engine_db
-
-
-# --- Prefect StateType -> coarse RunStatus ----------------------------------
-
-PREFECT_STATE_CASES = [
-    (StateType.SCHEDULED, RunStatus.QUEUED),
-    (StateType.PENDING, RunStatus.QUEUED),
-    (StateType.PAUSED, RunStatus.QUEUED),
-    (StateType.RUNNING, RunStatus.RUNNING),
-    (StateType.CANCELLING, RunStatus.RUNNING),
-    (StateType.COMPLETED, RunStatus.COMPLETED),
-    (StateType.FAILED, RunStatus.FAILED),
-    (StateType.CANCELLED, RunStatus.CANCELLED),
-    (StateType.CRASHED, RunStatus.CRASHED),
-]
-
-
-@pytest.mark.parametrize(("state_type", "expected"), PREFECT_STATE_CASES)
-def test_coarse_from_prefect_state(state_type: StateType, expected: RunStatus) -> None:
-    assert coarse_from_prefect_state(state_type) == expected
-
-
-@pytest.mark.parametrize("state_type", list(StateType))
-def test_coarse_from_prefect_state_missing_flow_run_is_always_crashed(
-    state_type: StateType,
-) -> None:
-    """A vanished flow run is CRASHED no matter what stale state it last held."""
-    assert coarse_from_prefect_state(state_type, missing=True) == RunStatus.CRASHED
-
-
-def test_prefect_state_mapping_is_exhaustive() -> None:
-    """Every StateType member maps, so a new Prefect state fails loudly."""
-    mapped = {case[0] for case in PREFECT_STATE_CASES}
-    assert mapped == set(StateType)
 
 
 # --- TERMINAL_STATUSES -------------------------------------------------------
@@ -270,3 +231,50 @@ def test_exited_report_never_writes_a_terminal(db: Session) -> None:
     row = _reload(run.id)
     assert row.status is RunStatus.RUNNING
     assert row.completed_at is None
+
+
+# --- transition closes the run's job ------------------------------------------
+
+
+def _queue_job(db: Session, run: Run) -> None:
+    jobs.enqueue(db, "run", run.id, group_key=f"project:{run.project_id}")
+    db.commit()
+
+
+@pytest.mark.parametrize(
+    "to",
+    sorted(TERMINAL_STATUSES, key=lambda status: status.value),
+    ids=lambda status: status.value,
+)
+def test_terminal_transition_marks_the_open_job_done(
+    db: Session, to: RunStatus
+) -> None:
+    run = _run(db, RunStatus.RUNNING)
+    _queue_job(db, run)
+
+    won = transition(db, run.id, to)
+    db.commit()
+
+    assert won is not None
+    assert jobs.open_job(db, "run", run.id) is None
+
+
+def test_running_transition_leaves_the_job_open(db: Session) -> None:
+    run = _run(db, RunStatus.QUEUED)
+    _queue_job(db, run)
+
+    transition(db, run.id, RunStatus.RUNNING)
+    db.commit()
+
+    assert jobs.open_job(db, "run", run.id) is not None
+
+
+def test_losing_terminal_transition_leaves_the_job_alone(db: Session) -> None:
+    run = _run(db, RunStatus.CANCELLED)
+    _queue_job(db, run)
+
+    lost = transition(db, run.id, RunStatus.FAILED)
+    db.commit()
+
+    assert lost is None
+    assert jobs.open_job(db, "run", run.id) is not None

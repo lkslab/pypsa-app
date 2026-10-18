@@ -55,18 +55,18 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 |----------|-------------|---------|------|
 | `MAX_UPLOAD_SIZE_MB` | Maximum network file upload size in megabytes | `2000` | server |
 
-## Tasks
+## Worker
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `PREFECT_API_URL` | Prefect API URL the app submits background flows to (e.g. http://prefect-server:4200/api). Server mode only: local mode runs an ephemeral Prefect under data_dir and requires this unset. | - | server |
-| `WORKER_CONCURRENCY` | How many background task flows (imports, workflow clones) one serve loop executes at once. Plots are served synchronously, not queued as flows. | `2` | both |
+| `WORKER_KINDS` | Comma-separated job kinds this worker claims, a subset of 'run' and 'task'. | `run,task` | both |
+| `WORKER_RUNS` | How many workflow runs one worker executes at once. Every run, local or HPC, only launches and polls a compute backend job, so a server worker can afford more than one. 0 never claims runs. | `2` | both |
+| `WORKER_TASKS` | How many short tasks (imports, workflow clones) one worker executes at once. 0 never claims tasks. | `2` | both |
 
 ## Runs
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `RUN_CONCURRENCY` | How many workflow runs execute at once. Every run, local or HPC, only launches and polls a compute backend job, so a server worker can afford far more than one. | `1` | both |
 | `RUN_SYNC_INTERVAL` | Interval in seconds between background run-reconciliation cycles (the crash net that catches a run whose flow never got to report its own terminal status) | `10.0` | server |
 | `PIXI_PATH` | Pixi executable the local compute backend uses to run snakemake in-process. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |

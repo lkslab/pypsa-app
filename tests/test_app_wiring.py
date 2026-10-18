@@ -5,6 +5,8 @@ set and the middleware order were only ever exercised in production. These
 build the real thing.
 """
 
+import logging
+import time
 from pathlib import Path
 
 import pytest
@@ -12,13 +14,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend import boot, liveness
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
-from pypsa_app.backend.models import User, UserRole, UserStatus
-from pypsa_app.backend.services.agent import llm
+from pypsa_app.backend.models import Instance, User, UserRole, UserStatus
+from pypsa_app.backend.services.agent import endpoint, llm
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
+from pypsa_app.worker.loop import Worker
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.settings import settings_override
 
@@ -400,3 +404,85 @@ def test_version_in_local_mode_reports_both_sharing_flags_false(
     body = TestClient(build()).get(VERSION_PATH).json()
 
     assert body["sharing"] == {"instance_visible": False, "member_lookup": False}
+
+
+def test_local_lifespan_runs_the_real_worker_loop_and_stops_it(
+    app_factory, real_worker: None
+) -> None:
+    """The real loop serves under the lifespan, `/health` reads it, stop ends it."""
+    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
+    app = create_app()
+
+    with TestClient(app) as client:
+        task = app.state.worker_task
+        assert task is not None
+        assert not task.done()
+        assert app.state.worker.kinds == settings_module.settings.worker_kind_set
+        checks = client.get("/health").json()["checks"]
+        assert checks["worker"]["status"] == "healthy"
+        assert checks["reconcile"]["status"] == "healthy"
+        assert "prefect" not in checks
+
+    assert task.done()
+    assert task.exception() is None
+
+
+def test_local_lifespan_registers_the_worker_kinds(
+    app_factory, real_worker: None
+) -> None:
+    """The in-process worker claims as this instance, so its row must carry the kinds or
+    the sweep reads no live run worker.
+    """
+    app_factory()
+    app = create_app()
+
+    with TestClient(app):
+        with new_session() as db:
+            row = db.get(Instance, liveness.current_instance_id())
+            assert row is not None
+            kinds = sorted(settings_module.settings.worker_kind_set)
+            assert row.kinds == "," + "".join(f"{k}," for k in kinds)
+            assert liveness.live_worker_exists(db, "run")
+            assert liveness.live_worker_exists(db, "task")
+    endpoint.reset()
+
+
+def test_local_lifespan_builds_a_fresh_worker_per_entry(app_factory) -> None:
+    app_factory()
+    app = create_app()
+
+    with TestClient(app):
+        first = app.state.worker
+    with TestClient(app):
+        second = app.state.worker
+        assert second is not first
+        assert not second._stopping.is_set()
+    endpoint.reset()
+
+
+def test_a_crashed_worker_loop_is_logged_and_unhealthy(
+    app_factory, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    class _CrashingWorker(Worker):
+        async def run(self) -> None:
+            msg = "loop broke"
+            raise RuntimeError(msg)
+
+    monkeypatch.setattr("pypsa_app.backend.boot.Worker", _CrashingWorker)
+    app_factory()
+    app = create_app()
+
+    with (
+        caplog.at_level(logging.ERROR, logger=boot.__name__),
+        TestClient(app) as client,
+    ):
+        while not app.state.worker_task.done():
+            time.sleep(0.01)
+        check = client.get("/health").json()["checks"]["worker"]
+
+    assert check["status"] == "unhealthy"
+    assert "loop broke" in check["detail"]
+    record = next(r for r in caplog.records if r.name == boot.__name__)
+    assert record.exc_info is not None
+    assert "loop broke" in str(record.exc_info[1])
+    endpoint.reset()

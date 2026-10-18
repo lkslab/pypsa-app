@@ -1,17 +1,12 @@
 """Projects the backend's event stream onto ``run_jobs`` rows.
 
-``apply_events`` is the one place that turns the JSONL events
-``runner.events.parse_events`` returns into ``RunJob`` row mutations,
-called by the run flow's monitor tick (``tasks/run_flow.py``) on every drain
-of a run's events tail. Rows are keyed by ``(run_id, snakemake_job_id)`` and
-every field write is a plain assignment, so replaying the same events twice
-(the offset-based tail can re-deliver a chunk it already applied) leaves the
-rows exactly as a single application would.
+``apply_events`` turns the JSONL events ``runner.events.parse_events`` returns into
+``RunJob`` row mutations on every drain of a run's events tail. Every field write is a
+plain assignment, so replaying a chunk the offset-based tail re-delivered leaves the
+rows as a single application would.
 
-The rest of the module reads those rows back: ``job_rows`` and
-``rule_aggregates`` back the jobs API route, ``failed_job_of`` backs
-``RunResponse.failed_job`` (Task 5), each over the same ``Run.jobs``
-relationship ``apply_events`` writes through.
+The rest of the module reads those rows back, ``job_rows`` and ``rule_aggregates`` for
+the jobs API route and ``failed_job_of`` for ``RunResponse.failed_job``.
 """
 
 from __future__ import annotations

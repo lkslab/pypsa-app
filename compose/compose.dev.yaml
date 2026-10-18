@@ -22,7 +22,7 @@ services:
     - /etc/pypsa-app/cluster:/etc/pypsa-app/cluster:ro
     labels:
       com.centurylinklabs.watchtower.enable: "true"
-  prefect-worker:
+  worker:
     environment:
       BACKENDS_FILE: /etc/pypsa-app/cluster/backends.yaml
     volumes:

@@ -29,6 +29,10 @@ SESSION_COOKIE_NAME = "pypsa_session"
 DERIVED_DATABASE_URL = "__derived_from_data_dir__"
 
 
+# The job kinds a worker can claim, one per business row type.
+JobKind = Literal["run", "task"]
+JOB_KINDS: tuple[JobKind, ...] = ("run", "task")
+
 # Database pool settings (PostgreSQL only)
 DB_POOL_SIZE = 20
 DB_MAX_OVERFLOW = 30
@@ -300,11 +304,6 @@ class Settings(BaseSettings):
         return self.redis_url is not None
 
     @property
-    def prefect_embedded(self) -> bool:
-        """Prefect and the flows run inside this process, not in a server and worker."""
-        return self.mode == "local"
-
-    @property
     def backends_editable(self) -> bool:
         """The app may edit its own backends file, server mode leaves it to ops."""
         return self.mode == "local"
@@ -355,39 +354,36 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Networks"},
     )
 
-    # Tasks
-    prefect_api_url: str | None = Field(
-        default=None,
+    # Worker
+    worker_kinds: str = Field(
+        default="run,task",
         description=(
-            "Prefect API URL the app submits background flows to "
-            "(e.g. http://prefect-server:4200/api). Server mode only: "
-            "local mode runs an ephemeral Prefect under data_dir and "
-            "requires this unset."
+            "Comma-separated job kinds this worker claims, a subset of "
+            "'run' and 'task'."
         ),
-        json_schema_extra={"server_only": True, "category": "Tasks"},
+        json_schema_extra={"category": "Worker"},
     )
-    worker_concurrency: int = Field(
+    worker_runs: int = Field(
         default=2,
-        ge=1,
+        ge=0,
         description=(
-            "How many background task flows (imports, workflow clones) one "
-            "serve loop executes at once. Plots are served synchronously, "
-            "not queued as flows."
+            "How many workflow runs one worker executes at once. Every run, "
+            "local or HPC, only launches and polls a compute backend job, so "
+            "a server worker can afford more than one. 0 never claims runs."
         ),
-        json_schema_extra={"category": "Tasks"},
+        json_schema_extra={"category": "Worker"},
+    )
+    worker_tasks: int = Field(
+        default=2,
+        ge=0,
+        description=(
+            "How many short tasks (imports, workflow clones) one worker "
+            "executes at once. 0 never claims tasks."
+        ),
+        json_schema_extra={"category": "Worker"},
     )
 
     # Runs
-    run_concurrency: int = Field(
-        default=1,
-        ge=1,
-        description=(
-            "How many workflow runs execute at once. Every run, local or "
-            "HPC, only launches and polls a compute backend job, so a "
-            "server worker can afford far more than one."
-        ),
-        json_schema_extra={"category": "Runs"},
-    )
     run_sync_interval: float = Field(
         default=10.0,
         description=(
@@ -760,6 +756,30 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Sharing"},
     )
+
+    @model_validator(mode="after")
+    def validate_worker_kinds(self) -> Self:
+        unknown = sorted(set(self._parse_worker_kinds()) - set(JOB_KINDS))
+        if unknown or not self._parse_worker_kinds():
+            msg = (
+                f"WORKER_KINDS {self.worker_kinds!r} must name one or more of "
+                f"{', '.join(JOB_KINDS)}"
+            )
+            raise ValueError(msg)
+        return self
+
+    def _parse_worker_kinds(self) -> list[str]:
+        return [k.strip() for k in self.worker_kinds.split(",") if k.strip()]
+
+    @property
+    def worker_kind_set(self) -> frozenset[JobKind]:
+        """The job kinds this worker may claim."""
+        return frozenset(cast("JobKind", k) for k in self._parse_worker_kinds())
+
+    @property
+    def worker_caps(self) -> dict[JobKind, int]:
+        """Concurrent jobs per kind; a kind capped at 0 is never claimed."""
+        return {"run": self.worker_runs, "task": self.worker_tasks}
 
     @model_validator(mode="after")
     def validate_knowledge_dir(self) -> Self:

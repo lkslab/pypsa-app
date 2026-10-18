@@ -1113,6 +1113,10 @@
       "title": "Cancelled",
       "type": "boolean"
      },
+     "cancelling": {
+      "title": "Cancelling",
+      "type": "boolean"
+     },
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
@@ -1126,7 +1130,8 @@
     "required": [
      "run_id",
      "status",
-     "cancelled"
+     "cancelled",
+     "cancelling"
     ],
     "title": "AgentRunCancelResponse",
     "type": "object"
@@ -1296,6 +1301,10 @@
    },
    "AgentRunStatusResponse": {
     "properties": {
+     "cancelling": {
+      "title": "Cancelling",
+      "type": "boolean"
+     },
      "completed_at": {
       "anyOf": [
        {
@@ -1449,6 +1458,7 @@
     "required": [
      "run_id",
      "status",
+     "cancelling",
      "dispatched_by_session",
      "ref"
     ],
@@ -4279,7 +4289,7 @@
     "type": "string"
    },
    "MonitorResponse": {
-    "description": "One armed or settled watch over a run or Prefect task.",
+    "description": "One armed or settled watch over a run or task.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -6423,6 +6433,11 @@
       ],
       "title": "Callback Url"
      },
+     "cancelling": {
+      "default": false,
+      "title": "Cancelling",
+      "type": "boolean"
+     },
      "completed_at": {
       "anyOf": [
        {
@@ -6664,7 +6679,7 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Coarse run status, shared by every execution backend.\n\nThe backend's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/runs/status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
+    "description": "Coarse run status shared by every execution backend, mapped from the backend's\nstates in ``services/runs/status.py``.",
     "enum": [
      "QUEUED",
      "RUNNING",
@@ -6693,6 +6708,11 @@
      },
      "backend": {
       "$ref": "#/components/schemas/BackendPublicResponse"
+     },
+     "cancelling": {
+      "default": false,
+      "title": "Cancelling",
+      "type": "boolean"
      },
      "completed_at": {
       "anyOf": [
@@ -7520,7 +7540,7 @@
     "type": "object"
    },
    "TaskListItem": {
-    "description": "One owned task row in the listing, with its live Prefect-mapped state.",
+    "description": "One owned task row in the listing, with its public state.",
     "properties": {
      "created_at": {
       "format": "date-time",
@@ -8286,7 +8306,7 @@
     "type": "object"
    },
    "WorkflowStatusResponse": {
-    "description": "A project's workflow clone status, derived from disk and Prefect.\n\n`failed` reports the last clone attempt's error text, a retry clears it\nback to `absent` until the clone lands. `branch` is null once the\ncheckout is detached, and always null before `ready`.",
+    "description": "A project's workflow clone status, derived from disk and the latest clone task.\n\n`failed` carries the last clone attempt's error, and `branch` is null once the\ncheckout is detached and always before `ready`.",
     "properties": {
      "branch": {
       "anyOf": [
@@ -9994,7 +10014,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its workflow checkout in place. A registered\nproject runs the user's checkout in place, like the runs route. One\ncreation path for every backend, ``dispatch_run`` picks the flow that\nexecutes it.",
+    "description": "Dispatch a run in the session's project workdir, in place for a registered\nproject.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "requestBody": {
      "content": {
@@ -10092,7 +10112,7 @@
   },
   "/api/v1/agent/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a run this session dispatched.\n\nSettles the row, the job stop and callback run after the response. A run\nalready settled answers ``cancelled: false``. A run the user or another\nsession started is a 403, the same 404 scope as the status read.",
+    "description": "Cancel a run this session dispatched, a 403 for any other run.\n\nA run a worker holds only gets the cancel flag and answers ``cancelled: true,\ncancelling: true``, a settled run answers ``cancelled: false``.",
     "operationId": "cancel_agent_run_api_v1_agent_runs__run_id__cancel_post",
     "parameters": [
      {
@@ -14132,7 +14152,7 @@
     ]
    },
    "post": {
-    "description": "Submit a new run inside its project's workdir.\n\nDemands EDITOR on ``body.project_id``. A provisioned project runs its\npinned workflow, a registered one the user's own checkout in place. One\ncreation path for every backend: every run is the same Prefect flow\n(``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,\nin-process for local, over SSH for slurm-ssh.",
+    "description": "Queue a run in its project's workdir, demanding EDITOR on ``body.project_id``.\n\nInserts the QUEUED row and its ``run`` job together, a worker claims the job.",
     "operationId": "create_run_api_v1_runs__post",
     "requestBody": {
      "content": {
@@ -14200,7 +14220,7 @@
   },
   "/api/v1/runs/{run_id}": {
    "delete": {
-    "description": "Delete a run, cancel if still active, and delete the DB row.",
+    "description": "Delete a run: settle it CANCELLED if still active, then remove the row.",
     "operationId": "delete_run_api_v1_runs__run_id__delete",
     "parameters": [
      {
@@ -14244,7 +14264,7 @@
     ]
    },
    "get": {
-    "description": "Get run detail, read straight off the row.\n\nProgress, job counts and status all come off the run's own flow\n(``tasks/run_flow.py``, with the reconcile poller as crash net), so this\nnever refreshes anything live.",
+    "description": "Get run detail, read straight off the row.",
     "operationId": "get_run_api_v1_runs__run_id__get",
     "parameters": [
      {
@@ -14290,7 +14310,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.\n\nSettles the row first. The job stop and callback run after the response.",
+    "description": "Cancel a run, keeping its record visible.\n\nA run a worker holds only gets the cancel flag and reports ``cancelling`` until the\nworker settles it.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {
@@ -14474,7 +14494,7 @@
   },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream the run's app-side console log via SSE, or plain text with\n?format=text.\n\nReads only ``services/runs/logs.py``'s tail over the log file the flow\nitself appended to (``services/runs/storage.py``) plus the row's own\nstatus; no backend and no Prefect involved. A run that has not launched\nyet streams an empty file until its row turns terminal or lines land.",
+    "description": "Stream the run's console log via SSE, or plain text with ?format=text.\n\nA run that has not launched yet streams an empty file until its row turns terminal\nor lines land.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {
@@ -14841,7 +14861,7 @@
   },
   "/api/v1/tasks/": {
    "get": {
-    "description": "List the caller's own background tasks with a live Prefect state.\n\nInherently scoped to the caller, no separate access check needed.",
+    "description": "List the caller's own background tasks.",
     "operationId": "list_tasks_api_v1_tasks__get",
     "responses": {
      "200": {
@@ -14863,7 +14883,7 @@
   },
   "/api/v1/tasks/status/{task_id}": {
    "get": {
-    "description": "Get status of a background task the caller queued.\n\nSomeone else's task, or one whose ownership record has expired, is a 404.\n\nStates:\n- PENDING: Task is waiting to be processed\n- PROGRESS: Task is running (includes progress metadata)\n- SUCCESS: Task completed successfully\n- FAILURE: Task failed with error\n- REVOKED: Task was cancelled",
+    "description": "Get status of a background task the caller queued.\n\nSomeone else's task, or one past its retention, is a 404.\n\nStates:\n- PENDING: Task is waiting to be processed\n- PROGRESS: Task is running (includes progress metadata)\n- SUCCESS: Task completed successfully\n- FAILURE: Task failed with error\n- REVOKED: Task was cancelled",
     "operationId": "get_task_status_api_v1_tasks_status__task_id__get",
     "parameters": [
      {
@@ -14907,7 +14927,7 @@
   },
   "/api/v1/tasks/{task_id}/cancel": {
    "post": {
-    "description": "Cancel a background task the caller queued.\n\nBest-effort and idempotent. A terminal or already-vanished task still\nanswers 200, its Prefect flow run is set Cancelling, and any monitor the\nassistant armed on it is cleared so no resume turn fires for it.",
+    "description": "Cancel a background task the caller queued, clearing any monitor armed on it.\n\nIdempotent, a terminal or pruned task still answers 200.",
     "operationId": "cancel_task_api_v1_tasks__task_id__cancel_post",
     "parameters": [
      {

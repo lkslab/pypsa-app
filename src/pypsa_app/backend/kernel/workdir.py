@@ -255,18 +255,12 @@ _EXCLUDE_LINES = (f"{APP_DIR}/", f"*{RECORD_SUFFIX}/", ".script-*")
 
 
 def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
-    """Keep `.pypsa-app/` and the script runner's temp files out of the
-    checkout's git status at `path`. Idempotent.
+    """Keep `.pypsa-app/` and the script runner's temp files out of the checkout's git
+    status at `path`. Idempotent.
 
-    `.git/info/exclude` rather than `.gitignore`, because the ignore file is the
-    checkout's own tracked content and this is the app's business alone. The one
-    shared write path for a fresh clone (`workflow.clone_workflow`), a
-    registered directory (`project_registry.register_project_dir`), and a run's
-    prepared workdir (`tasks/run_flow.py`'s `prepare` task).
-
-    best_effort swallows a write failure (logged instead) rather than raising:
-    for a registered directory a read-only `.git` costs the user a dirty status
-    line, not a failed registration or run.
+    Uses `.git/info/exclude` because `.gitignore` is the checkout's own tracked content.
+    best_effort logs a write failure instead of raising, so a read-only `.git` costs a
+    registered directory a dirty status line, not its registration.
     """
     info = path / ".git" / "info"
     exclude = info / "exclude"
@@ -835,11 +829,11 @@ _STAGED_UPLOAD_META = "upload.json"
 
 @dataclass(frozen=True)
 class StagedUpload:
-    """An upload received and waiting for its conversion flow to finish."""
+    """An upload received and waiting for its conversion task to finish."""
 
     upload_id: str
     filename: str
-    flow_run_id: str | None
+    task_id: str | None
     staged_at: float = 0.0
 
 
@@ -988,7 +982,7 @@ def stage_upload(project: Project, filename: str) -> tuple[str, Path]:
     directory = _staged_dir(project, upload_id)
     directory.mkdir(parents=True)
     (directory / _STAGED_UPLOAD_META).write_text(
-        json.dumps({"filename": name, "flow_run_id": None})
+        json.dumps({"filename": name, "task_id": None})
     )
     return upload_id, directory / name
 
@@ -1008,7 +1002,7 @@ def _read_staged(directory: Path) -> StagedUpload | None:
         meta = json.loads((directory / _STAGED_UPLOAD_META).read_text())
         staged_at = (directory / _STAGED_UPLOAD_META).stat().st_mtime
         return StagedUpload(
-            directory.name, str(meta["filename"]), meta["flow_run_id"], staged_at
+            directory.name, str(meta["filename"]), meta["task_id"], staged_at
         )
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -1023,18 +1017,18 @@ def list_staged_uploads(project: Project) -> list[StagedUpload]:
     return [upload for upload in found if upload is not None]
 
 
-def set_staged_upload_flow(project: Project, upload_id: str, flow_run_id: str) -> None:
-    """Record the flow run converting a staged upload, for the listing to watch."""
+def set_staged_upload_task(project: Project, upload_id: str, task_id: str) -> None:
+    """Record the task converting a staged upload, for the listing to watch."""
     directory = _staged_dir(project, upload_id)
     staged = _read_staged(directory)
     if staged is None:
         return
     try:
         (directory / _STAGED_UPLOAD_META).write_text(
-            json.dumps({"filename": staged.filename, "flow_run_id": flow_run_id})
+            json.dumps({"filename": staged.filename, "task_id": task_id})
         )
     except FileNotFoundError:
-        # A fast flow already converted the upload and took its staging down.
+        # A fast task already converted the upload and took its staging down.
         logger.debug("Staged upload %s is already gone", upload_id)
 
 

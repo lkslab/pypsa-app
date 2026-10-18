@@ -9,7 +9,6 @@ import asyncio
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -18,9 +17,11 @@ import respx
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend import boot
+from pypsa_app.backend import boot, liveness
+from pypsa_app.backend.boot import WorkerProbe
 from pypsa_app.backend.cache import CacheProbe
-from pypsa_app.backend.database import DatabaseProbe
+from pypsa_app.backend.database import DatabaseProbe, new_session
+from pypsa_app.backend.models import Instance
 from pypsa_app.backend.observability import health as health_module
 from pypsa_app.backend.observability.health import (
     Check,
@@ -32,22 +33,15 @@ from pypsa_app.backend.observability.health import (
 from pypsa_app.backend.services.agent import endpoint
 from pypsa_app.backend.services.agent.endpoint import AgentProbe
 from pypsa_app.backend.services.runs.exec_host import ExecHostHealthProbe
-from pypsa_app.backend.tasks.serving import (
-    LocalWorkerProbe,
-    PrefectProbe,
-    ServerWorkerProbe,
-)
 from pypsa_app.backend.tasks.tick import ReconcileProbe
 from tests.test_app_wiring import build
 from tests.test_app_wiring import build_authenticated as _build_authenticated
 
-PREFECT_URL = "http://prefect:4200/api"
 AGENT_URL = "http://agent:9000"
 EXEC_HOST_URL = "http://exec-host:8000"
 PROBE_NAMES = [
     "database",
     "cache",
-    "prefect",
     "worker",
     "agent",
     "exec_host",
@@ -93,7 +87,6 @@ def _with_backend(tmp_path: Path, **overrides: object) -> Any:
     )
     return build_authenticated(
         backends_file=str(backends_path),
-        prefect_api_url=PREFECT_URL,
         **overrides,
     )
 
@@ -175,12 +168,12 @@ async def test_check_health_other_unhealthy_is_degraded() -> None:
 async def test_check_health_skipped_and_unconfined_do_not_degrade() -> None:
     report = await _report(
         _FakeProbe("database"),
-        SkippedProbe("prefect"),  # type: ignore[arg-type]
+        SkippedProbe("worker"),  # type: ignore[arg-type]
         _FakeProbe("exec_host", unconfined("unsafe-process")),
     )
 
     assert report["status"] == "healthy"
-    assert report["checks"]["prefect"] == {"status": "skipped", "detail": ""}
+    assert report["checks"]["worker"] == {"status": "skipped", "detail": ""}
 
 
 async def test_check_health_runs_probes_concurrently() -> None:
@@ -256,28 +249,29 @@ def test_local_build_assembles_probes() -> None:
     assert _probe_names(app) == PROBE_NAMES
     assert isinstance(probes["database"], DatabaseProbe)
     assert isinstance(probes["cache"], CacheProbe)
-    assert isinstance(probes["prefect"], SkippedProbe)
-    assert isinstance(probes["worker"], LocalWorkerProbe)
+    assert isinstance(probes["worker"], WorkerProbe)
     assert isinstance(probes["agent"], AgentProbe)
     assert isinstance(probes["exec_host"], ExecHostHealthProbe)
     assert isinstance(probes["reconcile"], ReconcileProbe)
 
 
-def test_server_build_without_backends_skips_prefect_worker_agent_exec_host() -> None:
+def test_server_build_skips_agent_exec_host_and_reconcile() -> None:
     app = build_authenticated()
 
     probes = {probe.name: probe for probe in app.state.health_probes}
     assert _probe_names(app) == PROBE_NAMES
-    for name in ("prefect", "worker", "agent", "exec_host"):
+    assert isinstance(probes["worker"], WorkerProbe)
+    for name in ("agent", "exec_host", "reconcile"):
         assert isinstance(probes[name], SkippedProbe)
+    assert app.state.worker is None
 
 
-def test_server_build_with_backends_probes_prefect_and_worker(tmp_path: Path) -> None:
+def test_server_build_with_backends_probes_worker(tmp_path: Path) -> None:
     app = _with_backend(tmp_path)
 
     probes = {probe.name: probe for probe in app.state.health_probes}
-    assert isinstance(probes["prefect"], PrefectProbe)
-    assert isinstance(probes["worker"], ServerWorkerProbe)
+    assert isinstance(probes["worker"], WorkerProbe)
+    assert isinstance(probes["reconcile"], SkippedProbe)
 
 
 def test_server_build_with_agent_probes_agent_and_exec_host() -> None:
@@ -291,16 +285,15 @@ def test_server_build_with_agent_probes_agent_and_exec_host() -> None:
 # --- real probes, local smoke ---------------------------------------------------
 
 
-def test_local_health_over_real_probes() -> None:
+def test_local_health_over_real_probes(app_factory) -> None:
+    app_factory()  # migrated sqlite under tmp_path for the lifespan
     app = build()
-    app.state.local_prefect = SimpleNamespace(is_serving=False)
-    boot.install_health_probes(app)
 
-    with respx.mock:
+    with respx.mock(assert_all_called=False), TestClient(app) as client:
         respx.get(f"{AGENT_URL}/health").mock(
             return_value=httpx.Response(200, json={"status": "ok"})
         )
-        response = TestClient(app).get("/health")
+        response = client.get("/health")
 
     assert response.status_code == 200
     body = response.json()
@@ -308,21 +301,80 @@ def test_local_health_over_real_probes() -> None:
     checks = body["checks"]
     assert checks["database"] == {"status": "healthy", "detail": ""}
     assert checks["cache"] == {"status": "healthy", "detail": "memory"}
-    assert checks["prefect"] == {"status": "skipped", "detail": ""}
-    assert checks["worker"] == {
-        "status": "unhealthy",
-        "detail": "serve threads not running",
-    }
+    assert "prefect" not in checks
+    assert checks["worker"] == {"status": "healthy", "detail": "in-process"}
     assert checks["exec_host"] == {"status": "healthy", "detail": "unsafe-process"}
     assert checks["reconcile"]["status"] == "healthy"
-    assert body["status"] == "degraded"
-
-    app.state.local_prefect = SimpleNamespace(is_serving=True)
-    boot.install_health_probes(app)
-    with respx.mock:
-        respx.get(f"{AGENT_URL}/health").mock(
-            return_value=httpx.Response(200, json={"status": "ok"})
-        )
-        body = TestClient(app).get("/health").json()
-    assert body["checks"]["worker"] == {"status": "healthy", "detail": ""}
     assert body["status"] == "healthy"
+
+
+# --- WorkerProbe ----------------------------------------------------------------
+
+
+async def test_local_worker_probe_follows_the_loop_task() -> None:
+    stop = asyncio.Event()
+    task = asyncio.create_task(stop.wait())
+    running = WorkerProbe(local_task=lambda: task, kinds=("task",))
+
+    assert (await running.check())["status"] == "healthy"
+
+    stop.set()
+    await task
+
+    assert await running.check() == {
+        "status": "unhealthy",
+        "detail": "worker loop stopped",
+    }
+    assert (await WorkerProbe(local_task=lambda: None, kinds=("task",)).check())[
+        "status"
+    ] == "unhealthy"
+
+
+async def test_local_worker_probe_reports_a_crashed_loop() -> None:
+    async def crash() -> None:
+        msg = "loop broke"
+        raise RuntimeError(msg)
+
+    task = asyncio.create_task(crash())
+    await asyncio.gather(task, return_exceptions=True)
+
+    check = await WorkerProbe(local_task=lambda: task, kinds=("task",)).check()
+
+    assert check["status"] == "unhealthy"
+    assert "loop broke" in check["detail"]
+    assert "RuntimeError" in check["detail"]
+
+
+async def test_server_worker_probe_needs_a_live_worker_per_kind(engine_db) -> None:
+    build_authenticated()
+    probe = WorkerProbe(local_task=lambda: None, kinds=("run", "task"))
+
+    assert await probe.check() == {
+        "status": "unhealthy",
+        "detail": "no live worker serves run",
+    }
+
+    liveness.register(["task"])
+    assert await probe.check() == {
+        "status": "unhealthy",
+        "detail": "no live worker serves run",
+    }
+
+    liveness.register(["run", "task"])
+    assert await probe.check() == {"status": "healthy", "detail": "run,task"}
+    assert (await WorkerProbe(local_task=lambda: None, kinds=("task",)).check())[
+        "status"
+    ] == "healthy"
+
+
+async def test_server_instance_registers_without_kinds(engine_db) -> None:
+    build_authenticated()
+    heartbeat = boot._start_liveness(())
+    try:
+        with new_session() as db:
+            row = db.get(Instance, liveness.current_instance_id())
+            assert row is not None
+            assert row.kinds == ","
+            assert not liveness.live_worker_exists(db, "run")
+    finally:
+        await boot._stop_liveness(heartbeat)

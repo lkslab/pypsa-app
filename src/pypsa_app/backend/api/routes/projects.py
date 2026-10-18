@@ -66,13 +66,11 @@ from pypsa_app.backend.services.projects.workdir import (
     workdir_listing,
 )
 from pypsa_app.backend.services.projects.workflow import (
-    WORKFLOW_CLONE_TAG,
     prepare_workflow_clone,
-    project_tag,
     workflow_status,
 )
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.tasks import clone_workflow_flow, queue_task
+from pypsa_app.backend.services.tasks.queue import queue_task
 from pypsa_app.backend.tasks.conversions import queue_due_conversions
 
 router = APIRouter()
@@ -199,25 +197,25 @@ async def clone_project_workflow(
 ) -> TaskQueuedResponse:
     """Clone the project's workflow into its workdir in the background."""
     project = auth.model
-    url, ref = await prepare_workflow_clone(project, body.workflow, body.ref)
+    url, ref = await prepare_workflow_clone(db, project, body.workflow, body.ref)
     return await queue_task(
-        clone_workflow_flow,
+        db,
+        kind="clone",
         owner=auth.user,
-        db=db,
+        project=project,
         label="Workflow clone",
-        tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)],
-        project_id=str(project.id),
-        url=url,
-        ref=ref,
+        payload={"project_id": str(project.id), "url": url, "ref": ref},
+        group_key=f"project:{project.id}",
     )
 
 
 @router.get("/{project_id}/workflow", openapi_extra=SCOPED_CREDENTIAL_ROUTE)
 async def get_project_workflow(
     auth: Annotated[Authorized[Project], Depends(require_project())],
+    db: Annotated[Session, Depends(get_db)],
 ) -> WorkflowStatusResponse:
     """Report the project's workflow status."""
-    return await workflow_status(auth.model)
+    return await workflow_status(db, auth.model)
 
 
 @router.post(

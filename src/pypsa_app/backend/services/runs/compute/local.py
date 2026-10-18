@@ -143,10 +143,8 @@ class LocalComputeBackend:
         spec: JobCreate,
         keep: list[str],  # noqa: ARG002 - the in-process shell has no mirror to protect
     ) -> JobStatusResponse:
-        """Launch `job_id`, starting the shell first if this is its first call.
-
-        A fresh `LocalComputeBackend` is built per flow run in the worker
-        (see `from_settings`); the start probes the exec host's `/health`.
+        """Launch `job_id`, starting the shell first if this is its first call, which
+        probes the exec host's `/health`.
         """
         require_valid_job_id(job_id)
         with self._lock, _map_errors():

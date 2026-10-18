@@ -3,7 +3,7 @@
 import enum
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import (
     JSON,
@@ -27,7 +27,7 @@ from sqlalchemy.orm import (
     mapped_column,
     relationship,
 )
-from sqlalchemy.sql import false, func, text, true
+from sqlalchemy.sql import exists, false, func, text, true
 
 from pypsa_app.backend.database import Base
 
@@ -35,11 +35,8 @@ from pypsa_app.backend.database import Base
 def utcnow() -> datetime:
     """Naive UTC, matching the TIMESTAMP WITHOUT TIME ZONE columns.
 
-    Stamped in Python rather than by the server, because a report's updated_at is
-    its optimistic-concurrency token and SQLite's CURRENT_TIMESTAMP only has
-    second resolution — two saves in the same second would look like one. Also
-    Prefect's server import recompiles SQLite's ``func.now()`` with
-    literal-execute binds, which a multi-row flush cannot carry.
+    Stamped in Python because a report's updated_at is its optimistic-concurrency token
+    and SQLite's CURRENT_TIMESTAMP has second resolution.
     """
     return datetime.now(UTC).replace(tzinfo=None)
 
@@ -106,8 +103,7 @@ class ComputeBackendRow(Base):
     created_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now()
     )
-    # Stamped in Python: Prefect compiles SQLite's now() with literal_execute
-    # params, which breaks the ORM's batched executemany UPDATE of two rows.
+    # Stamped in Python, so a batched UPDATE of several rows needs no server now().
     updated_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP, server_default=func.now(), onupdate=utcnow
     )
@@ -617,14 +613,12 @@ class MonitorState(enum.StrEnum):
 
 
 class AgentMonitor(Base):
-    """One armed watch over a run or Prefect task, owned by a chat session.
+    """One armed watch over a run or task, owned by a chat session.
 
-    Evaluated by the reconcile tick rather than a dedicated polling loop.
-    Settling (fired/expired/cleared) stamps ``settled_at``, and a later turn
-    that actually carries the outcome to the model stamps ``delivered_at``
-    plus ``delivered_message_id`` (that turn's event message). A monitor is
-    "pending" while settled (fired or expired) but ``delivered_message_id``
-    is still null -- cleared monitors are never pending.
+    Settling (fired, expired, cleared) stamps ``settled_at``, and a later turn that
+    carries the outcome to the model stamps ``delivered_at`` and
+    ``delivered_message_id``. A settled monitor without ``delivered_message_id`` is
+    pending, a cleared one never is.
     """
 
     __tablename__ = "agent_monitors"
@@ -713,11 +707,8 @@ class Feedback(Base):
 
 
 class RunStatus(enum.StrEnum):
-    """Coarse run status, shared by every execution backend.
-
-    The backend's job state and Prefect's StateType each collapse onto these
-    six members through the mapping tables in ``services/runs/status.py``,
-    rather than the app tracking either vocabulary's finer-grained states.
+    """Coarse run status shared by every execution backend, mapped from the backend's
+    states in ``services/runs/status.py``.
     """
 
     QUEUED = "QUEUED"
@@ -810,6 +801,73 @@ class RunJob(Base):
     cause: Mapped[str | None] = mapped_column(Text)
 
 
+class Instance(Base):
+    """One running api process, alive while its heartbeat is fresh.
+
+    Rows owned by an instance carry its id without a foreign key, so the reaper
+    deletes instances and the rows they owned in either order.
+    """
+
+    __tablename__ = "instances"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+    heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
+    hostname: Mapped[str] = mapped_column(String(255))
+    pid: Mapped[int] = mapped_column(Integer)
+    # Job kinds served, comma-padded (",run,task,") so LIKE ',<kind>,' is exact.
+    kinds: Mapped[str] = mapped_column(
+        String(64), default=",", server_default=",", nullable=False
+    )
+
+
+class Job(Base):
+    """One unit of work for the worker, claimed through a lease.
+
+    Status-less, the business row (run, task) keeps the domain status.
+    """
+
+    __tablename__ = "jobs"
+    __table_args__ = (
+        Index("ix_jobs_claim", "kind", "done_at", "lease_until"),
+        # One held row per group, so two claimers can never both win a group.
+        Index(
+            "uq_jobs_group_held",
+            "group_key",
+            unique=True,
+            sqlite_where=text("claimed_by IS NOT NULL AND done_at IS NULL"),
+            postgresql_where=text("claimed_by IS NOT NULL AND done_at IS NULL"),
+        ),
+        Index(
+            "uq_jobs_ref_open",
+            "kind",
+            "ref_id",
+            unique=True,
+            sqlite_where=text("done_at IS NULL"),
+            postgresql_where=text("done_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    ref_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    group_key: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+    # No foreign key: the reaper deletes instances and their jobs in either order.
+    claimed_by: Mapped[uuid.UUID | None] = mapped_column()
+    lease_until: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    cancel_requested: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    done_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+
+
 class Run(Base):
     """Persists run metadata for statistics.
 
@@ -821,9 +879,6 @@ class Run(Base):
     __tablename__ = "runs"
 
     # The app's own identity for the run, used in URLs and callback payloads.
-    # Also the id of the Prefect flow run executing it (tasks/run_flow.py):
-    # one flow run is one run, local or HPC, so the row and its flow run
-    # always share an id rather than the row tracking one separately.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     backend_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("compute_backends.id", ondelete="SET NULL"),
@@ -870,6 +925,15 @@ class Run(Base):
     # ship the text, and paired with a SQL-computed presence flag.
     config_snapshot: Mapped[str | None] = mapped_column(Text, deferred=True)
     has_config_snapshot: Mapped[bool] = column_property(config_snapshot.isnot(None))
+    # A cancel was requested on the run's open job and the worker has not settled it.
+    cancelling: Mapped[bool] = column_property(
+        exists().where(
+            Job.kind == "run",
+            Job.ref_id == id,  # noqa: A003
+            Job.done_at.is_(None),
+            Job.cancel_requested.is_(true()),
+        ),
+    )
 
     callback_url: Mapped[str | None] = mapped_column(String(512))
 
@@ -888,14 +952,6 @@ class Run(Base):
     status_reason: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    # Bumped by the executing flow while it is alive (both wrapper flows); the
-    # reconcile poller's own signal that a RUNNING row's worker is still there,
-    # distinct from Prefect's own state which a SIGKILLed worker never updates.
-    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
-    # Set while a flow (either wrapper) holds the run's project-lock and VM-slot
-    # leases, cleared once they are released. Lets a dead flow's leases be
-    # renewed, then released, by id instead of by the flow that acquired them.
-    concurrency_lease_id: Mapped[uuid.UUID | None] = mapped_column()
     total_job_count: Mapped[int | None] = mapped_column(Integer)
     jobs_finished: Mapped[int | None] = mapped_column(Integer)
     # The workflow's DAG, projected from the backend's `rulegraph` event.
@@ -909,49 +965,52 @@ class Run(Base):
     skipped_paths: Mapped[Any | None] = mapped_column(JSON)
     # True when a job-reported terminal run parsed no events, null until decided.
     telemetry_missing: Mapped[bool | None] = mapped_column(Boolean)
-    # Lease the reconcile pass claims the row with: due once NULL or past.
-    next_check_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, index=True)
-
     jobs: Mapped[list["RunJob"]] = relationship(
         cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
     )
 
 
-class Instance(Base):
-    """One running api process, alive while its heartbeat is fresh.
-
-    Rows owned by an instance carry its id without a foreign key, so the reaper
-    deletes instances and the rows they owned in either order.
-    """
-
-    __tablename__ = "instances"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    started_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
-    heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP, nullable=False)
-    hostname: Mapped[str] = mapped_column(String(255))
-    pid: Mapped[int] = mapped_column(Integer)
+TaskKind = Literal["clone", "upload", "upload_url", "convert"]
 
 
-class TaskOwner(Base):
-    """Who queued a background task, so its result is only served back to them.
+class TaskStatus(enum.StrEnum):
+    """A short task's lifecycle, stored as a native enum."""
 
-    Prefect's flow-run record holds no app identity, so this is the only record
-    of it. Rows are pruned past the result TTL, after which the task_id is
-    meaningless.
-    """
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
 
-    __tablename__ = "task_owners"
 
-    task_id: Mapped[str] = mapped_column(String(155), primary_key=True)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
+class Task(Base):
+    """A short background task (clone, upload, convert) and its outcome."""
+
+    __tablename__ = "tasks"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[TaskStatus] = mapped_column(
+        str_enum(TaskStatus, "task_status"),
+        default=TaskStatus.QUEUED,
+        nullable=False,
     )
-    label: Mapped[str] = mapped_column(String(255))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    label: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True)
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP, server_default=func.now(), nullable=False, index=True
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
+    started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
 class RuntimeSetting(Base):

@@ -137,7 +137,7 @@ MessageRole = Literal["user", "assistant", "event"]
 
 
 class MonitorResponse(BaseModel):
-    """One armed or settled watch over a run or Prefect task."""
+    """One armed or settled watch over a run or task."""
 
     id: UUID
     kind: Literal["run", "task"]
@@ -369,6 +369,8 @@ class AgentRunCancelResponse(BaseModel):
     status: str
     # False when the run had already settled.
     cancelled: bool
+    # True when a worker holds the run, so only the cancel flag is set.
+    cancelling: bool
 
 
 class AgentRunJob(BaseModel):
@@ -385,6 +387,8 @@ class AgentRunJob(BaseModel):
 class AgentRunStatusResponse(BaseModel):
     run_id: UUID
     status: str
+    # A cancel is requested and the worker has not settled the run yet.
+    cancelling: bool
     # The config the run was dispatched with, so a caller can re-validate it.
     configfile: str | None = None
     exit_code: int | None = None

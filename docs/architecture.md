@@ -24,7 +24,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Type: `forbidden`
 - Source: `pypsa_app.backend.settings`, `pypsa_app.backend.workflows.profile`
 - Forbidden: `pypsa_app.backend.*`
-- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.kernel`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
+- Open surface: `pypsa_app.backend.__version__`, `pypsa_app.backend.alembic`, `pypsa_app.backend.api`, `pypsa_app.backend.audit`, `pypsa_app.backend.auth`, `pypsa_app.backend.boot`, `pypsa_app.backend.cache`, `pypsa_app.backend.claims`, `pypsa_app.backend.database`, `pypsa_app.backend.errors`, `pypsa_app.backend.filters`, `pypsa_app.backend.jobs`, `pypsa_app.backend.kernel`, `pypsa_app.backend.liveness`, `pypsa_app.backend.main`, `pypsa_app.backend.migrations`, `pypsa_app.backend.models`, `pypsa_app.backend.observability`, `pypsa_app.backend.pagination`, `pypsa_app.backend.permissions`, `pypsa_app.backend.policy`, `pypsa_app.backend.process`, `pypsa_app.backend.ratelimit`, `pypsa_app.backend.referee`, `pypsa_app.backend.schemas`, `pypsa_app.backend.services`, `pypsa_app.backend.settings`, `pypsa_app.backend.spa`, `pypsa_app.backend.tasks`, `pypsa_app.backend.utils`, `pypsa_app.backend.workflows`
 - Ignored imports:
   - `pypsa_app.backend.settings -> pypsa_app.backend.workflows.profile`
 
@@ -63,7 +63,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 
 - Type: `forbidden`
 - Source: `recordstats`
-- Forbidden: `pypsa_app`, `agent`, `agent_contract`, `runner`, `fastapi`, `sqlalchemy`, `prefect`, `httpx`, `pydantic_ai`
+- Forbidden: `pypsa_app`, `agent`, `agent_contract`, `runner`, `fastapi`, `sqlalchemy`, `httpx`, `pydantic_ai`
 
 ### only-runner-imports-microsandbox
 
@@ -94,11 +94,26 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 - Source: `pypsa_app`
 - Forbidden: `agent`
 
+### worker-above-backend
+
+- Type: `forbidden`
+- Source: `pypsa_app.worker`
+- Forbidden: `fastapi`, `pypsa_app.backend.api`
+
+### backend-never-imports-worker
+
+- Type: `forbidden`
+- Source: `pypsa_app.backend`
+- Forbidden: `pypsa_app.worker`
+- Open surface: `pypsa_app.backend`, `pypsa_app.cli`
+- Ignored imports:
+  - `pypsa_app.backend.boot -> pypsa_app.worker.loop`
+
 ### contract-standalone
 
 - Type: `forbidden`
 - Source: `agent_contract`
-- Forbidden: `pypsa_app`, `agent`, `pydantic_ai`, `sqlalchemy`, `fastapi`, `httpx`, `prefect`, `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
+- Forbidden: `pypsa_app`, `agent`, `pydantic_ai`, `sqlalchemy`, `fastapi`, `httpx`, `runner.backend`, `runner.transport`, `runner.transports`, `runner.config`
 
 ### agent-standalone
 
@@ -115,7 +130,7 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
   2. `charts`
   3. `runs | networks | statistics`
 - Ignored imports:
-  - `pypsa_app.backend.tasks.run_flow -> pypsa_app.backend.services.networks.store`
+  - `pypsa_app.backend.tasks.run_job -> pypsa_app.backend.services.networks.store`
 
 ## src/pypsa_app
 
@@ -124,7 +139,6 @@ Generated from module docstrings and feature-barrel comments; regenerate with `u
 PyPSA App
 
 - `cli.py`: Command-line interface for PyPSA App.
-- `worker.py`: Server-mode entrypoint that serves the background flows.
 
 ### src/pypsa_app/backend
 
@@ -135,6 +149,7 @@ PyPSA App
 - `claims.py`: Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
 - `database.py`: The engine and session factory, built on first use rather than on import.
 - `errors.py`: The one exception type every client-facing refusal is expressed through.
+- `jobs.py`: Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
 - `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.
 - `main.py`: The ASGI application factory.
 - `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
@@ -204,7 +219,6 @@ Endpoints the agent service calls with a scoped credential.
 ### src/pypsa_app/backend/api/utils
 
 - `streaming.py`: Shared HTTP streaming helpers.
-- `task.py`: Task access control for the API layer.
 
 ### src/pypsa_app/backend/auth
 
@@ -237,7 +251,7 @@ The kernel layer below the service domains: workdir paths, layout, record.
 ### src/pypsa_app/backend/observability
 
 - `bootstrap.py`: Process setup: logging and error tracking, once per process.
-- `correlation.py`: Correlation ids threaded through a request, a Prefect flow, or a task.
+- `correlation.py`: Correlation ids threaded through a request, a worker job, or a task.
 - `health.py`: Deep health checks, one verdict per dependency, computed at request time.
 - `logging.py`: Log formatting for the `extra={...}` context, in text or one-JSON-line form.
 - `tracking.py`: Sentry init, opt-in and off unless a DSN is configured.
@@ -423,19 +437,17 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `callback.py`: Notifying an external system that a run changed status.
 - `cause.py`: Cause extraction and classification for a failed job.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
-- `control.py`: Cancel and delete for a run: settle the row, then stop the job.
-- `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
+- `control.py`: Cancel and delete for a run.
+- `dispatch.py`: Dispatching a new run: a QUEUED row and its job, local or HPC alike.
 - `exec_host.py`: Probe and boot-time verification of the exec host.
 - `failures.py`: Summarises a failed run's jobs for the assistant.
 - `job_logs.py`: Enrich failed job rows with the tail of the logs their rule wrote.
-- `limits.py`: The Prefect global concurrency limits that queue runs.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
-- `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
+- `reconcile.py`: The stuck-run sweep, the net for runs no worker will settle.
 - `record.py`: Projects the backend's event stream onto ``run_jobs`` rows.
-- `status.py`: Status mapping from Prefect's vocabulary to the app's coarse RunStatus.
+- `status.py`: Run status writes: the guarded ``transition`` and backend status application.
 - `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
-- `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
 
 ### src/pypsa_app/backend/services/runs/compute
 
@@ -455,18 +467,23 @@ Record-backed statistics shared by the chart sources and the map lens.
 - `support.py`: What the map and plots can show of a record, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.
 
+### src/pypsa_app/backend/services/tasks
+
+Short background tasks (clone, upload, convert) as `tasks` rows.
+
+- `queue.py`: Short tasks as rows: queueing, ownership, status mapping, listing, cancel.
+
 ### src/pypsa_app/backend/tasks
 
-Background flows, their serving layer, and dispatch helpers.
+Background work: the short task bodies and the job bodies of tasks and runs.
 
 - `conversions.py`: Queueing network conversions, for the listing and for triggers without a request.
-- `dispatch.py`: Submitting background flows and answering status polls.
-- `flows.py`: Prefect flows for long-running PyPSA operations
-- `reaper.py`: The reaper: settle rows whose owner stopped heartbeating.
-- `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
-- `scope.py`: The scope every flow entry point runs inside.
-- `serving.py`: Publishing the background flows to a Prefect serve loop.
-- `tick.py`: The periodic tick: reap, reconcile runs, evaluate monitors, resume settled turns.
+- `reaper.py`: The reaper: settle rows whose owner stopped heartbeating, prune finished jobs.
+- `run_job.py`: The body of a claimed ``run`` job, local or HPC alike.
+- `scope.py`: The scope every job entry point runs inside.
+- `short_tasks.py`: The four short task bodies: clone, upload, upload from URL, convert.
+- `task_job.py`: The body of a claimed ``task`` job, running the task and writing its outcome.
+- `tick.py`: The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
 
 ### src/pypsa_app/backend/utils
 
@@ -481,6 +498,14 @@ Background flows, their serving layer, and dispatch helpers.
 Workflow profiles: per-model data (repo, pin, config layout, run templates).
 
 - `profile.py`: Workflow profiles: per-model data loaded from packaged YAML.
+
+### src/pypsa_app/worker
+
+The worker: claims jobs from the ``jobs`` table and runs each in a child process.
+
+- `__main__.py`: The server-mode worker service: ``python -m pypsa_app.worker``.
+- `child.py`: The per-job child process: ``python -m pypsa_app.worker.child <kind> <ref_id>``.
+- `loop.py`: The worker loop that claims jobs, runs each in a child process and keeps the leases alive.
 
 ## src/agent
 

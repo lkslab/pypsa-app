@@ -34,7 +34,7 @@ function JobsSection({ entity: run }: { entity: RunResponse }) {
 }
 
 function LogsSection({ entity: run }: { entity: RunResponse }) {
-  return <LogViewer runId={run.id} />
+  return <LogViewer runId={run.id} cancelling={run.cancelling && !isTerminalRun(run.status)} />
 }
 
 function OutputsSection({ entity: run }: { entity: RunResponse }) {

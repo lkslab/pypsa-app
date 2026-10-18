@@ -52,7 +52,7 @@ services:
       traefik.enable: "true"
       traefik.docker.network: traefik
 
-  prefect-worker:
+  worker:
     build: !reset null
     image: ${PYPSA_APP_IMAGE:?}
     container_name: !reset null
@@ -60,7 +60,7 @@ services:
     environment:
       EXEC_RUNTIME: unsafe-process
     # The backends file mount survives the override, same as api's above, or
-    # the worker would run the flow with no backends declared.
+    # the worker would run with no backends declared.
     volumes: !override
     - preview_data:/data
     - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
@@ -85,12 +85,6 @@ services:
     ports: !reset []
 
   redis:
-    container_name: !reset null
-    ports: !reset []
-
-  prefect-server:
-    build: !reset null
-    image: ${PYPSA_APP_IMAGE:?}
     container_name: !reset null
     ports: !reset []
 

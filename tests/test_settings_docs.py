@@ -114,3 +114,13 @@ def test_every_field_sits_under_its_category_heading() -> None:
         above = [h for ln, h in headings if ln < lineno]
         assert above, f"{name} has no heading above it"
         assert above[-1] == category, f"{name}: under {above[-1]!r}, not {category!r}"
+
+
+def test_generated_output_carries_the_worker_section() -> None:
+    env_text = generate_env()
+    docs_text = generate_docs()
+    for key in ("WORKER_KINDS", "WORKER_RUNS", "WORKER_TASKS"):
+        assert f"{key}=" in env_text
+        assert f"`{key}`" in docs_text
+    assert "Worker" in docs_text
+    assert "WORKER_CONCURRENCY" not in env_text

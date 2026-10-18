@@ -1,7 +1,6 @@
 """Agent route authorization and back-channel behavior."""
 
 import asyncio
-import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -16,6 +15,7 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session, object_session
 
 from agent_contract.errors import ErrorCode
+from pypsa_app.backend import jobs
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -25,6 +25,7 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
+from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.kernel.workdir import (
     create_session_dir,
@@ -48,7 +49,7 @@ from pypsa_app.backend.models import (
     RunJob,
     RunJobStatus,
     RunStatus,
-    TaskOwner,
+    Task,
     TitleSource,
     User,
     UserRole,
@@ -66,19 +67,14 @@ from pypsa_app.backend.services.agent.artifacts import (
 from pypsa_app.backend.services.agent.session_report import save_session_report
 from pypsa_app.backend.services.agent.session_view import session_responses
 from pypsa_app.backend.services.agent.turn_log import LogEntry
-from pypsa_app.backend.services.projects.workflow import (
-    WORKFLOW_CLONE_TAG,
-    default_workflow_url,
-    project_tag,
-)
+from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.reports.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as backend_registry_module
 from pypsa_app.backend.services.runs import control, storage
 from pypsa_app.backend.services.runs.compute import CollectResult
 from pypsa_app.backend.services.runs.failures import STATUS_TRACEBACK_MAX_CHARS
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.tasks import flows as flows_module
-from pypsa_app.backend.tasks import run_flow
+from pypsa_app.backend.tasks import run_job
 from pypsa_app.backend.workflows.profile import PROFILES
 from runner.models import JobStatusResponse, TailResponse
 from tests.helpers.agent import capture_turn_specs
@@ -86,9 +82,8 @@ from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.compute import FakeComputeBackend
 from tests.helpers.flows import local_git_origin
 from tests.helpers.git import mark_checkout
+from tests.helpers.jobs import drain_jobs
 from tests.helpers.users import add_member, authenticate_as
-
-pytestmark = pytest.mark.prefect
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -2177,7 +2172,7 @@ def _mock_client(
         )
     )
     client.collect.return_value = CollectResult()
-    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _backend: client)
+    monkeypatch.setattr(run_job, "compute_backend_for", lambda _backend: client)
     return client
 
 
@@ -2192,9 +2187,9 @@ def _submit_run(agent_client: TestClient, token: str, **body) -> httpx.Response:
 def test_agent_run_happy_path(
     agent_client: TestClient, db: Session, monkeypatch
 ) -> None:
-    """The row's id is the wrapper flow's own run id at response time; the
-    submitted payload only lands once the flow itself submits, in the
-    background."""
+    """The route inserts the QUEUED row and its job, and the payload lands once a worker
+    executes the job.
+    """
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
@@ -2216,18 +2211,14 @@ def test_agent_run_happy_path(
     run_id = uuid.UUID(body["run_id"])
     assert body["ref"] == f':run{{id="{run_id}"}}'
 
-    run = None
-    for _ in range(100):
-        with new_session() as session_:
-            run = session_.get(Run, run_id)
-        if run is not None and run.status is RunStatus.COMPLETED:
-            break
-        time.sleep(0.05)
+    assert drain_jobs(kinds=("run",)) == 1
 
+    with new_session() as session_:
+        run = session_.get(Run, run_id)
     assert run is not None
     assert run.status is RunStatus.COMPLETED
     # The backend is keyed by whatever job id the caller picks, so the
-    # wrapper flow submits under the run's own id.
+    # run body submits under the run's own id.
     assert client.create.call_args.args[0] == str(run_id)
     assert run.agent_session_id == session.id
     assert run.project_id == project.id
@@ -2617,6 +2608,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
     assert r.json() == {
         "run_id": str(run.id),
         "status": "RUNNING",
+        "cancelling": False,
         "configfile": "config/a.yaml",
         "exit_code": None,
         "jobs_finished": 3,
@@ -3126,12 +3118,10 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_specs(
 def local_agent_client(
     app_factory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> TestClient:
-    """A local-mode agent app so queue_task runs the clone eagerly in-process.
+    """A local-mode agent app whose queued clone tasks `drain_jobs` runs in-process.
 
-    Patches ``workdir_git.clone_repo`` to materialize a real, throwaway git repo
-    in place: a real network clone is out of scope here, and the ``workflow``
-    on the request is whatever the caller passed regardless of what actually
-    lands on disk.
+    Patches ``workdir_git.clone_repo`` to materialize a throwaway git repo, since a real
+    network clone is out of scope.
     """
     import subprocess
 
@@ -3178,6 +3168,7 @@ def _wait_workflow_ready(
     agent_client: TestClient, token: str, project_id: uuid.UUID
 ) -> dict:
     for _ in range(100):
+        drain_jobs()
         r = agent_client.get(
             f"/projects/{project_id}/workflow",
             headers={"Authorization": f"Bearer {token}"},
@@ -3266,8 +3257,8 @@ def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
 
     calls: list[dict] = []
 
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
-        calls.append(kwargs)
+    async def fake_queue_task(db, *, kind, owner, project, **kwargs):
+        calls.append({"kind": kind, **kwargs})
         return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
     monkeypatch.setattr(agent_workflow_module, "queue_task", fake_queue_task)
@@ -3282,52 +3273,40 @@ def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
     assert r.json()["status"] == "pending"
     assert calls == [
         {
+            "kind": "clone",
             "label": "Workflow clone",
-            "tags": [WORKFLOW_CLONE_TAG, project_tag(project.id)],
-            "project_id": str(project.id),
-            "url": default_workflow_url(),
-            "ref": PROFILES["pypsa-eur"].pinned_ref,
+            "payload": {
+                "project_id": str(project.id),
+                "url": default_workflow_url(),
+                "ref": PROFILES["pypsa-eur"].pinned_ref,
+            },
+            "group_key": f"project:{project.id}",
         }
     ]
-    # Nothing lands on the row until an actual clone completes (the stub
-    # above never runs the flow), so the project stays unpinned meanwhile.
+    # The stub above never queues a task, so nothing lands on the row.
     db.refresh(project)
     assert project.workflow_url is None
 
 
-@pytest.mark.prefect
 def test_agent_workflow_post_while_cloning_is_a_conflict(
-    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+    agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
+    headers = {"Authorization": f"Bearer {token}"}
 
-    started = threading.Event()
-    release = threading.Event()
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/workflow",
+        json={"workflow": "https://example.com/study.git"},
+        headers=headers,
+    )
+    assert first.status_code == 200, first.text
 
-    def slow_clone(**_kwargs: object) -> str:
-        started.set()
-        release.wait(timeout=10)
-        return "deadbeef"
-
-    monkeypatch.setattr(flows_module, "clone_workflow", slow_clone)
-
-    try:
-        first = agent_client.post(
-            f"{AGENT_PREFIX}/workflow",
-            json={"workflow": "https://example.com/study.git"},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        assert first.status_code == 200, first.text
-        assert started.wait(timeout=10)
-
-        second = agent_client.post(
-            f"{AGENT_PREFIX}/workflow",
-            json={"workflow": "https://example.com/study.git"},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-    finally:
-        release.set()
+    second = agent_client.post(
+        f"{AGENT_PREFIX}/workflow",
+        json={"workflow": "https://example.com/study.git"},
+        headers=headers,
+    )
 
     assert second.status_code == 409, second.text
     assert second.json()["code"] == ErrorCode.WORKFLOW_NOT_READY
@@ -3339,7 +3318,7 @@ def test_agent_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
     user = add_user(db, UserRole.ADMIN)
     token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
 
-    async def boom_queue_task(flow, *, owner, db, **kwargs):
+    async def boom_queue_task(db, *, kind, owner, project, **kwargs):
         msg = "submission failed"
         raise RuntimeError(msg)
 
@@ -3373,7 +3352,7 @@ def test_agent_workflow_response_carries_an_armed_task_monitor(
     token, session, _project = _mint_turn_with_project(db, user, workflow_url=None)
     fake_task_id = str(uuid.uuid4())
 
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
+    async def fake_queue_task(db, *, kind, owner, project, **kwargs):
         return TaskQueuedResponse(task_id=fake_task_id, status_url="/fake")
 
     monkeypatch.setattr(agent_workflow_module, "queue_task", fake_queue_task)
@@ -3395,6 +3374,32 @@ def test_agent_workflow_response_carries_an_armed_task_monitor(
         assert monitor.name == "workflow clone"
         assert monitor.state == MonitorState.ARMED
         assert monitor.deadline is not None
+
+
+def test_agent_workflow_arms_a_monitor_on_the_queued_clone_task(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user, workflow_url=None)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/workflow",
+        json={"workflow": "https://example.com/study.git"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    task = db.get(Task, uuid.UUID(r.json()["task_id"]))
+    assert task is not None
+    assert task.kind == "clone"
+    assert task.project_id == project.id
+    assert task.user_id == user.id
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, uuid.UUID(r.json()["monitor_id"]))
+        assert monitor is not None
+        assert monitor.subject_id == task.id
+        assert monitor.session_id == session.id
+        assert monitor.kind == MonitorKind.TASK
 
 
 # --- POST /agent/monitors --------------------------------------------------
@@ -3443,7 +3448,7 @@ def test_post_monitor_arms_the_callers_task_with_thirty_minute_deadline(
     user = add_user(db, UserRole.ADMIN)
     token, session, _project = _mint_turn_with_project(db, user)
     task_id = uuid.uuid4()
-    db.add(TaskOwner(task_id=str(task_id), user_id=user.id, label="a task"))
+    db.add(Task(id=task_id, kind="clone", user_id=user.id, label="a task"))
     db.commit()
 
     r = agent_client.post(
@@ -3520,7 +3525,7 @@ def test_post_monitor_task_owned_by_another_user_is_404(
     token, _session, _project = _mint_turn_with_project(db, user)
     other_user = add_user(db, UserRole.ADMIN)
     task_id = uuid.uuid4()
-    db.add(TaskOwner(task_id=str(task_id), user_id=other_user.id, label="a task"))
+    db.add(Task(id=task_id, kind="clone", user_id=other_user.id, label="a task"))
     db.commit()
 
     r = agent_client.post(
@@ -3587,19 +3592,15 @@ def _cancel(client: TestClient, token: str, run: Run) -> httpx.Response:
 
 
 @pytest.fixture
-def stopped_runs(monkeypatch) -> list[tuple[uuid.UUID, bool]]:
+def stopped_runs(monkeypatch) -> list[uuid.UUID]:
     """Record the background job stops instead of reaching a backend."""
-    stopped: list[tuple[uuid.UUID, bool]] = []
-    monkeypatch.setattr(
-        control,
-        "stop_cancelled_run",
-        lambda run_id, *, prefect_cancel: stopped.append((run_id, prefect_cancel)),
-    )
+    stopped: list[uuid.UUID] = []
+    monkeypatch.setattr(control, "stop_job", stopped.append)
     return stopped
 
 
 def test_agent_run_cancel_settles_own_queued_run(
-    agent_client: TestClient, db: Session, stopped_runs: list[tuple[uuid.UUID, bool]]
+    agent_client: TestClient, db: Session, stopped_runs: list[uuid.UUID]
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
@@ -3614,10 +3615,36 @@ def test_agent_run_cancel_settles_own_queued_run(
         "run_id": str(run.id),
         "status": "CANCELLED",
         "cancelled": True,
+        "cancelling": False,
     }
     db.refresh(run)
     assert run.status is RunStatus.CANCELLED
-    assert stopped_runs == [(run.id, True)]
+    assert stopped_runs == [run.id]
+
+
+def test_agent_run_cancel_of_a_held_run_reports_cancelling(
+    agent_client: TestClient, db: Session, stopped_runs: list[uuid.UUID]
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    run = _add_run(db, agent_client.app, project, session.id)
+    jobs.enqueue(db, "run", run.id, group_key=f"project:{project.id}")
+    db.commit()
+    assert claim_job(db, kinds=("run",), claimed_by=uuid.uuid4()) is not None
+    db.commit()
+
+    r = _cancel(agent_client, token, run)
+
+    assert r.status_code == 200
+    assert r.json() == {
+        "run_id": str(run.id),
+        "status": "RUNNING",
+        "cancelled": True,
+        "cancelling": True,
+    }
+    assert stopped_runs == []
+    view = _get_run(agent_client, token, run)
+    assert view.json()["cancelling"] is True
 
 
 def test_agent_run_cancel_refuses_a_ui_started_run(
@@ -3683,7 +3710,7 @@ def test_agent_run_cancel_viewer_token_is_403(
 
 
 def test_agent_run_cancel_of_a_terminal_run_is_a_no_op(
-    agent_client: TestClient, db: Session, stopped_runs: list[tuple[uuid.UUID, bool]]
+    agent_client: TestClient, db: Session, stopped_runs: list[uuid.UUID]
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
@@ -3698,6 +3725,7 @@ def test_agent_run_cancel_of_a_terminal_run_is_a_no_op(
         "run_id": str(run.id),
         "status": "COMPLETED",
         "cancelled": False,
+        "cancelling": False,
     }
     assert stopped_runs == []
 

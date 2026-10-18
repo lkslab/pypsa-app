@@ -1,9 +1,8 @@
 """The run lifecycle end to end: submit, poll to terminal, read logs and outputs.
 
-These drive the real `local` compute backend against the fixture workflow the
-compose test overlay serves, so a green run here means the whole chain (API,
-the Prefect worker executing the run flow in-process, backend registry,
-runner, pixi, snakemake, the shared project tree) actually works together.
+These drive the real `local` compute backend against the fixture workflow the compose
+test overlay serves, so a green run means the API, worker, backend registry, runner,
+pixi, snakemake and shared project tree work together.
 """
 
 import time
