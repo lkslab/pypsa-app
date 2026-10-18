@@ -1,4 +1,4 @@
-"""An in-process agent app for tests, reached over `StreamingASGITransport`.
+"""A streaming ASGI transport for in-process apps, and an in-process exec host.
 
 Stock `httpx.ASGITransport` buffers the whole body, so streams arrive in one burst
 and a client disconnect never reaches the app.
@@ -6,18 +6,14 @@ and a client disconnect never reaches the app.
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import httpx
-import pytest
-import pytest_asyncio
 from fastapi import FastAPI
 
-from pypsa_app.backend.agent.main import create_app
-from pypsa_app.backend.services.agent import endpoint
 from runner.exechost.client import RemoteRuntime
 from runner.percall.runtime import ProcessRuntime
 from tests.helpers.exec_host_asgi import (
@@ -140,63 +136,6 @@ class StreamingASGITransport(httpx.AsyncBaseTransport):
         return httpx.Response(
             status, headers=headers, stream=_Body(queue, task, disconnected)
         )
-
-
-@asynccontextmanager
-async def serving_agent() -> AsyncIterator[None]:
-    """Enter the agent app's lifespan and route `endpoint.agent_client` at it."""
-    app = create_app(runtime=ProcessRuntime())
-    async with app.router.lifespan_context(app):
-        endpoint.configure("http://agent", lambda: StreamingASGITransport(app))
-        try:
-            yield
-        finally:
-            endpoint.reset()
-
-
-@pytest_asyncio.fixture
-async def agent_asgi() -> AsyncIterator[None]:
-    async with serving_agent():
-        yield
-
-
-@pytest.fixture
-def agent_asgi_sync() -> Iterator[None]:
-    """`agent_asgi` for sync tests, setting the runtime directly with no lifespan."""
-    runtime = ProcessRuntime()
-    app = create_app(runtime=runtime)
-    app.state.runtime = runtime
-    endpoint.configure("http://agent", lambda: StreamingASGITransport(app))
-    try:
-        yield
-    finally:
-        endpoint.reset()
-
-
-class AsgiLocalAgent:
-    """Stands in for `LocalAgentProcess`, serving the agent app in-process."""
-
-    def __init__(self) -> None:
-        self._serving = serving_agent()
-
-    async def start(self) -> None:
-        await self._serving.__aenter__()
-
-    async def stop(self) -> None:
-        await self._serving.__aexit__(None, None, None)
-
-
-async def start_asgi_agent(app: FastAPI) -> None:
-    agent = AsgiLocalAgent()
-    app.state.local_agent = agent
-    await agent.start()
-
-
-async def stop_asgi_agent(app: FastAPI) -> None:
-    agent = getattr(app.state, "local_agent", None)
-    if agent is not None:
-        await agent.stop()
-        app.state.local_agent = None
 
 
 @asynccontextmanager

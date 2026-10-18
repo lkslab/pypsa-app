@@ -186,36 +186,29 @@ def get_session_artifact(
 
 
 @router.post("/sessions/{session_id}/messages")
-async def post_message(
+def post_message(
     body: AgentMessageCreate,
     db: Annotated[Session, Depends(get_db)],
     session: Annotated[AgentSession, Depends(require_editable_session)],
-    log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> TurnStartedResponse:
-    """Async on purpose. start_turn needs the running event loop, and a sync
-    route would execute in a threadpool thread without one. Every DB touch
-    behind the refusals and the new message pair happens in
-    `open_interactive_turn`, off the loop.
+    """Queue a turn for the message, the worker runs it.
 
     Starting a turn demands EDITOR on the session's project, not just
     ownership. A caller demoted to viewer since the session was created still
     owns the session but gets 403 here."""
-    return await start_interactive_turn(
-        log, db, session, body.content, skill=body.skill
-    )
+    return start_interactive_turn(db, session, body.content, skill=body.skill)
 
 
 @router.post("/sessions/{session_id}/messages/{message_id}/regenerate")
-async def regenerate_message(
+def regenerate_message(
     session_id: uuid.UUID,  # noqa: ARG001 path param the session dependency resolves
     message_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     session: Annotated[AgentSession, Depends(require_editable_session)],
-    log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> TurnStartedResponse:
     """Answer the session's last prompt again as a new version of its last
-    reply. Async for the same reason as `post_message`."""
-    return await start_regenerate_turn(log, db, session, message_id)
+    reply, queued like `post_message`."""
+    return start_regenerate_turn(db, session, message_id)
 
 
 @router.put(
@@ -267,5 +260,5 @@ def cancel(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentCancelResponse:
-    """Flag the session's streaming turn, the agent stops on its next ack."""
+    """Flag the session's open turn, its worker stops it within seconds."""
     return request_cancel(db, get_own_session(db, user, session_id))

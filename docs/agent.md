@@ -4,17 +4,16 @@ Where the assistant runs, where its instructions and knowledge come from, and ho
 
 ## Where it runs
 
-The assistant runs in both deployment modes. In local mode it is a subprocess the backend spawns
-and supervises (`services/agent/local_process.py`), reached over a private Unix socket with the
-same HTTP surface as the server-mode `agent` container. `services/agent/endpoint.py` says where it
-is.
+The assistant runs inside the worker, in both deployment modes: local mode's in-process worker
+loop and the server-mode `worker` service claim `turn` jobs (`backend/agent/runners.py`) and run
+each as an asyncio task. The agent calls services directly with the turn's own `Access`; there is no
+HTTP between it and the api.
 
-The agent executes tool calls through the exec host's call surface (`POST /calls/{run,stream,write-text}`)
-in server mode, over `AGENT_EXEC_HOST_URL` and `AGENT_EXEC_HOST_SECRET`, and in process under
-`unsafe-process` in local mode (`AGENT_EXEC_RUNTIME`, the local-mode in-process switch). Runner owns
-both execution shapes: per-job transports and per-call `runner.percall`. The backend reaches
-per-call execution through `services/execution.py`, over HTTP to the agent. The agent is the one
-stateful tier, a single replica; it holds no VM and no KVM device.
+The worker executes tool calls through `runner.percall`: over the exec host's call surface
+(`POST /calls/{run,stream,write-text}`) in server mode, with `EXEC_HOST_URL` and
+`EXEC_HOST_SECRET`, and in process under `unsafe-process` in local mode. Runner owns both
+execution shapes: per-job transports and per-call `runner.percall`. The worker holds no VM and no KVM
+device.
 
 ## Instruction text
 
@@ -90,12 +89,14 @@ image and the wheel refuse to build without the tree (`make knowledge` initialis
 
 ## Turns
 
-The api opens a turn (the streaming row commits first), hands the request to the agent
-(`POST /turns`, 202), and the agent runs it detached, pushing numbered events to
-`/agent/turns/{id}/push`. Events land in the turn log (Redis Streams, or memory in local mode), and
-any api replica serves the SSE from it, resuming on `Last-Event-ID`. Cancel is a flag on the row
-that the agent reads off its next push ack.
+The api opens a turn by inserting the assistant row `queued` and a `turn` job in one commit; the
+worker claims the job, moves the row to `streaming` and runs it as a task, writing numbered events
+through `TurnSink`. Events land in the turn log (Redis Streams, or memory in local mode), and any api
+replica serves the SSE from it, resuming on `Last-Event-ID`. One open (queued or streaming) turn per
+session, enforced by a partial unique index. Cancel is a flag on the turn's job: the api settles an
+unclaimed job `cancelled` at once and leaves a held one to its worker, which sees the flag within
+seconds. The reaper interrupts a turn whose job heartbeat is older than 30 s.
 
-Report cell runs take the same shape: the api inserts a `report_runs` row (one running per report,
-partial unique index), the agent runs the job detached and pushes to
-`/reports/{id}/runs/{run_id}/push`, and the reaper errors a stale heartbeat.
+Report cell runs take the same shape: the api inserts a `report_runs` row (one running per
+report, partial unique index) and a `cell_run` job, the worker runs the cells and lands each event
+on the row and the outputs sidecar, and the reaper errors a stale job heartbeat.

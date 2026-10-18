@@ -77,12 +77,6 @@ project, one turn. It resolves to that user's role on that project and is honore
 only by public routes marked `SCOPED_CREDENTIAL_ROUTE`; every other public route that
 resolves a user refuses it with 403, and an invalid bearer never falls back to a cookie. The full model,
 including the private backchannel routes, is in [threat-model.md](threat-model.md).
-The turn's push route is one more marked route, further bound to the credential's own
-turn: `require_turn_credential` refuses any other turn's credential, and any caller
-without one. A second kind, `report_run`, is minted per report cell run
-(lifetime `report_run_job_timeout + 60`) and is honored only by routes marked
-`REPORT_RUN_CREDENTIAL_ROUTE`, each marker admitting exactly its own kind:
-`require_report_run_credential` binds it to its own run. It grants nothing but that push.
 
 ## Deleting a user
 

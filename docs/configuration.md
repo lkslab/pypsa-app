@@ -2,7 +2,7 @@
 
 Environment variables for PyPSA App.
 
-The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable read directly by `runner.settings.VmSettings` (`VM_` prefix), shared by the exec host and the agent; `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls; `agent` marks a variable read by the separate agent service (`AGENT_` prefix). None of these is set through the app's own env file.
+The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `vm` marks a variable read directly by `runner.settings.VmSettings` (`VM_` prefix), shared by the exec host; `exec-host` marks a variable read by the separate exec host process (`EXEC_HOST_` prefix), which alone runs jobs and tool calls. Neither is set through the app's own env file.
 
 ## Application
 
@@ -168,13 +168,3 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `EXEC_HOST_LAUNCH_TIMEOUT` | Seconds to wait for a launched run's pid file to appear. | `10.0` | exec-host |
 | `EXEC_HOST_HOST` | Interface the exec host binds. | `0.0.0.0` | exec-host |
 | `EXEC_HOST_PORT` | Port the exec host binds. | `8000` | exec-host |
-
-## Agent service
-
-| Variable | Description | Default | Mode |
-|----------|-------------|---------|------|
-| `AGENT_EXEC_RUNTIME` | Local mode's in-process runtime for tool calls: unsafe-process runs them unconfined on the host, disabled refuses every one. Ignored when AGENT_EXEC_HOST_URL is set, since the exec host then runs the calls. | `disabled` | agent |
-| `AGENT_EXEC_HOST_URL` | Base URL of the exec host the agent runs tool calls on in server mode. Requires AGENT_EXEC_HOST_SECRET. | - | agent |
-| `AGENT_EXEC_HOST_SECRET` | Bearer secret for the exec host. Required with AGENT_EXEC_HOST_URL. | - | agent |
-| `AGENT_PARENT_PID` | Pid of the process that spawned the agent. Once set, the agent exits when its parent changes, so it never outlives the api. | - | agent |
-| `AGENT_DRAIN_GRACE` | Seconds a shutting-down agent waits for in-flight turns to finish before cancelling them, which must fit inside the container's stop grace period. | `25.0` | agent |

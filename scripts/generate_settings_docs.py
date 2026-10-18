@@ -1,11 +1,10 @@
 """Generate .env.example and markdown docs from Pydantic settings.
 
-Renders four settings classes: the app's own `Settings` (grouped by its
+Renders three settings classes: the app's own `Settings` (grouped by its
 per-field `category`), `runner.settings.VmSettings` under one `VM host`
-heading with `VM_<FIELD>` names, `runner.exechost.settings.ExecHostSettings`
+heading with `VM_<FIELD>` names, and `runner.exechost.settings.ExecHostSettings`
 under one `Exec host` heading with `EXEC_HOST_<FIELD>` names (`EXEC_RUNTIME`
-for `runtime`), and `pypsa_app.backend.agent.settings.AgentSettings` under one
-`Agent service` heading with `AGENT_<FIELD>` names. The last three sections
+for `runtime`). The last two sections
 render every line commented, since each configures a separate process (or, for
 `VmSettings`, a surface set through compose's own `environment:` blocks rather
 than a dotenv file), not the app's own env file. An exec-host variable the app section
@@ -21,7 +20,6 @@ from typing import Any
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
-from pypsa_app.backend.agent.settings import AgentSettings
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
 from runner.exechost.settings import ExecHostSettings
 from runner.settings import VmSettings
@@ -31,7 +29,6 @@ logger = logging.getLogger(__name__)
 
 VM_HEADING = "VM host"
 EXEC_HOST_HEADING = "Exec host"
-AGENT_SERVICE_HEADING = "Agent service"
 
 # Fields rendered uncommented with this fixed value instead of the code
 # default, so the generated env example actually boots server mode.
@@ -84,14 +81,6 @@ def grouped_fields() -> dict[str, list[tuple[str, FieldInfo]]]:
     for name, field in Settings.model_fields.items():
         groups[get_extra(field, "category", "Other")].append((name, field))
     return groups
-
-
-def agent_service_fields() -> list[tuple[str, FieldInfo]]:
-    """AgentSettings fields as (env name, field), AGENT_-prefixed."""
-    return [
-        (f"AGENT_{name.upper()}", field)
-        for name, field in AgentSettings.model_fields.items()
-    ]
 
 
 def exec_host_fields() -> list[tuple[str, FieldInfo]]:
@@ -162,7 +151,6 @@ def generate_env() -> str:
     for heading, fields in (
         (VM_HEADING, vm_fields()),
         (EXEC_HOST_HEADING, exec_host_fields()),
-        (AGENT_SERVICE_HEADING, agent_service_fields()),
     ):
         lines += [f"# {heading}", "# " + "-" * len(heading), ""]
         for env_name, field in fields:
@@ -181,12 +169,10 @@ def generate_docs() -> str:
             "The Mode column reads `both` or `server` for the app's own settings "
             "(read from the app's own env file); `vm` marks a variable read "
             "directly by `runner.settings.VmSettings` (`VM_` prefix), shared by "
-            "the exec host and the agent; `exec-host` "
+            "the exec host; `exec-host` "
             "marks a variable read by the separate exec host process "
-            "(`EXEC_HOST_` prefix), which alone runs jobs and tool calls; "
-            "`agent` marks a variable read by the separate agent service "
-            "(`AGENT_` prefix). None of these is set through the app's own "
-            "env file."
+            "(`EXEC_HOST_` prefix), which alone runs jobs and tool calls. "
+            "Neither is set through the app's own env file."
         ),
         "",
     ]
@@ -208,10 +194,6 @@ def generate_docs() -> str:
     lines += render_doc_section(
         EXEC_HOST_HEADING,
         [(env_name, field, "exec-host") for env_name, field in exec_host_fields()],
-    )
-    lines += render_doc_section(
-        AGENT_SERVICE_HEADING,
-        [(env_name, field, "agent") for env_name, field in agent_service_fields()],
     )
     return "\n".join(lines)
 

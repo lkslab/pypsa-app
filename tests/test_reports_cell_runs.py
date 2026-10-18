@@ -1,8 +1,8 @@
 """Report cell runs: `extract_cells`'s fence grammar, the sidecar carry-over
-rule, and the run lifecycle over the api's HTTP surface: the real agent app
-(over ASGI, pushing into the api) for the end-to-end cases, `FakeCellAgent` for
-the control-flow ones (stop, clear, supersede, reap, restart, replicas), and
-authorization.
+rule, and the run lifecycle over the api's HTTP surface: the api inserts the run
+row and its `cell_run` job, a `serving_worker` runs the cells through the process
+runtime (end to end, stop, clear, supersede, restart, replicas), the reaper settles
+a run whose worker went silent, and authorization.
 """
 
 import asyncio
@@ -20,9 +20,6 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
-from agent_contract.schemas import CellRunJob, PushBatch, PushEvent
-from pypsa_app.backend.agent.main import create_app as create_agent_app
-from pypsa_app.backend.agent.push import HttpPushSink
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.claims import db_now
@@ -34,13 +31,13 @@ from pypsa_app.backend.kernel.workdir import (
     write_report_file,
 )
 from pypsa_app.backend.models import (
+    Job,
     Project,
     ProjectRole,
     ReportCellRun,
     ReportRunStatus,
 )
-from pypsa_app.backend.services.agent import endpoint
-from pypsa_app.backend.services.execution import ExecutionHostError
+from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.reports import cell_runs as report_runs
 from pypsa_app.backend.services.reports import report as report_service
@@ -48,14 +45,7 @@ from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import reaper
 from runner.percall.runtime import ProcessRuntime
-from tests.helpers.agent_asgi import StreamingASGITransport
-from tests.helpers.fake_agent import (
-    FakeCellAgent,
-    Pause,
-    cell_done,
-    end,
-    started,
-)
+from tests.helpers.streaming_asgi import StreamingASGITransport
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -66,6 +56,7 @@ from tests.helpers.users import (
     cookie_or_bearer_as,
 )
 from tests.helpers.waiting import async_wait_for
+from tests.helpers.worker import serving_worker
 
 PRINT_CELL = "print('hi')"
 EXPR_CELL = "1 + 1"
@@ -205,6 +196,7 @@ def test_carry_over_positional_fallback_blocked_by_a_claimed_slot() -> None:
 # ---------------------------------------------------------------------------
 
 REPORTS = f"{API_V1_PREFIX}/reports"
+SLOW_CELL = "import time\ntime.sleep(1)\nprint('slow')"
 
 
 @pytest.fixture
@@ -212,9 +204,6 @@ def app(app_factory) -> FastAPI:
     app = app_factory(
         (reports_router, REPORTS),
         mode="server",
-        agent_service_url="http://agent:8000",
-        agent_service_secret="test-secret",
-        agent_app_url="http://api",
         agent_exec_python=sys.executable,
         exec_runtime="unsafe-process",
     )
@@ -247,26 +236,15 @@ async def api(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 
 
 @pytest.fixture
-async def fake(app: FastAPI) -> AsyncIterator[FakeCellAgent]:
-    agent = FakeCellAgent(app)
-    agent.configure()
-    yield agent
-    await agent.aclose()
-    endpoint.reset()
-
-
-@pytest.fixture
-async def real_agent(app: FastAPI) -> AsyncIterator[None]:
-    def sink_factory(url: str, token: str) -> HttpPushSink:
-        return HttpPushSink(url, token, transport=StreamingASGITransport(app))
-
-    agent_app = create_agent_app(runtime=ProcessRuntime(), sink_factory=sink_factory)
-    async with agent_app.router.lifespan_context(agent_app):
-        endpoint.configure("http://agent", lambda: StreamingASGITransport(agent_app))
-        try:
-            yield
-        finally:
-            endpoint.reset()
+async def worker(app: FastAPI) -> AsyncIterator[None]:
+    """A worker serving `cell_run` jobs over the process runtime."""
+    async with serving_worker(
+        kinds=frozenset({"cell_run"}),
+        log=MemoryTurnLog(),
+        runtime=ProcessRuntime(),
+        registry=BackendRegistry(),
+    ):
+        yield
 
 
 @pytest.fixture
@@ -323,41 +301,38 @@ def _statuses(report_id: uuid.UUID) -> list[ReportRunStatus]:
     return [r.status for r in _rows(report_id)]
 
 
-async def _wait(predicate, message: str, timeout: float = 10):  # noqa: ASYNC109 poll deadline
+def _job_of(run_id: uuid.UUID) -> Job:
+    with new_session() as s:
+        job = s.scalars(
+            select(Job).where(Job.kind == "cell_run", Job.ref_id == run_id)
+        ).one()
+        s.expunge(job)
+    return job
+
+
+def _jobs_done(report_id: uuid.UUID) -> list[bool]:
+    return [_job_of(r.id).done_at is not None for r in _rows(report_id)]
+
+
+async def _wait(predicate, message: str, timeout: float = 15):  # noqa: ASYNC109 poll deadline
     return await async_wait_for(
         lambda: predicate() or None, timeout=timeout, interval=0.02, message=message
     )
 
 
-async def _push_as(
-    app: FastAPI, job: CellRunJob, *events: tuple[int, str, dict]
-) -> httpx.Response:
-    batch = PushBatch(
-        events=[PushEvent(seq=seq, event=name, data=data) for seq, name, data in events]
+async def _running_cell(report_id: uuid.UUID) -> None:
+    """Wait until the worker's driver reported the first cell started."""
+    await _wait(
+        lambda: _rows(report_id)[0].current == 0, "the run never started a cell"
     )
-    async with httpx.AsyncClient(
-        transport=StreamingASGITransport(app),
-        base_url="http://t",
-        headers={"Authorization": f"Bearer {job.token}"},
-    ) as client:
-        return await client.post(
-            job.push_url,
-            json=batch.model_dump(mode="json"),
-            headers={"Accept": "application/json"},
-        )
-
-
-def _pause_script(*after) -> tuple[asyncio.Event, list]:
-    gate = asyncio.Event()
-    return gate, [started(0), Pause(gate), *after]
 
 
 # ---------------------------------------------------------------------------
-# Real agent: runs end to end
+# Runs end to end over the worker
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.usefixtures("real_agent")
+@pytest.mark.usefixtures("worker")
 async def test_a_run_completes_and_the_outputs_match_the_sidecar_on_disk(
     api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
@@ -380,9 +355,10 @@ async def test_a_run_completes_and_the_outputs_match_the_sidecar_on_disk(
     expected = report_runs.extract_cells(markdown)
     assert [c["hash"] for c in outputs["cells"]] == [c["hash"] for c in expected]
     assert all(c["outputs"] for c in outputs["cells"])
+    assert _jobs_done(report_id) == [True]
 
 
-@pytest.mark.usefixtures("real_agent")
+@pytest.mark.usefixtures("worker")
 async def test_upto_runs_a_prefix_and_keeps_the_rest_stale(
     api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
@@ -401,7 +377,7 @@ async def test_upto_runs_a_prefix_and_keeps_the_rest_stale(
     assert outputs["cells"][1] == previous_cell2
 
 
-@pytest.mark.usefixtures("real_agent")
+@pytest.mark.usefixtures("worker")
 async def test_a_failing_middle_cell_keeps_later_cells_stale(
     api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
@@ -421,7 +397,7 @@ async def test_a_failing_middle_cell_keeps_later_cells_stale(
     assert outputs["cells"][2] == baseline_cell3
 
 
-@pytest.mark.usefixtures("real_agent")
+@pytest.mark.usefixtures("worker")
 async def test_report_run_timeout_override_ends_timeout(
     api: httpx.AsyncClient,
     db: Session,
@@ -443,7 +419,7 @@ async def test_report_run_timeout_override_ends_timeout(
 
 
 async def test_start_run_with_no_cells_is_422(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
     report_id = _new_report(db, project, "just prose\n")
 
@@ -452,7 +428,7 @@ async def test_start_run_with_no_cells_is_422(
 
 
 async def test_start_run_with_out_of_range_upto_is_422(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
     report_id = _new_report(db, project, _doc(PRINT_CELL, EXPR_CELL))
 
@@ -462,7 +438,6 @@ async def test_start_run_with_out_of_range_upto_is_422(
 
 async def test_start_run_is_503_when_exec_is_disabled(
     api: httpx.AsyncClient,
-    fake: FakeCellAgent,
     db: Session,
     project: Project,
     monkeypatch: pytest.MonkeyPatch,
@@ -471,68 +446,31 @@ async def test_start_run_is_503_when_exec_is_disabled(
     report_id = _new_report(db, project, _doc(PRINT_CELL))
 
     assert (await _start(api, report_id)).status_code == 503
-    assert fake.jobs == []
+    assert _rows(report_id) == []
 
 
-async def test_an_unreachable_agent_leaves_the_run_in_error_with_the_detail(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+# ---------------------------------------------------------------------------
+# Starting: the row, its job and the sidecar
+# ---------------------------------------------------------------------------
+
+
+async def test_start_inserts_the_running_row_and_its_open_job(
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    fake.start_status = 503
-    fake.start_detail = "Agent service is shutting down"
     report_id = _new_report(db, project, _doc(PRINT_CELL))
 
     start = await _start(api, report_id)
 
     assert start.status_code == 202, start.text
-    assert start.json()["state"] == "error"
-    outputs = await _outputs(api, report_id)
-    assert outputs["run"]["state"] == "error"
-    assert outputs["run"]["reason"] == "Agent service is shutting down"
-    assert _statuses(report_id) == [ReportRunStatus.ERROR]
-
-
-async def test_a_cancelled_start_still_settles_a_failed_handover_to_error(
-    app: FastAPI,
-    monkeypatch: pytest.MonkeyPatch,
-    db: Session,
-    project: Project,
-) -> None:
-    report_id = _new_report(db, project, _doc(PRINT_CELL))
-    entered = asyncio.Event()
-    release = asyncio.Event()
-
-    async def failing_handover(job: CellRunJob) -> None:
-        entered.set()
-        await release.wait()
-        raise ExecutionHostError(503, "Agent service is shutting down")
-
-    monkeypatch.setattr(report_runs.execution, "start_cell_run", failing_handover)
-    caller = asyncio.create_task(
-        report_runs.start_run(report_id, project, None, user_id=uuid.uuid4())
-    )
-    await asyncio.wait_for(entered.wait(), 10)
-    assert _statuses(report_id) == [ReportRunStatus.RUNNING]
-
-    caller.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await caller
-    release.set()
-
-    await _wait(
-        lambda: _statuses(report_id) == [ReportRunStatus.ERROR], "the row to settle"
-    )
-    assert _rows(report_id)[0].reason == "Agent service is shutting down"
-
-
-# ---------------------------------------------------------------------------
-# Lifecycle, with the fake agent
-# ---------------------------------------------------------------------------
+    (row,) = _rows(report_id)
+    assert row.status == ReportRunStatus.RUNNING
+    job = _job_of(row.id)
+    assert (job.done_at, job.group_key) == (None, f"report:{report_id}")
 
 
 async def test_start_seeds_the_sidecar_to_the_documents_full_length(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    gate, fake.script = _pause_script()
     report_id = _new_report(db, project, _doc(PRINT_CELL, EXPR_CELL, EXPR_CELL_2))
 
     start = await _start(api, report_id, upto=0)
@@ -541,65 +479,11 @@ async def test_start_seeds_the_sidecar_to_the_documents_full_length(
     data = read_report_outputs(project, report_id)
     assert data is not None
     assert len(data["cells"]) == 3
-    gate.set()
-
-
-async def test_started_events_record_the_running_cell(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
-) -> None:
-    gate, fake.script = _pause_script(cell_done(0, _hash(PRINT_CELL), "hi"), end())
-    report_id = _new_report(db, project, _doc(PRINT_CELL, EXPR_CELL))
-
-    await _start(api, report_id)
-    await _wait(lambda: _rows(report_id)[0].current == 0, "started never recorded")
-    outputs = await _outputs(api, report_id)
-    assert outputs["run"]["current"] == 0
-    assert outputs["run"]["index"] == 0
-
-    gate.set()
-    final = await _wait_terminal(api, report_id)
-    assert final["run"]["state"] == "done"
-    assert final["run"]["index"] == 1
-    assert final["cells"][0]["outputs"] == [{"type": "stream", "text": "hi"}]
-
-
-async def test_a_second_start_supersedes_the_first(
-    app: FastAPI,
-    api: httpx.AsyncClient,
-    fake: FakeCellAgent,
-    db: Session,
-    project: Project,
-) -> None:
-    gate, fake.script = _pause_script()
-    report_id = _new_report(db, project, _doc(PRINT_CELL))
-
-    assert (await _start(api, report_id)).status_code == 202
-    assert (await _start(api, report_id)).status_code == 202
-
-    assert sorted(s.value for s in _statuses(report_id)) == ["running", "superseded"]
-    first = fake.jobs[0]
-    # The first job's next push is acked with cancel and lands nothing.
-    res = await _push_as(
-        app,
-        first,
-        (
-            2,
-            "cell",
-            {"index": 0, "hash": _hash(PRINT_CELL), "outputs": ["late"]},
-        ),
-    )
-    assert res.status_code == 200, res.text
-    assert res.json()["cancel"] is True
-    data = read_report_outputs(project, report_id)
-    assert data is not None
-    assert data["cells"][0]["outputs"] == []
-    gate.set()
 
 
 async def test_two_concurrent_starts_leave_exactly_one_running_row(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    gate, fake.script = _pause_script()
     report_id = _new_report(db, project, _doc(PRINT_CELL))
 
     responses = await asyncio.gather(
@@ -610,30 +494,101 @@ async def test_two_concurrent_starts_leave_exactly_one_running_row(
     assert 202 in {r.status_code for r in responses}
     assert _statuses(report_id).count(ReportRunStatus.RUNNING) == 1
     assert len(_rows(report_id)) <= 2
-    gate.set()
 
 
-async def test_stop_mid_run_shows_stopped_and_the_agent_stops(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+async def test_a_second_start_supersedes_the_first_and_an_unclaimed_job_closes(
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    gate, fake.script = _pause_script(end())
+    report_id = _new_report(db, project, _doc(PRINT_CELL))
+
+    assert (await _start(api, report_id)).status_code == 202
+    assert (await _start(api, report_id)).status_code == 202
+
+    rows = _rows(report_id)
+    assert sorted(r.status.value for r in rows) == ["running", "superseded"]
+    done = {r.status: _job_of(r.id).done_at is not None for r in rows}
+    assert done == {ReportRunStatus.SUPERSEDED: True, ReportRunStatus.RUNNING: False}
+
+
+# ---------------------------------------------------------------------------
+# Lifecycle over a worker
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("worker")
+async def test_started_events_record_the_running_cell(
+    api: httpx.AsyncClient, db: Session, project: Project
+) -> None:
+    report_id = _new_report(db, project, _doc(SLOW_CELL, EXPR_CELL))
+
+    await _start(api, report_id)
+    await _running_cell(report_id)
+    outputs = await _outputs(api, report_id)
+    assert outputs["run"]["current"] == 0
+    assert outputs["run"]["index"] == 0
+
+    final = await _wait_terminal(api, report_id)
+    assert final["run"]["state"] == "done"
+    assert final["run"]["index"] == 2
+    assert final["cells"][0]["outputs"] == [
+        {"output_type": "stream", "name": "stdout", "text": "slow\n"}
+    ]
+
+
+@pytest.mark.usefixtures("worker")
+async def test_a_second_start_supersedes_a_running_run_and_its_worker_lets_go(
+    api: httpx.AsyncClient, db: Session, project: Project
+) -> None:
+    report_id = _new_report(db, project, _doc(SLOW_CELL))
+    await _start(api, report_id)
+    await _running_cell(report_id)
+    (first,) = _rows(report_id)
+
+    assert (await _start(api, report_id)).status_code == 202
+
+    assert sorted(s.value for s in _statuses(report_id)) == ["running", "superseded"]
+    # The first run's worker sees the flag and ends, whatever its cell was doing.
+    await _wait(lambda: _job_of(first.id).done_at is not None, "the old job to end")
+    final = await _wait_terminal(api, report_id)
+    assert final["run"]["state"] == "done"
+    assert _statuses(report_id) == [ReportRunStatus.SUPERSEDED, ReportRunStatus.DONE]
+
+
+@pytest.mark.usefixtures("worker")
+async def test_stop_mid_run_flags_the_job_and_the_worker_settles_it_stopped(
+    api: httpx.AsyncClient, db: Session, project: Project
+) -> None:
+    report_id = _new_report(db, project, _doc(LONG_SLEEP_CELL))
+    await _start(api, report_id)
+    await _running_cell(report_id)
+
+    stop = await api.post(f"{REPORTS}/{report_id}/run/stop")
+
+    assert stop.status_code == 200, stop.text
+    assert stop.json()["run"]["state"] == "running"
+    assert stop.json()["run"]["cancelling"] is True
+    final = await _wait_terminal(api, report_id)
+    assert final["run"]["state"] == "stopped"
+    assert _statuses(report_id) == [ReportRunStatus.STOPPED]
+    assert _jobs_done(report_id) == [True]
+
+
+async def test_stop_of_a_run_no_worker_claimed_settles_it_at_once(
+    api: httpx.AsyncClient, db: Session, project: Project
+) -> None:
     report_id = _new_report(db, project, _doc(PRINT_CELL))
     await _start(api, report_id)
-    await _wait(lambda: fake.pushes, "the agent never pushed")
 
     stop = await api.post(f"{REPORTS}/{report_id}/run/stop")
 
     assert stop.status_code == 200, stop.text
     assert stop.json()["run"]["state"] == "stopped"
-    await _wait(lambda: fake.cancelled, "the agent never saw the cancel")
-    await fake.settled()
-    assert fake.pushes[-1].final == "cancelled"
     assert _statuses(report_id) == [ReportRunStatus.STOPPED]
-    gate.set()
+    assert _jobs_done(report_id) == [True]
 
 
 async def test_stop_with_nothing_running_is_a_noop(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
     report_id = _new_report(db, project, _doc(PRINT_CELL))
 
@@ -643,55 +598,55 @@ async def test_stop_with_nothing_running_is_a_noop(
     assert res.json() == {"run": None, "cells": []}
 
 
-async def test_clear_mid_run_empties_the_outputs_and_the_next_push_is_410(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+@pytest.mark.usefixtures("worker")
+async def test_clear_mid_run_empties_the_outputs_and_the_worker_lets_go(
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    gate, fake.script = _pause_script(end())
-    report_id = _new_report(db, project, _doc(PRINT_CELL))
+    report_id = _new_report(db, project, _doc(LONG_SLEEP_CELL))
     await _start(api, report_id)
-    await _wait(lambda: fake.pushes, "the agent never pushed")
+    await _running_cell(report_id)
+    (run,) = _rows(report_id)
 
     res = await api.delete(f"{REPORTS}/{report_id}/outputs")
 
     assert res.status_code == 200, res.text
     assert await _outputs(api, report_id) == {"run": None, "cells": []}
-    await _wait(lambda: fake.gone, "the agent was never refused")
+    await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert _rows(report_id) == []
     assert not report_outputs_path(project, report_id).exists()
-    gate.set()
 
 
-async def test_deleting_the_report_mid_run_is_410_and_recreates_no_sidecar(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+@pytest.mark.usefixtures("worker")
+async def test_deleting_the_report_mid_run_ends_the_job_and_recreates_no_sidecar(
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    gate, fake.script = _pause_script(end())
-    report_id = _new_report(db, project, _doc(PRINT_CELL))
+    report_id = _new_report(db, project, _doc(SLOW_CELL))
     await _start(api, report_id)
-    await _wait(lambda: fake.pushes, "the agent never pushed")
+    await _running_cell(report_id)
+    (run,) = _rows(report_id)
 
     res = await api.delete(f"{REPORTS}/{report_id}")
 
     assert res.status_code == 200, res.text
-    await _wait(lambda: fake.gone, "the agent was never refused")
+    await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert _rows(report_id) == []
     assert not report_outputs_path(project, report_id).exists()
-    gate.set()
 
 
-async def test_deleting_the_project_mid_run_recreates_no_workdir(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+@pytest.mark.usefixtures("worker")
+async def test_deleting_the_project_mid_run_ends_the_job_and_recreates_no_workdir(
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    gate, fake.script = _pause_script(end())
-    report_id = _new_report(db, project, _doc(PRINT_CELL))
+    report_id = _new_report(db, project, _doc(SLOW_CELL))
     workdir = project_dir(project)
     await _start(api, report_id)
-    await _wait(lambda: fake.pushes, "the agent never pushed")
+    await _running_cell(report_id)
+    (run,) = _rows(report_id)
 
     await delete_project_cascade(project, db, BackendRegistry())
 
-    await _wait(lambda: fake.gone, "the agent was never refused")
+    await _wait(lambda: _job_of(run.id).done_at is not None, "the job to end")
     assert not workdir.exists()
-    gate.set()
 
 
 # ---------------------------------------------------------------------------
@@ -702,31 +657,32 @@ async def test_deleting_the_project_mid_run_recreates_no_workdir(
 def _age(
     report_id: uuid.UUID, *, heartbeat: int | None = None, created: int | None = None
 ) -> None:
-    values: dict = {}
-    if heartbeat is not None:
-        values["heartbeat_at"] = db_now(-timedelta(seconds=heartbeat))
-    if created is not None:
-        values["created_at"] = db_now(-timedelta(seconds=created))
     with new_session() as s:
-        s.execute(
-            update(ReportCellRun)
-            .where(ReportCellRun.report_id == report_id)
-            .values(**values)
-        )
+        if heartbeat is not None:
+            for run in _rows(report_id):
+                s.execute(
+                    update(Job)
+                    .where(Job.kind == "cell_run", Job.ref_id == run.id)
+                    .values(heartbeat_at=db_now(-timedelta(seconds=heartbeat)))
+                )
+        if created is not None:
+            s.execute(
+                update(ReportCellRun)
+                .where(ReportCellRun.report_id == report_id)
+                .values(created_at=db_now(-timedelta(seconds=created)))
+            )
         s.commit()
 
 
-async def test_a_killed_agent_is_reaped_to_error_once_its_heartbeat_is_stale(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+async def test_a_silent_worker_is_reaped_to_error_once_its_job_heartbeat_is_stale(
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    _gate, fake.script = _pause_script()
     report_id = _new_report(db, project, _doc(PRINT_CELL))
     await _start(api, report_id)
-    await _wait(lambda: fake.pushes, "the agent never pushed")
-    fake.halt()
-    await fake.settled()
 
-    # A fresh heartbeat is left alone.
+    # No heartbeat yet, or a fresh one: left alone.
+    assert reaper.reap().report_runs == 0
+    _age(report_id, heartbeat=1)
     assert reaper.reap().report_runs == 0
     assert _statuses(report_id) == [ReportRunStatus.RUNNING]
 
@@ -736,15 +692,15 @@ async def test_a_killed_agent_is_reaped_to_error_once_its_heartbeat_is_stale(
     outputs = await _outputs(api, report_id)
     assert outputs["run"]["state"] == "error"
     assert outputs["run"]["reason"] == "The execution host stopped reporting this run"
+    assert _jobs_done(report_id) == [True]
 
 
 async def test_a_run_past_the_backstop_times_out_despite_a_fresh_heartbeat(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    gate, fake.script = _pause_script()
     report_id = _new_report(db, project, _doc(PRINT_CELL))
     await _start(api, report_id)
-    await _wait(lambda: fake.pushes, "the agent never pushed")
+    _age(report_id, heartbeat=1)
     backstop = (
         settings_module.settings.report_run_job_timeout
         + int(report_runs.REPORT_RUN_BACKSTOP_SLACK.total_seconds())
@@ -757,7 +713,7 @@ async def test_a_run_past_the_backstop_times_out_despite_a_fresh_heartbeat(
     outputs = await _outputs(api, report_id)
     assert outputs["run"]["state"] == "timeout"
     assert outputs["run"]["reason"] == "The run exceeded its time limit"
-    gate.set()
+    assert _jobs_done(report_id) == [True]
 
 
 # ---------------------------------------------------------------------------
@@ -765,51 +721,44 @@ async def test_a_run_past_the_backstop_times_out_despite_a_fresh_heartbeat(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("worker")
 async def test_a_run_survives_the_api_restarting_under_it(
-    app: FastAPI,
-    api: httpx.AsyncClient,
-    fake: FakeCellAgent,
-    db: Session,
-    project: Project,
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    gate, fake.script = _pause_script(cell_done(0, _hash(PRINT_CELL), "hi"), end())
-    report_id = _new_report(db, project, _doc(PRINT_CELL))
+    report_id = _new_report(db, project, _doc(SLOW_CELL))
     await _start(api, report_id)
-    await _wait(lambda: fake.pushes, "the agent never pushed")
+    await _running_cell(report_id)
 
-    # App A is gone, the agent's pushes now reach app B on the same database.
-    restarted = _second_replica()
-    fake.api = restarted
-    gate.set()
-    await fake.settled()
-
-    async with _viewer(restarted) as on_b:
+    # App A is gone, the worker keeps going and app B on the same database reads it.
+    async with _viewer(_second_replica()) as on_b:
         outputs = await _wait_terminal(on_b, report_id)
+
     assert outputs["run"]["state"] == "done"
-    assert outputs["cells"][0]["outputs"] == [{"type": "stream", "text": "hi"}]
+    assert outputs["cells"][0]["outputs"] == [
+        {"output_type": "stream", "name": "stdout", "text": "slow\n"}
+    ]
 
 
+@pytest.mark.usefixtures("worker")
 async def test_a_run_started_on_one_replica_is_stopped_from_the_other(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    gate, fake.script = _pause_script(end())
-    report_id = _new_report(db, project, _doc(PRINT_CELL))
+    report_id = _new_report(db, project, _doc(LONG_SLEEP_CELL))
     await _start(api, report_id)
-    await _wait(lambda: fake.pushes, "the agent never pushed")
+    await _running_cell(report_id)
 
     async with _viewer(_second_replica()) as on_b:
         stop = await on_b.post(f"{REPORTS}/{report_id}/run/stop")
-        assert stop.json()["run"]["state"] == "stopped"
+        assert stop.status_code == 200
+        final = await _wait_terminal(on_b, report_id)
 
-    await _wait(lambda: fake.cancelled, "the agent never saw the cancel")
+    assert final["run"]["state"] == "stopped"
     assert _statuses(report_id) == [ReportRunStatus.STOPPED]
-    gate.set()
 
 
 async def test_a_run_started_on_one_replica_is_superseded_from_the_other(
-    api: httpx.AsyncClient, fake: FakeCellAgent, db: Session, project: Project
+    api: httpx.AsyncClient, db: Session, project: Project
 ) -> None:
-    gate, fake.script = _pause_script(end())
     report_id = _new_report(db, project, _doc(PRINT_CELL))
     await _start(api, report_id)
 
@@ -818,7 +767,6 @@ async def test_a_run_started_on_one_replica_is_superseded_from_the_other(
 
     assert _statuses(report_id).count(ReportRunStatus.RUNNING) == 1
     assert ReportRunStatus.SUPERSEDED in _statuses(report_id)
-    gate.set()
 
 
 # ---------------------------------------------------------------------------

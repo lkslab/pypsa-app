@@ -1032,7 +1032,7 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     asyncio.run(monitors_module.evaluate_monitors())
     deliveries = monitors_module.claim_deliveries()
     assert len(deliveries) == 1
-    asyncio.run(start_resume_turn(deliveries[0], app.state.turn_log))
+    start_resume_turn(deliveries[0])
 
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]

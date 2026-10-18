@@ -1,6 +1,6 @@
-"""Agent service. Runs the assistant loop for pypsa-app.
+"""The assistant loop for pypsa-app.
 
-Lives in the same repo and image but is its own FastAPI app, started with
-`uvicorn pypsa_app.backend.agent.main:app`. It talks to exactly two things,
-the pypsa-app API and the LLM provider.
+Runs inside the worker as the `turn` and `cell_run` job runners (`runners.py`),
+calling services directly with the turn's own `Access`. It talks to exactly two
+things, the services and the LLM provider.
 """

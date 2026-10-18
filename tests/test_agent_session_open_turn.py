@@ -15,6 +15,7 @@ from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
+    Job,
     Project,
     ProjectMember,
     ProjectRole,
@@ -23,6 +24,7 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.schemas.agent import AgentMessageCreate
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import session as session_service
 from pypsa_app.backend.services.agent.session import apply_generated_title
 from pypsa_app.backend.services.agent.skills import close_study
@@ -31,7 +33,6 @@ from pypsa_app.backend.services.agent.turn_open import (
     TurnInProgressError,
     open_interactive_turn,
 )
-from pypsa_app.backend.settings import settings
 from tests.helpers.agent import (
     open_interactive,
     open_regenerate,
@@ -72,15 +73,14 @@ def _session(db: Session, user: User, **kwargs: object) -> AgentSession:
     return session
 
 
-def test_open_interactive_turn_while_a_message_streams_raises_and_adds_no_rows(
-    db: Session,
+@pytest.mark.parametrize("status", ["queued", "streaming"])
+def test_open_interactive_turn_while_a_message_is_open_raises_and_adds_no_rows(
+    db: Session, status: str
 ) -> None:
     user = _user(db)
     session = _session(db, user)
     db.add(
-        AgentMessage(
-            session_id=session.id, role="assistant", parts={}, status="streaming"
-        )
+        AgentMessage(session_id=session.id, role="assistant", parts={}, status=status)
     )
     db.commit()
 
@@ -96,22 +96,27 @@ def test_open_interactive_turn_while_a_message_streams_raises_and_adds_no_rows(
 # --- uq_agent_messages_streaming: the model-level index directly -----------
 
 
-def test_streaming_index_rejects_a_second_streaming_row_in_one_session(
-    db: Session,
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("streaming", "streaming"),
+        ("queued", "queued"),
+        ("queued", "streaming"),
+        ("streaming", "queued"),
+    ],
+)
+def test_streaming_index_rejects_a_second_open_row_in_one_session(
+    db: Session, first: str, second: str
 ) -> None:
     user = _user(db)
     session = _session(db, user)
     db.add(
-        AgentMessage(
-            session_id=session.id, role="assistant", parts={}, status="streaming"
-        )
+        AgentMessage(session_id=session.id, role="assistant", parts={}, status=first)
     )
     db.commit()
 
     db.add(
-        AgentMessage(
-            session_id=session.id, role="assistant", parts={}, status="streaming"
-        )
+        AgentMessage(session_id=session.id, role="assistant", parts={}, status=second)
     )
     with pytest.raises(IntegrityError):
         db.commit()
@@ -168,6 +173,23 @@ def test_streaming_index_allows_a_second_non_streaming_row_in_one_session(
     assert len(db.scalars(select(AgentMessage)).all()) == 2
 
 
+def test_open_interactive_turn_queues_the_reply_with_its_turn_job(db: Session) -> None:
+    session = _session(db, _user(db))
+    message_id = uuid.uuid4()
+
+    open_interactive_turn(db, session, "hello", message_id)
+
+    reply = db.get(AgentMessage, message_id)
+    assert reply is not None
+    assert reply.status == "queued"
+    job = db.scalars(select(Job).where(Job.kind == "turn")).one()
+    assert (job.ref_id, job.group_key, job.done_at) == (
+        message_id,
+        f"session:{session.id}",
+        None,
+    )
+
+
 def test_open_interactive_turn_titles_session_history_ends_with_user_message(
     db: Session,
 ) -> None:
@@ -195,13 +217,12 @@ def test_open_interactive_turn_titles_session_history_ends_with_user_message(
     }
 
 
-def test_open_interactive_turn_when_the_capability_is_disabled_raises(
+def test_open_interactive_turn_without_a_usable_model_raises(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = _user(db)
     session = _session(db, user)
-    monkeypatch.setattr(settings, "agent_service_url", None)
-    monkeypatch.setattr(settings, "agent_service_secret", None)
+    monkeypatch.setattr(llm, "allowed_models", lambda _db: [])
 
     with pytest.raises(AssistantUnavailableError):
         open_interactive_turn(db, session, "hello", uuid.uuid4())

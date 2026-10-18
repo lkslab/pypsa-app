@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import hashlib
 import sys
-from datetime import timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -13,7 +12,6 @@ import pytest
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.agent import cell_job
-from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import project_dir, write_report_outputs
 from pypsa_app.backend.models import (
@@ -75,7 +73,6 @@ class _Run:
             status=ReportRunStatus.RUNNING,
             total=len(codes),
             cells=cells,
-            heartbeat_at=db_now(-timedelta(seconds=1)),
         )
         db.add(row)
         db.flush()

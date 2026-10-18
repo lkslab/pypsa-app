@@ -76,6 +76,24 @@ def _live() -> uuid.UUID:
     return _instance(timedelta(seconds=1))
 
 
+def _open_job(
+    db: Session, kind: str, ref_id: uuid.UUID, group_key: str, heartbeat_age: timedelta
+) -> None:
+    """An open job whose last heartbeat is ``heartbeat_age`` old."""
+    job = jobs.enqueue(db, kind, ref_id, group_key=group_key)  # type: ignore[arg-type]
+    job.heartbeat_at = db_now(-heartbeat_age)
+
+
+def _job_done(db: Session, kind: str, ref_id: uuid.UUID) -> bool:
+    db.expire_all()
+    return (
+        db.scalars(select(Job).where(Job.kind == kind, Job.ref_id == ref_id))
+        .one()
+        .done_at
+        is not None
+    )
+
+
 class _Rows:
     """One streaming turn, one half-claimed monitor and one running report run."""
 
@@ -98,9 +116,10 @@ class _Rows:
             role="assistant",
             parts={"version": 1, "parts": []},
             status=MessageStatus.STREAMING,
-            heartbeat_at=db_now(-turn_age),
         )
         db.add(self.message)
+        db.flush()
+        _open_job(db, "turn", self.message.id, f"session:{session.id}", turn_age)
         run = add_run(db, project=project)
         self.monitor = AgentMonitor(
             session_id=session.id,
@@ -119,9 +138,10 @@ class _Rows:
             report_id=self.report.id,
             status=ReportRunStatus.RUNNING,
             total=1,
-            heartbeat_at=db_now(-run_age),
         )
         db.add(self.run)
+        db.flush()
+        _open_job(db, "cell_run", self.run.id, f"report:{self.report.id}", run_age)
         db.commit()
         self.run_id = self.run.id
         self.message_id = self.message.id
@@ -151,6 +171,8 @@ def test_reaps_a_stale_instances_rows(engine_db: Session, tmp_path: Path) -> Non
     run = engine_db.get(ReportCellRun, rows.run_id)
     assert run.reason == "The execution host stopped reporting this run"
     assert run.finished_at is not None
+    assert _job_done(engine_db, "cell_run", rows.run_id)
+    assert _job_done(engine_db, "turn", rows.message_id)
     assert engine_db.get(AgentMessage, rows.message_id).completed_at is not None
     assert engine_db.get(AgentMonitor, rows.monitor_id).claimed_by_instance_id is None
 
@@ -188,9 +210,10 @@ def _turn(db: Session, tmp_path: Path, *, heartbeat_age: timedelta) -> uuid.UUID
         role="assistant",
         parts={"version": 1, "parts": [{"type": "text", "text": "kept"}]},
         status=MessageStatus.STREAMING,
-        heartbeat_at=db_now(-heartbeat_age),
     )
     db.add(message)
+    db.flush()
+    _open_job(db, "turn", message.id, f"session:{session.id}", heartbeat_age)
     db.commit()
     return message.id
 
@@ -208,7 +231,9 @@ def test_a_stale_turn_heartbeat_is_interrupted_with_its_parts_kept(
     assert row.status == MessageStatus.INTERRUPTED
     assert row.completed_at is not None
     assert row.parts["parts"][0]["text"] == "kept"
+    assert _job_done(engine_db, "turn", stale)
     assert engine_db.get(AgentMessage, fresh).status == MessageStatus.STREAMING
+    assert not _job_done(engine_db, "turn", fresh)
 
 
 def test_a_turn_past_the_backstop_is_interrupted_despite_a_fresh_heartbeat(
@@ -231,6 +256,61 @@ def test_a_turn_past_the_backstop_is_interrupted_despite_a_fresh_heartbeat(
 
     engine_db.expire_all()
     assert engine_db.get(AgentMessage, turn).status == MessageStatus.INTERRUPTED
+    assert _job_done(engine_db, "turn", turn)
+
+
+def test_a_queued_turn_no_worker_claimed_is_interrupted_past_the_backstop(
+    engine_db: Session, tmp_path: Path
+) -> None:
+    user = add_user(engine_db)
+    project = add_project(engine_db, user)
+    project.path = str(tmp_path / uuid.uuid4().hex)
+    session = add_session(engine_db, user, project)
+    message = AgentMessage(
+        session_id=session.id,
+        role="assistant",
+        parts={},
+        status=MessageStatus.QUEUED,
+        created_at=db_now(
+            -(
+                timedelta(seconds=settings_module.settings.agent_turn_timeout)
+                + TURN_BACKSTOP_SLACK
+                + timedelta(seconds=10)
+            )
+        ),
+    )
+    engine_db.add(message)
+    engine_db.flush()
+    jobs.enqueue(engine_db, "turn", message.id, group_key=f"session:{session.id}")
+    engine_db.commit()
+
+    assert reaper.reap().turns == 1
+
+    engine_db.expire_all()
+    assert engine_db.get(AgentMessage, message.id).status == MessageStatus.INTERRUPTED
+    assert _job_done(engine_db, "turn", message.id)
+
+
+def test_a_queued_turn_inside_the_backstop_is_left_for_its_worker(
+    engine_db: Session, tmp_path: Path
+) -> None:
+    user = add_user(engine_db)
+    project = add_project(engine_db, user)
+    project.path = str(tmp_path / uuid.uuid4().hex)
+    session = add_session(engine_db, user, project)
+    message = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status=MessageStatus.QUEUED
+    )
+    engine_db.add(message)
+    engine_db.flush()
+    jobs.enqueue(engine_db, "turn", message.id, group_key=f"session:{session.id}")
+    engine_db.commit()
+
+    assert reaper.reap().turns == 0
+
+    engine_db.expire_all()
+    assert engine_db.get(AgentMessage, message.id).status == MessageStatus.QUEUED
+    assert not _job_done(engine_db, "turn", message.id)
 
 
 def test_deletes_stale_instances_and_keeps_live_and_self(engine_db: Session) -> None:
@@ -287,6 +367,7 @@ def test_a_run_past_the_backstop_times_out_despite_a_fresh_heartbeat(
         ReportRunStatus.TIMEOUT,
         "The run exceeded its time limit",
     )
+    assert _job_done(engine_db, "cell_run", rows.run_id)
 
 
 def test_a_settled_run_is_left_alone_and_reaping_touches_no_file(

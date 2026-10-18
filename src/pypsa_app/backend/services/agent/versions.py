@@ -12,6 +12,7 @@ from pypsa_app.backend.services.agent.errors import (
     TurnInProgressError,
     UnknownVersionError,
 )
+from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 
 if TYPE_CHECKING:
     import uuid
@@ -105,7 +106,7 @@ def set_active_version(
     db: Session, session: AgentSession, message_id: uuid.UUID, index: int
 ) -> None:
     """Make the last reply's ``index``-th completed version the active one."""
-    if any(m.status == MessageStatus.STREAMING for m in session.messages):
+    if any(m.status in OPEN_STATUSES for m in session.messages):
         raise TurnInProgressError
     current = last_reply(session)
     if current is None or current.id != message_id or current.prompt_id is None:

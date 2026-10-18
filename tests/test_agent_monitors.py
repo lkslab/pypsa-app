@@ -23,12 +23,12 @@ if TYPE_CHECKING:
 
     from tests.helpers.agent import OpenedTurn
 
+from pypsa_app.backend import jobs as jobs_module
 from pypsa_app.backend.liveness import as_instance, current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
-    MessageStatus,
     MonitorKind,
     MonitorState,
     Project,
@@ -818,7 +818,7 @@ async def test_start_resume_turn_two_fired_monitors_one_event_one_turn(
     delivery = deliveries[0]
     assert set(delivery.monitor_ids) == {monitor_a.id, monitor_b.id}
 
-    await resume_module.start_resume_turn(delivery, app.state.turn_log)
+    resume_module.start_resume_turn(delivery)
 
     with_msgs = db.get(AgentSession, session.id)
     db.refresh(with_msgs)
@@ -834,7 +834,7 @@ async def test_start_resume_turn_two_fired_monitors_one_event_one_turn(
     assert str(run_b.id) in event_text
     assert len(run_ref_parts) == 2
     assert {p["run_id"] for p in run_ref_parts} == {str(run_a.id), str(run_b.id)}
-    assert assistant_msg.status == "streaming"
+    assert assistant_msg.status == "queued"
     assert len(calls) == 1
     assert calls[0].session_id == session.id
     assert calls[0].message_id == assistant_msg.id
@@ -851,20 +851,17 @@ async def test_start_resume_turn_session_gone_returns_without_writing(
     calls = _capture_start_turn(app, monkeypatch)
     delivery = Delivery(session_id=uuid.uuid4(), monitor_ids=[uuid.uuid4()])
 
-    await resume_module.start_resume_turn(delivery, app.state.turn_log)
+    resume_module.start_resume_turn(delivery)
 
     assert calls == []
     assert db.query(AgentMessage).count() == 0
 
 
-async def test_start_resume_turn_input_failure_leaves_unrelated_monitor_unclaimed(
+async def test_start_resume_turn_prepare_failure_unclaims_the_delivery(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``monitor_context`` claims settled monitors as the turn's input is built,
-    committing only once it finishes the whole batch. A raise partway through
-    settles the opened turn ERROR but must not commit that pending, unrelated
-    claim, or that monitor is marked delivered with its outcome never actually
-    carried anywhere."""
+    """A raise while preparing the event writes nothing, and the delivery's
+    monitors go back to undelivered for the next tick."""
     calls = _capture_start_turn(app, monkeypatch)
     user = add_user(db)
     project = add_project(db, user)
@@ -880,50 +877,22 @@ async def test_start_resume_turn_input_failure_leaves_unrelated_monitor_unclaime
         message="watching a",
     )
     await monitors_module.evaluate_monitors()
-    deliveries = monitors_module.claim_deliveries()
-    assert len(deliveries) == 1
-    delivery = deliveries[0]
+    (delivery,) = monitors_module.claim_deliveries()
     assert delivery.monitor_ids == [target.id]
 
-    # Settles after the claim above, so it is still undelivered (and thus a
-    # monitor_context note candidate) when this delivery's turn is prepared.
-    other_run = add_run(db, project=project, status=RunStatus.FAILED)
-    other = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.RUN,
-        subject_id=other_run.id,
-        name="b.yaml",
-        message="watching b",
-    )
-    await monitors_module.evaluate_monitors()
+    def boom(_db: Session, _monitor: AgentMonitor) -> str:
+        msg = "boom"
+        raise RuntimeError(msg)
 
-    real_outcome_text = monitors_module.outcome_text
+    monkeypatch.setattr(resume_module, "outcome_text", boom)
 
-    def selective_boom(db_: Session, monitor: AgentMonitor) -> str:
-        if monitor.id == other.id:
-            msg = "boom"
-            raise RuntimeError(msg)
-        return real_outcome_text(db_, monitor)
-
-    monkeypatch.setattr(monitors_module, "outcome_text", selective_boom)
-
-    await resume_module.start_resume_turn(delivery, app.state.turn_log)
+    resume_module.start_resume_turn(delivery)
 
     assert calls == []
-    with_msgs = db.get(AgentSession, session.id)
-    db.refresh(with_msgs)
-    assert [(m.role, m.status) for m in with_msgs.messages] == [
-        ("event", MessageStatus.COMPLETE),
-        ("assistant", MessageStatus.ERROR),
-    ]
-
-    refreshed_target = db.get(AgentMonitor, target.id)
-    db.refresh(refreshed_target)
-    assert refreshed_target.delivered_at is not None
-    refreshed_other = db.get(AgentMonitor, other.id)
-    db.refresh(refreshed_other)
-    assert refreshed_other.delivered_at is None
+    assert db.query(AgentMessage).count() == 0
+    refreshed = db.get(AgentMonitor, target.id)
+    db.refresh(refreshed)
+    assert refreshed.delivered_at is None
 
 
 async def test_start_resume_turn_bails_and_unclaims_when_a_streaming_row_exists(
@@ -959,7 +928,7 @@ async def test_start_resume_turn_bails_and_unclaims_when_a_streaming_row_exists(
     )
     db.commit()
 
-    await resume_module.start_resume_turn(delivery, app.state.turn_log)
+    resume_module.start_resume_turn(delivery)
 
     assert calls == []
     with_msgs = db.get(AgentSession, session.id)
@@ -1220,7 +1189,7 @@ async def test_start_resume_turn_monitors_lists_still_armed_excludes_claimed(
     delivery = deliveries[0]
     assert delivery.monitor_ids == [monitor_a.id]
 
-    await resume_module.start_resume_turn(delivery, app.state.turn_log)
+    resume_module.start_resume_turn(delivery)
 
     assert len(calls) == 1
     monitors_ctx = calls[0].monitors
@@ -1660,7 +1629,7 @@ async def test_early_sibling_resume_turn_text(
     (delivery,) = monitors_module.claim_deliveries()
     (sibling,) = _siblings(db, run, monitor)
     assert delivery.monitor_ids == [sibling.id]
-    await resume_module.start_resume_turn(delivery, app.state.turn_log)
+    resume_module.start_resume_turn(delivery)
 
     db.expire_all()
     event_msg = db.get(AgentSession, session.id).messages[0]
@@ -1705,7 +1674,7 @@ async def test_early_sibling_delivered_with_terminal_row_drops_cancel_lines(
     (delivery,) = monitors_module.claim_deliveries()
     (sibling,) = _siblings(db, run, monitor)
     assert set(delivery.monitor_ids) == {sibling.id, monitor.id}
-    await resume_module.start_resume_turn(delivery, app.state.turn_log)
+    resume_module.start_resume_turn(delivery)
 
     db.expire_all()
     event_msg = db.get(AgentSession, session.id).messages[0]
@@ -1827,7 +1796,9 @@ def _settled_monitor(db: Session) -> tuple[AgentSession, AgentMonitor]:
     return session, monitor
 
 
-def test_open_interactive_turn_stamps_the_heartbeat(app: FastAPI, db: Session) -> None:
+def test_open_interactive_turn_queues_the_reply_and_its_job(
+    app: FastAPI, db: Session
+) -> None:
     _make_ready(db)
     user = add_user(db)
     project = add_project(db, user)
@@ -1837,7 +1808,8 @@ def test_open_interactive_turn_stamps_the_heartbeat(app: FastAPI, db: Session) -
 
     row = db.get(AgentMessage, spec.message_id)
     assert row is not None
-    assert row.heartbeat_at is not None
+    assert row.status == "queued"
+    assert jobs_module.open_job(db, "turn", spec.message_id) is not None
 
 
 def test_claim_delivered_stamps_the_claiming_instance(
@@ -1897,7 +1869,7 @@ async def test_delivery_whose_claim_was_reset_opens_no_turn(
         monitors_module._claim_delivered(db, monitor.id, monitors_module.utcnow())
         db.commit()
 
-    await resume_module.start_resume_turn(deliveries[0], app.state.turn_log)
+    resume_module.start_resume_turn(deliveries[0])
 
     assert calls == []
     db.expire_all()
@@ -1931,7 +1903,7 @@ async def test_early_wake_text_carries_the_stored_cause_class(
 
     await monitors_module.evaluate_monitors()
     (delivery,) = monitors_module.claim_deliveries()
-    await resume_module.start_resume_turn(delivery, app.state.turn_log)
+    resume_module.start_resume_turn(delivery)
 
     db.expire_all()
     event_msg = db.get(AgentSession, session.id).messages[0]

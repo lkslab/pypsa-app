@@ -1,4 +1,4 @@
-"""The app and the agent service never import the microVM stack.
+"""The app and the worker never import the microVM stack.
 
 Only the exec-host process loads `microsandbox`, checked by subprocess for lazy imports.
 """
@@ -13,7 +13,7 @@ FORBIDDEN = ("microsandbox", "runner.vmlifecycle")
 
 
 @pytest.mark.parametrize(
-    "module", ["pypsa_app.backend.main", "pypsa_app.backend.agent.main"]
+    "module", ["pypsa_app.backend.main", "pypsa_app.worker.__main__"]
 )
 def test_entrypoint_does_not_import_the_microvm_stack(module: str) -> None:
     code = (

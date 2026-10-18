@@ -873,13 +873,14 @@ def test_get_session_returns_own_session(agent_client, db: Session) -> None:
     assert body["live_message_id"] is None
 
 
-def test_get_session_live_message_id_tracks_the_streaming_message(
-    agent_client, db: Session
+@pytest.mark.parametrize("status", ["queued", "streaming"])
+def test_get_session_live_message_id_tracks_the_open_message(
+    agent_client, db: Session, status: str
 ) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     message = AgentMessage(
-        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
+        session_id=uuid.UUID(session_id), role="assistant", parts={}, status=status
     )
     db.add(message)
     db.commit()
@@ -889,13 +890,14 @@ def test_get_session_live_message_id_tracks_the_streaming_message(
     assert body["live_message_id"] == str(message.id)
 
 
-def test_list_sessions_live_message_id_tracks_the_streaming_message(
-    agent_client, db: Session
+@pytest.mark.parametrize("status", ["queued", "streaming"])
+def test_list_sessions_live_message_id_tracks_the_open_message(
+    agent_client, db: Session, status: str
 ) -> None:
     project = _add_project(db, _caller(db))
     session_id = _create_session(agent_client, str(project.id))
     message = AgentMessage(
-        session_id=uuid.UUID(session_id), role="assistant", parts={}, status="streaming"
+        session_id=uuid.UUID(session_id), role="assistant", parts={}, status=status
     )
     db.add(message)
     db.commit()
@@ -1777,7 +1779,7 @@ def test_post_message_starts_turn(
 
     messages = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").json()
     assert [m["role"] for m in messages] == ["user", "assistant"]
-    assert messages[1]["status"] == "streaming"
+    assert messages[1]["status"] == "queued"
     assert messages[1]["id"] == r.json()["message_id"]
 
 
@@ -1968,7 +1970,7 @@ def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
     assert (messages[1]["input_tokens"], messages[1]["output_tokens"]) == (120, 34)
 
 
-def test_second_message_while_streaming_conflicts(
+def test_second_message_while_a_turn_is_open_conflicts(
     agent_client, app: FastAPI, db: Session, monkeypatch
 ) -> None:
     capture_opened_turns(monkeypatch)

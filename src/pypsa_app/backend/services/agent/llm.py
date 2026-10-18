@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentModel, utcnow
+from pypsa_app.backend.schemas.version import AgentState
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import settings
 
@@ -599,3 +600,19 @@ def allowed_models(db: Session) -> list[str]:
     default_id = next((row.id for row in rows if row.is_default), None)
     rest = [row.id for row in rows if row.id != default_id]
     return [default_id, *rest] if default_id is not None else rest
+
+
+@dataclass
+class AgentCapability:
+    state: AgentState
+    models: list[str]
+
+
+def agent_capability(db: Session) -> AgentCapability:
+    """The assistant's state and allowed models for this instance.
+
+    `unconfigured` means no usable model exists, `ready` means a turn can start.
+    """
+    models = allowed_models(db)
+    state: AgentState = "ready" if models else "unconfigured"
+    return AgentCapability(state=state, models=models)

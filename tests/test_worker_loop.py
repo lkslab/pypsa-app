@@ -33,7 +33,6 @@ from pypsa_app.backend.models import (
     Task,
     TaskStatus,
 )
-from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.worker import loop
 from pypsa_app.worker.loop import JobSignals, Worker
 from tests.helpers.waiting import async_wait_for
@@ -104,7 +103,6 @@ def _worker(
     return Worker(
         kinds=kinds,
         caps=caps or {"run": 2, "task": 2},
-        log=MemoryTurnLog(),
         tick_interval=tick_interval,
         reconcile=False,
         runners=runners,
@@ -653,8 +651,8 @@ async def test_the_tick_runs_at_its_own_interval(
 ) -> None:
     ticks: list[float] = []
 
-    async def fake_tick(health, log, track, *, reconcile) -> None:
-        del health, log, track, reconcile
+    async def fake_tick(health, track, *, reconcile) -> None:
+        del health, track, reconcile
         ticks.append(asyncio.get_running_loop().time())
 
     monkeypatch.setattr(loop, "tick_once", fake_tick)

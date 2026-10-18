@@ -2,9 +2,7 @@
 
 ``build_turn_input`` is what the worker calls once it claims a turn: the
 prompt, history, monitors, resolved model roles (with their API key), exec,
-project and knowledge blocks, backends and title plan. ``wire_request`` is the
-transitional glue that adds a minted token and the app URL for the HTTP
-hand-over to the agent service.
+project and knowledge blocks, backends and title plan.
 """
 
 from __future__ import annotations
@@ -14,8 +12,6 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import TypeAdapter
 
-from agent_contract.schemas import AppConfig, TurnRequest
-from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.kernel.workdir import live_run, project_dir
 from pypsa_app.backend.models import AgentMessage, AgentSession, Project, User
 from pypsa_app.backend.schemas.turn import (
@@ -44,7 +40,7 @@ from pypsa_app.backend.services.networks.store import (
 )
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.services.runs.access import default_backend, get_user_backends
-from pypsa_app.backend.settings import LOCAL_APP_URL_ENV, settings
+from pypsa_app.backend.settings import settings
 from pypsa_app.backend.workflows.profile import resolve_workflow
 from runner.percall.models import ExecConfig
 
@@ -54,31 +50,12 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
-def resolve_app_url() -> str:
-    """The URL the agent service uses to reach this app's API, fixed at boot.
-
-    Server mode uses ``agent_app_url``, which boot validation guarantees is set
-    whenever ``agent_service_url`` is. Local mode uses the env var the CLI pins
-    before serving. A process started some other way has none, so a turn
-    refuses instead of guessing at the frontend's dev-server port.
-    """
-    app_url = settings.resolved_agent_app_url
-    if not app_url:
-        msg = (
-            "No URL for the agent to reach this app on: start through the "
-            "pypsa-app CLI (local mode) or set AGENT_APP_URL (server mode)"
-        )
-        raise AgentServiceError(503, msg)
-    return app_url
-
-
 @dataclass(frozen=True)
 class TurnInput:
     """Everything a turn runs on, assembled from its message row alone.
 
     Carries no token and no app URL: the worker runs the turn in process with
-    the turn's own ``Access``, and ``wire_request`` adds the two for the
-    transitional HTTP hand-over.
+    the turn's own ``Access``.
     """
 
     session_id: uuid.UUID
@@ -253,52 +230,11 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
     )
 
 
-def wire_request(db: Session, message_id: uuid.UUID) -> TurnRequest:
-    """The input of ``message_id``'s turn plus a minted token and the app URL.
-
-    The glue the HTTP hand-over uses until the worker runs turns in process.
-    """
-    message = db.get(AgentMessage, message_id)
-    if message is None:
-        msg = "Turn not found"
-        raise AgentServiceError(404, msg)
-    turn = build_turn_input(db, message)
-    return TurnRequest(
-        session_id=str(turn.session_id),
-        message_id=str(turn.message_id),
-        user_id=str(turn.user_id),
-        prompt=turn.prompt,
-        history=turn.history,
-        instructions=turn.instructions,
-        skills=list(turn.skills),
-        invoked_skills=list(turn.invoked_skills),
-        monitors=turn.monitors,
-        roles=turn.roles,
-        app=AppConfig(
-            base_url=resolve_app_url(),
-            turn_token=mint_scoped_credential(
-                turn.user_id, turn.project_id, turn.message_id, kind="turn"
-            ),
-        ),
-        exec=turn.exec,
-        project=turn.project,
-        knowledge=turn.knowledge,
-        backends=turn.backends,
-        local_mode=turn.local_mode,
-        timeout=turn.timeout,
-        title=turn.title,
-    )
-
-
 __all__ = [
-    "LOCAL_APP_URL_ENV",
     "TurnInput",
-    "TurnRequest",
     "backends_payload",
     "build_turn_input",
     "exec_payload",
     "live_run_id",
     "project_networks_payload",
-    "resolve_app_url",
-    "wire_request",
 ]

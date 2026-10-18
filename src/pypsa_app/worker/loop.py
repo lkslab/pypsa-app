@@ -54,7 +54,6 @@ from pypsa_app.backend.tasks.tick import TickHealth, tick_once
 if TYPE_CHECKING:
     import uuid
 
-    from pypsa_app.backend.services.agent.turn_log import TurnLog
     from pypsa_app.backend.settings import JobKind
 
 logger = logging.getLogger(__name__)
@@ -140,12 +139,11 @@ class Worker:
     ``runners`` entry are dropped.
     """
 
-    def __init__(  # noqa: PLR0913
+    def __init__(
         self,
         *,
         kinds: frozenset[JobKind],
         caps: Mapping[JobKind, int],
-        log: TurnLog,
         tick_interval: float,
         reconcile: bool,
         runners: Mapping[JobKind, InLoopRunner] | None = None,
@@ -160,7 +158,6 @@ class Worker:
         if unserved := sorted(capped - self.kinds):
             logger.info("No runner for %s, not claiming them", ", ".join(unserved))
         self._caps = caps
-        self._log = log
         self._tick_interval = tick_interval
         self._reconcile = reconcile
         self._spawner = spawner or spawn_child
@@ -226,7 +223,7 @@ class Worker:
             self._background.add(task)
             task.add_done_callback(self._background.discard)
 
-        await tick_once(self.tick_health, self._log, track, reconcile=self._reconcile)
+        await tick_once(self.tick_health, track, reconcile=self._reconcile)
 
     # -- claiming ---------------------------------------------------------
 

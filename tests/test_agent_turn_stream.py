@@ -85,6 +85,21 @@ async def test_a_fresh_join_yields_the_snapshot_then_the_tail_after_parts_seq(
     assert frames[2].splitlines()[1] == "event: done"
 
 
+async def test_a_queued_row_is_live_so_a_join_gets_the_snapshot_and_the_tail(
+    engine_db: Session,
+) -> None:
+    log = MemoryTurnLog()
+    message_id = _row(engine_db, status=MessageStatus.QUEUED)
+    await log.append(
+        message_id, _entries((1, "text-delta", {"delta": "h"}), (2, "done", {}))
+    )
+
+    frames = await _drain(turn_sse(log, message_id, None))
+
+    assert _ids(frames) == ["id: 0", "id: 1", "id: 2"]
+    assert frames[0].splitlines()[1] == "event: snapshot"
+
+
 async def test_last_event_id_resumes_after_it_with_no_duplicate(
     engine_db: Session,
 ) -> None:

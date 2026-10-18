@@ -4,12 +4,11 @@
 watched run or task fires, expires or clears and claims each session's
 settled monitors as a ``Delivery``. This module only carries one claimed
 delivery into its session, as one ``event`` message plus a fresh
-``streaming`` assistant row, and starts the turn.
+``queued`` assistant row and its `turn` job.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
@@ -21,7 +20,6 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
     from pypsa_app.backend.services.agent.monitors import Delivery
-    from pypsa_app.backend.services.agent.turn_log import TurnLog
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -95,8 +93,8 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
 
 
 def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> bool:
-    """Open the event message and its streaming reply for one delivery,
-    ``start_turn``'s open step, run in a thread.
+    """Open the event message and its queued reply for one delivery,
+    ``start_turn``'s open step.
 
     Once the core succeeds, stamps ``delivered_message_id`` on every claimed
     monitor to the event row's own id, in the same commit that persists it --
@@ -104,7 +102,7 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> bool:
     merely on settling.
 
     Returns False when the session was deleted in the window between claiming
-    and this call, or when a streaming row already occupies it (a user message
+    and this call, or when an open row already occupies it (a user message
     opened its own turn in that same window, caught by the core's own
     ``TurnInProgressError``). The core only flushes, never commits, so either
     leaves nothing committed here to clean up beyond un-claiming the monitors.
@@ -163,19 +161,19 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> bool:
         return True
 
 
-async def start_resume_turn(delivery: Delivery, log: TurnLog) -> None:
+def start_resume_turn(delivery: Delivery) -> None:
     """Carry ``delivery`` into its session through ``start_turn``, contained
-    so it cannot kill reconcile.
+    so it cannot kill reconcile. Blocking, the tick runs it in a thread.
 
     A raised failure happened before anything committed, so un-claiming the
     monitors is all the cleanup there is.
     """
     try:
-        await start_turn(log, partial(_prepare_delivery, delivery))
+        start_turn(partial(_prepare_delivery, delivery))
     except Exception:
         logger.warning(
             "Delivery preparation failed for session %s",
             delivery.session_id,
             exc_info=True,
         )
-        await asyncio.to_thread(unclaim_delivery, delivery.monitor_ids)
+        unclaim_delivery(delivery.monitor_ids)

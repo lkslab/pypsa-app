@@ -70,29 +70,6 @@ Private backchannel routes (below) additionally bind to the turn's session: they
 resolve the session, its project and the credential's turn from the credential and act
 only on those.
 
-## Turn push
-
-The agent reports a turn by pushing numbered event batches to
-`POST /api/v1/agent/turns/{message_id}/push`. The route is public and marked
-`SCOPED_CREDENTIAL_ROUTE`, not a backchannel module, so the inventory table is
-unchanged. It accepts only the credential minted for the turn in its path
-(`require_turn_credential`): a credential for another turn, a cookie and an
-auth-disabled caller all get 403. It writes only that turn's message row and that
-turn's log; the agent holds no Redis or database credential. A push to a settled row
-is dropped and answered with `cancel`, so a stale agent stops.
-
-## Report run push
-
-A report cell run is a detached agent job that pushes numbered cell events to
-`POST /api/v1/reports/{report_id}/runs/{run_id}/push`. The route is public and marked
-`REPORT_RUN_CREDENTIAL_ROUTE`, not a backchannel module, so the inventory table is
-unchanged. It accepts only the credential of the run in its path
-(`require_report_run_credential`): a credential for another run, a turn credential, a
-cookie and an auth-disabled caller all get 403. It writes only that run's row and its
-report's sidecar; the agent holds no database credential. A push to a settled row is
-dropped and acked with `cancel`, so a stopped or superseded job stops on its next ack,
-and a deleted row answers 410.
-
 ## Convergence rule
 
 A new agent need goes on the public API as a route marked `SCOPED_CREDENTIAL_ROUTE`.

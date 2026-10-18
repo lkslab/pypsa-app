@@ -4,7 +4,6 @@ terminal writes that settle a turn together with its job."""
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -12,7 +11,6 @@ from sqlalchemy import select
 
 from agent_contract.skills import LOAD_TOOL_NAME
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentRun,
@@ -55,7 +53,6 @@ class _Turn:
             role="assistant",
             parts={},
             status=MessageStatus.STREAMING,
-            heartbeat_at=db_now(-timedelta(seconds=20)),
         )
         db.add(row)
         db.flush()

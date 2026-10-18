@@ -115,7 +115,8 @@ class CellRunSink:
 
     def _put(self, event: str, data: dict[str, Any]) -> bool:
         with new_session() as db:
-            # The guarded write fences first: it takes the row lock before any read.
+            # The guarded write fences first: it takes the row lock before any read,
+            # and pins a column since it has nothing of its own to write.
             fenced = cast(
                 "CursorResult[Any]",
                 db.execute(
@@ -125,7 +126,7 @@ class CellRunSink:
                         ReportCellRun.report_id == self._report_id,
                         ReportCellRun.status == ReportRunStatus.RUNNING,
                     )
-                    .values(heartbeat_at=db_now())
+                    .values(cell_index=ReportCellRun.cell_index)
                 ),
             ).rowcount
             if not fenced:

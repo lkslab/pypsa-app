@@ -3,24 +3,27 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 from pydantic_ai import RunContext
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
+from sqlalchemy import select
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.agent import tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
-from pypsa_app.backend.claims import db_now
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
+    Job,
     MessageStatus,
     Project,
     ProjectMember,
@@ -164,10 +167,16 @@ def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSess
     return mint_scoped_credential(user.id, project.id, turn.id, kind="turn"), session
 
 
-def queue_turn(db: Session, session: AgentSession, prompt: str = "hi") -> AgentMessage:
-    """A prompt row and a queued assistant reply in ``session``, committed.
+def queue_turn(
+    db: Session,
+    session: AgentSession,
+    prompt: str = "hi",
+    status: MessageStatus = MessageStatus.QUEUED,
+) -> AgentMessage:
+    """A prompt row and an assistant reply at ``status`` in ``session``, committed.
 
-    Queued, not streaming, so a test can open several turns in one session.
+    A queued reply is open, so the session takes one at a time; pass a settled
+    ``status`` to stack several replies in one session.
     """
     prompt_row = AgentMessage(
         session_id=session.id,
@@ -181,8 +190,7 @@ def queue_turn(db: Session, session: AgentSession, prompt: str = "hi") -> AgentM
         prompt_id=prompt_row.id,
         role="assistant",
         parts={},
-        status=MessageStatus.QUEUED,
-        heartbeat_at=db_now(),
+        status=status,
     )
     db.add(reply)
     db.commit()
@@ -202,11 +210,14 @@ def enqueue_turn(
 def turn_input_for(
     db: Session, session: AgentSession, *, skills: list[str] | None = None
 ) -> TurnInput:
-    """The input of a fresh queued turn in ``session``, whose skills ``skills`` sets."""
+    """The input of a fresh turn in ``session``, whose skills ``skills`` sets.
+
+    The turn's reply is settled ERROR, so a test can build several in one session.
+    """
     if skills is not None:
         session.skills = skills
         db.commit()
-    return build_turn_input(db, queue_turn(db, session))
+    return build_turn_input(db, queue_turn(db, session, status=MessageStatus.ERROR))
 
 
 def seed_turn(
@@ -324,25 +335,48 @@ def open_regenerate(
     return opened_turn(db, message_id)
 
 
-def capture_opened_turns(monkeypatch: pytest.MonkeyPatch) -> list[OpenedTurn]:
-    """Record every turn `start_turn` hands over, in order, and run no turn.
+class OpenedTurns(Sequence[OpenedTurn]):
+    """The turns opened so far, read off the `turn` jobs in the order they queued.
 
-    Replaces the request build and the hand-off to the agent, so the opened
-    rows are real and the agent is never reached.
+    Nothing hands a turn over any more, the worker claims its job, so each entry is
+    built from the committed rows on first access and kept.
     """
-    from pypsa_app.backend.services.agent import turn_open
 
-    captured: list[OpenedTurn] = []
+    def __init__(self) -> None:
+        self._seen: dict[uuid.UUID, OpenedTurn] = {}
 
-    def _wire(db: Session, message_id: uuid.UUID) -> Any:
-        captured.append(opened_turn(db, message_id))
+    def _all(self) -> list[OpenedTurn]:
+        with new_session() as db:
+            ids = db.scalars(
+                select(Job.ref_id).where(Job.kind == "turn").order_by(Job.created_at)
+            ).all()
+            for message_id in ids:
+                if message_id not in self._seen:
+                    self._seen[message_id] = opened_turn(db, message_id)
+            return [self._seen[message_id] for message_id in ids]
 
-    async def _start(request: object) -> None:
-        return None
+    def __len__(self) -> int:
+        return len(self._all())
 
-    monkeypatch.setattr(turn_open, "wire_request", _wire)
-    monkeypatch.setattr(turn_open, "start_agent_turn", _start)
-    return captured
+    @overload
+    def __getitem__(self, index: int) -> OpenedTurn: ...
+    @overload
+    def __getitem__(self, index: slice) -> list[OpenedTurn]: ...
+    def __getitem__(self, index: int | slice) -> OpenedTurn | list[OpenedTurn]:
+        return self._all()[index]
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, list) and self._all() == other
+
+    __hash__ = None  # type: ignore[assignment]
+
+
+def capture_opened_turns(monkeypatch: pytest.MonkeyPatch) -> OpenedTurns:
+    """The turns opened from here on, to read their hand-over fields; no turn runs.
+
+    Nothing here claims a job, so no worker is needed.
+    """
+    return OpenedTurns()
 
 
 STUDY_HEADINGS = ("## Scoping", "## Pre-bundle", "## Post-oracle")

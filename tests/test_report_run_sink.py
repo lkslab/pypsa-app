@@ -4,13 +4,11 @@ the row, and `CellRunSink` folds the driver's events onto the row and sidecar.""
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import (
     read_report_outputs,
@@ -58,7 +56,6 @@ class _Run:
             status=ReportRunStatus.RUNNING,
             total=TOTAL,
             cells=CELLS,
-            heartbeat_at=db_now(-timedelta(seconds=20)),
         )
         db.add(row)
         db.flush()
@@ -131,14 +128,6 @@ async def test_started_and_cell_events_land_on_the_row_and_sidecar(run: _Run) ->
         "outputs": [{"type": "stream", "text": "a"}],
     }
     assert run.cells()[1] == {"hash": "old", "outputs": []}
-
-
-async def test_a_put_refreshes_the_heartbeat(run: _Run) -> None:
-    before = run.row().heartbeat_at
-
-    await run.sink().put("started", {"index": 0})
-
-    assert run.row().heartbeat_at > before
 
 
 async def test_an_out_of_range_index_is_ignored(run: _Run) -> None:

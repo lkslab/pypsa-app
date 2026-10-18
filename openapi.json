@@ -5180,84 +5180,6 @@
     "title": "ProjectUpdate",
     "type": "object"
    },
-   "PushAck": {
-    "description": "The api's answer to a push: how far it holds, and whether to stop.",
-    "properties": {
-     "acked_seq": {
-      "title": "Acked Seq",
-      "type": "integer"
-     },
-     "cancel": {
-      "title": "Cancel",
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "acked_seq",
-     "cancel"
-    ],
-    "title": "PushAck",
-    "type": "object"
-   },
-   "PushBatch": {
-    "description": "A contiguous run of events, optionally closing the job. Empty is a keepalive.",
-    "properties": {
-     "events": {
-      "items": {
-       "$ref": "#/components/schemas/PushEvent"
-      },
-      "title": "Events",
-      "type": "array"
-     },
-     "final": {
-      "anyOf": [
-       {
-        "enum": [
-         "complete",
-         "error",
-         "cancelled"
-        ],
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Final"
-     }
-    },
-    "required": [
-     "events"
-    ],
-    "title": "PushBatch",
-    "type": "object"
-   },
-   "PushEvent": {
-    "description": "One numbered turn event the agent pushes to the api.",
-    "properties": {
-     "data": {
-      "additionalProperties": true,
-      "title": "Data",
-      "type": "object"
-     },
-     "event": {
-      "title": "Event",
-      "type": "string"
-     },
-     "seq": {
-      "minimum": 1.0,
-      "title": "Seq",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "seq",
-     "event",
-     "data"
-    ],
-    "title": "PushEvent",
-    "type": "object"
-   },
    "RatingRequest": {
     "additionalProperties": false,
     "description": "A thumbs rating on one assistant message. The message and rater come\nfrom the route path and session, never the body.",
@@ -10482,7 +10404,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/cancel": {
    "post": {
-    "description": "Flag the session's streaming turn, the agent stops on its next ack.",
+    "description": "Flag the session's open turn, its worker stops it within seconds.",
     "operationId": "cancel_api_v1_agent_sessions__session_id__cancel_post",
     "parameters": [
      {
@@ -10640,7 +10562,7 @@
     ]
    },
    "post": {
-    "description": "Async on purpose. start_turn needs the running event loop, and a sync\nroute would execute in a threadpool thread without one. Every DB touch\nbehind the refusals and the new message pair happens in\n`open_interactive_turn`, off the loop.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
+    "description": "Queue a turn for the message, the worker runs it.\n\nStarting a turn demands EDITOR on the session's project, not just\nownership. A caller demoted to viewer since the session was created still\nowns the session but gets 403 here.",
     "operationId": "post_message_api_v1_agent_sessions__session_id__messages_post",
     "parameters": [
      {
@@ -10858,7 +10780,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/messages/{message_id}/regenerate": {
    "post": {
-    "description": "Answer the session's last prompt again as a new version of its last\nreply. Async for the same reason as `post_message`.",
+    "description": "Answer the session's last prompt again as a new version of its last\nreply, queued like `post_message`.",
     "operationId": "regenerate_message_api_v1_agent_sessions__session_id__messages__message_id__regenerate_post",
     "parameters": [
      {
@@ -10908,61 +10830,6 @@
     "tags": [
      "agent"
     ]
-   }
-  },
-  "/api/v1/agent/turns/{message_id}/push": {
-   "post": {
-    "description": "Take a batch of a turn's events from its agent.\n\nOnly the credential minted for this turn may call it.",
-    "operationId": "push_turn_events_api_v1_agent_turns__message_id__push_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "message_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Message Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/PushBatch"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PushAck"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Push Turn Events",
-    "tags": [
-     "agent"
-    ],
-    "x-scoped-credential": "turn"
    }
   },
   "/api/v1/agent/workdir/live-run": {
@@ -13980,71 +13847,6 @@
     "tags": [
      "reports"
     ]
-   }
-  },
-  "/api/v1/reports/{report_id}/runs/{run_id}/push": {
-   "post": {
-    "description": "Take a batch of a report run's cell events from its agent job.",
-    "operationId": "push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "report_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Report Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "run_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Run Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/PushBatch"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/PushAck"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Push Report Run Events",
-    "tags": [
-     "reports"
-    ],
-    "x-scoped-credential": "report_run"
    }
   },
   "/api/v1/runs/": {

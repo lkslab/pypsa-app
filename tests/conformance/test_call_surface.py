@@ -23,13 +23,13 @@ from runner.percall.executor import (
 )
 from runner.percall.policy import MountPolicy
 from runner.percall.runtime import ProcessRuntime
-from tests.helpers.agent_asgi import StreamingASGITransport
 from tests.helpers.exec_host_asgi import (
     ExecutorRuntime,
     exec_host_over_asgi,
     exec_host_settings,
     host_shell,
 )
+from tests.helpers.streaming_asgi import StreamingASGITransport
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator

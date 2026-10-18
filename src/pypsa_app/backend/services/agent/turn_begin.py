@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlalchemy import update
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentMessage, MessageStatus, ProjectRole
@@ -84,7 +83,7 @@ def begin_turn(message_id: uuid.UUID) -> TurnInput | TurnRefused | None:
                     AgentMessage.id == message_id,
                     AgentMessage.status == MessageStatus.QUEUED,
                 )
-                .values(status=MessageStatus.STREAMING, heartbeat_at=db_now())
+                .values(status=MessageStatus.STREAMING)
                 .execution_options(synchronize_session=False)
             ),
         )

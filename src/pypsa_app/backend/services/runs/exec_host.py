@@ -70,9 +70,7 @@ async def probe_exec_host(
 
 async def verify_exec_host_runtime(settings: Settings) -> None:
     """Refuse to boot when `EXEC_RUNTIME` disagrees with what the exec host reports."""
-    if not settings.exec_host_url or not (
-        settings.exec_active or settings.agent_enabled
-    ):
+    if not settings.exec_host_url or not settings.exec_active:
         return
 
     probe = await probe_exec_host(settings)

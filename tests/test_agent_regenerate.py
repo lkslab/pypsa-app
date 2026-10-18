@@ -194,8 +194,9 @@ def test_activating_the_active_version_is_a_no_op(
     assert _text(_listed(client, session_id)[1]) == "v2"
 
 
-def test_regenerate_while_a_row_streams_is_refused(
-    client: TestClient, db: Session, specs: list
+@pytest.mark.parametrize("status", ["queued", "streaming"])
+def test_regenerate_while_a_row_is_open_is_refused(
+    client: TestClient, db: Session, specs: list, status: str
 ) -> None:
     session_id = _chat(client, db)
     prompt, reply = _pair(db, session_id)
@@ -205,7 +206,7 @@ def test_regenerate_while_a_row_streams_is_refused(
         "assistant",
         "",
         prompt_id=prompt.id,
-        status="streaming",
+        status=status,
         active=False,
         seconds=2,
     )

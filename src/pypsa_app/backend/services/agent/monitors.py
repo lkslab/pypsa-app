@@ -33,7 +33,6 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
-    MessageStatus,
     MonitorKind,
     MonitorState,
     ProjectRole,
@@ -52,6 +51,7 @@ from pypsa_app.backend.services.agent.bundle import (
     settle_bundle_run,
 )
 from pypsa_app.backend.services.agent.monitor_subjects import clear_monitor, json_safe
+from pypsa_app.backend.services.agent.status import OPEN_STATUSES
 from pypsa_app.backend.services.networks.store import run_networks
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.failures import failed_jobs_block, failure_line
@@ -539,7 +539,7 @@ def reap_stale_claims(db: Session) -> int:
 
 
 def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:
-    """A cheap pre-filter: whether ``session_id`` has any streaming row.
+    """A cheap pre-filter: whether ``session_id`` has any open row.
 
     Not the guard against a colliding resume turn, that is the partial
     unique index on ``agent_messages`` (``_prepare_delivery``'s commit hits
@@ -552,7 +552,7 @@ def _has_streaming_message(db: Session, session_id: uuid.UUID) -> bool:
             select(AgentMessage.id)
             .where(
                 AgentMessage.session_id == session_id,
-                AgentMessage.status == MessageStatus.STREAMING,
+                AgentMessage.status.in_(OPEN_STATUSES),
             )
             .limit(1)
         )

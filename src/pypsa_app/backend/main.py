@@ -110,12 +110,8 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     )
     if settings.runs_enabled:
         api.include_router(runs.router, prefix=f"{API_V1_PREFIX}/runs", tags=["runs"])
-    # Local always mounts and gates each turn on the per-request capability.
-    # Server gates the whole router on its env config.
-    if settings.agent_enabled:
-        api.include_router(
-            agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"]
-        )
+    # Each turn gates on the per-request capability.
+    api.include_router(agent.router, prefix=f"{API_V1_PREFIX}/agent", tags=["agent"])
     app.include_router(api)
 
 

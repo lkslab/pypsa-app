@@ -143,13 +143,12 @@ PyPSA App
 
 ### src/pypsa_app/backend/agent
 
-Agent service. Runs the assistant loop for pypsa-app.
+The assistant loop for pypsa-app.
 
 - `artifact_tools.py`: Tools over the session's artifacts: specs.yaml, bundle.yaml.
 - `bundle_tools.py`: The submit_bundle and close_study tools, the turn's way to run a verified bundle and to end the study over its results.
 - `calls.py`: How an agent tool reaches the app: a service call over the turn's own `Access`.
 - `cell_job.py`: The worker's `cell_run` runner: claim the run row, run its cells, persist them.
-- `cell_jobs.py`: Detached cell-run jobs: a report's cells run on the agent and push to the api.
 - `chart_tools.py`: Chart tools: source discovery and chart creation over the app's chart services. A chart is a definition the app renders live, so neither tool needs an exec config, only a project.
 - `check_tools.py`: The check_artifacts tool, a read-only self-check over specs.yaml.
 - `compaction.py`: Context compaction: when a finished turn is too large, and the summary of it.
@@ -159,19 +158,15 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `diagnostician.py`: The diagnostician subagent: why a run failed, and a dry-run-checked config fix.
 - `events.py`: The turn event vocabulary and the node streamer that produces it.
 - `exec_tools.py`: The exec tools' implementations, shared by the assistant and its subagents.
-- `jobs.py`: Detached jobs: a turn or cell run executes on the agent, not on its request.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
-- `main.py`: Agent service FastAPI app: assistant + execution host.
 - `policy_tools.py`: Policy registry tools over `agent.projections`.
 - `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the path guards every project-scoped tool shares.
 - `projections.py`: What of a knowledge card or a policy table the model is allowed to see.
-- `push.py`: Push a turn's events to the api: numbered, batched and retried.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runners.py`: The agent's in-loop runners, keyed by the job kinds the worker claims for them.
 - `runs_tools.py`: The `runs` toolset: `add_backend`, which registers a cluster from an ssh alias.
-- `settings.py`: The agent service's own environment configuration.
 - `skill_tools.py`: The `load_skill` tool and the toolsets in effect for a turn's loaded skills.
 - `subagents.py`: Subagent definitions, the registry, and its boot-time check against the tree.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
@@ -216,10 +211,9 @@ Admin routes (users, projects, runs, backends, cache).
 
 ### src/pypsa_app/backend/api/routes/agent
 
-Agent routes (chat sessions and the service back-channel).
+Agent routes (chat sessions and the back-channel).
 
 - `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes. A project's other members and editors reach a session's project-scoped side effects through the back channel instead, gated by role rather than ownership.
-- `turns.py`: The agent's push route: numbered turn events in, an ack out.
 
 ### src/pypsa_app/backend/api/routes/agent/backchannel
 
@@ -316,7 +310,6 @@ Pydantic schemas for API request/response models.
 
 Backend services: the root holds only `execution.py`, the rest live in packages.
 
-- `execution.py`: The backend's client of runner's per-call execution shape.
 - `redis_admin.py`: Redis cache inspection and clearing for the admin routes.
 - `runtime_settings.py`: Generic global key-value settings store.
 - `settings.py`: The assistant connection and model catalogue settings, as the API reports them.
@@ -338,14 +331,10 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `artifacts.py`: Artifact service: specs.yaml and bundle.yaml (session-dir files).
 - `backends.py`: Register a `slurm-ssh` backend from an ssh alias, behind the chat `add_backend` tool.
 - `bundle.py`: Turning a verified bundle into a normal app run.
-- `capability.py`: Whether the assistant is usable, and which models it may run.
-- `client.py`: HTTP client for the agent service.
-- `endpoint.py`: Where the backend reaches the agent service.
 - `errors.py`: Agent-session errors shared across modules.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
-- `local_process.py`: The local-mode agent: one supervised subprocess serving over a Unix socket.
 - `model_profile.py`: Generic mechanics of a bundle run's targets, verify networks and config.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
@@ -360,7 +349,6 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `status.py`: The one writer moving an agent message off an open status.
 - `turn_actions.py`: What a turn's tools do to the session's project, as services over its ``Access``.
 - `turn_begin.py`: The worker's claim of a turn: validate the row, resolve access, build the input.
-- `turn_ingest.py`: Push ingestion: the api's half of a turn the agent runs on its own.
 - `turn_input.py`: The turn's input, assembled from its assistant message row alone.
 - `turn_log.py`: Per-turn event log with memory and Redis stream implementations.
 - `turn_open.py`: The shared turn-opening core, and the interactive chat opener built on it.
@@ -448,7 +436,6 @@ Reports: report documents and the cell runs that execute their code.
 
 - `cell_runs.py`: Report cell runs: the fence extractor, the run rows, and the sidecar.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
-- `run_push.py`: Push ingestion for report cell runs: the api's half of a detached agent job.
 - `run_sink.py`: The in-process half of a report cell run: fold the driver's events into its row.
 
 ### src/pypsa_app/backend/services/runs

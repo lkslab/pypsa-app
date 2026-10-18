@@ -1,21 +1,16 @@
-"""`build_turn_input` and the transitional `wire_request`: the turn's input
-assembled from its message row, and the wire request adding a token and URL.
+"""`build_turn_input`: the turn's input assembled from its message row.
 
-Covers the app URL, the model and role blocks, the project, exec, backend and
+Covers the model and role blocks, the project, exec, backend and
 knowledge fields, and the skills a session carries.
 """
 
 import uuid
 
-import httpx
 import pypsa
 import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from agent_contract.schemas import TurnRequest
-from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -33,17 +28,16 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.turn import role_config
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent import llm, turn_open
-from pypsa_app.backend.services.agent.errors import AgentServiceError
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.agent.turn_input import build_turn_input, wire_request
+from pypsa_app.backend.services.agent.turn_input import build_turn_input
 from pypsa_app.backend.services.agent.turn_open import open_spec
 from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from tests.helpers.agent import seed_turn
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.networks import add_network
-from tests.helpers.users import add_project, admin_user
+from tests.helpers.users import admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -110,83 +104,13 @@ def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessag
     return test_user, session, msg
 
 
-async def test_local_turn_payload_uses_the_pinned_env_url_not_the_request(
-    app_factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Local mode dials the URL the CLI pinned at boot, never the address the
-    browser happened to reach the app on."""
-    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9200")
-    local_app = app_factory(
-        (agent_router, AGENT_PREFIX), agent_service_secret="test-secret"
-    )
-    with new_session() as db:
-        _ready_model(db, monkeypatch, "m1")
-        project_id = str(add_project(db, admin_user(db)).id)
-
-    captured: list[TurnRequest] = []
-
-    async def fake_start(request: TurnRequest) -> None:
-        captured.append(request)
-
-    monkeypatch.setattr(turn_open, "start_agent_turn", fake_start)
-
-    transport = httpx.ASGITransport(app=local_app)
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://testserver"
-    ) as client:
-        created = await client.post(
-            f"{AGENT_PREFIX}/sessions/",
-            json={"name": "chat", "project_id": project_id},
-        )
-        session_id = created.json()["id"]
-        r = await client.post(
-            f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
-        )
-        assert r.status_code == 200
-
-    # The client reached the app at http://testserver, but the payload must
-    # carry the pinned env var instead.
-    assert captured[0].app.base_url == "http://127.0.0.1:9200"
-
-
-def test_wire_request_app_base_url_local_mode_uses_pinned_env_url(
+def test_build_turn_input_local_mode_follows_the_deployment_mode(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(settings, "mode", "local")
-    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
     _ready_model(db, monkeypatch)
-    request = wire_request(db, seed_turn(db).id)
-    assert request.app.base_url == "http://127.0.0.1:9000"
-    assert request.local_mode is True
-
-
-def test_wire_request_app_base_url_local_mode_without_env_var_raises(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Absent the pinned env var, local mode refuses instead of guessing at
-    the vite dev-server port."""
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(settings, "mode", "local")
-    monkeypatch.delenv("PYPSA_APP_LOCAL_APP_URL", raising=False)
-    _ready_model(db, monkeypatch)
-    message = seed_turn(db)
-    with pytest.raises(AgentServiceError) as exc_info:
-        wire_request(db, message.id)
-    assert exc_info.value.status_code == 503
-    assert "pypsa-app" in exc_info.value.detail
-
-
-def test_wire_request_app_base_url_server_mode_uses_agent_app_url(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(settings, "mode", "server")
-    monkeypatch.setattr(settings, "agent_app_url", "http://api:8000")
-    _ready_model(db, monkeypatch)
-    request = wire_request(db, seed_turn(db).id)
-    assert request.app.base_url == "http://api:8000"
-    assert request.local_mode is False
+    assert build_turn_input(db, seed_turn(db)).local_mode is True
 
 
 def test_build_turn_input_exec_absent_when_disabled(
@@ -523,23 +447,6 @@ def test_build_turn_input_carries_message_id(
     _ready_model(db, monkeypatch)
     message = seed_turn(db)
     assert build_turn_input(db, message).message_id == message.id
-    assert wire_request(db, message.id).message_id == str(message.id)
-
-
-def test_turn_request_requires_message_id() -> None:
-    """The wire schema rejects a payload with no message id, no default."""
-    from pydantic import ValidationError
-
-    from agent_contract.schemas import TurnRequest
-
-    payload = {
-        "session_id": "s1",
-        "prompt": "hi",
-        "roles": {"chat": {"model": "m", "base_url": "http://model"}},
-        "app": {"base_url": "http://app", "turn_token": "tok"},
-    }
-    with pytest.raises(ValidationError):
-        TurnRequest.model_validate(payload)
 
 
 def test_build_turn_input_passes_the_session_project(
@@ -584,12 +491,10 @@ def test_build_turn_input_carries_the_session_skills(
 ) -> None:
     monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(settings, "mode", "local")
-    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
     _ready_model(db, monkeypatch)
     message = seed_turn(db, skills=["study"])
 
     assert build_turn_input(db, message).skills == ("study",)
-    assert wire_request(db, message.id).skills == ["study"]
 
 
 def test_open_spec_leaves_the_session_skills_for_the_input(
@@ -621,13 +526,12 @@ def test_build_turn_input_defaults_to_no_skills(
 ) -> None:
     monkeypatch.setattr(settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(settings, "mode", "local")
-    monkeypatch.setenv("PYPSA_APP_LOCAL_APP_URL", "http://127.0.0.1:9000")
     _ready_model(db, monkeypatch)
     assert build_turn_input(db, seed_turn(db)).skills == ()
 
 
 def test_jev_timeout_leaves_headroom_inside_the_title_budget() -> None:
     from pypsa_app.backend.agent.decide import JEV_TIMEOUT_SECONDS
-    from pypsa_app.backend.agent.jobs import TITLE_TIMEOUT
+    from pypsa_app.backend.agent.turn_job import TITLE_TIMEOUT
 
     assert JEV_TIMEOUT_SECONDS < TITLE_TIMEOUT / 2

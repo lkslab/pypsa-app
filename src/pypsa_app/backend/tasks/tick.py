@@ -37,8 +37,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
-    from pypsa_app.backend.services.agent.turn_log import TurnLog
-
     # How the phases hand a fire-and-forget task to the worker, which keeps it alive.
     _Track = Callable[[asyncio.Task[Any]], None]
 
@@ -132,13 +130,11 @@ async def _claim_phase() -> tuple[list[Delivery], Exception | None]:
         return [], exc
 
 
-async def _resume_phase(
-    deliveries: list[Delivery], log: TurnLog, track: _Track
-) -> Exception | None:
+async def _resume_phase(deliveries: list[Delivery], track: _Track) -> Exception | None:
     """Phase 3: carry each claimed delivery into its session as a resume turn."""
     try:
         for delivery in deliveries:
-            track(asyncio.create_task(start_resume_turn(delivery, log)))
+            track(asyncio.create_task(asyncio.to_thread(start_resume_turn, delivery)))
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
         return exc
     return None
@@ -174,7 +170,6 @@ def _record_tick(health: TickHealth, last_exc: Exception | None) -> None:
 
 async def tick_once(
     health: TickHealth,
-    log: TurnLog,
     track: _Track,
     *,
     reconcile: bool = True,
@@ -184,7 +179,7 @@ async def tick_once(
     reconcile_exc = await _reconcile_phase(track) if reconcile else None
     evaluate_exc = await _evaluate_phase()
     deliveries, claim_exc = await _claim_phase()
-    resume_exc = await _resume_phase(deliveries, log, track)
+    resume_exc = await _resume_phase(deliveries, track)
 
     last_exc = next(
         (

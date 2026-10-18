@@ -2,13 +2,11 @@
 by the three job classes that ever boot one (the assistant's tool-call
 VM, its snakemake dry-run, and a real workflow run).
 
-Owned by `runner` rather than duplicated per caller: the agent service reads
-it alongside its own `AgentSettings` (`agent/main.py` builds both), and the
-app's backend `Settings` reads it to enforce the local/server mode matrix and
-the run worker's own microvm preflight (`runner_config_from_settings` folds
-it into `RunnerConfig.vm`). `cache_dir` here is the raw `VM_CACHE_DIR`
-override; `RunnerConfig.cache_dir` is the resolved value every caller
-actually uses (see `runner.config`).
+Owned by `runner` rather than duplicated per caller: the app's backend `Settings`
+reads it to enforce the local/server mode matrix and the run worker's own
+microvm preflight (`runner_config_from_settings` folds it into `RunnerConfig.vm`).
+`cache_dir` here is the raw `VM_CACHE_DIR` override; `RunnerConfig.cache_dir` is the
+resolved value every caller actually uses (see `runner.config`).
 """
 
 from __future__ import annotations

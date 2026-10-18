@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0056
+Revision ID: 0057
 Revises:
-Create Date: 2026-10-18 06:25:35.067536
+Create Date: 2026-10-18 08:38:07.462088
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0056"
+revision: str = "0057"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -373,8 +373,6 @@ def upgrade() -> None:
         sa.Column("total", sa.Integer(), nullable=False),
         sa.Column("cell_index", sa.Integer(), nullable=False),
         sa.Column("current", sa.Integer(), nullable=True),
-        sa.Column("acked_seq", sa.Integer(), server_default="0", nullable=False),
-        sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=False),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -420,11 +418,6 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("completed_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column("heartbeat_at", sa.TIMESTAMP(), nullable=True),
-        sa.Column(
-            "cancel_requested", sa.Boolean(), server_default=sa.false(), nullable=False
-        ),
-        sa.Column("acked_seq", sa.Integer(), server_default="0", nullable=False),
         sa.Column("parts_seq", sa.Integer(), server_default="0", nullable=False),
         sa.ForeignKeyConstraint(
             ["prompt_id"], ["agent_messages.id"], ondelete="CASCADE"
@@ -459,8 +452,8 @@ def upgrade() -> None:
         "agent_messages",
         ["session_id"],
         unique=True,
-        sqlite_where=sa.text("status = 'streaming'"),
-        postgresql_where=sa.text("status = 'streaming'"),
+        sqlite_where=sa.text("status IN ('queued', 'streaming')"),
+        postgresql_where=sa.text("status IN ('queued', 'streaming')"),
     )
     op.create_table(
         "agent_monitors",

@@ -42,7 +42,6 @@ async def serving_worker(
     worker = Worker(
         kinds=kinds,
         caps=caps or dict.fromkeys(kinds, 2),
-        log=log,
         tick_interval=1000.0,
         reconcile=False,
         runners=agent_runners(log=log, runtime=runtime, registry=registry),

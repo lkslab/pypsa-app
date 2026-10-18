@@ -133,12 +133,6 @@ def serve(
     click.echo(f"   API docs: {url}docs")
     click.echo(f"\n   Database: {os.getenv('DATABASE_URL', 'Not configured')}")
 
-    # Goes through the environment so it survives the --reload subprocess.
-    loopback_host = "127.0.0.1" if host in ("0.0.0.0", "::") else host  # noqa: S104
-    if ":" in loopback_host:  # a literal IPv6 address needs bracketing in a URL
-        loopback_host = f"[{loopback_host}]"
-    os.environ["PYPSA_APP_LOCAL_APP_URL"] = f"http://{loopback_host}:{port}"
-
     if not server_mode and not no_browser:
         # Daemon, so a failed start does not leave the waiter hanging.
         opener = threading.Thread(target=_open_when_ready, args=[url], daemon=True)
