@@ -265,7 +265,7 @@ The kernel layer below the service domains: workdir paths, layout, record.
 The referee: mechanical oracles that check an agent bundle, not model quality.
 
 - `bundle.py`: The bundle contract: typed Python spec for zygon's contracts/BUNDLE.schema.yaml.
-- `citations.py`: Shared citation resolver: the referee's own allowed edge into the agent package.
+- `citations.py`: Shared citation resolver: the referee's own allowed edge into `agent_contract`.
 - `config_static.py`: The config-static check: does a bundle's config surface actually exist, type-check, and get read by the model?
 - `extraction.py`: The extraction check: do a bundle's extraction scripts run, and do they emit what they declared?
 - `network_asserts.py`: The network-asserts check: did the folded bundle's cited interventions demonstrably land in the network?
@@ -464,7 +464,7 @@ Record-backed statistics shared by the chart sources and the map lens.
 
 - `service.py`: A statistics query as a JSON-ready table, for the public route.
 - `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
-- `support.py`: What the map and plots can show of a record, and the refusal for the rest.
+- `support.py`: What the map and charts can show of a record, and the refusal for the rest.
 - `time.py`: Shared window/step machinery for the map lens' time-varying queries.
 
 ### src/pypsa_app/backend/services/tasks

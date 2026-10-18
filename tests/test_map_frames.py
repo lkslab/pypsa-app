@@ -617,7 +617,7 @@ def test_an_integer_axis_labels_steps_by_their_index_values(
 # --- multi-period and stochastic records are refused -----------------------
 
 _REFUSAL = (
-    "the map and plots show single-period deterministic networks; "
+    "the map and charts show single-period deterministic networks; "
     "ask the statistics endpoint for multi-period or stochastic results"
 )
 

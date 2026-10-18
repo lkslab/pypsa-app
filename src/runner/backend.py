@@ -75,8 +75,9 @@ class RunnerBusyError(RuntimeError):
     """Every run VM slot this backend is configured for is already held.
 
     Raised by the microVM transport when `max_vms` VMs are already
-    live. `routes.py` maps it to 503 so the app's own retry on
-    `TRANSIENT_STATUSES` gives a slot time to free up.
+    live. `services/runs/compute/local.py` maps it to `ComputeBusyError`
+    (503) so the run flow's `launch` keeps polling `create` until a slot
+    frees.
     """
 
     def __init__(
