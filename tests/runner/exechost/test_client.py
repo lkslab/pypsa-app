@@ -13,6 +13,7 @@ import pytest
 
 from runner import control
 from runner.backend import JobNotFoundError, RunnerBusyError, WorkdirBusyError
+from runner.envstore import EnvInstallError
 from runner.exechost.app import create_app
 from runner.exechost.client import ExecHostClient, RemoteRuntime
 from runner.exechost.wire import PathOutsideRootError
@@ -30,6 +31,9 @@ from tests.runner.exechost.helpers import (
     SECRET,
     SpawningTransport,
     backend,
+    backend_with_envs,
+    env_store,
+    project_with_lock,
     settings,
     workdir,
 )
@@ -51,11 +55,14 @@ async def _client(
     transport: SpawningTransport | None = None,
     executor: object | None = None,
     secret: str = SECRET,
+    shell: JobSurface | None = None,
 ) -> AsyncIterator[ExecHostClient]:
     runtime = ProcessRuntime()
     if executor is not None:
         runtime = ExecutorRuntime(executor)
-    app = create_app(settings(tmp_path), shell=backend(transport), runtime=runtime)
+    app = create_app(
+        settings(tmp_path), shell=shell or backend(transport), runtime=runtime
+    )
     async with app.router.lifespan_context(app):
         http = ExecHostClient(
             "http://exec-host", secret, transport=httpx.ASGITransport(app=app)
@@ -376,3 +383,31 @@ async def test_read_timeout_is_bounded_on_jobs_and_health_but_not_on_calls() -> 
 
     assert seen["/health"] == 30.0
     assert seen["/calls/run"] is None
+
+
+async def test_ensure_env_round_trips_the_ref(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    store, layout = env_store(tmp_path)
+    proj = project_with_lock(root)
+    async with _client(root, shell=backend_with_envs(store)) as client:
+        ref = await client.ensure_env(str(proj))
+
+    assert ref.manifest_path == f"{layout.envs_dir}/{ref.hash}/pixi.toml"
+
+
+async def test_failed_install_reraises_env_install_error_with_detail(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "root"
+    root.mkdir()
+    store, _ = env_store(tmp_path, install_exit_code=3)
+    proj = project_with_lock(root)
+    async with _client(root, shell=backend_with_envs(store)) as client:
+        with pytest.raises(EnvInstallError, match="exit 3"):
+            await client.ensure_env(str(proj))
+
+
+async def test_remote_runtime_serves_the_client_as_its_env_surface() -> None:
+    client = ExecHostClient("http://x", SECRET)
+    assert RemoteRuntime(client).envs() is client

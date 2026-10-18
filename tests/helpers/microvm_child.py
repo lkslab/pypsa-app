@@ -23,7 +23,9 @@ import sys
 
 from runner.backend import build_backend
 from runner.config import RunnerConfig
+from runner.envstore import EnvStore
 from runner.models import JobCreate
+from runner.percall.executor import LocalExecutor
 from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 from runner.vmlifecycle import VmCap
@@ -52,7 +54,9 @@ async def _main() -> None:
             run_memory_mib=1024,
         ),
     )
-    backend = build_backend(config, VmCap(config.max_vms, 0.0))
+    assert config.pixi is not None
+    envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
+    backend = build_backend(config, VmCap(config.max_vms, 0.0), envs)
     await backend.start()
     await backend.create(args.job_id, JobCreate(workdir_path=args.workdir))
 

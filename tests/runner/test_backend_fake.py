@@ -21,6 +21,7 @@ from runner.backend import (
 )
 from runner.caching import storage_prefix_path
 from runner.config import RunnerConfig
+from runner.envstore import EnvRef
 from runner.models import JobCreate
 from runner.pixi import PixiLayout
 from runner.plugin import DEPLOYED_PLUGIN_PATH
@@ -146,7 +147,23 @@ class _ExitsDuringLivenessProbeTransport(FakeTransport):
         return await super().is_alive(job_id, workdir)
 
 
+class _FixedEnvs:
+    async def ensure_env(self, workdir: str) -> EnvRef:
+        return EnvRef(hash="h", manifest_path="/store/h/pixi.toml")
+
+
 class TestCreate:
+    async def test_script_uses_the_store_manifest_when_there_is_a_store(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config(), _FixedEnvs())
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        script = transport.files[_marker()].decode()
+        assert "--manifest-path /store/h/pixi.toml --no-install" in script
+
     async def test_issues_git_commands_with_workdir_as_cwd(self) -> None:
         transport = _RecordingTransport()
         transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")

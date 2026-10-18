@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -19,8 +20,11 @@ import pytest
 from runner import control
 from runner.backend import LaunchError, ShellBackend, WorkdirBusyError
 from runner.config import RunnerConfig
+from runner.envstore import EnvStore
 from runner.events import parse_events
 from runner.models import JobCreate
+from runner.percall.executor import LocalExecutor
+from runner.pixi import PixiLayout
 from runner.plugin import DEPLOYED_PLUGIN_PATH
 from runner.transports.process import ProcessTransport
 from runner.wrapper import REASON_LOGGER_UNAVAILABLE
@@ -28,8 +32,6 @@ from tests.helpers.git import git
 from tests.runner.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from runner.models import JobStatusResponse
 
 JOB_ID = "job-1"
@@ -549,3 +551,77 @@ class TestCreateWorkdirBusyGuard:
 
         assert created is True
         assert status.job_id == "job-2"
+
+
+def _add_lock(workdir: Path, lock: str = "lock-a") -> None:
+    (workdir / "pixi.lock").write_text(lock)
+    (workdir / "pixi.toml").write_text("[project]\nname='x'\n")
+    git("add", "-A", cwd=workdir)
+    git("commit", "-m", "lock", cwd=workdir)
+
+
+def _store_backend(pixi: Path, tmp_path: Path) -> tuple[ShellBackend, PixiLayout]:
+    layout = PixiLayout.from_root(str(tmp_path / "store"))
+    config = RunnerConfig(
+        pixi_path=str(pixi), launch_timeout=5.0, local_runtime="unsafe-process"
+    )
+    store = EnvStore(layout, LocalExecutor(), str(pixi))
+    return ShellBackend(ProcessTransport(), config, store), layout
+
+
+class TestCreateWithEnvStore:
+    async def test_run_uses_the_store_env_and_installs_once(
+        self, workdir: Path, pixi_dir: Path, tmp_path: Path
+    ) -> None:
+        argv_log = tmp_path / "argv.log"
+        pixi = write_fake_pixi(pixi_dir, argv_log=argv_log)
+        backend, layout = _store_backend(pixi, tmp_path)
+        _add_lock(workdir)
+        second = tmp_path / "second"
+        _init_git_repo(second)
+        _add_lock(second)
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        await _wait_for_exit(backend, JOB_ID, str(workdir))
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(second)))
+        await _wait_for_exit(backend, JOB_ID, str(second))
+
+        (env_dir,) = [p for p in Path(layout.envs_dir).iterdir() if p.is_dir()]
+        script = (_control_dir(workdir) / control.RUN_SCRIPT).read_text()
+        assert str(env_dir / "pixi.toml") in script
+        assert not (workdir / ".pixi").exists()
+        assert not (second / ".pixi").exists()
+        log = argv_log.read_text().splitlines()
+        assert log.count("install --locked") == 1
+        assert f"INSTALL_PWD={env_dir}" in log
+        assert f"MANIFEST={env_dir / 'pixi.toml'}" in log
+        assert "--no-install" not in log
+
+    async def test_run_sh_names_the_store_manifest_on_every_pixi_call(
+        self, workdir: Path, pixi_dir: Path, tmp_path: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir)
+        backend, layout = _store_backend(pixi, tmp_path)
+        _add_lock(workdir)
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        await _wait_for_exit(backend, JOB_ID, str(workdir))
+
+        script = (_control_dir(workdir) / control.RUN_SCRIPT).read_text()
+        assert "--manifest-path" in script
+        assert "--no-install" in script
+        assert " install" not in script
+        assert str(layout.envs_dir) in script
+
+    async def test_without_a_store_there_is_no_env_and_run_sh_is_unchanged(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir)
+        backend = _backend(pixi)
+
+        assert await backend.ensure_env(str(workdir)) is None
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        await _wait_for_exit(backend, JOB_ID, str(workdir))
+
+        script = (_control_dir(workdir) / control.RUN_SCRIPT).read_text()
+        assert "--manifest-path" not in script

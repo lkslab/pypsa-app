@@ -49,7 +49,9 @@ from runner.backend import (
     build_backend,
 )
 from runner.config import RunnerConfig
+from runner.envstore import EnvStore
 from runner.models import JobCreate
+from runner.percall.executor import LocalExecutor
 from runner.pixi import PixiLayout
 from runner.settings import VmSettings
 from tests.helpers.git import git
@@ -131,7 +133,9 @@ def _backend(
         vm=vm,
         **({"max_vms": max_vms} if max_vms is not None else {}),
     )
-    return build_backend(config, VmCap(config.max_vms, 1.0))
+    assert config.pixi is not None
+    envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
+    return build_backend(config, VmCap(config.max_vms, 1.0), envs)
 
 
 def _shim_pixi(workdir: Path, body: str) -> Path:

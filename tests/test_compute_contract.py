@@ -32,7 +32,9 @@ from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBac
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from runner.backend import ShellBackend, build_backend
 from runner.config import RunnerConfig
+from runner.envstore import EnvStore
 from runner.models import JobCreate
+from runner.percall.executor import LocalExecutor
 from runner.percall.runtime import ProcessRuntime
 from runner.pixi import PixiLayout
 from runner.settings import VmSettings
@@ -126,7 +128,9 @@ def _microvm_shell(tmp_path: Path, pixi: Path, guest_image: str) -> ShellBackend
             run_memory_mib=1024,
         ),
     )
-    return build_backend(config, VmCap(2, 0))
+    assert config.pixi is not None
+    envs = EnvStore(config.pixi, LocalExecutor(), config.pixi_path)
+    return build_backend(config, VmCap(2, 0), envs)
 
 
 @pytest.fixture
