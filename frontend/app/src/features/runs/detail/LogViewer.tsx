@@ -11,7 +11,7 @@ import { useSectionState } from "@/stores/tab-context"
 import { STREAM_LABEL } from "./log-stream-label"
 
 /** Mounted only while the logs tab is showing, so the stream opens with it. */
-export function LogViewer({ runId }: { runId: string }) {
+export function LogViewer({ runId, cancelling = false }: { runId: string; cancelling?: boolean }) {
   const { lines, status, dropped, reconnect } = useEventSource(`/api/v1/runs/${runId}/logs`)
   // Autoscroll resets to on every time the section mounts, unlike query and
   // wrap, which persist in the tab so a viewer's filter survives a section switch.
@@ -75,7 +75,7 @@ export function LogViewer({ runId }: { runId: string }) {
         }
       >
         <span>
-          {STREAM_LABEL[status]}
+          {cancelling && status === "open" ? "cancelling" : STREAM_LABEL[status]}
           {" · "}
           {query.trim() ? `${shown.length} of ${lines.length} lines` : `${lines.length} lines`}
         </span>

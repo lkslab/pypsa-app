@@ -392,7 +392,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
                   // The list is this project's own runs, so no membership check.
                   onClick={() => openTab(desc)}
                   menu={editable ? runMenu(run.id, run.status, label) : undefined}
-                  icon={<RunStatusDot status={run.status} />}
+                  icon={<RunStatusDot status={run.status} cancelling={run.cancelling} />}
                   label={label}
                   title={label}
                   trailing={

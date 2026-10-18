@@ -16,10 +16,10 @@ vi.mock("@/lib/api/sse", () => ({
 
 // LogViewer's query/wrap fields live in the tab, so it needs one to render in,
 // though no test here writes to them.
-const renderInTab = (runId: string) =>
+const renderInTab = (runId: string, cancelling = false) =>
   render(
     <TabProvider groupId="g1" entry={{ key: `run:${runId}`, desc: { kind: "run", runId }, state: {} }} isFocused>
-      <LogViewer runId={runId} />
+      <LogViewer runId={runId} cancelling={cancelling} />
     </TabProvider>,
   )
 
@@ -64,5 +64,25 @@ describe("LogViewer truncation notice", () => {
     renderInTab("r1")
 
     expect(screen.queryByText(/dropped/)).not.toBeInTheDocument()
+  })
+})
+
+describe("LogViewer status strip", () => {
+  it("reads streaming for a live stream", () => {
+    sseState = { lines: ["a", "b"], status: "open", dropped: 0, reconnect: vi.fn() }
+    renderInTab("r1")
+    expect(screen.getByText("streaming · 2 lines")).toBeInTheDocument()
+  })
+
+  it("reads cancelling while the stream is open and a cancel is pending", () => {
+    sseState = { lines: ["a", "b"], status: "open", dropped: 0, reconnect: vi.fn() }
+    renderInTab("r1", true)
+    expect(screen.getByText("cancelling · 2 lines")).toBeInTheDocument()
+  })
+
+  it("keeps the ended label once the stream is done", () => {
+    sseState = { lines: ["a"], status: "done" as never, dropped: 0, reconnect: vi.fn() }
+    renderInTab("r1", true)
+    expect(screen.getByText("stream ended · 1 lines")).toBeInTheDocument()
   })
 })

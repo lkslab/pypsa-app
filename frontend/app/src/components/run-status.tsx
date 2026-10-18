@@ -57,7 +57,9 @@ export function RunStatusDot({
   title?: string
   className?: string
 }) {
-  const { icon: Icon, className: tint } = STATUS_GLYPH[status]
+  const { icon: Icon, className: liveTint } = STATUS_GLYPH[status]
+  // A cancelling run keeps spinning, in the Cancelled tint, until the worker settles it.
+  const tint = cancelling && status === "RUNNING" ? cn("animate-spin", STATUS_GLYPH.CANCELLED.className) : liveTint
   const label = title ?? runStatusLabel(status, cancelling)
   // The dot is the only status indicator in a narrow dock, so it carries the
   // label for anyone not reading colour. Both live on the icon itself (its own
