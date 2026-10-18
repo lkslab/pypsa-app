@@ -101,12 +101,13 @@ async def _start_agent_endpoint(app: FastAPI) -> None:
         endpoint.configure(settings.agent_service_url)
 
 
-def _start_liveness() -> asyncio.Task[None]:
-    """Register this process as an instance serving no kind, and start its heartbeat.
+def _start_liveness(kinds: Sequence[JobKind]) -> asyncio.Task[None]:
+    """Register this process as an instance serving ``kinds``, and start its heartbeat.
 
-    The in-process worker of local mode claims as this instance.
+    An api serves none. Local mode passes its in-process worker's kinds, which
+    claims as this instance, so ``live_worker_exists`` sees it.
     """
-    liveness.register(())
+    liveness.register(kinds)
     return asyncio.create_task(liveness.run_heartbeat_loop())
 
 
@@ -140,7 +141,10 @@ class WorkerProbe:
     name = "worker"
 
     def __init__(
-        self, *, local_task: asyncio.Task[None] | None, kinds: Sequence[JobKind]
+        self,
+        *,
+        local_task: Callable[[], asyncio.Task[None] | None],
+        kinds: Sequence[JobKind],
     ) -> None:
         self._local_task = local_task
         self._kinds = kinds
@@ -154,16 +158,24 @@ class WorkerProbe:
 
     async def check(self) -> Check:
         if settings.is_local:
-            task = self._local_task
+            task = self._local_task()
             if task is None:
                 return unhealthy("worker loop not started")
             if task.done():
+                if not task.cancelled() and (exc := task.exception()) is not None:
+                    return unhealthy(f"worker loop crashed: {exc!r}")
                 return unhealthy("worker loop stopped")
             return healthy("in-process")
         missing = await asyncio.to_thread(self._missing_kind, self._kinds)
         if missing is not None:
             return unhealthy(f"no live worker serves {missing}")
         return healthy(",".join(self._kinds))
+
+
+def _log_worker_exit(task: asyncio.Task[None]) -> None:
+    """Log a worker loop that died of an exception, so a crash is not silent."""
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        logger.error("Worker loop crashed", exc_info=exc)
 
 
 def build_worker(app: FastAPI) -> Worker | None:
@@ -183,11 +195,10 @@ def install_health_probes(app: FastAPI) -> None:
     """Pick the `/health` probes for this deployment shape, in report order.
 
     A dependency the shape does not use is a `SkippedProbe`, so the report
-    keeps every key. Reads `app.state.worker` and `app.state.worker_task`, so
-    the lifespan installs again once the loop task exists.
+    keeps every key. Installed once at build, the worker and reconcile probes
+    read `app.state.worker` and `app.state.worker_task` when checked.
     """
     kinds: tuple[JobKind, ...] = ("run", "task") if settings.runs_enabled else ("task",)
-    worker: Worker | None = app.state.worker
     agent: Probe = AgentProbe() if settings.agent_enabled else SkippedProbe("agent")
     exec_host: Probe = (
         ExecHostHealthProbe()
@@ -195,14 +206,16 @@ def install_health_probes(app: FastAPI) -> None:
         else SkippedProbe("exec_host")
     )
     reconcile: Probe = (
-        ReconcileProbe(worker.tick_health)
-        if settings.is_local and worker is not None
+        ReconcileProbe(
+            lambda: app.state.worker.tick_health if app.state.worker else None
+        )
+        if settings.is_local
         else SkippedProbe("reconcile")
     )
     app.state.health_probes = [
         DatabaseProbe(),
         CacheProbe(),
-        WorkerProbe(local_task=app.state.worker_task, kinds=kinds),
+        WorkerProbe(local_task=lambda: app.state.worker_task, kinds=kinds),
         agent,
         exec_host,
         reconcile,
@@ -247,7 +260,10 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
             msg = f"Rate limit storage unreachable at {settings.redis_url}"
             raise RuntimeError(msg)
 
-        heartbeat_task = _start_liveness()
+        # Built per entry, so a second lifespan never inherits a stopped worker.
+        worker = build_worker(app)
+        app.state.worker = worker
+        heartbeat_task = _start_liveness(sorted(worker.kinds) if worker else ())
         try:
             await _start_agent_endpoint(app)
             await _sync_backend_registry(app)
@@ -255,10 +271,10 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
             await verify_exec_host_runtime(settings)
 
             # Assistant monitors settle in the worker's tick, so it runs without runs.
-            worker: Worker | None = app.state.worker
             if worker is not None:
-                app.state.worker_task = asyncio.create_task(worker.run())
-                install_health_probes(app)
+                worker_task = asyncio.create_task(worker.run())
+                worker_task.add_done_callback(_log_worker_exit)
+                app.state.worker_task = worker_task
                 logger.info(
                     "Worker started, tick every %ss (runs %s)",
                     settings.run_sync_interval,

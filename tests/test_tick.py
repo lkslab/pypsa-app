@@ -1,11 +1,9 @@
 """Unit tests for the periodic tick: reap, sweep, evaluate monitors, resume.
 
-``run_tick_loop`` wraps ``sweep_stuck_runs`` plus the agent monitor-evaluation
+``tick_once`` wraps ``sweep_stuck_runs`` plus the agent monitor-evaluation
 and resume-delivery sweep, phases each isolated in its own try/except (the
-monitor phase in two). Driven directly rather than through the real
-``while True`` by making its ``asyncio.sleep`` raise after a fixed number of
-iterations. The pure ``sweep_stuck_runs`` behavior itself is covered by
-``test_run_reconcile.py``; this file only covers the loop around it.
+monitor phase in two). The pure ``sweep_stuck_runs`` behavior itself is covered
+by ``test_run_reconcile.py``; this file only covers the tick around it.
 """
 
 from __future__ import annotations
@@ -14,7 +12,7 @@ import asyncio
 import logging
 import uuid
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -71,46 +69,23 @@ def add_user(db: Session) -> User:
     return user
 
 
-def _sleep_after(n: int):
-    """Real ``asyncio.sleep(0)`` for ``n`` calls, then stop the loop."""
-    calls = 0
-    real_sleep = asyncio.sleep
-
-    async def _fake(_interval: float) -> None:
-        nonlocal calls
-        calls += 1
-        if calls > n:
-            raise asyncio.CancelledError
-        await real_sleep(0)
-
-    return _fake
-
-
-# --- jitter -------------------------------------------------------------------
-
-
-async def test_tick_sleeps_are_jittered_within_bounds(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+async def _ticks(
+    n: int = 1,
+    *,
+    health: tick.TickHealth | None = None,
+    reconcile: bool = True,
 ) -> None:
-    sleeps: list[float] = []
-    real_sleep = asyncio.sleep
+    """Run ``n`` ticks, then await the fire-and-forget tasks they scheduled."""
+    health = health if health is not None else tick.TickHealth()
+    tasks: set[asyncio.Task[Any]] = set()
 
-    async def _record(delay: float) -> None:
-        sleeps.append(delay)
-        if len(sleeps) > 50:
-            raise asyncio.CancelledError
-        await real_sleep(0)
+    def _track(task: asyncio.Task[Any]) -> None:
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
 
-    monkeypatch.setattr(tick, "reap", lambda: None)
-    monkeypatch.setattr(tick.asyncio, "sleep", _record)
-
-    with pytest.raises(asyncio.CancelledError):
-        await tick.run_tick_loop(
-            interval=10, health=tick.TickHealth(), log=MemoryTurnLog(), reconcile=False
-        )
-
-    assert all(8.0 <= delay <= 12.0 for delay in sleeps)
-    assert len(set(sleeps)) > 1
+    for _ in range(n):
+        await tick.tick_once(health, MemoryTurnLog(), _track, reconcile=reconcile)
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 # --- phase ordering and isolation --------------------------------------------
@@ -136,12 +111,8 @@ async def test_tick_runs_phases_in_order(
     monkeypatch.setattr(tick, "sweep_stuck_runs", _sweep)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
-    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
 
-    with pytest.raises(asyncio.CancelledError):
-        await tick.run_tick_loop(
-            interval=0, health=tick.TickHealth(), log=MemoryTurnLog()
-        )
+    await _ticks()
 
     assert calls == ["reap", "sweep", "evaluate", "claim"]
 
@@ -161,11 +132,9 @@ async def test_failed_reap_counts_once_and_later_phases_still_run(
 
     monkeypatch.setattr(tick, "reap", _reap)
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
-    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
     health = tick.TickHealth()
 
-    with pytest.raises(asyncio.CancelledError):
-        await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
+    await _ticks(health=health)
 
     assert calls == ["sweep"]
     assert health.consecutive_failures == 1
@@ -190,12 +159,8 @@ async def test_tick_without_runs_still_evaluates_monitors(
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
-    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
 
-    with pytest.raises(asyncio.CancelledError):
-        await tick.run_tick_loop(
-            interval=0, health=tick.TickHealth(), log=MemoryTurnLog(), reconcile=False
-        )
+    await _ticks(reconcile=False)
 
     assert calls == ["evaluate", "claim"]
 
@@ -218,12 +183,8 @@ async def test_tick_reconcile_failure_does_not_skip_monitor_evaluation(
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
-    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
 
-    with pytest.raises(asyncio.CancelledError):
-        await tick.run_tick_loop(
-            interval=0, health=tick.TickHealth(), log=MemoryTurnLog()
-        )
+    await _ticks()
 
     assert calls == ["evaluate"]
 
@@ -254,22 +215,17 @@ async def test_tick_monitor_failure_does_not_skip_resume_delivery_for_claimed(
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
     monkeypatch.setattr(tick, "claim_deliveries", _claim)
     monkeypatch.setattr(tick, "start_resume_turn", _start_resume_turn)
-    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
 
-    with pytest.raises(asyncio.CancelledError):
-        await tick.run_tick_loop(
-            interval=0, health=tick.TickHealth(), log=MemoryTurnLog()
-        )
+    await _ticks()
 
     assert delivered == [delivery]
 
 
 # --- failure escalation -------------------------------------------------
 #
-# TickHealth is a plain counter the loop mutates in place. Each test drives
-# run_tick_loop directly with sweep_stuck_runs (and/or evaluate_monitors)
-# monkeypatched and asyncio.sleep raising CancelledError after a fixed
-# number of iterations.
+# TickHealth is a plain counter the tick mutates in place. Each test drives
+# tick_once directly with sweep_stuck_runs (and/or evaluate_monitors)
+# monkeypatched.
 
 
 async def _always_fails() -> list[PendingCallback]:
@@ -293,11 +249,9 @@ async def test_tick_multiple_failed_phases_increment_health_once(
 
     monkeypatch.setattr(tick, "sweep_stuck_runs", _reconcile)
     monkeypatch.setattr(tick, "evaluate_monitors", _evaluate)
-    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
     health = tick.TickHealth()
 
-    with pytest.raises(asyncio.CancelledError):
-        await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
+    await _ticks(health=health)
 
     assert health.consecutive_failures == 1
     assert health.total_failures == 1
@@ -308,14 +262,10 @@ async def test_tick_logs_warning_below_escalation_threshold(
 ) -> None:
     below_threshold = tick._ESCALATION_THRESHOLD - 1
     monkeypatch.setattr(tick, "sweep_stuck_runs", _always_fails)
-    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(below_threshold))
     health = tick.TickHealth()
 
-    with (
-        caplog.at_level(logging.WARNING, logger=tick.__name__),
-        pytest.raises(asyncio.CancelledError),
-    ):
-        await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
+    with caplog.at_level(logging.WARNING, logger=tick.__name__):
+        await _ticks(below_threshold, health=health)
 
     assert health.consecutive_failures == below_threshold
     assert health.total_failures == below_threshold
@@ -331,14 +281,10 @@ async def test_tick_escalates_at_threshold(
 ) -> None:
     threshold = tick._ESCALATION_THRESHOLD
     monkeypatch.setattr(tick, "sweep_stuck_runs", _always_fails)
-    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(threshold))
     health = tick.TickHealth()
 
-    with (
-        caplog.at_level(logging.WARNING, logger=tick.__name__),
-        pytest.raises(asyncio.CancelledError),
-    ):
-        await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
+    with caplog.at_level(logging.WARNING, logger=tick.__name__):
+        await _ticks(threshold, health=health)
 
     assert health.consecutive_failures == threshold
     assert health.escalated is True
@@ -366,16 +312,10 @@ async def test_tick_recovers_after_failures_resets_counter(
         return []
 
     monkeypatch.setattr(tick, "sweep_stuck_runs", _fails_then_recovers)
-    monkeypatch.setattr(
-        tick.asyncio, "sleep", _sleep_after(failures_before_recovery + 1)
-    )
     health = tick.TickHealth()
 
-    with (
-        caplog.at_level(logging.INFO, logger=tick.__name__),
-        pytest.raises(asyncio.CancelledError),
-    ):
-        await tick.run_tick_loop(interval=0, health=health, log=MemoryTurnLog())
+    with caplog.at_level(logging.INFO, logger=tick.__name__):
+        await _ticks(failures_before_recovery + 1, health=health)
 
     assert health.consecutive_failures == 0
     assert health.total_failures == failures_before_recovery
@@ -425,18 +365,7 @@ async def test_tick_settles_and_delivers_a_run_monitor(
 
     turn_calls = capture_turn_specs(monkeypatch)
 
-    monkeypatch.setattr(tick.asyncio, "sleep", _sleep_after(1))
-
-    with pytest.raises(asyncio.CancelledError):
-        # The loop's own `finally` awaits whatever delivery task it
-        # scheduled just before this cancellation, so it has already
-        # finished by the time this call returns, no separate gather is
-        # needed here.
-        await tick.run_tick_loop(
-            interval=0,
-            health=tick.TickHealth(),
-            log=MemoryTurnLog(),
-        )
+    await _ticks()
 
     assert len(turn_calls) == 1
     assert turn_calls[0].session_id == session.id
@@ -499,7 +428,7 @@ async def test_reconcile_probe_turns_unhealthy_after_three_consecutive_failures(
     None
 ):
     health = tick.TickHealth()
-    probe = tick.ReconcileProbe(health)
+    probe = tick.ReconcileProbe(lambda: health)
 
     assert probe.name == "reconcile"
     assert await probe.check() == {
@@ -521,4 +450,13 @@ async def test_reconcile_probe_turns_unhealthy_after_three_consecutive_failures(
     assert await probe.check() == {
         "status": "healthy",
         "detail": "passes=1 failures=3 consecutive=0",
+    }
+
+
+async def test_reconcile_probe_is_unhealthy_before_the_worker_exists() -> None:
+    probe = tick.ReconcileProbe(lambda: None)
+
+    assert await probe.check() == {
+        "status": "unhealthy",
+        "detail": "worker not started",
     }

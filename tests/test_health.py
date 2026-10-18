@@ -17,10 +17,11 @@ import respx
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend import liveness
+from pypsa_app.backend import boot, liveness
 from pypsa_app.backend.boot import WorkerProbe
 from pypsa_app.backend.cache import CacheProbe
-from pypsa_app.backend.database import DatabaseProbe
+from pypsa_app.backend.database import DatabaseProbe, new_session
+from pypsa_app.backend.models import Instance
 from pypsa_app.backend.observability import health as health_module
 from pypsa_app.backend.observability.health import (
     Check,
@@ -313,7 +314,7 @@ def test_local_health_over_real_probes(app_factory) -> None:
 async def test_local_worker_probe_follows_the_loop_task() -> None:
     stop = asyncio.Event()
     task = asyncio.create_task(stop.wait())
-    running = WorkerProbe(local_task=task, kinds=("task",))
+    running = WorkerProbe(local_task=lambda: task, kinds=("task",))
 
     assert (await running.check())["status"] == "healthy"
 
@@ -324,14 +325,29 @@ async def test_local_worker_probe_follows_the_loop_task() -> None:
         "status": "unhealthy",
         "detail": "worker loop stopped",
     }
-    assert (await WorkerProbe(local_task=None, kinds=("task",)).check())[
+    assert (await WorkerProbe(local_task=lambda: None, kinds=("task",)).check())[
         "status"
     ] == "unhealthy"
 
 
+async def test_local_worker_probe_reports_a_crashed_loop() -> None:
+    async def crash() -> None:
+        msg = "loop broke"
+        raise RuntimeError(msg)
+
+    task = asyncio.create_task(crash())
+    await asyncio.gather(task, return_exceptions=True)
+
+    check = await WorkerProbe(local_task=lambda: task, kinds=("task",)).check()
+
+    assert check["status"] == "unhealthy"
+    assert "loop broke" in check["detail"]
+    assert "RuntimeError" in check["detail"]
+
+
 async def test_server_worker_probe_needs_a_live_worker_per_kind(engine_db) -> None:
     build_authenticated()
-    probe = WorkerProbe(local_task=None, kinds=("run", "task"))
+    probe = WorkerProbe(local_task=lambda: None, kinds=("run", "task"))
 
     assert await probe.check() == {
         "status": "unhealthy",
@@ -346,6 +362,19 @@ async def test_server_worker_probe_needs_a_live_worker_per_kind(engine_db) -> No
 
     liveness.register(["run", "task"])
     assert await probe.check() == {"status": "healthy", "detail": "run,task"}
-    assert (await WorkerProbe(local_task=None, kinds=("task",)).check())[
+    assert (await WorkerProbe(local_task=lambda: None, kinds=("task",)).check())[
         "status"
     ] == "healthy"
+
+
+async def test_server_instance_registers_without_kinds(engine_db) -> None:
+    build_authenticated()
+    heartbeat = boot._start_liveness(())
+    try:
+        with new_session() as db:
+            row = db.get(Instance, liveness.current_instance_id())
+            assert row is not None
+            assert row.kinds == ","
+            assert not liveness.live_worker_exists(db, "run")
+    finally:
+        await boot._stop_liveness(heartbeat)

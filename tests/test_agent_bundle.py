@@ -2,9 +2,8 @@
 
 `gate_bundle`/`build_run_spec` are exercised as pure functions over a
 registered project's workdir carrying fixture artifacts. The route is
-exercised through the back-channel with a minted turn token, the
-`_eager_flow_runs` seam and a fake `pixi` shim so a local dispatch actually
-completes.
+exercised through the back-channel with a minted turn token and a fake
+`pixi` shim.
 """
 
 import asyncio

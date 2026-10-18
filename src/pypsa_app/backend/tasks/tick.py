@@ -1,7 +1,7 @@
 """The periodic tick: reap and prune, sweep stuck runs, evaluate monitors, resume.
 
-One loop, one process-wide instance, always started by the lifespan in both
-app modes (``main.py``), runs enabled or not. Each tick runs four phases in
+Each ``Worker`` (``worker/loop.py``) runs one tick per interval, runs enabled
+or not. Each tick runs four phases in
 order, each isolated in its own try/except so a failure in one never skips
 the next. Phase 0 runs the reaper, settling rows owned by stopped instances.
 Phase 1 runs ``sweep_stuck_runs`` and fires its callbacks, skipped when runs
@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -48,9 +47,8 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.agent.turn_log import TurnLog
 
-    # What `run_tick_loop`'s local `_track` closure looks like to the phase
-    # functions it is threaded into, so they can track a fire-and-forget
-    # task without reaching into the loop's own state.
+    # How the phase functions hand a fire-and-forget task to the worker, which
+    # keeps a reference so it is not garbage collected mid-flight.
     _Track = Callable[[asyncio.Task[Any]], None]
 
 logger = logging.getLogger(__name__)
@@ -63,18 +61,11 @@ _ESCALATION_THRESHOLD = 6
 RECONCILE_UNHEALTHY_AFTER = 3
 
 
-def _jittered(interval: float) -> float:
-    """``interval`` scaled by 0.8 to 1.2, so replicas do not tick in lockstep."""
-    return interval * random.uniform(0.8, 1.2)  # noqa: S311 - jitter, not security
-
-
 @dataclass
 class TickHealth:
-    """The tick loop's consecutive-failure counter, owned by the lifespan.
+    """The tick's consecutive-failure counter, owned by the ``Worker``.
 
-    Per process by design: it reports this process's own loop, not the fleet's.
-    One instance per process, constructed by ``boot.make_lifespan`` and stashed
-    on ``app.state.tick_health`` as well as passed into the loop.
+    Per process by design: it reports this process's own ticks, not the fleet's.
     """
 
     consecutive_failures: int = 0
@@ -88,13 +79,17 @@ class TickHealth:
 
 
 class ReconcileProbe:
+    """Tick health of the in-process worker, read when checked."""
+
     name = "reconcile"
 
-    def __init__(self, health: TickHealth) -> None:
-        self._health = health
+    def __init__(self, get_health: Callable[[], TickHealth | None]) -> None:
+        self._get_health = get_health
 
     async def check(self) -> Check:
-        health = self._health
+        health = self._get_health()
+        if health is None:
+            return unhealthy("worker not started")
         detail = (
             f"passes={health.passes} failures={health.total_failures} "
             f"consecutive={health.consecutive_failures}"
@@ -218,42 +213,4 @@ async def tick_once(
     _record_tick(health, last_exc)
 
 
-async def run_tick_loop(
-    interval: float,
-    health: TickHealth,
-    *,
-    log: TurnLog,
-    reconcile: bool = True,
-) -> None:
-    """Periodically sweep stuck runs and deliver settled monitors.
-
-    ``reconcile=False`` (runs disabled) skips phase 1 and keeps monitor
-    delivery, which a workflow clone monitor needs without any backend.
-
-    Each of the four phases (``_reap_phase``, ``_reconcile_phase``, the pair
-    making up phase 2, ``_resume_phase``) isolates its own exception and hands it back
-    instead of raising, so one phase failing never stops the next from
-    running this same tick. Whichever phase(s) failed, the tick counts as one
-    failure against ``health``, and the last exception seen is what
-    ``_record_tick``'s log line carries.
-
-    Owns a local set of fire-and-forget callback/resume tasks so they are not
-    garbage collected mid-flight. On cancellation (shutdown), the ``finally``
-    awaits whatever is still outstanding with ``return_exceptions=True``, so a
-    resume scheduled just before the loop was cancelled still finishes.
-    """
-    tasks: set[asyncio.Task[Any]] = set()
-
-    def _track(task: asyncio.Task[Any]) -> None:
-        tasks.add(task)
-        task.add_done_callback(tasks.discard)
-
-    try:
-        while True:
-            await asyncio.sleep(_jittered(interval))
-            await tick_once(health, log, _track, reconcile=reconcile)
-    finally:
-        await asyncio.gather(*tasks, return_exceptions=True)
-
-
-__all__ = ["ReconcileProbe", "TickHealth", "run_tick_loop", "tick_once"]
+__all__ = ["ReconcileProbe", "TickHealth", "tick_once"]

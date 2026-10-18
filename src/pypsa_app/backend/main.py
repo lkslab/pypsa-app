@@ -157,7 +157,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # schema-only build, or a route test with its own lifespan) still has one.
     app.state.backend_registry = BackendRegistry()
     app.state.turn_log = build_turn_log(settings)
-    app.state.worker = boot.build_worker(app)
+    # The lifespan builds and starts the worker, local mode only.
+    app.state.worker = None
     app.state.worker_task = None
     boot.install_health_probes(app)
 

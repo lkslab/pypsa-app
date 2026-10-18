@@ -145,7 +145,7 @@ class LocalComputeBackend:
     ) -> JobStatusResponse:
         """Launch `job_id`, starting the shell first if this is its first call.
 
-        A fresh `LocalComputeBackend` is built per flow run in the worker
+        A fresh `LocalComputeBackend` is built per run job in the worker
         (see `from_settings`); the start probes the exec host's `/health`.
         """
         require_valid_job_id(job_id)
