@@ -62,7 +62,7 @@ RUNNING_SCOPE = (
 Z3_SNAKEMAKE_FLAG = "--storage-cached-http-skip-remote-checks"
 PROFILES_REL = "src/pypsa_app/backend/workflows/profiles"
 # The card dirs the knowledge validator anchors; the trio reads only these.
-EUR_CARD_DIRS = ("topics", "carriers")
+EUR_CARD_GLOBS = ("topics/*.yaml", "carriers/*/*.yaml")
 KNOWLEDGE_CARD_DIRS = ("topics", "carriers", "methods", "data_quality")
 # Keys a `.env` still carries from before the workflow profiles.
 DEAD_ENV_KEYS = ("DEFAULT_WORKFLOW_REPO",)
@@ -143,7 +143,8 @@ class PinTrio:
             f"{short(s.sha)}  {s.name}" for s in self.sources if s.name in NAMED_SOURCES
         ]
         cards = [s for s in self.sources if s.name not in NAMED_SOURCES]
-        off = [s for s in cards if s in self.disagreeing]
+        disagreeing = set(self.disagreeing)
+        off = [s for s in cards if s in disagreeing]
         shown = off if max_cards is None else off[:max_cards]
         out += [f"{short(s.sha)}  {s.name}" for s in shown]
         if len(shown) < len(off):
@@ -271,14 +272,12 @@ def scan_foreign_anchors(root: Path, known: set[str]) -> list[tuple[str, str]]:
 def _eur_card_sources(knowledge: Path) -> list[PinSource]:
     """One source per `pypsa-eur` section of a topic or carrier card."""
     found: list[PinSource] = []
-    paths = sorted(
-        p for sub in EUR_CARD_DIRS for p in (knowledge / sub).rglob("*.yaml")
-    )
+    paths = sorted(p for pattern in EUR_CARD_GLOBS for p in knowledge.glob(pattern))
     for path in paths:
         rel = str(path.relative_to(knowledge))
         try:
             card = yaml.safe_load(path.read_text())
-        except yaml.YAMLError:
+        except (yaml.YAMLError, UnicodeDecodeError):
             found.append(PinSource(rel, None))
             continue
         models = card.get("models") if isinstance(card, dict) else None

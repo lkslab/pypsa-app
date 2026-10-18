@@ -30,6 +30,7 @@ from scripts.preflight import (
     backends_default_status,
     bundle_is_fresh,
     check_backends,
+    check_knowledge_anchor,
     compare_revision,
     head_revision,
     knowledge_root,
@@ -380,3 +381,24 @@ def test_pin_trio_without_the_validator_disagrees(tmp_path: Path) -> None:
     assert not trio.agree
     assert trio.source(EUR_ANCHOR_SOURCE).sha is None
     assert [s.name for s in trio.disagreeing] == [EUR_ANCHOR_SOURCE]
+
+
+def test_check_knowledge_anchor_caps_the_cards_it_names(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    kb = _knowledge(tmp_path)
+    for i in range(8):
+        (kb / f"topics/stale-{i}.yaml").write_text(_card(STALE))
+    (kb / "topics/broken.yaml").write_text("models: [\n")
+    ctx = _ctx(tmp_path)
+    ctx.repo, ctx.knowledge = repo, kb
+
+    check_knowledge_anchor(ctx)
+
+    row = next(c for c in ctx.checks if c.name == "knowledge anchor")
+    assert row.status == BLOCK
+    assert row.actual.startswith(
+        f"29489d3b  profile pinned_ref; 29489d3b  {GITLINK_SOURCE}"
+    )
+    assert "-  topics/broken.yaml" in row.actual
+    assert row.actual.count("topics/stale-") == 5
+    assert row.actual.endswith(" …; 2 cards at 29489d3b")
