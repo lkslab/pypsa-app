@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { components } from "@/lib/api/schema"
 import { LIST_META, ME, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { ScriptedEventSource } from "@/test/scripted-event-source"
-import { partsText, type ExtendedPart, type TurnView } from "./turn"
+import { partsText, type TurnView } from "./turn"
 
 const { renderCounts, lastViews } = vi.hoisted(() => ({
   renderCounts: new Map<string, number>(),
@@ -34,7 +34,7 @@ const { ChatPane } = await import("./ChatPane")
 
 type AgentMessage = components["schemas"]["AgentMessageResponse"]
 type AgentSession = components["schemas"]["AgentSessionResponse"]
-type TestMessage = Omit<AgentMessage, "parts"> & { parts: { version: 1; parts: ExtendedPart[] } }
+type TestMessage = AgentMessage
 
 let http: FetchStub
 

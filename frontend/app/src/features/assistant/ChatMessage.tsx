@@ -13,7 +13,6 @@ import {
 import { memo, useEffect, useRef, useState } from "react"
 import { ModelSettingsHint } from "./ModelSettingsHint"
 import { Message, MessageContent } from "./ai-elements/message"
-import { Reasoning } from "./ai-elements/reasoning"
 import { Response } from "./ai-elements/response"
 import { ThinkingLogo } from "./ai-elements/thinking-logo"
 import { ToolsUsed, type ToolCallView, type ToolState } from "./ai-elements/tool"
@@ -35,7 +34,7 @@ import { ChatChart } from "./ChatChart"
 import { CompactionMarker } from "./CompactionMarker"
 import { TaskChip } from "./TaskChip"
 import { SKILLS } from "./skills"
-import { partsText, type ExtendedPart, type TurnView } from "./turn"
+import { partsText, type TurnView } from "./turn"
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
 function tokenTooltip(usage: AgentUsage): string {
@@ -87,9 +86,7 @@ export const ChatMessage = memo(function ChatMessage({
 
   const tools = toolCalls(view)
   const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
-  const thinking =
-    view.status === "streaming" &&
-    !(view.parts as ExtendedPart[]).some((p) => p.type !== "tool-call" && p.type !== "tool-approval")
+  const thinking = view.status === "streaming" && !view.parts.some((p) => p.type !== "tool-call")
 
   return (
     <Message from="assistant">
@@ -97,12 +94,8 @@ export const ChatMessage = memo(function ChatMessage({
         <div className="flex items-center gap-2">
           <ThinkingLogo thinking={thinking} />
         </div>
-        {(view.parts as ExtendedPart[]).map((part, i) => {
-          if (part.type === "tool-call" || part.type === "tool-approval") return null
-          if (part.type === "reasoning")
-            return (
-              <Reasoning key={i} content={part.content} streaming={view.status === "streaming"} />
-            )
+        {view.parts.map((part, i) => {
+          if (part.type === "tool-call") return null
           return (
             <PartView
               key={i}

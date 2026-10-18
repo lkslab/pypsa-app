@@ -1,10 +1,10 @@
 /**
- * A chart as data and its `::chart{...}` directive. `chartDirective` and `parseChartAttrs`
- * mirror the backend's `chart_directive` exactly: attrs run `source`, `form` (omitted for
+ * A chart as data and its `::chart{...}` directive. `parseChartAttrs`
+ * mirrors the backend's `chart_directive` exactly: attrs run `source`, `form` (omitted for
  * a single-form special source), `networks` (compact JSON), `query`
  * (compact JSON, omitted when empty), `facet` (omitted when unset), then the frame attrs.
  */
-import { formatAttrs, parseAttrs } from "@/lib/directive-attrs"
+import { parseAttrs } from "@/lib/directive-attrs"
 
 export interface ChartDefinition {
   source: string
@@ -46,20 +46,6 @@ export function definitionKey(definition: ChartDefinition): string {
   const special = SPECIAL_SOURCES.includes(definition.source)
   const form = special ? definition.source : definition.form
   return canonicalJSON({ ...definition, form: form ?? undefined, facet: definition.facet ?? undefined })
-}
-
-/** The canonical directive line that draws `definition` in a report. */
-export function chartDirective(definition: ChartDefinition, frame: ChartFrameAttrs = {}): string {
-  const attrs: Record<string, string> = { source: definition.source }
-  if (definition.form && !SPECIAL_SOURCES.includes(definition.source)) attrs.form = definition.form
-  attrs.networks = JSON.stringify(definition.networks)
-  if (Object.keys(definition.query).length > 0) attrs.query = JSON.stringify(definition.query)
-  if (definition.facet) attrs.facet = definition.facet
-  for (const key of FRAME_KEYS) {
-    const value = frame[key]
-    if (value) attrs[key] = value
-  }
-  return `::chart{${formatAttrs(attrs)}}`
 }
 
 export interface ParsedChart {
