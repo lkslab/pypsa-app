@@ -96,7 +96,10 @@ class _Held:
 
 
 class Worker:
-    """Claims jobs of ``kinds`` under per-kind ``caps``, supervising the children."""
+    """Claims jobs of ``kinds`` under per-kind ``caps``, supervising the children.
+
+    ``kinds`` is the served subset: kinds capped at 0 are dropped.
+    """
 
     def __init__(
         self,
@@ -109,7 +112,7 @@ class Worker:
         spawner: Spawner | None = None,
         claim_interval: float = CLAIM_INTERVAL,
     ) -> None:
-        self._kinds = frozenset(k for k in kinds if caps.get(k, 0) > 0)
+        self.kinds = frozenset(k for k in kinds if caps.get(k, 0) > 0)
         self._caps = caps
         self._log = log
         self._tick_interval = tick_interval
@@ -125,7 +128,7 @@ class Worker:
     @property
     def held(self) -> dict[JobKind, int]:
         """Running children per kind, a kind with none present as 0."""
-        counts: dict[JobKind, int] = dict.fromkeys(self._kinds, 0)
+        counts: dict[JobKind, int] = dict.fromkeys(self.kinds, 0)
         for held in self._held.values():
             counts[held.kind] = counts.get(held.kind, 0) + 1
         return counts
@@ -177,12 +180,14 @@ class Worker:
 
     def _free_kinds(self) -> list[JobKind]:
         held = self.held
-        return [k for k in self._kinds if held.get(k, 0) < self._caps.get(k, 0)]
+        return [k for k in self.kinds if held.get(k, 0) < self._caps.get(k, 0)]
 
     @staticmethod
-    def _claim_one(kinds: list[JobKind]) -> Job | None:
+    def _claim_one(kinds: list[JobKind], exclude: list[uuid.UUID]) -> Job | None:
         with new_session() as db:
-            job = claim_job(db, kinds=kinds, claimed_by=current_instance_id())
+            job = claim_job(
+                db, kinds=kinds, claimed_by=current_instance_id(), exclude=exclude
+            )
             if job is None:
                 return None
             db.refresh(job)
@@ -192,7 +197,7 @@ class Worker:
     async def _claim(self) -> None:
         while not self._stopping.is_set() and (kinds := self._free_kinds()):
             try:
-                job = await asyncio.to_thread(self._claim_one, kinds)
+                job = await asyncio.to_thread(self._claim_one, kinds, list(self._held))
             except Exception:
                 logger.warning("Claiming a job failed", exc_info=True)
                 return
@@ -240,11 +245,13 @@ class Worker:
             return job is not None and job.claimed_by == current_instance_id()
 
     @staticmethod
-    def _owner(held: _Held) -> uuid.UUID | bool | None:
-        """The open row's claimer, or False when the job is done."""
+    def _open_job(held: _Held) -> Job | None:
+        """The open job row, detached, or None when the job is done."""
         with new_session() as db:
             job = jobs.open_job(db, held.kind, held.ref_id)
-            return False if job is None else job.claimed_by
+            if job is not None:
+                db.expunge(job)
+            return job
 
     @staticmethod
     def _settle_cancelled(task_id: uuid.UUID) -> None:
@@ -279,18 +286,19 @@ class Worker:
 
     async def _on_renew_none(self, held: _Held) -> None:
         """Done leaves the child to exit, a lapsed own lease is re-acquired."""
-        owner = await asyncio.to_thread(self._owner, held)
-        if owner is False:
+        job = await asyncio.to_thread(self._open_job, held)
+        if job is not None and job.claimed_by == current_instance_id():
+            if await asyncio.to_thread(self._reclaim, held.job_id):
+                logger.warning(
+                    "Lease had lapsed, re-acquired it",
+                    extra={"job_id": str(held.job_id), "kind": held.kind},
+                )
+                return
+            # The job may have finished between the read and the reclaim.
+            job = await asyncio.to_thread(self._open_job, held)
+        if job is None:
             if held.leave_until is None:
                 held.leave_until = time.monotonic() + DONE_GRACE
-            return
-        if owner == current_instance_id() and await asyncio.to_thread(
-            self._reclaim, held.job_id
-        ):
-            logger.warning(
-                "Lease had lapsed, re-acquired it",
-                extra={"job_id": str(held.job_id), "kind": held.kind},
-            )
             return
         logger.warning(
             "Lease lost, terminating the job child",

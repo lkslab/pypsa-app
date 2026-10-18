@@ -65,6 +65,21 @@ def test_claim_takes_oldest_due_row_of_listed_kind(engine_db) -> None:
     assert _claim(engine_db, kinds=("task",)) is not None
 
 
+def test_claim_leaves_excluded_ids_out_of_the_candidates(engine_db) -> None:
+    lapsed = _enqueue(engine_db, age=100)
+    other = _enqueue(engine_db, age=10)
+    assert _claim(engine_db).id == lapsed.id
+    _expire(engine_db, lapsed.id)
+    again = claim_job(engine_db, kinds=("run",), claimed_by=WORKER, exclude=[lapsed.id])
+    assert again is not None
+    assert again.id == other.id
+    assert (
+        claim_job(engine_db, kinds=("run",), claimed_by=WORKER, exclude=[lapsed.id])
+        is None
+    )
+    assert _claim(engine_db).id == lapsed.id
+
+
 def test_held_group_excludes_siblings_until_done(engine_db) -> None:
     first = _enqueue(engine_db, group="g", age=10)
     sibling = _enqueue(engine_db, group="g", age=5)

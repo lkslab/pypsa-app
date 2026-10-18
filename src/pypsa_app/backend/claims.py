@@ -141,8 +141,10 @@ def renew_claim(
     return renewed
 
 
-def _next_job(kinds: Collection[JobKind]) -> Select[tuple[uuid.UUID]]:
-    """Oldest due open job of ``kinds`` whose group has no other held row."""
+def _next_job(
+    kinds: Collection[JobKind], exclude: Collection[uuid.UUID] = ()
+) -> Select[tuple[uuid.UUID]]:
+    """Oldest due open job of ``kinds`` outside ``exclude`` with no held group sibling."""
     held = aliased(Job)
     group_busy = exists().where(
         held.group_key == Job.group_key,
@@ -157,6 +159,7 @@ def _next_job(kinds: Collection[JobKind]) -> Select[tuple[uuid.UUID]]:
             Job.kind.in_(kinds),
             or_(Job.lease_until.is_(None), Job.lease_until <= db_now()),
             ~group_busy,
+            *([Job.id.not_in(exclude)] if exclude else []),
         )
         .order_by(Job.created_at, Job.id)
         .limit(1)
@@ -169,8 +172,11 @@ def claim_job(
     kinds: Collection[JobKind],
     claimed_by: uuid.UUID,
     lease: timedelta = JOB_LEASE,
+    exclude: Collection[uuid.UUID] = (),
 ) -> Job | None:
     """Lease the oldest due job of ``kinds`` to ``claimed_by``, committed.
+
+    ``exclude`` ids are never candidates, so a worker skips jobs it still runs.
 
     A group_key admits one held row at a time, backed by ``uq_jobs_group_held``.
     SQLite opens the write transaction first and claims in one UPDATE; Postgres
@@ -180,7 +186,7 @@ def claim_job(
     sqlite = db.get_bind().dialect.name == "sqlite"
     if sqlite and not db.in_transaction():
         db.connection().exec_driver_sql("BEGIN IMMEDIATE")
-    candidate = _next_job(kinds)
+    candidate = _next_job(kinds, exclude)
     if not sqlite:
         candidate = claim(candidate)
     stmt = (

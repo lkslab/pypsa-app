@@ -28,22 +28,21 @@ async def serve() -> None:
     if settings.agent_service_url:
         endpoint.configure(settings.agent_service_url)
     caps = settings.worker_caps
-    kinds = frozenset(k for k in settings.worker_kind_set if caps.get(k, 0) > 0)
-    liveness.register(sorted(kinds))
-    heartbeat = asyncio.create_task(liveness.run_heartbeat_loop())
     worker = Worker(
-        kinds=kinds,
+        kinds=frozenset(settings.worker_kind_set),
         caps=caps,
         log=log,
         tick_interval=settings.run_sync_interval,
         reconcile=settings.runs_enabled,
     )
+    liveness.register(sorted(worker.kinds))
+    heartbeat = asyncio.create_task(liveness.run_heartbeat_loop())
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, worker.request_stop)
     logger.info(
         "Worker serving %s, caps %s",
-        ",".join(sorted(kinds)),
+        ",".join(sorted(worker.kinds)),
         caps,
     )
     try:
