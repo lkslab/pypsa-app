@@ -14,6 +14,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from agent_contract.schemas import CellRunJob
+from pypsa_app.backend import jobs
 from pypsa_app.backend.auth.credentials import mint_scoped_credential
 from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
@@ -29,7 +30,7 @@ from pypsa_app.backend.models import Project, Report, ReportCellRun, ReportRunSt
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import ReportCellEntry, ReportOutputs, ReportRun
 from pypsa_app.backend.services import execution
-from pypsa_app.backend.services.agent.turn_spec import (
+from pypsa_app.backend.services.agent.turn_input import (
     exec_payload,
     live_run_id,
     project_networks_payload,
@@ -284,12 +285,70 @@ def fence_report(db: Session, report_id: uuid.UUID) -> bool:
     )
 
 
+def _cell_request(
+    db: Session,
+    project: Project,
+    cells: list[dict[str, Any]],
+    payload_exec: dict[str, Any],
+) -> CellRunRequest:
+    networks = project_networks_payload(project)
+    return CellRunRequest(
+        cells=[CellSpec.model_validate(c) for c in cells],
+        exec=ExecConfig.model_validate(payload_exec),
+        project=ExecProject(
+            project_id=str(project.id),
+            workdir=str(project_dir(project)),
+            networks=[ProjectNetworkInfo.model_validate(n) for n in networks],
+            live_run_id=live_run_id(db, project.id),
+        ),
+    )
+
+
+def begin_cell_run(run_id: uuid.UUID) -> CellRunRequest | None:
+    """Claim ``run_id``'s cell run for the worker, rebuilding its request from the row.
+
+    None when there is nothing to run, the job marked done: the row is gone or
+    no longer RUNNING, exec went off instance-wide, or this is a second attempt
+    (a cell run is never re-run, its first worker died) and the row settles ERROR.
+    """
+    with new_session() as db:
+        row = db.get(ReportCellRun, run_id)
+        job = jobs.open_job(db, "cell_run", run_id)
+        reason: str | None = None
+        if row is None or row.status != ReportRunStatus.RUNNING:
+            pass
+        elif job is not None and job.attempts > 1:
+            reason = _STALE_REASON
+        elif (payload_exec := exec_payload()) is None:
+            reason = ReportExecDisabledError().detail
+        else:
+            report = db.get(Report, row.report_id)
+            if report is not None and row.cells:
+                return _cell_request(db, report.project, row.cells, payload_exec)
+            reason = "The run has no report or cells left to run"
+        if reason is not None:
+            db.execute(
+                update(ReportCellRun)
+                .where(
+                    ReportCellRun.id == run_id,
+                    ReportCellRun.status == ReportRunStatus.RUNNING,
+                )
+                .values(
+                    status=ReportRunStatus.ERROR,
+                    reason=reason[:500],
+                    finished_at=db_now(),
+                )
+            )
+        jobs.mark_done(db, "cell_run", run_id)
+        db.commit()
+        return None
+
+
 # ── entry points ─────────────────────────────────────────────────────────────
 def _begin_run(
     report_id: uuid.UUID,
     run_id: uuid.UUID,
     upto: int | None,
-    user_id: uuid.UUID,
     payload_exec: dict[str, Any],
 ) -> tuple[CellRunRequest, ReportRun]:
     """The start transaction: fence the report, supersede, insert, seed the sidecar.
@@ -353,18 +412,7 @@ def _begin_run(
                 ]
             },
         )
-        networks = project_networks_payload(project)
-        request = CellRunRequest(
-            user_id=str(user_id),
-            cells=[CellSpec.model_validate(c) for c in cells[:total]],
-            exec=ExecConfig.model_validate(payload_exec),
-            project=ExecProject(
-                project_id=str(project.id),
-                workdir=str(project_dir(project)),
-                networks=[ProjectNetworkInfo.model_validate(n) for n in networks],
-                live_run_id=live_run_id(db, project.id),
-            ),
-        )
+        request = _cell_request(db, project, cells[:total], payload_exec)
         run = _run_of(row)
         db.commit()
     return request, run
@@ -408,7 +456,7 @@ async def start_run(
 
     async def begin_and_hand_over() -> ReportRun:
         request, run = await asyncio.to_thread(
-            _begin_run, report_id, run_id, upto, user_id, payload_exec
+            _begin_run, report_id, run_id, upto, payload_exec
         )
         job = CellRunJob(
             run_id=str(run_id),
@@ -500,6 +548,7 @@ __all__ = [
     "ReportNoCellsError",
     "ReportRunConflictError",
     "ReportRunRangeError",
+    "begin_cell_run",
     "clear_outputs",
     "extract_cells",
     "fence_report",

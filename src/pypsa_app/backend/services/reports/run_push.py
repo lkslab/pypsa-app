@@ -11,24 +11,19 @@ from agent_contract.schemas import PushAck, PushBatch
 from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.kernel.workdir import read_report_outputs, write_report_outputs
-from pypsa_app.backend.models import Report, ReportCellRun, ReportRunStatus
+from pypsa_app.backend.models import ReportCellRun, ReportRunStatus
+from pypsa_app.backend.services.reports.run_sink import (
+    NO_OUTCOME_REASON,
+    fold_event,
+    write_cells,
+)
 
 if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.engine import CursorResult
-    from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
-
-_OUTCOMES = {
-    "done": ReportRunStatus.DONE,
-    "error": ReportRunStatus.ERROR,
-    "timeout": ReportRunStatus.TIMEOUT,
-}
-_REASON_MAX = 500
-_NO_OUTCOME_REASON = "The run ended without reporting an outcome"
 
 
 class ReportRunGoneError(DomainError):
@@ -38,36 +33,6 @@ class ReportRunGoneError(DomainError):
 
     def __init__(self) -> None:
         super().__init__("Report run not found")
-
-
-def _write_cells(
-    db: Session, row: ReportCellRun, updates: dict[int, dict[str, Any]]
-) -> None:
-    """Merge ``updates`` into the sidecar's cells, never recreating the sidecar."""
-    report = db.get(Report, row.report_id)
-    sidecar = (
-        read_report_outputs(report.project, report.id) if report is not None else None
-    )
-    if report is None or sidecar is None:
-        logger.warning(
-            "Report run %s sidecar is missing, cell outputs dropped",
-            row.id,
-            extra={"run_id": str(row.id), "report_id": str(row.report_id)},
-        )
-        return
-    cells = list(sidecar.get("cells") or [])
-    for index, entry in updates.items():
-        if index < len(cells):
-            cells[index] = entry
-        else:
-            logger.warning(
-                "Report run %s cell %d is beyond the sidecar's %d cells, dropped",
-                row.id,
-                index,
-                len(cells),
-                extra={"run_id": str(row.id), "report_id": str(row.report_id)},
-            )
-    write_report_outputs(report.project, report.id, {"cells": cells})
 
 
 def ingest_report_push(
@@ -111,43 +76,17 @@ def ingest_report_push(
 
         cells: dict[int, dict[str, Any]] = {}
         for event in (e for e in batch.events if e.seq > acked):
-            if row.status != ReportRunStatus.RUNNING:
-                break
-            data = event.data
-            raw_index = data.get("index")
-            index = (
-                raw_index
-                if isinstance(raw_index, int) and 0 <= raw_index < row.total
-                else None
-            )
-            if event.event == "started" and index is not None:
-                row.current = index
-            elif event.event == "cell" and index is not None:
-                cells[index] = {
-                    "hash": data.get("hash", ""),
-                    "outputs": data.get("outputs", []),
-                }
-                row.cell_index = index + 1
-            elif event.event == "end":
-                outcome = data.get("outcome")
-                detail = data.get("detail")
-                row.status = (
-                    _OUTCOMES.get(outcome, ReportRunStatus.ERROR)
-                    if isinstance(outcome, str)
-                    else ReportRunStatus.ERROR
-                )
-                row.reason = detail[:_REASON_MAX] if isinstance(detail, str) else None
-                row.finished_at = db_now()
+            fold_event(row, event.event, event.data, cells)
 
         if cells:
-            _write_cells(db, row, cells)
+            write_cells(db, row, cells)
 
         if batch.final is not None and row.status == ReportRunStatus.RUNNING:
             if batch.final == "cancelled":
                 row.status = ReportRunStatus.STOPPED
             else:
                 row.status = ReportRunStatus.ERROR
-                row.reason = _NO_OUTCOME_REASON
+                row.reason = NO_OUTCOME_REASON
             row.finished_at = db_now()
 
         row.acked_seq = max(acked, last_seq)

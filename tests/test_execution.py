@@ -53,7 +53,6 @@ def _hash(code: str) -> str:
 
 def _cells_request(tmp_path: Path, codes: list[str]) -> CellRunRequest:
     return CellRunRequest(
-        user_id="u1",
         cells=[CellSpec(index=i, hash=_hash(c), code=c) for i, c in enumerate(codes)],
         exec=_exec_config(),
         project=_project(tmp_path),

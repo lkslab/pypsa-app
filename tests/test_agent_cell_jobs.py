@@ -46,7 +46,6 @@ def _body(
         "timeout": timeout,
         "ordered_at": ordered_at,
         "run": {
-            "user_id": "u1",
             "cells": [
                 {
                     "index": i,
