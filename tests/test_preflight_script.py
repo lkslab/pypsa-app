@@ -413,6 +413,7 @@ def test_parse_ps_reads_local_mode_instances() -> None:
         "  103 Wed Oct  8 09:05:01 2026 uv run python scripts/preflight.py"
         " pypsa-app --port 1\n"
         "  104 Wed Oct  8 09:05:01 2026 pypsa-app --port $PORT\n"
+        "  105 Wed Oct  8 09:05:01 2026 uv run pypsa-app --port=8020 --data-dir /d\n"
     )
 
     found = parse_ps(out)
@@ -420,5 +421,6 @@ def test_parse_ps_reads_local_mode_instances() -> None:
     assert [(i.pid, i.port, i.data_dir) for i in found] == [
         (101, 8010, Path("/tmp/z3")),
         (104, None, None),
+        (105, 8020, Path("/d")),
     ]
     assert time.localtime(found[0].started)[:6] == (2026, 10, 8, 9, 5, 1)

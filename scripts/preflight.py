@@ -486,7 +486,12 @@ def parse_ps(out: str) -> list[Instance]:
         if not any(Path(p).name == "pypsa-app" for p in parts) or "preflight" in args:
             continue
         port_s = next(
-            (parts[i + 1] for i, a in enumerate(parts[:-1]) if a == "--port"), None
+            (
+                a.removeprefix("--port=") if a != "--port" else parts[i + 1]
+                for i, a in enumerate(parts[:-1])
+                if a == "--port" or a.startswith("--port=")
+            ),
+            None,
         )
         if port_s is None:
             continue
