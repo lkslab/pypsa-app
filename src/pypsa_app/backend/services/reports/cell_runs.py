@@ -7,6 +7,7 @@ import hashlib
 import logging
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
@@ -304,7 +305,15 @@ def _cell_request(
     )
 
 
-def begin_cell_run(run_id: uuid.UUID) -> CellRunRequest | None:
+@dataclass(frozen=True)
+class BegunCellRun:
+    """A claimed cell run: the report it belongs to and what to run."""
+
+    report_id: uuid.UUID
+    request: CellRunRequest
+
+
+def begin_cell_run(run_id: uuid.UUID) -> BegunCellRun | None:
     """Claim ``run_id``'s cell run for the worker, rebuilding its request from the row.
 
     None when there is nothing to run, the job marked done: the row is gone or
@@ -324,7 +333,10 @@ def begin_cell_run(run_id: uuid.UUID) -> CellRunRequest | None:
         else:
             report = db.get(Report, row.report_id)
             if report is not None and row.cells:
-                return _cell_request(db, report.project, row.cells, payload_exec)
+                return BegunCellRun(
+                    report.id,
+                    _cell_request(db, report.project, row.cells, payload_exec),
+                )
             reason = "The run has no report or cells left to run"
         if reason is not None:
             db.execute(
@@ -543,6 +555,7 @@ def reap_stale_report_runs(db: Session) -> int:
 __all__ = [
     "REPORT_RUN_BACKSTOP_SLACK",
     "REPORT_RUN_STALE_AFTER",
+    "BegunCellRun",
     "ReportExecDisabledError",
     "ReportGoneError",
     "ReportNoCellsError",

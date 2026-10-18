@@ -266,9 +266,11 @@ async def test_finish_leaves_an_end_settled_row_alone_and_closes_the_job(
 
 
 def test_begin_rebuilds_the_request_from_the_row(run: _Run) -> None:
-    request = begin_cell_run(run.id)
+    begun = begin_cell_run(run.id)
 
-    assert request is not None
+    assert begun is not None
+    assert begun.report_id == run.report_id
+    request = begun.request
     assert [c.model_dump() for c in request.cells] == CELLS
     assert request.exec.python == "python3"
     assert request.project.project_id == str(run.project.id)
@@ -282,10 +284,10 @@ def test_begin_carries_the_live_run_of_the_project(
 ) -> None:
     monkeypatch.setattr(cell_runs, "live_run_id", lambda _db, _pid: "run-1")
 
-    request = begin_cell_run(run.id)
+    begun = begin_cell_run(run.id)
 
-    assert request is not None
-    assert request.project.live_run_id == "run-1"
+    assert begun is not None
+    assert begun.request.project.live_run_id == "run-1"
 
 
 @pytest.mark.parametrize(
