@@ -10,26 +10,9 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+from typing import Any
 
 logger = logging.getLogger(__name__)
-
-EVENT_NAMES: frozenset[str] = frozenset(
-    {
-        "workflow_started",
-        "rulegraph",
-        "job_info",
-        "job_started",
-        "job_finished",
-        "job_error",
-        "progress",
-        "error",
-        "benchmark",
-    }
-)
 
 RunEvent = dict[str, Any]
 
@@ -54,12 +37,3 @@ def parse_events(text: str) -> list[RunEvent]:
         else:
             logger.warning("Skipping malformed event on line %d", lineno)
     return events
-
-
-def latest_progress(events: Iterable[RunEvent]) -> tuple[int, int] | None:
-    """The `(done, total)` of the last `progress` event, or `None`."""
-    result: tuple[int, int] | None = None
-    for event in events:
-        if event.get("event") == "progress":
-            result = (event["done"], event["total"])
-    return result

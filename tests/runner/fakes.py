@@ -101,9 +101,6 @@ class FakeTransport(Transport):
         for key in [k for k in self.files if k == path or k.startswith(prefix)]:
             del self.files[key]
 
-    async def cancel_scheduler_jobs(self, workdir: str) -> None:
-        self.commands.append(f"scancel:{workdir}")
-
     async def probe(self) -> bool:
         return True
 

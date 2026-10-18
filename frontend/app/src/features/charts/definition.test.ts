@@ -1,27 +1,21 @@
 import { describe, expect, it } from "vitest"
 import { parseAttrs } from "@/lib/directive-attrs"
-import { CHART_ATTRS, canonicalJSON, chartDirective, definitionKey, parseChartAttrs, parseChartDirective } from "./definition"
+import { CHART_ATTRS, canonicalJSON, definitionKey, parseChartAttrs, parseChartDirective } from "./definition"
 
 const line = (directive: string) => parseAttrs(directive.slice("::chart{".length, -1))
 
-describe("chartDirective / parseChartAttrs", () => {
-  it("writes the backend's attr order and parses back", () => {
+describe("parseChartAttrs", () => {
+  it("parses the backend's attr order", () => {
     const definition = { source: "statistics", form: "bar", query: { metric: "x" }, networks: ["a.record"] }
-    const directive = chartDirective(definition, { title: "T", width: "1/2" })
-    expect(directive).toBe(
-      `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' title="T" width="1/2"}`,
-    )
+    const directive = `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' title="T" width="1/2"}`
     const parsed = parseChartAttrs(line(directive))
     expect(parsed.definition).toEqual(definition)
     expect(parsed.frame).toMatchObject({ title: "T", width: "1/2", caption: null })
   })
 
-  it("writes facet after query and parses it back", () => {
+  it("parses facet after query", () => {
     const definition = { source: "statistics", form: "bar", query: { metric: "x" }, networks: ["a.record"], facet: "network" }
-    const directive = chartDirective(definition, { title: "T" })
-    expect(directive).toBe(
-      `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' facet="network" title="T"}`,
-    )
+    const directive = `::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x"}' facet="network" title="T"}`
     expect(parseChartAttrs(line(directive)).definition).toEqual(definition)
     expect(CHART_ATTRS.indexOf("facet")).toBe(CHART_ATTRS.indexOf("query") + 1)
   })
@@ -32,9 +26,8 @@ describe("chartDirective / parseChartAttrs", () => {
     expect(parseChartAttrs({ source: "statistics", networks: '["a"]', facet: null }).definition).not.toHaveProperty("facet")
   })
 
-  it("omits the form of a special source and an empty query", () => {
-    const directive = chartDirective({ source: "sankey", form: "sankey", query: {}, networks: ["a.record"] })
-    expect(directive).toBe(`::chart{source="sankey" networks='["a.record"]'}`)
+  it("parses a special source without form and with an empty query", () => {
+    const directive = `::chart{source="sankey" networks='["a.record"]'}`
     expect(parseChartAttrs(line(directive)).definition).toEqual({
       source: "sankey",
       form: null,
@@ -44,8 +37,8 @@ describe("chartDirective / parseChartAttrs", () => {
   })
 
   it("survives a path with } and a quote", () => {
-    const definition = { source: "statistics", form: "bar", query: {}, networks: [`a}b'c.record`] }
-    expect(parseChartAttrs(line(chartDirective(definition))).definition?.networks).toEqual(definition.networks)
+    const directive = `::chart{source="statistics" form="bar" networks='["a}b\\'c.record"]'}`
+    expect(parseChartAttrs(line(directive)).definition?.networks).toEqual([`a}b'c.record`])
   })
 
   it("names what is wrong", () => {
@@ -63,18 +56,6 @@ describe("canonicalJSON", () => {
 })
 
 describe("Python parity", () => {
-  it("writes the bytes chart_directive writes", () => {
-    expect(
-      chartDirective(
-        { source: "statistics", form: "bar", query: { metric: "x", k: 1.5, n: [1, 2.5] }, networks: ["a.record"] },
-        { title: "T" },
-      ),
-    ).toBe(`::chart{source="statistics" form="bar" networks='["a.record"]' query='{"metric":"x","k":1.5,"n":[1,2.5]}' title="T"}`)
-    expect(chartDirective({ source: "sankey", form: "sankey", query: {}, networks: ["a.record"] }, { title: "T" })).toBe(
-      `::chart{source="sankey" networks='["a.record"]' title="T"}`,
-    )
-  })
-
   it("unescapes any backslash pair like Python's _unescape", () => {
     expect(parseAttrs('title="a\\\\b\\nc\\qd"').title).toBe("a\\b\ncqd")
   })

@@ -129,7 +129,7 @@ Suites, markers, CI shapes and the fixture workflow: [docs/testing.md](docs/test
 - Request, run and task ids come from the `observability/correlation.py` contextvars and are never passed in `extra`; a log line names its subject via `extra` only when that subject is not the bound context.
 - `backend/policy.py` is the only place a project role is computed: 404 with no role, 403 when the
   role ranks too low ([docs/authorization.md](docs/authorization.md)).
-- mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/runner`.
+- mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/agent_contract`, `src/runner`, `src/recordstats`.
 - Frontend: one feature domain per `src/features/<domain>/` with a curated `index.ts` barrel;
   cross-feature imports go through the barrel, enforced by oxlint `no-restricted-imports`. The
   README's Frontend section has the full layout.

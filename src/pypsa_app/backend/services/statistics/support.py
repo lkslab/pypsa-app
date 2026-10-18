@@ -1,9 +1,9 @@
-"""What the map and plots can show of a record, and the refusal for the rest.
+"""What the map and charts can show of a record, and the refusal for the rest.
 
-The map and plot responses read one flat snapshot axis with no period or
+The map and chart responses read one flat snapshot axis with no period or
 scenario axis, so they refuse a multi-period or stochastic record and point at
 the statistics endpoint, which serves both. The output sets and units the map
-and plots share live here too. Geometry, component tables, export and the SQL
+and charts share live here too. Geometry, component tables, export and the SQL
 door never call in here.
 """
 
@@ -42,13 +42,13 @@ UNITS: dict[str, str] = {
 }
 
 _REFUSAL = (
-    "the map and plots show single-period deterministic networks; "
+    "the map and charts show single-period deterministic networks; "
     "ask the statistics endpoint for multi-period or stochastic results"
 )
 
 
 class UnsupportedRecordShapeError(DomainError):
-    """The record has a period or scenario axis the map and plots do not show."""
+    """The record has a period or scenario axis the map and charts do not show."""
 
     status_code = 422
 

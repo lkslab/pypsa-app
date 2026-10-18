@@ -2,15 +2,6 @@ import { useRef } from "react"
 import type { AgentTurnStatus, AgentUsage } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse, MessagePart } from "@/lib/api/client"
 
-/**
- * The parts the chat can render. Extends the OpenAPI `MessagePart` with the
- * reasoning and tool-approval shapes a future backend must emit.
- */
-export type ExtendedPart =
-  | MessagePart
-  | { type: "reasoning"; content: string }
-  | { type: "tool-approval"; tool_call_id: string; tool_name: string; args: Record<string, unknown> }
-
 /** One turn, from either a persisted message or the stream in flight. */
 export interface TurnView {
   id: string

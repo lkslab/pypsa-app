@@ -131,14 +131,6 @@ class Transport(ABC):
         ...
 
     @abstractmethod
-    async def cancel_scheduler_jobs(self, workdir: str) -> None:
-        """Cancel any scheduler jobs (e.g. SLURM) launched from `workdir`.
-
-        A no-op for transports with no external scheduler.
-        """
-        ...
-
-    @abstractmethod
     async def probe(self) -> bool:
         """Check whether the transport is reachable and healthy. Never raises."""
         ...

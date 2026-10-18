@@ -1,8 +1,6 @@
 /**
- * The `/`-triggered block menu's popup, rendered like the assistant
- * composer's `SlashMenu` (`features/assistant/SlashMenu.tsx`) but portaled
- * and positioned by `@tiptap/suggestion`'s own `mount` rather than a parent
- * component's state. The plugin wiring that drives this lives in
+ * The `/`-triggered block menu's popup, portaled and positioned by
+ * `@tiptap/suggestion`'s own `mount` rather than a parent component's state. The plugin wiring that drives this lives in
  * `doc/extensions.ts`, which is a plain `.ts` module and so cannot itself
  * hold JSX.
  */

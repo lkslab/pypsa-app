@@ -2,8 +2,10 @@
 
 A small table a local user (or, for the password-login override, an admin)
 edits from the UI. Server mode keeps most of these env-only, aside from the
-password login override. `services/agent/llm.py` is the only other reader,
-for the agent connection keys and the bootstrap refusal.
+password login override. `auth/password_login.py` reads and sets that
+override on behalf of the auth route, the version service and the CLI;
+`services/agent/llm.py` reads the agent connection keys, the decision model
+and the bootstrap refusal.
 """
 
 from sqlalchemy.orm import Session

@@ -1,9 +1,11 @@
 """Project-membership policy, who can do what on a project and why.
 
 Pure, no database session, no FastAPI, and ``project.members`` must already
-be loaded. ``api/deps.py``'s ``require_project`` is the only caller that
-turns a refusal into HTTP, every other module treats the ``Access`` it
-returns as final.
+be loaded. ``api/deps.py``'s ``require_project`` and
+``api/backchannel_deps.py`` are the two callers that turn a refusal into HTTP.
+``audit.py``'s ``audit_admin_delete`` (behind the admin run and session
+deletes) consults ``satisfies`` only to decide whether to log an admin
+override; every other module treats the returned ``Access`` as final.
 """
 
 from __future__ import annotations

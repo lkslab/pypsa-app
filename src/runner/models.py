@@ -31,7 +31,7 @@ def vm_headroom_mib(slots: int) -> int:
 
 
 class JobCreate(BaseModel):
-    """POST /jobs request body, one run's launch parameters."""
+    """One run's launch parameters, handed to `ShellBackend.create`."""
 
     model_config = ConfigDict(extra="forbid")
 

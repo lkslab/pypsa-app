@@ -70,7 +70,7 @@ class MapBranchMetrics(TypedDict):
 
 
 class EngineOptions(TypedDict, total=False):
-    """What the map and plots ask of the engine: `StatisticsQuery`'s own options."""
+    """What the map and charts ask of the engine: `StatisticsQuery`'s own options."""
 
     groupby: list[str]
     bus_carrier: str
@@ -120,7 +120,7 @@ def bus_energy_unit(sql: RecordSQL, resolved: str, default: str = "MWh") -> str:
     """The unit of the `X` buses, blank units ignored, `default` when none or mixed.
 
     The engine counts a blank unit as a unit of its own, as pypsa does, while
-    the map and plots show the one real unit a blank is mixed with.
+    the map and charts show the one real unit a blank is mixed with.
     """
     buses = sql.query(
         f"SELECT DISTINCT unit FROM {sql.static('Bus')} WHERE carrier = $carrier",  # noqa: S608

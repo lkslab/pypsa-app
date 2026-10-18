@@ -2,12 +2,11 @@
 
 Drives the assistant black-box over HTTP in the integration suite. It reads
 the `tools` a request carries only to spot an emulated decision's
-`final_result`, and otherwise scripts the eight tool functions the agent
-registers (`run_shell`, `run_python`, `snakemake`, `clone_workflow`,
-`run_config`, `load_skill`, `write_artifact`, `submit_bundle`), picked from a
-directive in the last user message. A tool
-result always ends a turn in plain text, so exactly one tool call happens per
-turn.
+`final_result`, and otherwise scripts eight of the tools the agent registers
+(`run_shell`, `run_python`, `snakemake`, `clone_workflow`, `run_config`,
+`load_skill`, `write_artifact`, `submit_bundle`), picked from a directive in
+the last user message. A tool result always ends a turn in plain text, so
+exactly one tool call happens per turn.
 
 Runnable standalone (`python tests/helpers/fakellm.py [--port N]`), and as
 the `fakellm` service in `compose/compose.fakellm.yaml` (built off
