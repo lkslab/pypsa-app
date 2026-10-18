@@ -141,8 +141,10 @@ def connection_settings(db: Session) -> tuple[str, bool, bool]:
     return base_url, has_api_key, configured
 
 
-def save_connection(db: Session, updates: dict[str, str | None]) -> None:
+def save_connection(db: Session, updates: dict[str, str | None]) -> bool:
     """Apply the given overrides, keys absent from `updates` stay untouched.
+
+    Returns whether the resolved API key changed.
 
     The keys are `base_url`, `api_key` and `decision_model`.
 
@@ -156,6 +158,7 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
     (or vice versa).
     """
     before = _resolved_base_url(db).rstrip("/")
+    key_before = _resolved_api_key(db)
     if "base_url" in updates:
         runtime_settings.set_value(
             db, runtime_settings.KEY_BASE_URL, updates["base_url"], commit=False
@@ -180,7 +183,9 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
             (updates["decision_model"] or "").strip() or None,
             commit=False,
         )
+    key_changed = _resolved_api_key(db) != key_before
     db.commit()
+    return key_changed
 
 
 def decision_model(db: Session) -> str | None:
@@ -322,17 +327,33 @@ def test_connection(
 
 
 def save_and_test(db: Session, updates: dict[str, str | None]) -> ConnectionTest | None:
-    """Save the overrides, then test the resolved connection, if there is one."""
-    save_connection(db, updates)
-    return (
-        test_connection(db, None, None) if resolve_connection(db) is not None else None
-    )
+    """Save the overrides, then test the resolved connection, if there is one.
+
+    A new key re-probes the starred default, so its badge describes the key
+    chat will use. A refused probe is stored on the row and never fails the save.
+    """
+    key_changed = save_connection(db, updates)
+    connection = resolve_connection(db)
+    if connection is None:
+        return None
+    if key_changed:
+        _reprobe_default(db, connection)
+    return test_connection(db, None, None)
 
 
 def _apply_probe(row: AgentModel, result: ProbeResult) -> None:
     row.probe_status = "ok" if result.ok else "refused"
     row.probe_message = result.message
     row.probe_checked_at = result.checked_at
+
+
+def _reprobe_default(db: Session, connection: Connection) -> None:
+    """Probe the starred row and store the result, a no-op without one."""
+    row = db.scalar(select(AgentModel).where(AgentModel.is_default.is_(True)))
+    if row is None:
+        return
+    _apply_probe(row, probe_model(connection, row.id))
+    db.commit()
 
 
 def _stored_refusal(db: Session) -> BootstrapRefusal | None:
@@ -406,12 +427,9 @@ def _fetch_and_bootstrap(
     fetched, error = _fetch_models(
         connection.base_url, connection.api_key, refresh=refresh
     )
-    default_row = db.scalar(select(AgentModel).where(AgentModel.is_default.is_(True)))
-    if refresh and default_row is not None:
-        _apply_probe(default_row, probe_model(connection, default_row.id))
-        db.commit()
-    else:
-        _bootstrap(db, connection, fetched, refresh=refresh)
+    if refresh:
+        _reprobe_default(db, connection)
+    _bootstrap(db, connection, fetched, refresh=refresh)
     return fetched, error
 
 

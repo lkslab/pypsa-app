@@ -947,6 +947,116 @@ def test_put_without_a_resolved_connection_has_no_test(
     assert res.json()["test"] is None
 
 
+def _probe_columns(model_id: str) -> tuple:
+    with new_session() as db:
+        row = db.get(AgentModel, model_id)
+        assert row is not None
+        return row.probe_status, row.probe_message, row.probe_checked_at
+
+
+def test_put_with_a_new_key_reprobes_the_starred_default(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    with new_session() as db:
+        seed_agent_models(db, "gone", default="gone")
+    calls = stub_models_fetch(monkeypatch, TWO_MODELS)
+
+    res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-new"})
+
+    assert res.status_code == 200, res.text
+    assert calls["probes"] == ["gone"]
+    status, _, checked_at = _probe_columns("gone")
+    assert status == "ok"
+    assert checked_at is not None
+    test = res.json()["test"]
+    assert test["outcome"] == "ok"
+    assert test["model_count"] == 2
+
+
+def test_put_with_a_new_key_still_saves_when_the_reprobe_is_refused(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    with new_session() as db:
+        seed_agent_models(db, "gone", default="gone")
+    stub_models_fetch(monkeypatch, TWO_MODELS, probes={"gone": "no access"})
+
+    res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-new"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["has_api_key"] is True
+    status, message, _ = _probe_columns("gone")
+    assert status == "refused"
+    assert message == "no access"
+
+
+@pytest.mark.parametrize(
+    "update", [{"api_key": "sk-same"}, {"decision_model": "jev-1"}]
+)
+def test_put_without_a_key_change_does_not_probe(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch, update: dict
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-same"})
+    with new_session() as db:
+        seed_agent_models(db, "gone", default="gone")
+    calls = stub_models_fetch(monkeypatch, TWO_MODELS)
+
+    res = local_app.put(f"{API}/settings/agent-llm", json=update)
+
+    assert res.status_code == 200, res.text
+    assert calls["probes"] == []
+    assert _probe_columns("gone")[0] is None
+
+
+def test_put_with_a_new_key_and_no_starred_model_does_not_probe(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    calls = stub_models_fetch(monkeypatch, {"data": []})
+
+    res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-new"})
+
+    assert res.status_code == 200, res.text
+    assert calls["probes"] == []
+
+
+def test_put_with_a_new_base_url_and_key_wipes_rows_and_does_not_probe(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    with new_session() as db:
+        seed_agent_models(db, "gone", default="gone")
+    calls = stub_models_fetch(monkeypatch, {"data": []})
+
+    res = local_app.put(
+        f"{API}/settings/agent-llm",
+        json={"base_url": "http://new-proxy/v1", "api_key": "sk-new"},
+    )
+
+    assert res.status_code == 200, res.text
+    assert calls["probes"] == []
+    with new_session() as db:
+        assert db.query(AgentModel).count() == 0
+
+
+def test_put_attaches_a_key_rejected_test(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stub_models_fetch(monkeypatch, {"error": {"message": "bad key"}}, models_status=401)
+
+    res = local_app.put(
+        f"{API}/settings/agent-llm",
+        json={"base_url": "http://x/v1", "api_key": "sk-a"},
+    )
+
+    assert res.status_code == 200, res.text
+    test = res.json()["test"]
+    assert test["outcome"] == "key_rejected"
+    assert test["status_code"] == 401
+
+
 def test_router_present_in_server_mode() -> None:
     app = create_app(
         Settings(mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL)
