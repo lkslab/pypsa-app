@@ -99,6 +99,7 @@ def _worker(
     caps: dict[JobKind, int] | None = None,
     tick_interval: float = 1000.0,
     runners: dict[JobKind, loop.InLoopRunner] | None = None,
+    claim_interval: float = INTERVAL,
 ) -> Worker:
     return Worker(
         kinds=kinds,
@@ -107,7 +108,7 @@ def _worker(
         reconcile=False,
         runners=runners,
         spawner=spawner,
-        claim_interval=INTERVAL,
+        claim_interval=claim_interval,
     )
 
 
@@ -172,6 +173,73 @@ def _lease_expired(job_id: uuid.UUID) -> bool:
                 select(Job.id).where(Job.id == job_id, Job.lease_until <= db_now())
             )
         )
+
+
+def _count_claims(monkeypatch: pytest.MonkeyPatch) -> list[list[JobKind]]:
+    """Record the kinds of every claim query the worker runs from now on."""
+    calls: list[list[JobKind]] = []
+    claim_one = Worker._claim_one
+
+    def counting(kinds: list[JobKind], exclude: list[uuid.UUID]) -> Job | None:
+        calls.append(kinds)
+        return claim_one(kinds, exclude)
+
+    monkeypatch.setattr(Worker, "_claim_one", staticmethod(counting))
+    return calls
+
+
+async def test_an_enqueue_wakes_the_worker_before_the_poll(engine_db) -> None:
+    spawner = FakeSpawner()
+    worker = _worker(spawner, claim_interval=60.0)
+
+    async with _running(worker):
+        await asyncio.sleep(0.2)
+        await asyncio.to_thread(_enqueue, "run")
+        committed = time.monotonic()
+        await _until(lambda: spawner.children, "the run is claimed", timeout=5.0)
+        assert time.monotonic() - committed < 0.1
+
+
+async def test_a_nudge_for_an_unserved_kind_runs_no_claim_query(
+    engine_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = _worker(
+        FakeSpawner(), kinds=frozenset({"run"}), caps={"run": 2}, claim_interval=60.0
+    )
+
+    async with _running(worker):
+        await asyncio.sleep(0.2)
+        calls = _count_claims(monkeypatch)
+        await asyncio.to_thread(_enqueue, "turn")
+        await asyncio.sleep(0.3)
+        assert calls == []
+
+
+async def test_a_nudge_for_a_full_kind_runs_no_claim_query(
+    engine_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spawner = FakeSpawner()
+    worker = _worker(spawner, kinds=frozenset({"run"}), caps={"run": 1})
+    _enqueue("run")
+
+    async with _running(worker):
+        await _until(lambda: spawner.children, "the first run is claimed")
+        worker._claim_interval = 60.0
+        await asyncio.sleep(0.2)
+        calls = _count_claims(monkeypatch)
+        await asyncio.to_thread(_enqueue, "run")
+        await asyncio.sleep(0.3)
+        assert calls == []
+
+
+async def test_request_stop_ends_a_long_claim_wait(engine_db) -> None:
+    worker = _worker(FakeSpawner(), claim_interval=60.0)
+    task = asyncio.create_task(worker.run())
+    await asyncio.sleep(0.2)
+
+    worker.request_stop()
+
+    await asyncio.wait_for(task, timeout=1.0)
 
 
 async def test_claims_only_listed_kinds_and_never_above_a_cap(engine_db) -> None:
