@@ -6,6 +6,8 @@ import subprocess
 import time
 from typing import TYPE_CHECKING
 
+import pytest
+
 from runner.wrapper import (
     PLUGIN_MODULE,
     PLUGIN_NAME,
@@ -668,3 +670,79 @@ class TestSetupScript:
             else:
                 time.sleep(0.05)
         assert not alive, "heartbeat subshell outlived the failed setup"
+
+
+class TestEnvManifest:
+    def _build(self, **overrides):
+        kwargs = {
+            "pixi_path": "/opt/pixi",
+            "control_dir": "/work/project/.pypsa-app/runs/job-1",
+            "configfile": None,
+            "snakemake_args": [],
+            "job_id": "job-1",
+        }
+        kwargs.update(overrides)
+        return build_wrapper_script(**kwargs)
+
+    def _run(self, tmp_path: Path, manifest: str) -> list[str]:
+        control_dir = tmp_path / "ctl"
+        control_dir.mkdir()
+        workdir = tmp_path / "work"
+        workdir.mkdir()
+        pixi_home = tmp_path / "pixi_home"
+        pixi_home.mkdir()
+        argv_log = tmp_path / "argv.log"
+        pixi = write_fake_pixi(pixi_home, argv_log=argv_log)
+        script = build_wrapper_script(
+            pixi_path=str(pixi),
+            control_dir=str(control_dir),
+            configfile=None,
+            snakemake_args=[],
+            job_id="job-1",
+            env_manifest=manifest,
+        )
+        script_path = control_dir / "run.sh"
+        script_path.write_text(script)
+        script_path.chmod(0o755)
+        subprocess.run([str(script_path)], cwd=workdir, check=False, timeout=30)
+        return argv_log.read_text().splitlines()
+
+    def test_every_run_call_carries_the_manifest_in_the_workdir(
+        self, tmp_path: Path
+    ) -> None:
+        manifest = str(tmp_path / "envs" / "abc" / "pixi.toml")
+        lines = self._run(tmp_path, manifest)
+        workdir = str((tmp_path / "work").resolve())
+        # probe, unlock and snakemake
+        assert lines.count(f"MANIFEST={manifest}") == 3
+        pwds = [line for line in lines if line.startswith("PWD=")]
+        assert len(pwds) == 3
+        assert {os.path.realpath(p[4:]) for p in pwds} == {workdir}
+        assert not any(line.startswith("install") for line in lines)
+
+    def test_manifest_with_a_space_is_quoted_and_reaches_pixi_whole(
+        self, tmp_path: Path
+    ) -> None:
+        manifest = str(tmp_path / "my envs" / "pixi.toml")
+        assert "'" in self._build(env_manifest=manifest)
+        lines = self._run(tmp_path, manifest)
+        assert f"MANIFEST={manifest}" in lines
+
+    def test_script_defines_pixi_run_once_and_has_no_install(self):
+        script = self._build(env_manifest="/envs/abc/pixi.toml")
+        assert (
+            "PIXI_RUN=(/opt/pixi run --manifest-path /envs/abc/pixi.toml --no-install)\n"
+            in script
+        )
+        assert script.count("PIXI_RUN=(") == 1
+        assert script.count('"${PIXI_RUN[@]}"') == 3
+        assert "install\n" not in script.replace("--no-install)", "")
+        assert "/opt/pixi install" not in script
+
+    def test_without_a_manifest_the_script_is_unchanged(self):
+        assert self._build(env_manifest=None) == self._build()
+        assert "PIXI_RUN" not in self._build()
+
+    def test_manifest_with_a_setup_script_is_rejected(self):
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            self._build(env_manifest="/m/pixi.toml", setup_script="true")

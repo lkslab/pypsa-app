@@ -122,7 +122,10 @@ def write_fake_pixi(
 ) -> Path:
     """Write a fake `pixi` executable standing in for the real one in `run.sh`.
 
-    A `--no-install` right after `run` is accepted and discarded.
+    `--no-install` and `--manifest-path <path>` right after `run`, in either
+    order, are accepted and discarded. With a manifest, every `run python` and
+    `run snakemake` call logs `MANIFEST=<path>` then `PWD=<cwd>` to `argv_log`
+    ahead of its argv.
     `pixi run --no-install python -c "import <module>"` (the wrapper's plugin
     probe) exits 0 when `has_plugin`; otherwise it prints `python_stderr` (when
     given) to stderr and exits 1. A validating `pixi run python ...` (no
@@ -156,7 +159,11 @@ def write_fake_pixi(
     )
     log_argv = (
         f"""\
-for arg in "$@"; do
+if [ -n "$manifest" ]; then
+        echo "MANIFEST=$manifest" >> {shlex.quote(str(argv_log))}
+        echo "PWD=$PWD" >> {shlex.quote(str(argv_log))}
+    fi
+    for arg in "$@"; do
         echo "$arg" >> {shlex.quote(str(argv_log))}
     done
     echo "SNAKEMAKE_OUTPUT_CACHE=${{SNAKEMAKE_OUTPUT_CACHE:-}}" >> {shlex.quote(str(argv_log))}"""
@@ -180,9 +187,25 @@ if [ "$1" = "install" ]; then
     exit {install_exit_code}
 fi
 no_install=0
-if [ "$1" = "run" ] && [ "$2" = "--no-install" ]; then
-    no_install=1
-    set -- run "${{@:3}}"
+manifest=""
+if [ "$1" = "run" ]; then
+    shift
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --no-install)
+                no_install=1
+                shift
+                ;;
+            --manifest-path)
+                manifest="$2"
+                shift 2
+                ;;
+            *)
+                break
+                ;;
+        esac
+    done
+    set -- run "$@"
 fi
 cmd="$2"
 if [ "$cmd" = "python" ]; then
