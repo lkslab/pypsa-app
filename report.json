@@ -1,0 +1,70 @@
+[
+ {
+  "route": "/projects/7f205453-25f6-40cc-acea-2dac037e35e6?view=live",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/7f205453-25f6-40cc-acea-2dac037e35e6",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_7f205453_25f6_40cc_acea_2dac037e35e6_view_live-1280-light.png"
+ },
+ {
+  "route": "/projects/7f205453-25f6-40cc-acea-2dac037e35e6?view=live",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/7f205453-25f6-40cc-acea-2dac037e35e6",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_7f205453_25f6_40cc_acea_2dac037e35e6_view_live-1280-dark.png"
+ },
+ {
+  "route": "/projects/7f205453-25f6-40cc-acea-2dac037e35e6?view=live",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/7f205453-25f6-40cc-acea-2dac037e35e6",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_7f205453_25f6_40cc_acea_2dac037e35e6_view_live-375-light.png"
+ },
+ {
+  "route": "/projects/7f205453-25f6-40cc-acea-2dac037e35e6?view=live",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/7f205453-25f6-40cc-acea-2dac037e35e6",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_7f205453_25f6_40cc_acea_2dac037e35e6_view_live-375-dark.png"
+ }
+]
