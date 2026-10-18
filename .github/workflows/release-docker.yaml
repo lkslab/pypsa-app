@@ -2,7 +2,7 @@ name: Release
 
 on:
   workflow_dispatch:
-  # Publish a per-SHA image the VM preview reconciler pulls (see scripts/preview_deploy.sh).
+  # Publish a per-SHA image the preview reconciler in the infra repo pulls (see docs/development.md, Previews).
   # Every PR that can change the image, so previews always run current code.
   push:
     branches: [main]
