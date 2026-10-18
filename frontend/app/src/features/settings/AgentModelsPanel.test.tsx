@@ -163,12 +163,15 @@ describe("AgentModelsPanel test connection", () => {
     })
   })
 
-  it("reads an empty listing as reachable with 0 models", async () => {
+  it.each([
+    [0, "Reachable · 0 models listed"],
+    [1, "Reachable · 1 model listed"],
+  ])("reads a listing of %i as reachable", async (count, line) => {
     setup()
-    http.route(TEST_PATH, { ...TEST_OK, model_count: 0 })
+    http.route(TEST_PATH, { ...TEST_OK, model_count: count })
     await screen.findByDisplayValue("https://api.openai.com/v1")
     await userEvent.click(testButton())
-    expect(await screen.findByRole("status")).toHaveTextContent("Reachable · 0 models listed")
+    expect(await screen.findByRole("status")).toHaveTextContent(line)
     expect(screen.getByRole("status")).toHaveClass("text-muted-foreground")
   })
 

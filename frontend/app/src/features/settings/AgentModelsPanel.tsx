@@ -48,8 +48,10 @@ const orNull = (value: string) => (value.trim() === "" ? null : value.trim())
 /** The one-line outcome of a connection test, plain text. */
 function testLine(r: AgentConnectionTestResult): string {
   switch (r.outcome) {
-    case "ok":
-      return `Reachable · ${r.model_count ?? 0} models listed`
+    case "ok": {
+      const n = r.model_count ?? 0
+      return `Reachable · ${n} ${n === 1 ? "model" : "models"} listed`
+    }
     case "unreachable":
       return `Unreachable: ${r.message ?? "no response"}`
     case "key_rejected":
