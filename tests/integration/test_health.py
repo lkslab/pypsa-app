@@ -31,3 +31,4 @@ def test_health_ok(anon: httpx.Client) -> None:
 
     # The worker container's heartbeat rows are what the api's probe reads.
     assert body["checks"]["worker"]["status"] == "healthy"
+    assert "prefect" not in body["checks"]

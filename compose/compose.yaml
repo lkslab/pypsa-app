@@ -89,9 +89,13 @@ services:
       # at launch.
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
       EXEC_HOST_URL: http://exec-host:8000
+      # The tick's resume phase starts assistant turns on the agent service.
+      AGENT_SERVICE_URL: http://agent:8000
+      AGENT_APP_URL: http://api:8000
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
-    # on src changes, matching the API's --reload.
-    command: ["watchfiles", "--filter", "python", "python -m pypsa_app.worker", "/app/src"]
+    # on src changes, matching the API's --reload. It SIGKILLs after --sigint-timeout
+    # seconds, so that sits just under stop_grace_period.
+    command: ["watchfiles", "--filter", "python", "--sigint-timeout", "25", "python -m pypsa_app.worker", "/app/src"]
     volumes:
     - ../src:/app/src
     - ../data:/data
@@ -101,6 +105,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      exec-host:
         condition: service_healthy
 
   # Executes workflow runs and tool calls. It holds no database, Redis, LLM key or
