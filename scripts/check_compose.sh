@@ -8,15 +8,34 @@ compose_dir="$repo_root/compose"
 preview_name=pr-0
 preview_host=pr-0.dev.pypsa.org
 
+# The five services every stack runs, beside the test-only fixtures.
+core_services='["api", "exec-host", "postgres", "redis", "worker"]'
+test_services='["dex", "fakellm", "gitserver", "slurm"]'
+
 check() {  # check <label> <compose-args...>
   local label=$1
   shift
-  # `-I` keeps repo imports out, the checker is stdlib only.
-  if docker compose "$@" config --format json \
-      | python3 -I "$repo_root/scripts/check_exec_host_isolation.py"; then
+  local rendered
+  rendered=$(mktemp)
+  docker compose "$@" config --format json >"$rendered"
+  # `-I` keeps repo imports out, the checkers are stdlib only.
+  if python3 -I "$repo_root/scripts/check_exec_host_isolation.py" "$rendered" \
+      && python3 -I - "$rendered" "$core_services" "$test_services" <<'PY'
+import json
+import sys
+
+services = set(json.load(open(sys.argv[1]))["services"])
+core = set(json.loads(sys.argv[2]))
+extra = services - core - set(json.loads(sys.argv[3]))
+if extra or core - services:
+    sys.exit(f"services differ from the five: extra {sorted(extra)}, missing {sorted(core - services)}")
+PY
+  then
     echo "OK: $label"
+    rm -f "$rendered"
   else
     echo "FAILED: $label" >&2
+    rm -f "$rendered"
     exit 1
   fi
 }

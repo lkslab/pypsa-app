@@ -1,4 +1,4 @@
-# The full dev stack: postgres/redis + API, worker and the agent, all
+# The full dev stack: postgres/redis, exec host + API and worker, all
 # in Docker. Backend source is bind-mounted with --reload everywhere, so edits
 # are live. Run it through `make dev`, or directly with:
 #   docker compose -f compose/compose.yaml --env-file compose/.env.local up --build
@@ -19,7 +19,7 @@ services:
     container_name: pypsa-app-api
     restart: unless-stopped
     # Bind-mounted src + --reload, so backend edits are live without `make dev` again
-    # (matches the worker/agent).
+    # (matches the worker).
     command: ["pypsa-app", "--reload"]
     env_file: .env.local
     environment:
@@ -29,10 +29,8 @@ services:
       DATA_DIR: /data
       BASE_URL: http://localhost:${APP_PORT:-8000}
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
-      AGENT_SERVICE_URL: http://agent:8000
-      AGENT_APP_URL: http://api:8000
       EXEC_HOST_URL: http://exec-host:8000
-      # Absolute in-container mount path, shared with the agent.
+      # Absolute in-container mount path, shared with the worker.
       PROJECTS_ROOT: /data/projects
     ports:
     - "${APP_PORT:-8000}:8000"
@@ -41,7 +39,7 @@ services:
     # Live backend source for --reload.
     - ../src:/app/src
     - ../alembic.ini:/app/alembic.ini:ro
-    # The one project tree, shared with the worker and the agent so a run's outputs
+    # The one project tree, shared with the worker so a run's outputs
     # are visible in place. A named volume here would not be shared across containers.
     - ../data/projects:/data/projects
     - ./backends.yaml:/etc/pypsa-app/backends.yaml:ro
@@ -59,8 +57,10 @@ services:
       retries: 5
       start_period: 30s
 
-  # Claims and executes jobs (workflow runs, short tasks) and runs the tick. It must
-  # see /data exactly as the API does, since runs record absolute paths.
+  # Claims and executes jobs (workflow runs, short tasks, assistant turns and report
+  # cell runs) and runs the tick. Its egress reaches the LLM provider API and
+  # github.com for workflow clones. It must see /data exactly as the API does,
+  # since runs record absolute paths.
   worker:
     build:
       context: ..
@@ -87,9 +87,12 @@ services:
       # slurm-ssh run fails at launch.
       BACKENDS_FILE: /etc/pypsa-app/backends.yaml
       EXEC_HOST_URL: http://exec-host:8000
-      # The tick's resume phase starts assistant turns on the agent service.
-      AGENT_SERVICE_URL: http://agent:8000
-      AGENT_APP_URL: http://api:8000
+      # Assistant turns this worker runs at once. They mostly wait on the model.
+      WORKER_TURNS: "20"
+      # The worker runs the turn loop, so it alone exports assistant traces. An empty
+      # passthrough counts as unset, leaving tracing off unless a real OTLP/HTTP
+      # endpoint is set on the host.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     # watchfiles (already in the image via uvicorn[standard]) restarts the worker
     # on src changes, matching the API's --reload. Its --sigint-timeout stays just
     # under stop_grace_period.
@@ -174,42 +177,6 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
-
-  # Assistant, with no published port because unauthenticated /turns must stay off-stack.
-  # Egress deliberately reaches the app, the LLM provider API and github.com for workflow clones.
-  agent:
-    build:
-      context: ..
-      dockerfile: Dockerfile
-      target: backend
-      args:
-        # Host-computed version, passed in by `make dev`. Empty default so non-build
-        # compose commands never need it, the Dockerfile requires it at build time.
-        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP: ${PYPSA_APP_VERSION:-}
-    container_name: pypsa-app-agent
-    # Room for the agent's own 25s drain of in-flight turns before SIGKILL.
-    stop_grace_period: 30s
-    # watchfiles SIGINTs uvicorn and kills it after --sigint-timeout (default 5s): sized
-    # past the drain so the stop grace period, not watchfiles, is the limit.
-    command: ["watchfiles", "--filter", "python", "--sigint-timeout", "28", "uvicorn pypsa_app.backend.agent.main:app --host 0.0.0.0 --port 8000", "/app/src"]
-    environment:
-      # Only the agent runs the turn loop in server mode, so it alone exports
-      # assistant traces. An empty passthrough counts as unset, leaving tracing
-      # off unless a real OTLP/HTTP endpoint is set on the host.
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
-      AGENT_EXEC_HOST_URL: http://exec-host:8000
-      AGENT_EXEC_HOST_SECRET: ${EXEC_HOST_SECRET}
-    volumes:
-    - ../src:/app/src
-    # The agent execs in the project tree, at the absolute path the app hands it per turn.
-    # Records live in each workdir, so this one mount exposes them at their absolute path.
-    - ../data/projects:/data/projects
-    healthcheck:
-      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
 
 volumes:
   postgres_data:
