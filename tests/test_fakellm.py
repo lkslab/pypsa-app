@@ -252,6 +252,21 @@ def test_reply_for_a_hold_directive_is_a_paused_text_reply() -> None:
     assert reply.text == "held"
 
 
+def test_a_hold_line_after_a_directive_pauses_the_final_answer() -> None:
+    messages = [
+        {"role": "user", "content": "!skill study\n!hold 7"},
+        {"role": "tool", "content": "loaded"},
+    ]
+
+    reply = reply_for(messages)
+
+    assert (reply.text, reply.hold) == ("loaded", 7.0)
+    assert (
+        reply_for([{"role": "user", "content": "!skill study"}, messages[1]]).hold
+        is None
+    )
+
+
 def test_a_streamed_hold_sends_the_first_chunk_before_the_pause(
     server_url: str,
 ) -> None:

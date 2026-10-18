@@ -895,3 +895,24 @@ async def test_stop_cancels_a_runner_after_the_grace_while_a_child_is_terminated
     assert runner.cancelled == 1
     assert time.monotonic() - started >= 0.3
     assert worker.held == {"run": 0, "task": 0, "turn": 0}
+
+
+async def test_a_cancel_during_the_drain_grace_reaches_the_runner(
+    engine_db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loop, "TURN_STOP_GRACE", 5.0)
+    ref = _enqueue("turn")
+    runner = FakeRunner(ignore_stop=True)
+    worker = _inloop_worker(runner)
+    task = asyncio.create_task(worker.run())
+    await _until(lambda: len(runner.calls) == 1, "claimed")
+    signals = runner.calls[0][1]
+
+    worker.request_stop()
+    await _until(signals.stop.is_set, "the drain started")
+    with new_session() as db:
+        jobs.request_cancel(db, "turn", ref)
+        db.commit()
+    await _until(signals.cancel.is_set, "the cancel reached the draining runner")
+    runner.release.set()
+    await asyncio.wait_for(task, timeout=5)

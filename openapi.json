@@ -10348,7 +10348,7 @@
   },
   "/api/v1/projects/{project_id}/close-study": {
    "post": {
-    "description": "End a completed bundle run's study once its specs settle `solved_network`.\n\nThe service demands EDITOR, so a viewer is refused there.",
+    "description": "End a completed bundle run's study once its specs settle `solved_network`.\n\nNeeds the EDITOR role, a viewer is refused.",
     "operationId": "close_project_study_api_v1_projects__project_id__close_study_post",
     "parameters": [
      {
@@ -11948,7 +11948,7 @@
     ]
    },
    "post": {
-    "description": "Clone the project's workflow into its workdir in the background.\n\nThe service demands EDITOR, so a viewer is refused there.",
+    "description": "Clone the project's workflow into its workdir in the background.\n\nNeeds the EDITOR role, a viewer is refused.",
     "operationId": "clone_project_workflow_api_v1_projects__project_id__workflow_post",
     "parameters": [
      {
@@ -12697,7 +12697,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a run, keeping its record visible. The service demands EDITOR.\n\nA run a worker holds only gets the cancel flag and reports ``cancelling`` until the\nworker settles it.",
+    "description": "Cancel a run, keeping its record visible. Needs the EDITOR role.\n\nA run a worker holds only gets the cancel flag and reports ``cancelling`` until the\nworker settles it.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {

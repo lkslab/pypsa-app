@@ -122,10 +122,13 @@ def apply_generated_title(
     return new_title
 
 
-def request_cancel(db: Session, session: AgentSession) -> AgentCancelResponse:
+def request_cancel(
+    db: Session, session: AgentSession
+) -> tuple[AgentCancelResponse, list[uuid.UUID]]:
     """Flag the cancel on ``session``'s open turn's job.
 
     A job no worker holds is settled CANCELLED here, a held one is left to its worker.
+    Also returns the ids settled here, whose log streams the caller ends.
     """
     open_ids = db.scalars(
         select(AgentMessage.id).where(
@@ -134,14 +137,16 @@ def request_cancel(db: Session, session: AgentSession) -> AgentCancelResponse:
         )
     ).all()
     cancelled = False
+    settled: list[uuid.UUID] = []
     for message_id in open_ids:
         target = jobs.request_cancel(db, "turn", message_id)
         cancelled = cancelled or target.found
         if target.found and not target.held:
             settle_message(db, message_id, MessageStatus.CANCELLED)
             jobs.mark_done(db, "turn", message_id)
+            settled.append(message_id)
     db.commit()
-    return AgentCancelResponse(cancelled=cancelled)
+    return AgentCancelResponse(cancelled=cancelled), settled
 
 
 def delete_agent_session(session: AgentSession, db: Session) -> None:

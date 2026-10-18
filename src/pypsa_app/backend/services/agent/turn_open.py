@@ -112,7 +112,7 @@ def _flush_pending(
         raise TurnInProgressError from exc
     if skill is not None:
         invoke_skill(db, session.id, skill)
-        db.flush()  # the refresh below would discard the pending mark
+        db.flush()
 
 
 def open_interactive_turn(

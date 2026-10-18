@@ -17,9 +17,9 @@ check() {  # check <label> <compose-args...>
   shift
   local rendered
   rendered=$(mktemp)
-  docker compose "$@" config --format json >"$rendered"
   # `-I` keeps repo imports out, the checkers are stdlib only.
-  if python3 -I "$repo_root/scripts/check_exec_host_isolation.py" "$rendered" \
+  if docker compose "$@" config --format json >"$rendered" \
+      && python3 -I "$repo_root/scripts/check_exec_host_isolation.py" "$rendered" \
       && python3 -I - "$rendered" "$core_services" "$test_services" <<'PY'
 import json
 import sys

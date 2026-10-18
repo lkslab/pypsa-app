@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.api.deps import (
     get_active_user,
@@ -61,6 +62,7 @@ from pypsa_app.backend.services.agent.turn_open import (
     start_interactive_turn,
     start_regenerate_turn,
 )
+from pypsa_app.backend.services.agent.turn_sink import announce_cancelled
 from pypsa_app.backend.services.agent.turn_stream import turn_sse
 from pypsa_app.backend.services.agent.versions import (
     set_active_version,
@@ -247,10 +249,17 @@ def stream_events(
 
 
 @router.post("/sessions/{session_id}/cancel")
-def cancel(
+async def cancel(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    log: Annotated[TurnLog, Depends(get_turn_log)],
 ) -> AgentCancelResponse:
     """Flag the session's open turn, its worker stops it within seconds."""
-    return request_cancel(db, get_own_session(db, user, session_id))
+
+    def flag() -> tuple[AgentCancelResponse, list[uuid.UUID]]:
+        return request_cancel(db, get_own_session(db, user, session_id))
+
+    response, settled = await run_in_threadpool(flag)
+    await announce_cancelled(log, settled)
+    return response

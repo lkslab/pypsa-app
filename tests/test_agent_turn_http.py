@@ -271,7 +271,9 @@ async def test_cancel_of_a_never_claimed_turn_settles_it_without_a_worker(
     job = _job(message_id)
     assert job is not None
     assert job.done_at is not None
-    assert _names(frames) == ["done"]
+    # The stream ends at once, not after the SSE wait.
+    assert _names(frames) == ["error", "done"]
+    assert frames[0][2]["kind"] == "cancelled"
 
 
 async def test_dropping_the_sse_connection_leaves_the_turn_running(

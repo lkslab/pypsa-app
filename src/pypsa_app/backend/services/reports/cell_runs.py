@@ -38,6 +38,7 @@ from pypsa_app.backend.services.agent.turn_input import (
     live_run_id,
     project_networks_payload,
 )
+from pypsa_app.backend.services.reports.run_sink import REASON_MAX
 from pypsa_app.backend.settings import settings
 from runner.percall.cell_run import CellRunRequest, CellSpec
 from runner.percall.models import ExecConfig, ExecProject, ProjectNetworkInfo
@@ -370,7 +371,7 @@ def begin_cell_run(run_id: uuid.UUID) -> BegunCellRun | None:
                 )
                 .values(
                     status=ReportRunStatus.ERROR,
-                    reason=reason[:500],
+                    reason=reason[:REASON_MAX],
                     finished_at=db_now(),
                 )
             )

@@ -25,7 +25,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.permissions import has_permission
-from pypsa_app.backend.policy import Access, effective_role, satisfies
+from pypsa_app.backend.policy import Access, effective_role, require
 from pypsa_app.backend.services.agent.session import get_own_session
 from pypsa_app.backend.services.agent.turn_log import TurnLog
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -158,8 +158,7 @@ def resolve_access(
     )
     if access.role is None:
         raise HTTPException(404, not_found)
-    if not satisfies(access, minimum):
-        raise HTTPException(403, f"You need the {minimum.value} role on this project.")
+    require(access, minimum)
 
     # The GET exemption below only holds while the setting is on: with it off,
     # effective_role granted no implicit viewer, so an admin's read is a

@@ -267,6 +267,18 @@ def test_server_build_with_an_exec_host_probes_it_and_demands_cell_run_workers()
     assert probes["worker"]._kinds == ("run", "task", "turn", "cell_run")
 
 
+def test_a_disabled_kind_is_not_demanded_of_the_workers() -> None:
+    app = build_authenticated(worker_turns=0, worker_kinds="run,task,turn")
+
+    assert {p.name: p for p in app.state.health_probes}["worker"]._kinds == ("task",)
+
+
+def test_a_kind_outside_worker_kinds_is_not_demanded() -> None:
+    app = build_authenticated(worker_kinds="task,cell_run")
+
+    assert {p.name: p for p in app.state.health_probes}["worker"]._kinds == ("task",)
+
+
 # --- real probes, local smoke ---------------------------------------------------
 
 

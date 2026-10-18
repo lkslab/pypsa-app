@@ -992,7 +992,7 @@ export interface paths {
          * Close Project Study
          * @description End a completed bundle run's study once its specs settle `solved_network`.
          *
-         *     The service demands EDITOR, so a viewer is refused there.
+         *     Needs the EDITOR role, a viewer is refused.
          */
         post: operations["close_project_study_api_v1_projects__project_id__close_study_post"];
         delete?: never;
@@ -1430,7 +1430,7 @@ export interface paths {
          * Clone Project Workflow
          * @description Clone the project's workflow into its workdir in the background.
          *
-         *     The service demands EDITOR, so a viewer is refused there.
+         *     Needs the EDITOR role, a viewer is refused.
          */
         post: operations["clone_project_workflow_api_v1_projects__project_id__workflow_post"];
         delete?: never;
@@ -1622,7 +1622,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel Run
-         * @description Cancel a run, keeping its record visible. The service demands EDITOR.
+         * @description Cancel a run, keeping its record visible. Needs the EDITOR role.
          *
          *     A run a worker holds only gets the cancel flag and reports ``cancelling`` until the
          *     worker settles it.

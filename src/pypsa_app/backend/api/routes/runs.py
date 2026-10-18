@@ -214,7 +214,7 @@ def cancel_run(
     auth: Annotated[Authorized[Run], Depends(require_run())],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    """Cancel a run, keeping its record visible. The service demands EDITOR.
+    """Cancel a run, keeping its record visible. Needs the EDITOR role.
 
     A run a worker holds only gets the cancel flag and reports ``cancelling`` until the
     worker settles it.

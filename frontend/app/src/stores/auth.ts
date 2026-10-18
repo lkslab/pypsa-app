@@ -15,7 +15,7 @@ import { api, unwrap, type UserResponse, type VersionResponse } from "@/lib/api/
  */
 export type AuthMode = "loading" | "authenticated" | "anonymous" | "single-user" | "error"
 
-/** The assistant surface, missing from the instance, present but lacking an LLM config, or usable. */
+/** The assistant surface, lacking an LLM config or usable. */
 export type AgentState = "unconfigured" | "ready"
 
 /** A local single-user install or a shared server. */

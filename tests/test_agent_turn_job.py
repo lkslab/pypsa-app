@@ -218,6 +218,54 @@ async def test_a_drain_during_the_extras_ends_them_and_completes_the_turn(
     assert events[-1] == "done"
 
 
+async def test_a_cancel_during_the_extras_keeps_the_turn_complete(
+    ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    titling = asyncio.Event()
+
+    async def hung_title(*_args: Any, **_kwargs: Any) -> None:
+        titling.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(turn_job, "title_turn", hung_title)
+    reply = _enqueue(ready, "What is the peak load?")
+
+    async with _worker(log):
+        await asyncio.wait_for(titling.wait(), WAIT)
+        with new_session() as db:
+            jobs.request_cancel(db, "turn", reply.id)
+            db.commit()
+        row = await _settled(reply.id)
+
+    assert row.status == MessageStatus.COMPLETE
+    assert _text(row) == "ok"
+    events = await log.read_after(reply.id, 0)
+    assert "cancelled" not in [e.data.get("kind") for e in events if e.event == "error"]
+    assert events[-1].event == "done"
+
+
+async def test_a_title_error_is_logged_and_the_turn_stays_complete(
+    ready: Session,
+    log: MemoryTurnLog,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def broken_title(*_args: Any, **_kwargs: Any) -> None:
+        msg = "title boom"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(turn_job, "title_turn", broken_title)
+    reply = _enqueue(ready, "What is the peak load?")
+
+    async with _worker(log):
+        row = await _settled(reply.id)
+
+    assert row.status == MessageStatus.COMPLETE
+    assert any(
+        r.exc_info and "title boom" in str(r.exc_info[1]) for r in caplog.records
+    )
+
+
 async def test_a_turn_past_its_timeout_ends_in_error_with_the_timeout_event(
     ready: Session, log: MemoryTurnLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:

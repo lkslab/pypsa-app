@@ -68,9 +68,10 @@ STOP_GRACE = 12.0
 # How long a terminated child gets before it is killed, and a killed one to be reaped.
 KILL_AFTER = 5.0
 # How long a stop waits for in-loop tasks before cancelling them.
-# With BACKGROUND_GRACE the whole stop stays under 25 s.
-TURN_STOP_GRACE = 18.0
-TASK_CANCEL_WAIT = 0.5
+# With TASK_CANCEL_WAIT and BACKGROUND_GRACE the whole stop stays under 25 s.
+TURN_STOP_GRACE = 16.0
+# How long a cancelled task gets to settle, a turn's INTERRUPTED write is shielded.
+TASK_CANCEL_WAIT = 3.0
 # How long a stop waits for in-flight background work (callbacks, tick side effects).
 BACKGROUND_GRACE = 4.0
 # How long a child whose job finished gets to exit on its own after the renewal
@@ -460,12 +461,20 @@ class Worker:
             await asyncio.wait(pending, timeout=KILL_AFTER)
 
     async def _wait_tasks(self, tasks: list[_TaskHeld]) -> None:
-        """Give tasks ``TURN_STOP_GRACE`` after ``stop``, then cancel the rest."""
+        """Give tasks ``TURN_STOP_GRACE`` after ``stop``, then cancel the rest.
+
+        The leases keep renewing meanwhile, so a cancel still reaches a draining task.
+        """
         if not tasks:
             return
-        _, pending = await asyncio.wait(
-            [t.task for t in tasks], timeout=TURN_STOP_GRACE
-        )
+        deadline = time.monotonic() + TURN_STOP_GRACE
+        pending = {t.task for t in tasks}
+        while pending and (left := deadline - time.monotonic()) > 0:
+            _, pending = await asyncio.wait(
+                pending, timeout=min(left, INLOOP_HEARTBEAT_INTERVAL)
+            )
+            if pending:
+                await self._renew_tasks()
         for task in pending:
             task.cancel()
         if pending:

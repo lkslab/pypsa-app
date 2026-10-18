@@ -197,7 +197,7 @@ async def clone_project_workflow(
 ) -> TaskQueuedResponse:
     """Clone the project's workflow into its workdir in the background.
 
-    The service demands EDITOR, so a viewer is refused there.
+    Needs the EDITOR role, a viewer is refused.
     """
     return await queue_workflow_clone(db, auth.access, body.workflow, body.ref)
 
@@ -222,7 +222,7 @@ def close_project_study(
 ) -> None:
     """End a completed bundle run's study once its specs settle `solved_network`.
 
-    The service demands EDITOR, so a viewer is refused there.
+    Needs the EDITOR role, a viewer is refused.
     """
     close_study_for_run(db, auth.access, body.run_id)
 

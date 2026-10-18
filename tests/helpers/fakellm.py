@@ -7,7 +7,9 @@ registers (`run_shell`, `run_python`, `snakemake`, `clone_workflow`,
 `run_config`, `load_skill`, `write_artifact`, `submit_bundle`), picked from a
 directive in the last user message. `!hold <seconds>` streams one text chunk,
 sleeps, then streams the rest, so a turn can be cancelled mid-stream. A tool
-result always ends a turn in plain text, so a turn makes one tool call.
+result always ends a turn in plain text, so a turn makes one tool call. A
+`!hold <seconds>` line after the directive pauses that final answer, so a turn can be
+held past a tool call.
 
 Runnable standalone (`python tests/helpers/fakellm.py [--port N]`), and as
 the `fakellm` service in `compose/compose.fakellm.yaml` (built off
@@ -144,7 +146,19 @@ def reply_for(messages: list[dict], tools: list[dict] | None = None) -> Reply:
     last = messages[-1]
 
     if last.get("role") == "tool":
-        return Reply(text=last.get("content"), tool_call=None)
+        # A `!hold <seconds>` line after the directive pauses the final answer too.
+        prompt = next(
+            (m for m in reversed(messages) if m.get("role") == "user"), {}
+        ).get("content")
+        hold = next(
+            (
+                float(line.removeprefix("!hold "))
+                for line in str(prompt or "").splitlines()[1:]
+                if line.startswith("!hold ")
+            ),
+            None,
+        )
+        return Reply(text=last.get("content"), tool_call=None, hold=hold)
 
     if last.get("role") == "user":
         content = last.get("content") or ""

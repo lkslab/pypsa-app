@@ -185,11 +185,17 @@ def install_health_probes(app: FastAPI) -> None:
     A dependency the shape does not use is a `SkippedProbe`, so the report keeps every
     key.
     """
-    kinds: tuple[JobKind, ...] = (
-        *(("run",) if settings.runs_enabled else ()),
-        "task",
-        "turn",
-        *(("cell_run",) if settings.exec_active else ()),
+    available: dict[JobKind, bool] = {
+        "run": settings.runs_enabled,
+        "task": True,
+        "turn": True,
+        "cell_run": settings.exec_active,
+    }
+    caps = settings.worker_caps
+    kinds: tuple[JobKind, ...] = tuple(
+        kind
+        for kind, usable in available.items()
+        if usable and kind in settings.worker_kind_set and caps[kind] > 0
     )
     exec_host: Probe = (
         ExecHostHealthProbe() if settings.exec_active else SkippedProbe("exec_host")

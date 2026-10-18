@@ -555,10 +555,23 @@ def _fail(message_id: uuid.UUID, kind: str, message: str) -> list[LogEntry]:
         db.commit()
     if not won and not already_error:
         return []
+    return _closing_entries(kind, message)
+
+
+def _closing_entries(kind: str, message: str) -> list[LogEntry]:
     return [
         LogEntry(1, "error", {"kind": kind, "message": message}),
         LogEntry(2, "done", {}),
     ]
+
+
+async def announce_cancelled(log: TurnLog, message_ids: list[uuid.UUID]) -> None:
+    """End the streams of turns cancelled before any worker claimed them.
+
+    Such a turn never wrote to its log, so the error and ``done`` take seqs 1 and 2.
+    """
+    for message_id in message_ids:
+        await log.append(message_id, _closing_entries("cancelled", "Turn cancelled"))
 
 
 async def fail_turn(

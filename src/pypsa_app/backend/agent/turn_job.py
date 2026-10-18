@@ -147,7 +147,13 @@ async def _extras_until_stop(
     finally:
         for pending in (extras, stopped):
             pending.cancel()
-        await asyncio.gather(extras, stopped, return_exceptions=True)
+        results = await asyncio.gather(extras, stopped, return_exceptions=True)
+    if isinstance(results[0], Exception):
+        logger.error(
+            "Title or compaction failed",
+            extra={"session_id": str(turn.session_id)},
+            exc_info=results[0],
+        )
 
 
 async def _drive(
@@ -176,6 +182,9 @@ async def _drive(
             signals,
             sink.gone,
         )
+        # The answer is complete, so a cancel only ends the extras.
+        if waited == "cancelled":
+            waited = "finished"
     if waited == "gone":
         return
     if waited == "cancelled":

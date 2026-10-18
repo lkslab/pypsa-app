@@ -118,6 +118,14 @@ async def _streaming(app: FastAPI, message_id: uuid.UUID) -> None:
         await asyncio.sleep(0.05)
 
 
+async def _tail_has_text(tail: Tail) -> None:
+    """Wait for a `text-delta` frame, so a resume cursor is past the snapshot."""
+    deadline = asyncio.get_running_loop().time() + WAIT
+    while not any(event == "text-delta" for _seq, event, _data in tail.frames):
+        assert asyncio.get_running_loop().time() < deadline, "no text-delta on the tail"
+        await asyncio.sleep(0.05)
+
+
 async def test_a_drain_lets_a_short_turn_complete(
     replicas: tuple[FastAPI, FastAPI],
 ) -> None:
@@ -171,10 +179,12 @@ async def test_a_killed_worker_leaves_a_turn_the_reaper_interrupts_with_parts_ke
     async with viewer(a) as client:
         with as_instance(uuid.uuid4()):
             run = asyncio.create_task(worker.run())
-        message_id = await post_message(client, session_id, "!hold 60")
+        # A tool call is a part boundary, then the answer holds mid-stream.
+        message_id = await post_message(client, session_id, "!skill study\n!hold 60")
         await _streaming(a, message_id)
         # Only parts through a boundary are on the row, the open text is in the log.
         kept = _row(message_id).parts
+        assert kept["parts"], "the tool call before the held text is on the row"
 
         # A kill: the loop and the turn task die without a settling write.
         turns = [h.task for h in worker._held.values()]
@@ -212,6 +222,7 @@ async def test_an_api_restart_leaves_the_turn_running_and_the_new_api_resumes(
             tail = Tail(client_a, session_id, message_id)
             await tail.started()
             await _streaming(a, message_id)
+            await _tail_has_text(tail)
             # Api A goes away mid-turn.
             tail._task.cancel()
             await asyncio.gather(tail._task, return_exceptions=True)
@@ -266,10 +277,9 @@ async def test_a_turn_only_worker_runs_a_turn_and_leaves_a_run_job_unclaimed(
         jobs.enqueue(db, "run", run_ref, group_key=None)
         db.commit()
     session_id = new_chat_session()
-    async with _turn_worker(a, frozenset({"turn"})) as worker, viewer(a) as client:
+    async with _turn_worker(a), viewer(a) as client:
         message_id = await post_message(client, session_id, "hello")
         row = await _settled(message_id)
-        assert worker.kinds == frozenset({"turn"})
 
     assert row.status == MessageStatus.COMPLETE
     assert _text(row) == "ok"
