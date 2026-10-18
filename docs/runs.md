@@ -8,12 +8,12 @@ through the API.
 `EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
 `exec-host` both read it, and `/health` compares the api's expectation with the runtime the exec
 host reports. The exec host is the one process that executes workflow runs and assistant tool
-calls; the `api`, `worker` and `agent` reach it over HTTP with `EXEC_HOST_SECRET`. The
+calls; the `api` and `worker` reach it over HTTP with `EXEC_HOST_SECRET`. The
 setting defaults to `disabled` (fail-safe); `compose/.env.local` sets it to `unsafe-process` for
 the dev and test stacks, and the preview overlay sets it explicitly. Local mode pins
 `unsafe-process` in process, with no exec host.
 
-The `exec-host` and `agent` containers' `data/projects` mount carries every network record too, since a record is
+The `exec-host` container's `data/projects` mount carries every network record too, since a record is
 a directory inside its project's workdir, at the same absolute path `ProjectNetworkInfo.record_path`
 stores. Under `microvm`, every exec tool call and the figure-script runner bind those records
 read-only (the mount table is the write policy), so they read a project's networks without
@@ -36,8 +36,8 @@ Where the overlay is in play, `make dev`, `make test-stack-up` and `make test-st
 also depend on `make guest-image`, which calls the build script's own `--check` first so a tarball
 already reflecting the current Dockerfile and pinned tool lock isn't rebuilt every time.
 
-The overlay gives the `exec-host` container, and only it, `/dev/kvm` and `KVM_GID`; the `api`,
-`worker` and `agent` containers get none (the overlay only mirrors `EXEC_RUNTIME` into
+The overlay gives the `exec-host` container, and only it, `/dev/kvm` and `KVM_GID`; the `api` and
+`worker` containers get none (the overlay only mirrors `EXEC_RUNTIME` into
 the `api` and `worker`).
 `entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the host's doesn't
 exist in the container) before dropping to it via `gosu`, so the microvm runtime opens the device
@@ -59,7 +59,7 @@ running a workflow once under `EXEC_RUNTIME=unsafe-process` first.
 microsandbox keeps no state outside the `exec-host` container (`/home/appuser/.microsandbox`), so
 restarting the `exec-host` container ends every run and call VM (an in-container process restart, the
 dev `watchfiles` reload, reattaches run VMs); restarting
-`worker` or `agent` ends none. A run VM the exec host cannot reattach is noticed by the
+`worker` ends none. A run VM the exec host cannot reattach is noticed by the
 run job's monitor, which fails that run.
 
 ## Concurrency

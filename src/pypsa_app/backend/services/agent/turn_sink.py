@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Event name -> (part type, fields copied from the event data). These events
-# all just wrap a tool's back-channel reference into a display part.
+# all just wrap a tool's reference into a display part.
 REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "chart": ("chart", ("project_id", "definition", "title", "directive")),
     "report-ref": ("report-ref", ("report_id", "name")),

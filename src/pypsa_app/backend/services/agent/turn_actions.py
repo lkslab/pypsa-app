@@ -1,7 +1,7 @@
 """What a turn's tools do to the session's project, as services over its ``Access``.
 
-Each function is a body the agent back-channel routes used to hold: the agent
-calls them directly with the turn's own ``Access`` and session. Writes open with
+Each function is a service body the agent
+calls directly with the turn's own ``Access`` and session. Writes open with
 the editor requirement. Run, workflow and bundle starts arm the session's monitor
 over what they started.
 """

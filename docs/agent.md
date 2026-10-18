@@ -45,19 +45,19 @@ Policy Context section cites real targets and rules instead of the model's memor
 
 ## Tools
 
-A model-facing tool must cross the auth boundary (backchannel or scoped routes), emit a UI-rendered
+A model-facing tool must cross the auth boundary (a service call with the turn's `Access`), emit a UI-rendered
 ref event, or be a reliability-critical structured op; anything else is skill instructions plus
 exec. Analysis is the exec path (`run_python` over the project's records); actions the app must own
 stay typed. Each current family stands on at least one leg:
 
 - Runs and workflow (`snakemake`, `run_config`, `cancel_run`, `clone_workflow`, `get_run_status`):
-  auth boundary and reliability, since dispatch goes through the back channel and never a script.
+  auth boundary and reliability, since dispatch goes through the services and never a script.
 - `delegate`: reliability-critical structured op. It runs an in-process subagent (`run_subagent`)
   and returns its typed output, with the child's tool events tagged on the turn's stream.
 - `monitor`: reliability-critical structured op. It arms a watch over a run or task the session did
   not start and ends the turn; the session resumes when the watch fires.
-- `add_backend`: auth boundary, since it registers a cluster from an ssh alias through the back
-  channel. Local mode only.
+- `add_backend`: auth boundary, since it registers a cluster from an ssh alias through the
+  backend service. Local mode only.
 - `load_skill`: reliability-critical structured op. It loads a skill by name and widens the toolsets
   its `allowed-tools` name.
 - Exec primitives (`run_python`, `run_shell`, `read_file`, `write_file`, `edit_file`): the
@@ -79,7 +79,7 @@ stay typed. Each current family stands on at least one leg:
 The knowledge base is the `src/pypsa_app/knowledge` submodule (private `lkslab/zygon-knowledge`),
 shipped as `pypsa_app` package data and read in place at `settings.knowledge_path`. Bump the
 gitlink to ship new knowledge content. `KNOWLEDGE_DIR` overrides the root, for local mode or a
-checkout visible at the same path in the `api` and `agent` containers.
+checkout visible at the same path in the `api` and `worker` containers.
 
 `src/agent_contract/knowledge.py` resolves cards under that root, and the retrieval toolset
 (`src/pypsa_app/backend/agent/knowledge_tools.py`) is hidden when the turn carries no knowledge config. The Docker

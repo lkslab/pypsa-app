@@ -177,7 +177,7 @@ def get_session_artifact(
 ) -> ArtifactContent:
     """Peek a session artifact, owner only, never scaffolding it.
 
-    Unlike the model's own back-channel read, an observer leaves no trace.
+    Unlike the model's own read, an observer leaves no trace.
     A fresh specs.yaml stays unwritten.
     """
     return peek_artifact(get_own_session(db, user, session_id), name)

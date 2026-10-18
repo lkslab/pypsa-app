@@ -1,4 +1,4 @@
-"""Turn a session's message log into the agent service's history entries.
+"""Turn a session's message log into the model's history entries.
 
 The only place `TurnRequest.history` is built. A caller passes the final user
 or event row's text as the separate `prompt` keyword instead, so it is never
@@ -38,7 +38,7 @@ def _compaction_cut(
 
 
 def build_history(session: AgentSession) -> list[dict[str, Any]]:
-    """Prior turns as history entries, the payload the agent service takes.
+    """Prior turns as history entries, the payload the turn loop takes.
 
     A user or event row immediately followed by a complete assistant row that
     carries `model_messages` is skipped: that recorded blob already starts

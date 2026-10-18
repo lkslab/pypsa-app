@@ -37,7 +37,7 @@ JobClass = Literal["tool", "dryrun"]
 # growing an unbounded buffer waiting for a newline that may never come
 STREAM_LINE_CAP = 8 * 1024 * 1024
 
-# ponytail: in-process lock dict, fine for single-process agent service
+# ponytail: in-process lock dict, fine for a single process
 # asyncio.Lock binds to the running event loop, fine for a single-loop service
 _workdir_locks: dict[Path, asyncio.Lock] = {}
 

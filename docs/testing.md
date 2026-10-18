@@ -44,6 +44,9 @@ in the default suite, with no model.
 worker loop; tests that enqueue a task or run call it instead of spawning a child. The jobs
 contract test (`tests/test_jobs_contract.py`) runs the claim and job primitives on both
 databases through `engine_db`: a `sqlite` leg and a `postgres` leg, which skips without `TEST_POSTGRES_URL`.
+The worker seam for the assistant is in process too: `tests/test_worker_lifecycle.py` mounts the
+agent routes on an app and runs a `Worker` with the `turn` and `cell_run` runners in the same
+event loop, so a turn goes api route, job row, worker task, kept parts with no HTTP between them.
 
 **KVM.** Sandbox tests carry `pytest.mark.kvm` and are gated in `tests/conftest.py`: skipped
 without a usable `/dev/kvm` and a guest image, but `REQUIRE_KVM_TESTS=1` turns the skip into a
@@ -91,7 +94,8 @@ The integration suite runs in two shapes:
   the fixture finds the stack isn't sandboxed; the KVM job sets it, so a regression fails loudly
   instead of quietly skipping back to green.
 
-The stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service
+The base stack runs five services (`api`, `worker`, `exec-host`, `postgres`, `redis`); the worker runs
+the assistant's turns. The stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service
 `fakellm`) instead of a real provider, wired in by the `compose/compose.fakellm.yaml` overlay. The
 `Makefile`'s `COMPOSE_TEST` and `COMPOSE_ISO` always add it; `COMPOSE` (the dev stack) and the
 preview stacks never do.

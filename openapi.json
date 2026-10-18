@@ -8999,7 +8999,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/artifacts/{name}": {
    "get": {
-    "description": "Peek a session artifact, owner only, never scaffolding it.\n\nUnlike the model's own back-channel read, an observer leaves no trace.\nA fresh specs.yaml stays unwritten.",
+    "description": "Peek a session artifact, owner only, never scaffolding it.\n\nUnlike the model's own read, an observer leaves no trace.\nA fresh specs.yaml stays unwritten.",
     "operationId": "get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get",
     "parameters": [
      {

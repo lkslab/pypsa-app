@@ -849,7 +849,7 @@ class RunJob(Base):
 
 
 class Instance(Base):
-    """One running api process, alive while its heartbeat is fresh.
+    """One running api or worker process, alive while its heartbeat is fresh.
 
     Rows owned by an instance carry its id without a foreign key, so the reaper
     deletes instances and the rows they owned in either order.

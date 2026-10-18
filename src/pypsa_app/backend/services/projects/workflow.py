@@ -197,7 +197,7 @@ def resolve_workflow_selection(
     """The (url, ref) a `workflow`/`ref` request pair resolves to.
 
     The one choke point every clone path routes through, so the project
-    route, the agent back-channel and local registration all validate
+    route, the agent tools and local registration all validate
     identically. `default_workflow_ref` only applies to a raw URL that reached
     here via the default substitution, never to a catalog id or a
     caller-supplied URL. Anything unresolvable raises `WorkflowRequestError`
@@ -245,7 +245,7 @@ async def prepare_workflow_clone(
 ) -> tuple[str, str | None]:
     """Validate a workflow-clone request, resolving it to a (url, ref) pair.
 
-    The one choke point for the project route and the agent back channel. A registered
+    The one choke point for the project route and the agent tools. A registered
     project refuses, as do a ready workflow and a clone in progress, with a code the
     agent branches on (`WORKFLOW_READY`, `WORKFLOW_NOT_READY`).
     """

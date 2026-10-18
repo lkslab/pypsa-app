@@ -76,7 +76,7 @@ class TurnInProgressError(DomainError):
 
 
 class AgentServiceError(DomainError):
-    """Error communicating with the agent service."""
+    """The assistant cannot be built: no model configured, or a missing session."""
 
     def __init__(self, status_code: int, detail: str) -> None:
         super().__init__(detail, status_code=status_code)

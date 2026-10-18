@@ -50,9 +50,9 @@ gets for free: a `slurm-ssh` entry, a Slurm cluster's login node reached over th
 boot sync semantics, `${VAR}` expansion, the sync excludes, and a compose example.
 `compose/backends.yaml` carries a commented `slurm-ssh` example with every field.
 
-The server stack runs four services around Postgres and Redis: `api`, `worker`, `agent` and
-`exec-host`. The `exec-host` executes both the assistant's tool calls and
-workflow runs, and the other three reach it over HTTP with `EXEC_HOST_SECRET`. By default they run
+The server stack runs two services of its own around Postgres and Redis, `api` and `worker`, plus the
+`exec-host`. The `worker` runs the assistant's turns and the exec host executes both its
+tool calls and workflow runs; the other two reach it over HTTP with `EXEC_HOST_SECRET`. By default they run
 unconfined (`EXEC_RUNTIME=unsafe-process` in `compose/.env.local`, one line feeding the `api` and
 `exec-host` containers). On a host with `/dev/kvm`, `compose/compose.microvm.yaml` is an opt-in
 overlay that switches `EXEC_RUNTIME` to `microvm`, per-call/per-run libkrun microVMs: it gives the
@@ -74,7 +74,7 @@ just run once with `EXEC_RUNTIME=unsafe-process` first. microsandbox's own state
 (`/home/appuser/.microsandbox` inside the `exec-host` container) is not persisted, so it dies with
 the container: restarting the `exec-host` container ends every run and call VM (an in-container process restart,
 the dev `watchfiles` reload, reattaches run VMs), while
-restarting `worker` or `agent` ends none. `EXEC_HOST_MAX_VMS` caps run and call VMs
+restarting `worker` ends none. `EXEC_HOST_MAX_VMS` caps run and call VMs
 together on the host. See `AGENTS.md`'s Commands section for more.
 
 ### Local mode

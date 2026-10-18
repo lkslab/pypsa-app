@@ -1,4 +1,4 @@
-"""The codes a back-channel refusal carries when its status alone is ambiguous.
+"""The codes a service refusal carries when its status alone is ambiguous.
 
 A leaf module, stdlib only, shared by the agent and the backend.
 """

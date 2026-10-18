@@ -41,7 +41,7 @@ REPORT_NAME = "Findings"
 
 
 def _current_body(report: Report) -> dict[str, Any]:
-    """The report as the back channel hands it out, for a 409's ``current``."""
+    """The report as the tools hand it out, for a 409's ``current``."""
     return AgentReportResponse(
         report_id=report.id,
         name=report.name,

@@ -274,7 +274,7 @@ The referee: mechanical oracles that check an agent bundle, not model quality.
 Pydantic schemas for API request/response models.
 
 - `agent.py`: Agent chat schemas. Message parts are a discriminated union like report blocks.
-- `artifacts.py`: Schemas for the agent artifact back-channel: specs.yaml, bundle.yaml.
+- `artifacts.py`: Schemas for the agent artifacts: specs.yaml, bundle.yaml.
 - `auth.py`: Authentication request and response schemas
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
@@ -318,7 +318,7 @@ Agent-facing services: sessions, turns, reports, artifacts.
 - `bundle.py`: Turning a verified bundle into a normal app run.
 - `errors.py`: Agent-session errors shared across modules.
 - `feedback.py`: Feedback service: rate/clear a message, submit a report, list and hydrate.
-- `history.py`: Turn a session's message log into the agent service's history entries.
+- `history.py`: Turn a session's message log into the model's history entries.
 - `llm.py`: The instance-wide assistant connection and its curated model catalogue.
 - `model_profile.py`: Generic mechanics of a bundle run's targets, verify networks and config.
 - `monitor_subjects.py`: The narrow read/revoke surface other service domains use on monitors, by subject id.
@@ -510,7 +510,7 @@ The worker: claims jobs from the ``jobs`` table and runs each in a child process
 The vocabulary the agent layer and the backend agree on.
 
 - `causes.py`: The cause classes a failed job is filed under.
-- `errors.py`: The codes a back-channel refusal carries when its status alone is ambiguous.
+- `errors.py`: The codes a service refusal carries when its status alone is ambiguous.
 - `events.py`: The turn and cell run event vocabulary the agent emits and the sinks persist.
 - `knowledge.py`: Typed loader for the assistant's knowledge base.
 - `skills.py`: The skill names both sides agree on.

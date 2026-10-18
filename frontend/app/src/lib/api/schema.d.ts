@@ -494,7 +494,7 @@ export interface paths {
          * Get Session Artifact
          * @description Peek a session artifact, owner only, never scaffolding it.
          *
-         *     Unlike the model's own back-channel read, an observer leaves no trace.
+         *     Unlike the model's own read, an observer leaves no trace.
          *     A fresh specs.yaml stays unwritten.
          */
         get: operations["get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get"];
