@@ -770,7 +770,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel
-         * @description Flag the session's streaming turn, the agent stops on its next ack.
+         * @description Flag the session's open turn, its worker stops it within seconds.
          */
         post: operations["cancel_api_v1_agent_sessions__session_id__cancel_post"];
         delete?: never;
@@ -820,10 +820,7 @@ export interface paths {
         put?: never;
         /**
          * Post Message
-         * @description Async on purpose. start_turn needs the running event loop, and a sync
-         *     route would execute in a threadpool thread without one. Every DB touch
-         *     behind the refusals and the new message pair happens in
-         *     `open_interactive_turn`, off the loop.
+         * @description Queue a turn for the message, the worker runs it.
          *
          *     Starting a turn demands EDITOR on the session's project, not just
          *     ownership. A caller demoted to viewer since the session was created still
@@ -886,31 +883,9 @@ export interface paths {
         /**
          * Regenerate Message
          * @description Answer the session's last prompt again as a new version of its last
-         *     reply. Async for the same reason as `post_message`.
+         *     reply, queued like `post_message`.
          */
         post: operations["regenerate_message_api_v1_agent_sessions__session_id__messages__message_id__regenerate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/turns/{message_id}/push": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Push Turn Events
-         * @description Take a batch of a turn's events from its agent.
-         *
-         *     Only the credential minted for this turn may call it.
-         */
-        post: operations["push_turn_events_api_v1_agent_turns__message_id__push_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1858,26 +1833,6 @@ export interface paths {
         put?: never;
         /** Stop Report Run */
         post: operations["stop_report_run_api_v1_reports__report_id__run_stop_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/reports/{report_id}/runs/{run_id}/push": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Push Report Run Events
-         * @description Take a batch of a report run's cell events from its agent job.
-         */
-        post: operations["push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4225,40 +4180,6 @@ export interface components {
             instance_visible?: boolean | null;
             /** Name */
             name?: string | null;
-        };
-        /**
-         * PushAck
-         * @description The api's answer to a push: how far it holds, and whether to stop.
-         */
-        PushAck: {
-            /** Acked Seq */
-            acked_seq: number;
-            /** Cancel */
-            cancel: boolean;
-        };
-        /**
-         * PushBatch
-         * @description A contiguous run of events, optionally closing the job. Empty is a keepalive.
-         */
-        PushBatch: {
-            /** Events */
-            events: components["schemas"]["PushEvent"][];
-            /** Final */
-            final?: ("complete" | "error" | "cancelled") | null;
-        };
-        /**
-         * PushEvent
-         * @description One numbered turn event the agent pushes to the api.
-         */
-        PushEvent: {
-            /** Data */
-            data: {
-                [key: string]: unknown;
-            };
-            /** Event */
-            event: string;
-            /** Seq */
-            seq: number;
         };
         /**
          * RatingRequest
@@ -7006,41 +6927,6 @@ export interface operations {
             };
         };
     };
-    push_turn_events_api_v1_agent_turns__message_id__push_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                message_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PushBatch"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PushAck"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_workdir_live_run_api_v1_agent_workdir_live_run_get: {
         parameters: {
             query?: never;
@@ -8847,42 +8733,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportOutputs"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    push_report_run_events_api_v1_reports__report_id__runs__run_id__push_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                report_id: string;
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PushBatch"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PushAck"];
                 };
             };
             /** @description Validation Error */

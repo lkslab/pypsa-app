@@ -51,10 +51,10 @@ export interface TurnFailure {
   configError: boolean
 }
 
-/** A queued reply is in flight like a streaming one, and a streaming one the failure overrides is failed. */
+/** A queued reply is in flight like a streaming one, and an open one the failure overrides is failed. */
 function viewStatus(status: AgentMessageResponse["status"], failure?: TurnFailure): TurnView["status"] {
-  if (status === "queued") return "streaming"
-  return failure && status === "streaming" ? "error" : status
+  if (status === "queued" || status === "streaming") return failure ? "error" : "streaming"
+  return status
 }
 
 /** A persisted message as a TurnView. `failure` overrides the generic status

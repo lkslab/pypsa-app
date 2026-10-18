@@ -97,8 +97,8 @@ export function ChatPane({
   // (armed inside useAgentSession while a monitor is pending) picks it up.
   // This is the only turn-discovery path besides the immediate
   // TurnStartedResponse.message_id startTurn arms below. When the session
-  // detail names no live turn, fall back to the streaming assistant row in the
-  // messages cache. A reload, a switch back to this session, or a reveal after
+  // detail names no live turn, fall back to the open (queued or streaming)
+  // assistant row in the messages cache. A reload, a switch back to this session, or a reveal after
   // the frame hid the chat can find the cached session detail still saying null.
   // A stale streaming row for a finished turn self-corrects, the events route
   // replays the settled log and ends in `done`, and the handover refetches.
@@ -106,7 +106,7 @@ export function ChatPane({
     if (liveMessageId) return
     const candidate =
       agentSession?.live_message_id ??
-      messages?.findLast((m) => m.role === "assistant" && m.status === "streaming")?.id
+      messages?.findLast((m) => m.role === "assistant" && (m.status === "streaming" || m.status === "queued"))?.id
     if (candidate && !finishedRef.current.has(candidate)) setLiveMessageId(candidate)
   }, [agentSession?.live_message_id, liveMessageId, messages])
 
@@ -219,7 +219,7 @@ export function ChatPane({
       message.role === "assistant" &&
       (message.status === "complete" ||
         message.status === "error" ||
-        (message.status === "streaming" && liveErrorsRef.current.has(message.id)) ||
+        ((message.status === "streaming" || message.status === "queued") && liveErrorsRef.current.has(message.id)) ||
         message.status === "interrupted" ||
         message.status === "cancelled")
     if (!eligible) return undefined

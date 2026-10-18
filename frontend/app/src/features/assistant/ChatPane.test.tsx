@@ -503,6 +503,19 @@ describe("ChatPane live turn", () => {
     expect(logo()).not.toHaveClass("animate-logo-spin")
   })
 
+  it("treats a queued reply as the live turn, attaching to it from the messages fallback", async () => {
+    // The session detail names no live turn, so the pane finds the queued row itself.
+    setup({
+      messages: [userMessage("hi"), assistantMessage({ id: "m5", status: "queued" })],
+      sessions: [session({ live_message_id: null })],
+    })
+
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+    expect(ScriptedEventSource.instances[0].url).toContain("message=m5")
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeTruthy()
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeTruthy()
+  })
+
   it("offers a stop control while streaming and cancels the session with it", async () => {
     ScriptedEventSource.script = [["text-delta", { delta: "Looking" }]]
     setup({ messages: [userMessage("hi"), streamingMessage] })
