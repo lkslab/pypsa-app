@@ -25,6 +25,7 @@ from pypsa_app.backend.services.agent.turn_log import MemoryTurnLog
 from pypsa_app.backend.services.reports import cell_runs
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.worker import loop
+from runner.percall.errors import ExecutorError
 from runner.percall.runtime import ProcessRuntime
 from tests.helpers.users import add_project, add_user
 from tests.helpers.waiting import async_wait_for
@@ -234,6 +235,23 @@ async def test_a_run_past_its_timeout_ends_with_the_timeout_outcome(
 
     assert row.status == ReportRunStatus.TIMEOUT
     assert row.reason == "The run exceeded its time limit"
+    assert run.job_done()
+
+
+async def test_an_executor_failure_ends_with_the_error_outcome_and_its_detail(
+    engine_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+        raise ExecutorError("the sandbox is unreachable")
+
+    monkeypatch.setattr(cell_job, "run_cells", _boom)
+    run = _make(engine_db, "print('never')")
+
+    async with _worker():
+        row = await run.settled()
+
+    assert row.status == ReportRunStatus.ERROR
+    assert row.reason == "the sandbox is unreachable"
     assert run.job_done()
 
 

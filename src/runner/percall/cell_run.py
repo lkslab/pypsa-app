@@ -1,18 +1,23 @@
 """run_cells: drives `cell_driver.py` through the generic `stream_script`
-seam. Yields a `started`
-event as each cell begins, one `cell` event per finished cell, and a terminal
-`end` event, so the route can forward
-the same stream as NDJSON without buffering the whole run.
+seam. Yields a `CellStarted` as each cell begins, one `CellResult` per finished
+cell and a terminal `CellRunEnd`, so a caller can forward the stream without
+buffering the whole run.
 """
 
 import importlib.resources
 import json
 import logging
 from collections.abc import AsyncGenerator
-from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from runner.percall.cell_events import (
+    CellEvent,
+    CellOutcome,
+    CellResult,
+    CellRunEnd,
+    CellStarted,
+)
 from runner.percall.executor import STREAM_LINE_CAP, ExecResult, Executor
 from runner.percall.models import ExecConfig, ExecProject
 from runner.percall.policy import MountPolicy
@@ -20,7 +25,7 @@ from runner.percall.script_run import stream_script
 
 logger = logging.getLogger(__name__)
 
-# How much of stderr's tail rides in the `end` event's detail when a run
+# How much of stderr's tail rides in the `CellRunEnd`'s detail when a run
 # ended on a failure no cell event already explained (a driver crash, not a
 # reported cell failure).
 _STDERR_TAIL_BYTES = 4000
@@ -40,8 +45,6 @@ def _render_cap(num_bytes: int) -> str:
 _TRUNCATED_DETAIL = (
     f"a cell's output exceeded the {_render_cap(STREAM_LINE_CAP)} event cap"
 )
-
-Outcome = Literal["done", "error", "timeout"]
 
 
 class CellSpec(BaseModel):
@@ -70,9 +73,9 @@ def _reduce_outcome(
     requested: int,
     received: int,
     last_ok: bool,
-) -> tuple[Outcome, str | None]:
+) -> tuple[CellOutcome, str | None]:
     """Reduce one run's terminal `ExecResult` plus its cell-event bookkeeping
-    into the `end` event's `outcome`/`detail`.
+    into the `CellRunEnd`'s `outcome`/`detail`.
 
     `done` requires every requested cell to have reported in (the driver
     emits cells in order and stops at the first failure, so
@@ -85,7 +88,7 @@ def _reduce_outcome(
     complete = received == requested
     explained_stop = not complete and not last_ok
 
-    outcome: Outcome
+    outcome: CellOutcome
     detail: str | None
     if result is None:
         # stream_script always ends with one ExecResult; this is defensive,
@@ -135,16 +138,14 @@ async def run_cells(
     exec_config: ExecConfig,
     project: ExecProject,
     policy: MountPolicy,
-) -> AsyncGenerator[dict[str, Any]]:
+) -> AsyncGenerator[CellEvent]:
     """Run `cells` in one driver process and stream their outcome.
 
-    Each cell yields a `started` event before it runs, forwarded as
-    `{"event": "started", "index", "hash"}`. Every finished cell yields a
-    `cell` event, forwarded verbatim from the
-    driver's own NDJSON line (a line that isn't a JSON object carrying
-    `index`/`hash`/`ok` is a protocol violation - logged and skipped rather
-    than failing the whole run, and counted as a missing report by
-    `_reduce_outcome`). Exactly one terminal `end` event follows.
+    Each cell yields a `CellStarted` before it runs and a `CellResult` once it
+    finishes, built from the driver's NDJSON lines (a line that isn't a JSON
+    object carrying `index`/`hash`/`ok` is a protocol violation - logged and
+    skipped rather than failing the whole run, and counted as a missing report
+    by `_reduce_outcome`). Exactly one terminal `CellRunEnd` follows.
     """
     networks = {n.path: n.record_path for n in project.networks}
     driver_input = json.dumps(
@@ -184,7 +185,7 @@ async def run_cells(
             and parsed.get("event") == "started"
             and {"index", "hash"} <= parsed.keys()
         ):
-            yield {"event": "started", "index": parsed["index"], "hash": parsed["hash"]}
+            yield CellStarted(index=parsed["index"], hash=parsed["hash"])
             continue
         if not (isinstance(parsed, dict) and {"index", "hash", "ok"} <= parsed.keys()):
             logger.warning(
@@ -197,9 +198,14 @@ async def run_cells(
             continue
         received += 1
         last_ok = bool(parsed["ok"])
-        yield {"event": "cell", **parsed}
+        yield CellResult(
+            index=parsed["index"],
+            hash=parsed["hash"],
+            ok=last_ok,
+            outputs=parsed.get("outputs", []),
+        )
 
     outcome, detail = _reduce_outcome(
         result, requested=len(cells), received=received, last_ok=last_ok
     )
-    yield {"event": "end", "outcome": outcome, "detail": detail}
+    yield CellRunEnd(outcome=outcome, detail=detail)

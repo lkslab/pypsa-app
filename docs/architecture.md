@@ -554,7 +554,8 @@ The exec-host process, serving runner's job and call surfaces over HTTP.
 runner's per-call execution shape: ephemeral, one call, one executor.
 
 - `cell_driver.py`: Self-contained IPython cell driver for report cell execution.
-- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam. Yields a `started` event as each cell begins, one `cell` event per finished cell, and a terminal `end` event, so the route can forward the same stream as NDJSON without buffering the whole run.
+- `cell_events.py`: The events a report cell run yields: one started and one result per cell, then a terminal end.
+- `cell_run.py`: run_cells: drives `cell_driver.py` through the generic `stream_script` seam. Yields a `CellStarted` as each cell begins, one `CellResult` per finished cell and a terminal `CellRunEnd`, so a caller can forward the stream without buffering the whole run.
 - `errors.py`: The base error of the executor seam, shared by the policy and the executors.
 - `executor.py`: Command execution seam for per-call execution.
 - `files.py`: Race-safe file opening for per-call execution and the tools around it.
