@@ -8,12 +8,6 @@ import pytest
 from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
 
-from agent_contract.schemas import (
-    ArmedMonitor,
-    ExecConfig,
-    MonitorContext,
-    ProjectDirInfo,
-)
 from pypsa_app.backend.agent import calls, exec_tools, tools
 from pypsa_app.backend.agent.calls import workflow_not_ready
 from pypsa_app.backend.agent.project_dir import LiveRun
@@ -31,6 +25,12 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
+from pypsa_app.backend.schemas.turn import (
+    ArmedMonitor,
+    ExecConfig,
+    MonitorContext,
+    ProjectDirInfo,
+)
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from runner.percall.executor import (

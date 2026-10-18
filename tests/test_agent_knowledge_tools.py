@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 from pydantic_ai import ModelRetry
 
-from agent_contract.schemas import KnowledgeConfig
 from pypsa_app.backend.agent import knowledge_tools
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.schemas.turn import KnowledgeConfig
 from tests.helpers.agent import bare_deps, run_context, tool_names
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"

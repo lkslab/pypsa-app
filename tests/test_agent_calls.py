@@ -11,13 +11,13 @@ import pytest
 from pydantic import BaseModel
 
 from agent_contract.errors import ErrorCode
-from agent_contract.schemas import ArmedMonitor, MonitorContext
 from pypsa_app.backend.agent import calls
 from pypsa_app.backend.agent.calls import CallFailure, CallRefusal
 from pypsa_app.backend.audit import AUDIT_LOGGER
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import ProjectRole, User, UserRole, UserStatus
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
+from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
 from pypsa_app.backend.services.agent import turn_actions
 from recordstats.errors import ComponentNotFoundError
 from tests.helpers.agent import deps_for

@@ -4,9 +4,9 @@ import asyncio
 
 import httpx
 
-from agent_contract.schemas import ModelConfig
 from pypsa_app.backend.agent import llm
 from pypsa_app.backend.agent.llm import LLM_REQUEST_TIMEOUT, build_model
+from pypsa_app.backend.schemas.turn import ModelConfig
 
 
 async def test_model_uses_base_url() -> None:

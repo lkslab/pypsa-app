@@ -33,7 +33,6 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
 
 from agent_contract.errors import ErrorCode
-from agent_contract.schemas import ArmedMonitor, BackendInfo, MonitorContext
 from agent_contract.skills import LOAD_TOOL_NAME
 from pypsa_app.backend.agent import (
     calls,
@@ -76,6 +75,7 @@ from pypsa_app.backend.agent.subagents import (
     toolset_tool_names,
     verify_registry,
 )
+from pypsa_app.backend.schemas.turn import ArmedMonitor, BackendInfo, MonitorContext
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.tasks.conversions import list_networks as list_project_networks
 

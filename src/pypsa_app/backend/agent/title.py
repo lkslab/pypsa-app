@@ -14,7 +14,6 @@ from typing import Any, Literal
 from pydantic import BaseModel
 from pydantic_ai import Agent
 
-from agent_contract.schemas import ModelConfig, TitlePlan, role_config
 from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.decide import (
@@ -24,6 +23,7 @@ from pypsa_app.backend.agent.decide import (
     decide,
 )
 from pypsa_app.backend.agent.llm import build_model
+from pypsa_app.backend.schemas.turn import ModelConfig, TitlePlan, role_config
 
 logger = logging.getLogger(__name__)
 

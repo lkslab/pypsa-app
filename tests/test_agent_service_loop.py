@@ -12,14 +12,6 @@ from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from agent_contract.schemas import (
-    ArmedMonitor,
-    ModelConfig,
-    MonitorContext,
-    ProjectDirInfo,
-    RecordedEntry,
-    TextEntry,
-)
 from pypsa_app.backend.agent import calls, chart_tools, tools
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.loop import turn_deps
@@ -49,6 +41,14 @@ from pypsa_app.backend.schemas.charts import (
 )
 from pypsa_app.backend.schemas.network import NetworkEntry, ProjectNetworkListResponse
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
+from pypsa_app.backend.schemas.turn import (
+    ArmedMonitor,
+    ModelConfig,
+    MonitorContext,
+    ProjectDirInfo,
+    RecordedEntry,
+    TextEntry,
+)
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.errors import ReportConflictError
 from pypsa_app.backend.services.agent.turn_input import TurnInput
@@ -1304,8 +1304,8 @@ async def test_tree_request_budget_exhausted_yields_budget_error(
 def test_to_history_maps_a_summary_to_one_user_request() -> None:
     from pydantic_ai.messages import ModelRequest
 
-    from agent_contract.schemas import SummaryEntry
     from pypsa_app.backend.agent.loop import to_history
+    from pypsa_app.backend.schemas.turn import SummaryEntry
 
     [message] = to_history([SummaryEntry(content="we chose the 2030 case")])
 

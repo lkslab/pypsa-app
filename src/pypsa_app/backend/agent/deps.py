@@ -8,19 +8,19 @@ from typing import Any, Literal, Protocol
 
 from pydantic_ai.models import Model
 
-from agent_contract.schemas import (
-    BackendInfo,
-    KnowledgeConfig,
-    ModelConfig,
-    MonitorContext,
-    ProjectDirInfo,
-)
 from pypsa_app.backend.agent.events import (
     MAX_CONCURRENT_DELEGATIONS,
     TREE_REQUEST_BUDGET,
     StreamEnd,
     TreeBudget,
     TurnEvent,
+)
+from pypsa_app.backend.schemas.turn import (
+    BackendInfo,
+    KnowledgeConfig,
+    ModelConfig,
+    MonitorContext,
+    ProjectDirInfo,
 )
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import Executor, LocalExecutor

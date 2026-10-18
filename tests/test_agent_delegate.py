@@ -13,7 +13,6 @@ from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent_contract.schemas import ModelConfig
 from pypsa_app.backend.agent.context import load_tree
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
@@ -26,6 +25,7 @@ from pypsa_app.backend.agent.subagents import (
     run_subagent,
 )
 from pypsa_app.backend.agent.tools import agent
+from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import LocalExecutor

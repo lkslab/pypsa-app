@@ -9,12 +9,12 @@ import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from sqlalchemy.orm import Session
 
-from agent_contract.schemas import ProjectDirInfo
 from pypsa_app.backend.agent import artifact_tools, tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import create_session_dir, session_dir
 from pypsa_app.backend.models import Project, ProjectRole, User
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import artifacts
 from runner.percall.models import ExecConfig
 from tests.helpers.agent import collect_events, deps_for, make_turn, tool_names

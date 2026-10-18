@@ -10,7 +10,6 @@ a generated title.
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from agent_contract.schemas import TitlePlan
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
@@ -18,6 +17,7 @@ from pypsa_app.backend.models import (
     Project,
     TitleSource,
 )
+from pypsa_app.backend.schemas.turn import TitlePlan
 from pypsa_app.backend.services.agent.session import parts_text, titling_guard_text
 from pypsa_app.backend.services.agent.versions import active_messages
 

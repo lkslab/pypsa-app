@@ -16,13 +16,13 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
 import pypsa_app.backend.agent.compaction as compaction
-from agent_contract.schemas import ModelConfig
 from pypsa_app.backend.agent.compaction import (
     TRANSCRIPT_RESULT_CAP,
     context_tokens,
     render_transcript,
     summarize,
 )
+from pypsa_app.backend.schemas.turn import ModelConfig
 
 ROLES = {"chat": ModelConfig(model="m", api_key="k", base_url="http://llm")}
 

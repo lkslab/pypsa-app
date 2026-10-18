@@ -12,13 +12,6 @@ from pathlib import Path
 import pytest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent_contract.schemas import (
-    BackendInfo,
-    ExecConfig,
-    KnowledgeConfig,
-    ModelConfig,
-    ProjectDirInfo,
-)
 from agent_contract.skills import LOAD_TOOL_NAME
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
@@ -30,6 +23,13 @@ from pypsa_app.backend.agent.tools import (
     agent_instructions,
     project_instructions,
     skill_instructions,
+)
+from pypsa_app.backend.schemas.turn import (
+    BackendInfo,
+    ExecConfig,
+    KnowledgeConfig,
+    ModelConfig,
+    ProjectDirInfo,
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from tests.helpers.agent import (

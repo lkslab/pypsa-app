@@ -12,7 +12,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from agent_contract.schemas import ModelConfig
+from pypsa_app.backend.schemas.turn import ModelConfig
 
 # A stalled provider fails the call instead of holding a worker slot: the read
 # bound is the longest silence between streamed chunks.

@@ -2,7 +2,6 @@
 
 import pytest
 
-from agent_contract.schemas import ProjectDirInfo
 from pypsa_app.backend.agent import chart_tools, tools
 from pypsa_app.backend.agent.chart_tools import (
     create_chart_impl,
@@ -18,6 +17,7 @@ from pypsa_app.backend.schemas.charts import (
     ChartRenderRequest,
     ChartRenderResponse,
 )
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.charts.registry import source_infos
 from tests.helpers.agent import deps_for, run_context, tool_names
 from tests.helpers.agent_services import stub_service

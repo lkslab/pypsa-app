@@ -26,7 +26,6 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from agent_contract.schemas import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.agent.artifact_tools import write_artifact_impl
 from pypsa_app.backend.agent.bundle_tools import submit_bundle_impl
 from pypsa_app.backend.agent.check_tools import check_artifacts_impl
@@ -48,6 +47,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
+from pypsa_app.backend.schemas.turn import KnowledgeConfig, ProjectDirInfo
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from tests.helpers.agent import capture_opened_turns, deps_for

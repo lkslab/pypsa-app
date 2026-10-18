@@ -12,11 +12,11 @@ from typing import Any, NamedTuple
 from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 
-from agent_contract.schemas import ProjectDirInfo
 from agent_contract.skills import STUDY_SKILL
 from pypsa_app.backend.agent import calls
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import turn_actions
 from runner.percall.models import ExecConfig
 

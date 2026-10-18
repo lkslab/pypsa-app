@@ -11,11 +11,6 @@ from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from agent_contract.schemas import (
-    ExecConfig,
-    ModelConfig,
-    ProjectDirInfo,
-)
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.diagnostician import Diagnosis
 from pypsa_app.backend.agent.loop import turn_deps, turn_events
@@ -35,6 +30,11 @@ from pypsa_app.backend.schemas.agent import (
     AgentRunStatusResponse,
 )
 from pypsa_app.backend.schemas.run import RunJobFailure
+from pypsa_app.backend.schemas.turn import (
+    ExecConfig,
+    ModelConfig,
+    ProjectDirInfo,
+)
 from pypsa_app.backend.services.agent import turn_actions
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry

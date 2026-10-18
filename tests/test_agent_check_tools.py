@@ -7,12 +7,12 @@ being active, same as the artifact and bundle tools.
 import pytest
 from pydantic_ai.models.test import TestModel
 
-from agent_contract.schemas import ProjectDirInfo
 from pypsa_app.backend.agent import check_tools, tools
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.schemas.agent import AgentArtifactCheckResponse
+from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import artifacts
 from tests.helpers.agent import deps_for
 from tests.helpers.agent_monitors import add_session

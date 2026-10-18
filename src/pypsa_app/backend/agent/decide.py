@@ -23,10 +23,10 @@ from pydantic import (
 )
 from pydantic_ai import Agent
 
-from agent_contract.schemas import ModelConfig
 from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.llm import build_model
+from pypsa_app.backend.schemas.turn import ModelConfig
 
 logger = logging.getLogger(__name__)
 

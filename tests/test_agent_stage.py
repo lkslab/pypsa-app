@@ -7,7 +7,6 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from agent_contract.schemas import TurnRequest
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.tools import project_instructions
 from pypsa_app.backend.kernel.workdir import (
@@ -215,21 +214,6 @@ def test_build_turn_request_carries_the_stage(
 
     assert request.project is not None
     assert request.project.stage == "pre-bundle"
-
-
-def test_a_turn_without_a_project_has_no_stage() -> None:
-    request = TurnRequest.model_validate(
-        {
-            "session_id": "s",
-            "message_id": "m",
-            "user_id": "u",
-            "prompt": "hi",
-            "history": [],
-            "roles": {"chat": {"model": "x", "api_key": "k", "base_url": "http://m"}},
-            "app": {"base_url": "http://a", "turn_token": "t"},
-        }
-    )
-    assert request.project is None
 
 
 async def test_a_study_session_walks_through_its_stages(

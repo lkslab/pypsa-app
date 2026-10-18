@@ -17,9 +17,9 @@ from opentelemetry.trace import StatusCode, get_current_span
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from agent_contract.schemas import ModelConfig
 from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.agent.tools import agent
+from pypsa_app.backend.schemas.turn import ModelConfig
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from tests.helpers.agent import collect_events, make_turn
 

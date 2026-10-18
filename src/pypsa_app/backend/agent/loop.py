@@ -23,12 +23,6 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.usage import UsageLimits
 
-from agent_contract.schemas import (
-    HistoryEntry,
-    RecordedEntry,
-    TextEntry,
-    role_config,
-)
 from pypsa_app.backend.agent import telemetry
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.deps import TurnDeps
@@ -41,6 +35,12 @@ from pypsa_app.backend.agent.events import (
 )
 from pypsa_app.backend.agent.llm import build_model
 from pypsa_app.backend.agent.tools import TOOL_CALL_BUDGET, agent
+from pypsa_app.backend.schemas.turn import (
+    HistoryEntry,
+    RecordedEntry,
+    TextEntry,
+    role_config,
+)
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import Executor

@@ -9,7 +9,6 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 import pypsa_app.backend.agent.title as title_module
-from agent_contract.schemas import ModelConfig, TitlePlan
 from pypsa_app.backend.agent.decide import DecisionRequest, DecisionResponse, NoulAnswer
 from pypsa_app.backend.agent.title import (
     TITLE_INPUT_BUDGET,
@@ -21,6 +20,7 @@ from pypsa_app.backend.agent.title import (
     title_agent,
     title_turn,
 )
+from pypsa_app.backend.schemas.turn import ModelConfig, TitlePlan
 
 
 def _model_config() -> ModelConfig:

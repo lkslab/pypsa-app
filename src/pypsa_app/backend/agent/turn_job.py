@@ -13,11 +13,10 @@ import asyncio
 import contextlib
 import logging
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
-from agent_contract.schemas import SummaryEntry
 from pypsa_app.backend.agent.compaction import (
     COMPACT_AT_TOKENS,
     context_tokens,
@@ -26,12 +25,16 @@ from pypsa_app.backend.agent.compaction import (
 from pypsa_app.backend.agent.deps import JobRef, JobSignals, wait_for
 from pypsa_app.backend.agent.loop import to_history, turn_deps, turn_events
 from pypsa_app.backend.agent.title import title_turn
+from pypsa_app.backend.schemas.turn import SummaryEntry
 from pypsa_app.backend.services.agent.turn_begin import TurnRefused, begin_turn
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_log import TurnLog
-from pypsa_app.backend.services.agent.turn_sink import OUTCOMES, TurnSink, fail_turn
+from pypsa_app.backend.services.agent.turn_sink import TurnSink, fail_turn
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.runtime import ExecRuntime
+
+if TYPE_CHECKING:
+    from agent_contract.events import Outcome
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +48,7 @@ class _Run:
     """What the forward task learned while running the turn."""
 
     def __init__(self) -> None:
-        self.outcome: OUTCOMES = "complete"
+        self.outcome: Outcome = "complete"
         self.text: list[str] = []
         # The turn's new messages, from its `history` event.
         self.messages: list[dict[str, Any]] | None = None

@@ -21,14 +21,16 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.usage import RunUsage
 
-type TurnEvent = tuple[str, dict[str, Any]]
+from agent_contract.events import EventName
+
+type TurnEvent = tuple[EventName, dict[str, Any]]
 
 TREE_REQUEST_BUDGET = 80
 MAX_CONCURRENT_DELEGATIONS = 4
 SUMMARY_CAP = 200
 
 # Tool name -> (SSE event name, result key that must be present to fire it).
-_REF_EVENTS: dict[str, tuple[str, str]] = {
+_REF_EVENTS: dict[str, tuple[EventName, str]] = {
     "create_chart": ("chart", "directive"),
     "edit_report": ("report-ref", "report_id"),
     "save_report": ("report-ref", "report_id"),

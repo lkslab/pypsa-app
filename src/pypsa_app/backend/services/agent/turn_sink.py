@@ -14,10 +14,11 @@ import contextlib
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
+from agent_contract.events import BOUNDARY_EVENTS, UNLOGGED_EVENTS, Outcome
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import has_workflow
@@ -48,8 +49,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-OUTCOMES = Literal["complete", "error", "cancelled", "interrupted"]
-
 # Event name -> (part type, fields copied from the event data). These events
 # all just wrap a tool's back-channel reference into a display part.
 REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -63,12 +62,6 @@ REF_KEYS = {
     "report-ref": "report_id",
 }
 
-# Events that close the open text part, so persisting through one is safe.
-BOUNDARY_EVENTS = frozenset(
-    {"tool-call", "tool-result", "change-card", "compaction", *REF_PARTS}
-)
-# Events no viewer reads, so they never enter the log.
-UNLOGGED = frozenset({"history", "delegation-start", "delegation-end"})
 FINALS = {
     "complete": MessageStatus.COMPLETE,
     "error": MessageStatus.ERROR,
@@ -313,7 +306,9 @@ def fold_pending(
     """
     # The batch's own events too, so a log that lost them still folds.
     pending = {e.seq: e for e in log_entries if e.seq > row.parts_seq} | {
-        e.seq: e for e in fresh if e.seq > row.parts_seq and e.event not in UNLOGGED
+        e.seq: e
+        for e in fresh
+        if e.seq > row.parts_seq and e.event not in UNLOGGED_EVENTS
     }
     ordered = [pending[s] for s in sorted(pending)]
     if not closing:
@@ -457,7 +452,7 @@ class TurnSink:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
 
-    async def finish(self, outcome: OUTCOMES) -> bool:
+    async def finish(self, outcome: Outcome) -> bool:
         """Flush the rest, snapshot, settle the row and its job in one commit.
 
         True once the row settled. False when it was gone or already settled.
@@ -470,13 +465,13 @@ class TurnSink:
         """Stop the flush task without a terminal write."""
         await self._halt()
 
-    async def _flush(self, outcome: OUTCOMES | None) -> bool:
+    async def _flush(self, outcome: Outcome | None) -> bool:
         if self.gone.is_set():
             return False
         taken = len(self._entries)
         batch = self._entries[self._flushed : taken]
         self._sent_max = taken
-        loggable = [e for e in batch if e.event not in UNLOGGED]
+        loggable = [e for e in batch if e.event not in UNLOGGED_EVENTS]
         first_title = next(
             (i for i, e in enumerate(loggable) if e.event == "title"), None
         )
@@ -500,7 +495,7 @@ class TurnSink:
         entries: list[LogEntry],
         batch: list[LogEntry],
         tail: list[LogEntry],
-        outcome: OUTCOMES | None,
+        outcome: Outcome | None,
     ) -> _Flushed | None:
         """The locked transaction of one flush. None when the row is gone or settled.
 

@@ -67,8 +67,8 @@ async def test_budget_spends_per_model_request() -> None:
 async def test_closing_the_turn_stream_cancels_a_running_tool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from agent_contract.schemas import ModelConfig
     from pypsa_app.backend.agent import loop
+    from pypsa_app.backend.schemas.turn import ModelConfig
     from tests.helpers.agent import bare_deps, make_turn
 
     started = asyncio.Event()
