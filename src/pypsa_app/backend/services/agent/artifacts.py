@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.kernel.workdir import (
     project_dir,
     session_dir,
@@ -43,22 +43,10 @@ if TYPE_CHECKING:
 ARTIFACT_NAMES: frozenset[str] = frozenset({"specs.yaml", "bundle.yaml"})
 
 
-class ArtifactError(DomainError):
-    """Client-facing: names the artifact, never a filesystem path."""
-
-    status_code = 422
-
-
-class ArtifactNotFoundError(DomainError):
-    """An observer peeked an unknown artifact name or one never written."""
-
-    status_code = 404
-
-
 def _require_known(name: str) -> None:
     if name not in ARTIFACT_NAMES:
         msg = f"unknown artifact: {name}"
-        raise ArtifactError(msg)
+        raise UnprocessableError(msg)
 
 
 def read_artifact(session: AgentSession, name: str) -> str:
@@ -73,7 +61,7 @@ def read_artifact(session: AgentSession, name: str) -> str:
         return path.read_text()
     if name == "bundle.yaml":
         msg = "bundle.yaml does not exist yet"
-        raise ArtifactError(msg)
+        raise UnprocessableError(msg)
     scaffold = specs_scaffold(effective_profile(session.project))
     path.write_text(scaffold)
     return scaffold
@@ -84,16 +72,16 @@ def peek_artifact(session: AgentSession, name: str) -> ArtifactContent:
 
     For an observer, not the model. Unlike `read_artifact`, a fresh
     session's specs.yaml stays unwritten, so a read leaves no
-    trace. Raises ArtifactNotFoundError for a name outside ARTIFACT_NAMES or
+    trace. Raises NotFoundError for a name outside ARTIFACT_NAMES or
     one that has never been written.
     """
     if name not in ARTIFACT_NAMES:
         msg = "Unknown artifact"
-        raise ArtifactNotFoundError(msg)
+        raise NotFoundError(msg)
     path = session_dir(session.project, session.id) / name
     if not path.is_file():
         msg = f"{name} does not exist yet"
-        raise ArtifactNotFoundError(msg)
+        raise NotFoundError(msg)
     return ArtifactContent(name=name, content=path.read_text())
 
 
@@ -120,7 +108,7 @@ def write_artifact(
 
     A specs.yaml write is checked at the stage derived before it persists.
 
-    A specs.yaml write that rewrites `runs` raises ArtifactError before
+    A specs.yaml write that rewrites `runs` raises UnprocessableError before
     anything persists, since a persisted rewrite would erase the history.
     """
     require(access, ProjectRole.EDITOR)
@@ -130,7 +118,7 @@ def write_artifact(
         stage = session_stage(db, session)
         refusal = runs_rewrite(read_artifact(session, name), content)
         if refusal is not None:
-            raise ArtifactError(refusal)
+            raise UnprocessableError(refusal)
         (sdir / name).write_text(content)
         return check_specs(sdir, stage, effective_profile(session.project))
     (sdir / name).write_text(content)
@@ -147,7 +135,7 @@ def edit_artifact(
 ) -> Verdict:
     """Read, replace the single occurrence of old_string, then write.
 
-    Not-found and non-unique old_string both raise ArtifactError, before
+    Not-found and non-unique old_string both raise UnprocessableError, before
     anything is written.
     """
     require(access, ProjectRole.EDITOR)
@@ -156,10 +144,10 @@ def edit_artifact(
     count = content.count(old_string)
     if count == 0:
         msg = f"old_string not found in {name}"
-        raise ArtifactError(msg)
+        raise UnprocessableError(msg)
     if count > 1:
         msg = f"old_string is not unique in {name} ({count} matches), add more context"
-        raise ArtifactError(msg)
+        raise UnprocessableError(msg)
     new_content = content.replace(old_string, new_string)
     return write_artifact(db, access, session, name, new_content)
 

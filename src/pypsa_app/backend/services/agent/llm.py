@@ -30,7 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import AgentModel, utcnow
 from pypsa_app.backend.schemas.version import AgentState
 from pypsa_app.backend.services import runtime_settings
@@ -96,12 +96,6 @@ class ModelsView:
     models: list[ModelEntry]
     error: str | None
     bootstrap_refusal: BootstrapRefusal | None = None
-
-
-class ModelCurationError(DomainError):
-    """Raised when a curation edit would violate the one-default invariant."""
-
-    status_code = 422
 
 
 def _resolved_base_url(db: Session) -> str:
@@ -511,7 +505,7 @@ def update_model(
     `default=True` implies enabling and probes the id, a refused probe still
     saves. Either flag may name an id the endpoint does not list.
     `enabled=True` into an empty table takes the star and probes likewise.
-    `enabled=False` on the default row is refused with `ModelCurationError`,
+    `enabled=False` on the default row is refused with `UnprocessableError`,
     disabling any other row (listed or not) deletes it. A no-op edit (already
     enabled, missing row, or `default=False` alone) leaves the table as-is.
     """
@@ -555,7 +549,7 @@ def update_model(
     elif enabled is False:
         if row is not None:
             if row.is_default:
-                raise ModelCurationError(still_default_msg)
+                raise UnprocessableError(still_default_msg)
             db.delete(row)
             db.commit()
     # default=False alone (or both flags absent) moves nothing, the default

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import TypeAdapter
 
+from pypsa_app.backend.errors import NotFoundError, UnavailableError
 from pypsa_app.backend.kernel.workdir import live_run, project_dir
 from pypsa_app.backend.models import AgentMessage, AgentSession, Project, User
 from pypsa_app.backend.schemas.agent import AgentMessageParts, MessagePart
@@ -22,7 +23,6 @@ from pypsa_app.backend.schemas.turn import (
     ProjectDirInfo,
     TitlePlan,
 )
-from pypsa_app.backend.services.agent.errors import AgentServiceError
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.llm import (
     allowed_models,
@@ -84,9 +84,8 @@ def _model_block(model: str | None, db: Session) -> dict[str, Any]:
     connection = resolve_connection(db)
     allowed = allowed_models(db)
     if connection is None or not allowed:
-        raise AgentServiceError(
-            503, "No assistant model is configured. Ask an admin to enable one."
-        )
+        msg = "No assistant model is configured. Ask an admin to enable one."
+        raise UnavailableError(msg)
     # A stale session choice degrades to the default rather than erroring.
     resolved_model = model if model in allowed else allowed[0]
     return {
@@ -178,7 +177,7 @@ def build_turn_input(db: Session, message: AgentMessage) -> TurnInput:
     session = db.get(AgentSession, message.session_id)
     if session is None:
         msg = "Session not found"
-        raise AgentServiceError(404, msg)
+        raise NotFoundError(msg)
     project = db.get(Project, session.project_id)
     prompt_row = db.get(AgentMessage, message.prompt_id) if message.prompt_id else None
     workflow_url = project.workflow_url if project is not None else None

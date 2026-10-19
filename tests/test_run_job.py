@@ -20,6 +20,13 @@ from sqlalchemy import select
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import (
+    ConflictError,
+    DomainError,
+    NotFoundError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.kernel.workdir import project_dir
 from pypsa_app.backend.models import (
     BackendType,
@@ -33,12 +40,7 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.runs import control, storage
-from pypsa_app.backend.services.runs.compute import (
-    CollectResult,
-    ComputeBusyError,
-    ComputeError,
-    JobNotFoundError,
-)
+from pypsa_app.backend.services.runs.compute import BackendBusyError, CollectResult
 from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import (
     REASON_BACKEND_UNREACHABLE,
@@ -425,19 +427,21 @@ def test_exited_zero_ignores_a_control_file_reason(
     assert row.status_reason is None
 
 
-def test_launch_4xx_refusal_detail_becomes_the_reason(
-    db: Session, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("kind", [ConflictError, UnprocessableError])
+def test_launch_refusal_detail_becomes_the_reason_without_a_retry(
+    db: Session, monkeypatch: pytest.MonkeyPatch, kind: type[DomainError]
 ) -> None:
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
-    fake = FakeComputeBackend([ComputeError(422, "profile missing")])
+    fake = FakeComputeBackend([kind("profile missing")])
     install_fake_backend(monkeypatch, fake)
 
-    with pytest.raises(ComputeError):
+    with pytest.raises(kind):
         _execute(run)
 
+    assert len(fake.created) == 1
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
@@ -475,7 +479,7 @@ def test_job_not_found_mid_monitor_marks_row_crashed(
     fake = FakeComputeBackend(
         [
             JobStatusResponse(job_id="x", state="running"),
-            JobNotFoundError(404, "gone"),
+            NotFoundError("gone"),
         ]
     )
     install_fake_backend(monkeypatch, fake)
@@ -500,8 +504,8 @@ def test_transient_errors_under_threshold_keep_polling(
     fake = FakeComputeBackend(
         [
             JobStatusResponse(job_id="x", state="running"),
-            ComputeError(503, "backend restarting"),
-            ComputeError(503, "backend restarting"),
+            UnavailableError("backend restarting"),
+            UnavailableError("backend restarting"),
             JobStatusResponse(job_id="x", state="exited", exit_code=0),
         ]
     )
@@ -525,7 +529,7 @@ def test_consecutive_transient_errors_past_threshold_marks_row_crashed(
     fake = FakeComputeBackend(
         [
             JobStatusResponse(job_id="x", state="running"),
-            *([ComputeError(503, "still down")] * 10),
+            *([UnavailableError("still down")] * 10),
         ]
     )
     install_fake_backend(monkeypatch, fake)
@@ -551,8 +555,8 @@ def test_create_failing_transiently_twice_then_succeeding_is_retried(
     run = _queued_run(db, project, backend_row)
     fake = FakeComputeBackend(
         [
-            ComputeError(503, "backend restarting"),
-            ComputeError(503, "backend restarting"),
+            UnavailableError("backend restarting"),
+            UnavailableError("backend restarting"),
             JobStatusResponse(job_id="x", state="exited", exit_code=0),
         ]
     )
@@ -579,10 +583,10 @@ def test_create_failing_permanently_fails_the_row_and_still_tries_a_cancel(
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
-    fake = FakeComputeBackend([ComputeError(500, "boom")])
+    fake = FakeComputeBackend([UnavailableError("boom")])
     install_fake_backend(monkeypatch, fake)
 
-    with pytest.raises(ComputeError):
+    with pytest.raises(UnavailableError):
         _execute(run)
 
     assert set(fake.cancelled) == {str(run.id)}
@@ -901,7 +905,7 @@ def test_monitor_returns_at_the_settled_deadline_despite_transient_errors(
         [
             JobStatusResponse(job_id="x", state="running"),
             JobStatusResponse(job_id="x", state="running"),
-            *([ComputeError(503, "down")] * 200),
+            *([UnavailableError("down")] * 200),
         ],
         run.id,
         [],
@@ -1249,7 +1253,7 @@ def test_pull_error_on_a_row_settled_elsewhere_leaves_it_as_the_other_writer_set
             JobStatusResponse(job_id="x", state="running"),
             JobStatusResponse(job_id="x", state="exited", exit_code=0),
         ],
-        collect_result=ComputeError(502, "backend unreachable"),
+        collect_result=UnavailableError("backend unreachable"),
     )
     install_fake_backend(monkeypatch, fake)
 
@@ -1272,7 +1276,7 @@ def test_pull_failure_after_a_clean_exit_settles_failed_with_the_pull_reason(
     )
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
-        collect_result=ComputeError(502, "backend unreachable"),
+        collect_result=UnavailableError("backend unreachable"),
     )
     install_fake_backend(monkeypatch, fake)
     calls: list[str] = []
@@ -1302,7 +1306,7 @@ def test_pull_failure_after_a_nonzero_exit_appends_to_the_exit_reason(
     run = _queued_run(db, project, backend_row)
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=2)],
-        collect_result=ComputeError(502, "backend unreachable"),
+        collect_result=UnavailableError("backend unreachable"),
     )
     install_fake_backend(monkeypatch, fake)
 
@@ -1327,7 +1331,7 @@ def test_adoption_with_a_failing_pull_settles_failed_with_the_pull_reason(
     run = _running_run(db, project, backend_row)
     fake = FakeComputeBackend(
         [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
-        collect_result=ComputeError(502, "backend unreachable"),
+        collect_result=UnavailableError("backend unreachable"),
     )
     install_fake_backend(monkeypatch, fake)
 
@@ -1598,7 +1602,7 @@ def test_adoption_of_unknown_job_marks_row_crashed(
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _running_run(db, project, backend_row)
-    fake = FakeComputeBackend([JobNotFoundError(404, "gone")])
+    fake = FakeComputeBackend([NotFoundError("gone")])
     install_fake_backend(monkeypatch, fake)
 
     with pytest.raises(run_job.WorkflowFailedError):
@@ -1683,7 +1687,7 @@ def test_transient_tail_error_mid_monitor_keeps_polling_no_fail_no_cancel(
     fake = FakeComputeBackend(
         statuses=[JobStatusResponse(job_id="x", state="running")] * 5
         + [JobStatusResponse(job_id="x", state="exited", exit_code=0)],
-        console=[ComputeError(503, "tail backend down"), "after-retry\n"],
+        console=[UnavailableError("tail backend down"), "after-retry\n"],
     )
     install_fake_backend(monkeypatch, fake)
 
@@ -1709,7 +1713,7 @@ def test_transient_tail_error_on_the_exited_tick_retries_not_abandons(
     run = _queued_run(db, project, backend_row)
     fake = FakeComputeBackend(
         statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)],
-        console=[ComputeError(503, "tail backend down"), "the-full-line\n"],
+        console=[UnavailableError("tail backend down"), "the-full-line\n"],
     )
     install_fake_backend(monkeypatch, fake)
 
@@ -1733,7 +1737,7 @@ def test_launch_polls_through_busy_503s_then_launches(
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
-    busy = ComputeBusyError("the exec host has no free slot")
+    busy = BackendBusyError("the exec host has no free slot")
     fake = FakeComputeBackend(
         [busy, busy, JobStatusResponse(job_id="x", state="exited", exit_code=0)]
     )
@@ -1763,7 +1767,7 @@ def test_launch_busy_poll_aborts_when_the_row_settles(
                 session.commit()
             return super().create(job_id, spec, keep)
 
-    fake = _SettlingBusyBackend([ComputeBusyError("the exec host has no free slot")])
+    fake = _SettlingBusyBackend([BackendBusyError("the exec host has no free slot")])
     install_fake_backend(monkeypatch, fake)
     monkeypatch.setattr(run_job, "BUSY_POLL_SECONDS", 0.01)
 
@@ -1774,18 +1778,17 @@ def test_launch_busy_poll_aborts_when_the_row_settles(
     assert db.get(Run, run.id).status is RunStatus.CANCELLED
 
 
-@pytest.mark.parametrize("status_code", [502, 503, 504])
 def test_launch_does_not_poll_on_a_plain_transient_error(
-    db: Session, monkeypatch: pytest.MonkeyPatch, status_code: int
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only `ComputeBusyError` polls, any other 502/503/504 takes the launch retry."""
+    """Only `BackendBusyError` polls, an `UnavailableError` takes the launch retry."""
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
     fake = FakeComputeBackend(
         [
-            ComputeError(status_code, "gateway"),
+            UnavailableError("gateway"),
             JobStatusResponse(job_id="x", state="exited", exit_code=0),
         ]
     )
@@ -1953,7 +1956,7 @@ def test_cancel_flag_during_the_busy_poll_settles_cancelled_without_stop_or_pull
             _flag_cancel(run.id)
             return super().create(job_id, spec, keep)
 
-    fake = _FlagsOnBusy([ComputeBusyError("the exec host has no free slot")])
+    fake = _FlagsOnBusy([BackendBusyError("the exec host has no free slot")])
     install_fake_backend(monkeypatch, fake)
     monkeypatch.setattr(run_job, "BUSY_POLL_SECONDS", 0.01)
 
@@ -2051,7 +2054,7 @@ def test_worker_stopping_during_the_busy_poll_sleep_leaves_the_row_and_job_untou
     run = _queued_run(
         db, project, _backend(db), callback_url="http://listener.invalid/hook"
     )
-    fake = FakeComputeBackend([ComputeBusyError("the exec host has no free slot")])
+    fake = FakeComputeBackend([BackendBusyError("the exec host has no free slot")])
     install_fake_backend(monkeypatch, fake)
     calls: list[object] = []
     monkeypatch.setattr(run_job, "send_pending", calls.append)
@@ -2168,10 +2171,10 @@ def test_a_fourth_transient_launch_failure_settles_failed_submit_failed(
     project = _project(db)
     _make_clone_dir(project)
     run = _queued_run(db, project, _backend(db))
-    fake = FakeComputeBackend([ComputeError(503, "backend restarting")])
+    fake = FakeComputeBackend([UnavailableError("backend restarting")])
     install_fake_backend(monkeypatch, fake)
 
-    with pytest.raises(ComputeError):
+    with pytest.raises(UnavailableError):
         _execute(run)
 
     assert len(fake.created) == run_job.LAUNCH_ATTEMPTS + 1

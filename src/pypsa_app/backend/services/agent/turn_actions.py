@@ -11,6 +11,7 @@ import uuid
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.kernel.workdir import (
     SESSION_RUNS_DIR,
     live_run,
@@ -23,10 +24,6 @@ from pypsa_app.backend.services.agent.bundle import (
     MANIFEST_NAME,
     read_manifest,
     submit_bundle,
-)
-from pypsa_app.backend.services.agent.errors import (
-    InvalidTurnArgumentError,
-    NoSessionReportError,
 )
 from pypsa_app.backend.services.agent.monitors import (
     arm_by_subject,
@@ -82,7 +79,7 @@ WORKFLOW_CLONE_TASK_NAME = "workflow clone"
 def _check_text(name: str, value: str, *, longest: int, shortest: int = 0) -> None:
     if not shortest <= len(value) <= longest:
         msg = f"{name} must be {shortest} to {longest} characters, got {len(value)}"
-        raise InvalidTurnArgumentError(msg)
+        raise UnprocessableError(msg)
 
 
 def _report_response(report: Report) -> AgentReportResponse:
@@ -98,12 +95,13 @@ def read_report_action(
     db: Session, access: Access, session: AgentSession
 ) -> AgentReportResponse:
     """The session's bound report, markdown plus the ``updated_at`` token a save
-    must echo back. ``NoSessionReportError`` before the session's first save.
+    must echo back. ``NotFoundError`` before the session's first save.
     """
     require(access, ProjectRole.EDITOR)
     report = session_report(db, session)
     if report is None:
-        raise NoSessionReportError
+        msg = "No report yet"
+        raise NotFoundError(msg)
     return _report_response(report)
 
 
@@ -321,7 +319,7 @@ def arm_session_monitor(
     require(access, ProjectRole.EDITOR)
     if timeout is not None and not 1 <= timeout <= MONITOR_TIMEOUT_MAX:
         msg = f"timeout must be 1 to {MONITOR_TIMEOUT_MAX} seconds, got {timeout}"
-        raise InvalidTurnArgumentError(msg)
+        raise UnprocessableError(msg)
     monitor = arm_by_subject(
         db,
         access=access,

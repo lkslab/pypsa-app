@@ -38,12 +38,16 @@ import time
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.errors import (
+    ConflictError,
+    NotFoundError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.kernel.layout import escape_pattern
 from pypsa_app.backend.process.command import run_git
 from pypsa_app.backend.services.runs.compute import (
     CollectResult,
-    ComputeError,
-    JobNotFoundError,
     contained_path,
     require_valid_job_id,
     require_valid_workdir,
@@ -189,14 +193,14 @@ def _ssh_control_root() -> Path:
         root.mkdir(mode=0o700, exist_ok=True)
     except FileExistsError as exc:
         msg = f"refusing ssh control root {root}: {exc}"
-        raise ComputeError(500, msg) from exc
+        raise UnavailableError(msg) from exc
     st = os.lstat(root)
     if not stat.S_ISDIR(st.st_mode):
         msg = f"refusing ssh control root {root}: not a directory"
-        raise ComputeError(500, msg)
+        raise UnavailableError(msg)
     if st.st_uid != os.getuid():
         msg = f"refusing ssh control root {root}: owned by uid {st.st_uid}"
-        raise ComputeError(500, msg)
+        raise UnavailableError(msg)
     return root
 
 
@@ -233,11 +237,11 @@ class SlurmSshComputeBackend:
                 'printf %s "$HOME"', check=False, timeout=_CONTROL_TIMEOUT
             )
             if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
-                raise ComputeError(503, result.stderr.strip())
+                raise UnavailableError(result.stderr.strip())
             home = result.stdout.strip() if result.ok else ""
             if not home:
                 msg = f"could not resolve the home directory on {self._spec.host}"
-                raise ComputeError(500, msg)
+                raise UnavailableError(msg)
             self._home = home
         return f"{self._home}{path[1:]}"
 
@@ -306,7 +310,7 @@ class SlurmSshComputeBackend:
         if not result.ok:
             # Pushing without these would overwrite the cluster's downloads.
             msg = "could not list the workdir's ignored inputs"
-            raise ComputeError(500, msg)
+            raise UnavailableError(msg)
         excludes = []
         for path in result.stdout.split("\0"):
             if not path:
@@ -336,24 +340,22 @@ class SlurmSshComputeBackend:
         )
         result = self._session.run(command, check=False, timeout=_CONTROL_TIMEOUT)
         if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
-            raise ComputeError(503, result.stderr.strip())
+            raise UnavailableError(result.stderr.strip())
         if result.returncode == _PROFILE_MISSING_EXIT:
-            raise ComputeError(
-                422,
-                REASON_PROFILE_MISSING.format(
-                    name=self._spec.profile, host=self._spec.host
-                ),
+            msg = REASON_PROFILE_MISSING.format(
+                name=self._spec.profile, host=self._spec.host
             )
+            raise UnprocessableError(msg)
         if not result.ok:
             msg = result.stderr.strip() or "slurm profile probe failed"
-            raise ComputeError(500, msg)
+            raise UnavailableError(msg)
         try:
             return parse_profile_resources(result.stdout)
         except ProfileParseError as exc:
             msg = REASON_PROFILE_INVALID.format(
                 name=self._spec.profile, host=self._spec.host
             )
-            raise ComputeError(422, msg) from exc
+            raise UnprocessableError(msg) from exc
 
     def _cleanup_failed_launch(self, rctl: PurePosixPath, hctl: Path) -> None:
         """Best-effort teardown of a `create` that never reached a live heartbeat.
@@ -362,12 +364,12 @@ class SlurmSshComputeBackend:
         runner's own `create` cleaning up a spawn that never started.
         The remote removal is itself best-effort, a timeout or transport
         failure here must not replace whatever error triggered this cleanup
-        (`create`'s own `except ComputeError: ... raise` re-raises the
+        (`create`'s own `except UnavailableError: ... raise` re-raises the
         original after calling this).
         """
         try:
             self._session.run(f"rm -rf {shlex.quote(str(rctl))}", check=False)
-        except ComputeError:
+        except UnavailableError:
             logger.warning(
                 "Failed to remove remote control dir %s during cleanup",
                 rctl,
@@ -380,9 +382,9 @@ class SlurmSshComputeBackend:
 
         One workdir mirrors to one directory on the login node. Two runs
         mutating it at once would corrupt each other's output. Only a
-        missing sibling control directory (`JobNotFoundError`, a launch that
+        missing sibling control directory (`NotFoundError`, a launch that
         never got as far as writing `run.sh`) is skipped. Any other
-        `ComputeError` (a transport failure probing a sibling) propagates so
+        `UnavailableError` (a transport failure probing a sibling) propagates so
         `create` refuses outright rather than risking `rsync --delete` over
         a mirror a sibling run might still be writing to.
         """
@@ -395,18 +397,18 @@ class SlurmSshComputeBackend:
             timeout=_CONTROL_TIMEOUT,
         )
         if listing.returncode == SSH_TRANSPORT_FAILURE_EXIT:
-            raise ComputeError(503, listing.stderr.strip())
+            raise UnavailableError(listing.stderr.strip())
         for raw_name in listing.stdout.splitlines():
             name = raw_name.strip()
             if not name or name == job_id:
                 continue
             try:
                 sibling = self.status(name, workdir)
-            except JobNotFoundError:
+            except NotFoundError:
                 continue
             if sibling.state == "running":
                 msg = "Another run is still active in this project"
-                raise ComputeError(409, msg)
+                raise ConflictError(msg)
 
     def _push_workdir(
         self, workdir: str, mirror: str, job_id: str, keep: list[str]
@@ -459,7 +461,7 @@ class SlurmSshComputeBackend:
                 )
             )
         except SnakemakeArgsError as exc:
-            raise ComputeError(422, str(exc)) from exc
+            raise UnprocessableError(str(exc)) from exc
 
         mirror = self.mirror(workdir)
         rctl = control.control_dir(mirror, job_id)
@@ -478,7 +480,7 @@ class SlurmSshComputeBackend:
         )
         if not sha_result.ok or not status_result.ok:
             msg = f"workdir is not a git checkout: {workdir}"
-            raise ComputeError(500, msg)
+            raise UnavailableError(msg)
         git_sha = sha_result.stdout.strip()
         git_dirty = any(line.strip() for line in status_result.stdout.splitlines())
 
@@ -531,7 +533,7 @@ class SlurmSshComputeBackend:
                 "</dev/null >/dev/null 2>&1",
                 timeout=_CONTROL_TIMEOUT,
             )
-        except ComputeError:
+        except UnavailableError:
             self._cleanup_failed_launch(rctl, hctl_path)
             raise
 
@@ -546,7 +548,7 @@ class SlurmSshComputeBackend:
         if self._session.file_size(heartbeat_path) is None:
             self._cleanup_failed_launch(rctl, hctl_path)
             msg = f"controller never started on {self._spec.host}"
-            raise ComputeError(500, msg)
+            raise UnavailableError(msg)
 
         return self.status(job_id, workdir)
 
@@ -562,7 +564,7 @@ class SlurmSshComputeBackend:
         parts = stdout.split("::\n", 3)
         if len(parts) != 4:  # noqa: PLR2004 the probe always prints exactly three separators
             msg = "unexpected slurm status probe output"
-            raise ComputeError(500, msg)
+            raise UnavailableError(msg)
         exit_text = parts[0].strip()
         cancelled = parts[1].strip() == "cancelled"
         tail_lines = [line for line in parts[2].splitlines() if line.strip()]
@@ -574,7 +576,7 @@ class SlurmSshComputeBackend:
             heartbeat_mtime, now = None, int(tail_lines[0])
         else:
             msg = "unexpected slurm status probe output"
-            raise ComputeError(500, msg)
+            raise UnavailableError(msg)
 
         if exit_text:
             return "exited", int(exit_text), reason
@@ -614,12 +616,13 @@ class SlurmSshComputeBackend:
         )
         result = self._session.run(command, check=False, timeout=_CONTROL_TIMEOUT)
         if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
-            raise ComputeError(503, result.stderr.strip())
+            raise UnavailableError(result.stderr.strip())
         if result.returncode == 3:  # noqa: PLR2004 the probe's own not-found sentinel
-            raise JobNotFoundError(404, f"no such job: {job_id}")
+            msg = f"no such job: {job_id}"
+            raise NotFoundError(msg)
         if not result.ok:
             msg = result.stderr.strip() or "slurm status probe failed"
-            raise ComputeError(500, msg)
+            raise UnavailableError(msg)
 
         state, exit_code, reason = self._derive_state(result.stdout)
         git_sha, git_dirty = self._read_git_pin(hctl)
@@ -727,7 +730,7 @@ class SlurmSshComputeBackend:
             timeout=_CONTROL_TIMEOUT,
         )
         if term_result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
-            raise ComputeError(503, term_result.stderr.strip())
+            raise UnavailableError(term_result.stderr.strip())
 
         elapsed = 0.0
         alive = True
@@ -740,7 +743,7 @@ class SlurmSshComputeBackend:
                 timeout=_CONTROL_TIMEOUT,
             )
             if probe.returncode == SSH_TRANSPORT_FAILURE_EXIT:
-                raise ComputeError(503, probe.stderr.strip())
+                raise UnavailableError(probe.stderr.strip())
             alive = probe.ok
             if not alive:
                 break
@@ -776,7 +779,7 @@ class SlurmSshComputeBackend:
 
         Never raises. An unreachable login node, or one whose `sinfo` times
         out or otherwise fails at the transport level, is reported as
-        `degraded` rather than escaping as a `ComputeError` -- the run flow's
+        `degraded` rather than escaping as an `UnavailableError` -- the run flow's
         own `_backend_runtime` calls this after a run finishes, and a
         stalled `slurmctld` must not fail that reporting.
         """
@@ -796,7 +799,7 @@ class SlurmSshComputeBackend:
         """`None` when `command` exits 0 on the login node, else its own error text."""
         try:
             result = self._session.run(command, timeout=timeout, check=False)
-        except ComputeError as exc:
+        except UnavailableError as exc:
             logger.warning(
                 "%s probe failed for slurm backend %s",
                 command,
@@ -829,7 +832,7 @@ class SlurmSshComputeBackend:
         rsync prints them. No `--delete`, a pull never prunes the hub.
         `pull`, when given, restricts the transfer to those patterns (still
         under the fixed excludes and the workflow's retrieved inputs). `None`
-        pulls everything else. A transport failure raises `ComputeError`
+        pulls everything else. A transport failure raises `UnavailableError`
         and leaves the hub as it was.
         """
         require_valid_job_id(job_id)

@@ -15,6 +15,7 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import jobs
 from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import (
     BackendType,
     ComputeBackendRow,
@@ -24,7 +25,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.users import editor_access
 
@@ -259,7 +259,7 @@ def test_stop_job_on_a_vanished_job_returns_quietly(
     run = _local_run(db, app.state.backend_registry)
 
     def _gone(job_id: str, workdir: str) -> None:
-        raise JobNotFoundError(404, job_id)
+        raise NotFoundError(job_id)
 
     monkeypatch.setattr(fake, "cancel", _gone)
 

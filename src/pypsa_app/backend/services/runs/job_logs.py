@@ -11,8 +11,8 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.runs.cause import classify
-from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.record import TAIL_HEADER
 
 if TYPE_CHECKING:
@@ -78,7 +78,7 @@ def enrich_failed_jobs(
                     f"{TAIL_HEADER}{path} (last {TAIL_BYTES} bytes) ==\n{tail}"
                 )
                 tails.append(tail)
-        except (ComputeError, OSError):
+        except (DomainError, OSError):
             logger.warning(
                 "reading failed job logs failed; skipping enrichment",
                 exc_info=True,

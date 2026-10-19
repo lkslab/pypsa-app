@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from tests.helpers.agent import OpenedTurn
 
 from pypsa_app.backend import jobs as jobs_module
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.liveness import as_instance, current_instance_id
 from pypsa_app.backend.models import (
     AgentMessage,
@@ -440,7 +441,7 @@ def test_arm_by_subject_arms_a_task_of_the_turns_user_only(
     )
 
     assert monitor.kind == MonitorKind.TASK
-    with pytest.raises(monitors_module.MonitorSubjectNotFoundError):
+    with pytest.raises(NotFoundError):
         monitors_module.arm_by_subject(
             db,
             access=editor_access(project, user),

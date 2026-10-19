@@ -28,16 +28,14 @@ from sqlalchemy import select
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import DomainError, NotFoundError, UnavailableError
 from pypsa_app.backend.kernel.workdir import exclude_app_dir, project_dir
 from pypsa_app.backend.models import ComputeBackendRow, Run, RunStatus
 from pypsa_app.backend.services.networks.store import convert_due
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.services.runs.callback import send_pending
 from pypsa_app.backend.services.runs.compute import (
-    TRANSIENT_STATUSES,
-    ComputeBusyError,
-    ComputeError,
-    JobNotFoundError,
+    BackendBusyError,
     compute_backend_for,
 )
 from pypsa_app.backend.services.runs.job_logs import enrich_failed_jobs
@@ -71,7 +69,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Transient `ComputeError` retries `launch` makes after the first attempt, and
+# `UnavailableError` retries `launch` makes after the first attempt, and
 # the pause between them.
 LAUNCH_ATTEMPTS = 3
 LAUNCH_RETRY_SECONDS = 5.0
@@ -85,15 +83,12 @@ MONITOR_INTERVAL = 2.0
 # Bytes requested per tail call, a chunk this long may be only part of the backlog.
 TAIL_LIMIT = 65536
 
-# Consecutive transient ComputeErrors `monitor` tolerates before giving up on the job
+# Consecutive `UnavailableError`s `monitor` tolerates before giving up on the job
 # as unreachable, about 4 minutes at the default interval.
 _MAX_CONSECUTIVE_MONITOR_ERRORS = 120
 
 # How long `monitor` waits for `exited` after asking a settled row's job to stop.
 _SETTLED_EXIT_TIMEOUT = 5.0
-
-# 4xx refusals are written for the client, their detail becomes the reason.
-_CLIENT_ERROR_STATUSES = range(400, 500)
 
 
 class RunNotFoundError(RuntimeError):
@@ -255,20 +250,20 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
     """Create the job and apply its first status onto the row.
 
     Raises `_SettledElsewhereError` for a row already terminal when `create()` returns.
-    A `ComputeBusyError` keeps the run QUEUED and polling until it is admitted, settled
-    or cancelled. Any other transient `ComputeError` is retried up to `LAUNCH_ATTEMPTS`
-    times, `LAUNCH_RETRY_SECONDS` apart, and a permanent one propagates.
+    A `BackendBusyError` keeps the run QUEUED and polling until it is admitted, settled
+    or cancelled. An `UnavailableError` is retried up to `LAUNCH_ATTEMPTS`
+    times, `LAUNCH_RETRY_SECONDS` apart, and any other `DomainError` propagates.
     """
     retries = 0
     while True:
         try:
             status = backend.create(str(spec.run_id), _job_create(spec), spec.keep)
-        except ComputeBusyError as exc:
+        except BackendBusyError as exc:
             if (stop := _stop_requested(spec.run_id)) is not None:
                 raise stop from exc
             time.sleep(BUSY_POLL_SECONDS)
-        except ComputeError as exc:
-            if exc.status_code not in TRANSIENT_STATUSES or retries >= LAUNCH_ATTEMPTS:
+        except UnavailableError:
+            if retries >= LAUNCH_ATTEMPTS:
                 raise
             retries += 1
             logger.warning(
@@ -360,11 +355,11 @@ def monitor(
     adopted run the app-side log's size (console) plus 0 (events), the event log
     replaying onto ``apply_events``' idempotent upserts.
 
-    A `JobNotFoundError` propagates. A transient `ComputeError` from the status call or
+    A `NotFoundError` propagates. An `UnavailableError` from the status call or
     either tail shares one retry budget per tick and is retried in place, even once the
     job has exited, so the final drain is not dropped. Past
     `_MAX_CONSECUTIVE_MONITOR_ERRORS` in a row it raises `_BackendUnreachableError`, and
-    any other `ComputeError` propagates.
+    any other `DomainError` propagates.
 
     The console drain is persisted before the events drain, so a transient error in the
     events drain never re-fetches or loses it. An events header with another schema
@@ -389,11 +384,9 @@ def monitor(
                 events_text, events_offset = _drain(
                     backend, spec, "events", events_offset
                 )
-        except ComputeError as exc:
-            # A permanent ComputeError (JobNotFoundError included) propagates, only a
-            # transient one is retried in place.
-            if exc.status_code not in TRANSIENT_STATUSES:
-                raise
+        except UnavailableError as exc:
+            # Any other `DomainError` (`NotFoundError` included) propagates, only an
+            # `UnavailableError` is retried in place.
             consecutive_errors += 1
             if consecutive_errors >= _MAX_CONSECUTIVE_MONITOR_ERRORS:
                 raise _BackendUnreachableError from exc
@@ -461,7 +454,7 @@ def _best_effort_cancel(spec: RunSpec, backend: ComputeBackend) -> None:
     """Ask the backend to stop the job, swallowing (and logging) failure."""
     try:
         backend.cancel(str(spec.run_id), str(spec.workdir))
-    except ComputeError:
+    except DomainError:
         logger.warning(
             "Best-effort cancel failed for run %s", spec.run_id, exc_info=True
         )
@@ -537,7 +530,7 @@ class _Outcome:
 def _outcome_for(exc: BaseException, *, phase: _Phase, adoption: bool) -> _Outcome:
     """The ending an exception at `phase` means, and whether it is re-raised.
 
-    `_SettledElsewhereError`, `_CancelledBeforeCreateError`, `JobNotFoundError` and
+    `_SettledElsewhereError`, `_CancelledBeforeCreateError`, `NotFoundError` and
     `_BackendUnreachableError` settle the run and everything else re-raises.
     """
     swallowed = isinstance(
@@ -545,7 +538,7 @@ def _outcome_for(exc: BaseException, *, phase: _Phase, adoption: bool) -> _Outco
         (
             _SettledElsewhereError,
             _CancelledBeforeCreateError,
-            JobNotFoundError,
+            NotFoundError,
             _BackendUnreachableError,
         ),
     )
@@ -576,7 +569,7 @@ def _ending_for(  # noqa: PLR0911 one flat mapping table, one return per ending
         if may_be_live:
             return _Outcome(RunStatus.CANCELLED, stop_job=True)
         return _Outcome(RunStatus.CANCELLED, ending=_Ending.SKIP_NOTHING_CREATED)
-    if isinstance(exc, JobNotFoundError):
+    if isinstance(exc, NotFoundError):
         return _Outcome(RunStatus.CRASHED, reason=REASON_JOB_UNKNOWN)
     if isinstance(exc, _BackendUnreachableError):
         return _Outcome(RunStatus.CRASHED, reason=REASON_BACKEND_UNREACHABLE)
@@ -589,8 +582,9 @@ def _ending_for(  # noqa: PLR0911 one flat mapping table, one return per ending
         return _Outcome(
             RunStatus.FAILED, reason=REASON_ADOPTION_FAILED, stop_job=stop_job
         )
-    if isinstance(exc, ComputeError) and exc.status_code in _CLIENT_ERROR_STATUSES:
-        # 5xx details may carry paths, so only 4xx details become the reason.
+    if isinstance(exc, DomainError) and not isinstance(exc, UnavailableError):
+        # An unavailable detail may carry paths, so only the other kinds' details
+        # become the reason.
         return _Outcome(RunStatus.FAILED, reason=exc.detail, stop_job=stop_job)
     return _Outcome(RunStatus.FAILED, reason=REASON_SUBMIT_FAILED, stop_job=stop_job)
 
@@ -625,7 +619,7 @@ def finalize(
     winner's callback fires. Returns the row's settled status, None if it vanished.
 
     `backend.collect` runs first whenever `outcome.pull` is set, the run staying RUNNING
-    until it returns. A `ComputeError` from it turns a COMPLETED run FAILED and is
+    until it returns. A `DomainError` from it turns a COMPLETED run FAILED and is
     appended to any other status's reason. Anything else propagates with no terminal
     write, leaving the row RUNNING for the adopting worker.
     """
@@ -637,7 +631,7 @@ def finalize(
                 str(spec.run_id), str(spec.workdir), spec.pull
             )
             skipped_paths = collect_result.skipped_paths
-        except ComputeError as exc:
+        except DomainError as exc:
             logger.warning("Pull failed for run %s", spec.run_id, exc_info=True)
             pull_failure = f"pull failed: {exc.detail}"
             if outcome.status is RunStatus.COMPLETED:

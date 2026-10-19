@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
-from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.services.runs.compute.ssh import SshSession
 from tests.helpers.slurm_shim import write_slurm_shims
 
@@ -116,9 +116,8 @@ def test_run_returns_stdout_of_shim_executed_command(session: SshSession) -> Non
 
 
 def test_run_exit_255_raises_compute_error_503(session: SshSession) -> None:
-    with pytest.raises(ComputeError) as exc_info:
+    with pytest.raises(UnavailableError):
         session.run("exit 255")
-    assert exc_info.value.status_code == 503
 
 
 def test_run_with_check_false_returns_nonzero_result(session: SshSession) -> None:
@@ -207,10 +206,9 @@ def test_file_size_raises_on_ssh_transport_failure(
 
     session = SshSession(make_spec(), tmp_path / "control")
 
-    with pytest.raises(ComputeError) as exc_info:
+    with pytest.raises(UnavailableError) as exc_info:
         session.file_size("/some/remote/path")
 
-    assert exc_info.value.status_code == 503
     assert "Host key verification failed." in str(exc_info.value)
 
 
@@ -226,10 +224,9 @@ def test_read_range_raises_on_ssh_transport_failure(
 
     session = SshSession(make_spec(), tmp_path / "control")
 
-    with pytest.raises(ComputeError) as exc_info:
+    with pytest.raises(UnavailableError) as exc_info:
         session.read_range("/some/remote/path", 0, 10)
 
-    assert exc_info.value.status_code == 503
     assert "Host key verification failed." in str(exc_info.value)
 
 

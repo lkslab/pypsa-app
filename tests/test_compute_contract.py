@@ -23,8 +23,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
 from pypsa_app.backend.services.runs.backends_file import SlurmSshBackendSpec
-from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
 from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from pypsa_app.backend.services.runs.compute.slurm_env import pixi_binary_path
 from pypsa_app.backend.services.runs.compute.slurm_ssh import SlurmSshComputeBackend
@@ -253,7 +253,7 @@ def test_status_of_an_unknown_job_raises_job_not_found(
 ) -> None:
     backend = make_backend()
 
-    with pytest.raises(JobNotFoundError) as exc:
+    with pytest.raises(NotFoundError) as exc:
         backend.status(JOB_ID, str(workdir))
     assert exc.value.status_code == 404
 
@@ -317,9 +317,8 @@ def test_non_absolute_workdir_raises_422(
 ) -> None:
     backend = make_backend()
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnprocessableError):
         backend.status(JOB_ID, "relative/path")
-    assert exc.value.status_code == 422
 
 
 def test_create_with_invalid_job_id_raises_422(
@@ -327,9 +326,8 @@ def test_create_with_invalid_job_id_raises_422(
 ) -> None:
     backend = make_backend()
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnprocessableError):
         backend.create("bad/job/id", JobCreate(workdir_path=str(workdir)), [])
-    assert exc.value.status_code == 422
 
 
 def test_create_while_a_sibling_run_is_still_running_reports_workdir_busy(
@@ -342,7 +340,7 @@ def test_create_while_a_sibling_run_is_still_running_reports_workdir_busy(
     backend = make_backend(sleep=30.0)
     backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(ConflictError) as exc:
         backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
 
     assert "Another run is still active in this project" in str(exc.value)
@@ -366,10 +364,9 @@ def test_local_create_while_a_sibling_run_is_still_running_raises_409(
     backend = LocalComputeBackend(ShellBackend(ProcessTransport(), config))
     backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)), [])
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(ConflictError) as exc:
         backend.create("job-2", JobCreate(workdir_path=str(workdir)), [])
 
-    assert exc.value.status_code == 409
     assert exc.value.detail == "Another run is still active in this project"
     backend.cancel(JOB_ID, str(workdir))
 

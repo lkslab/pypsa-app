@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -27,12 +27,6 @@ if TYPE_CHECKING:
 
 _PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_.]+)\}")
 _MISSING = object()
-
-
-class ProfileError(DomainError):
-    """A target or verify template could not be rendered."""
-
-    status_code = 422
 
 
 def deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str, Any]:
@@ -93,7 +87,7 @@ def render_templates(
     A single-element list collapses to its element, a multi-element list fans
     out one rendered path per element, cross-producting when several
     placeholders in one template are lists. Order is template order, then
-    list order per placeholder. A missing key raises `ProfileError` naming it.
+    list order per placeholder. A missing key raises `UnprocessableError` naming it.
     """
     if run_dir_keys:
         cfg = {**cfg, "run_dir": _run_dir(cfg, run_dir_keys)}
@@ -111,11 +105,11 @@ def _render_one(template: str, cfg: Mapping[str, Any]) -> list[str]:
     value = _deep_get(cfg, key)
     if value is _MISSING:
         msg = f"target template key '{key}' absent from the effective config"
-        raise ProfileError(msg)
+        raise UnprocessableError(msg)
     values = value if isinstance(value, list) else [value]
     if not values:
         msg = f"target template key '{key}' is an empty list"
-        raise ProfileError(msg)
+        raise UnprocessableError(msg)
     rendered: list[str] = []
     for v in values:
         piece = template[: match.start()] + str(v) + template[match.end() :]
@@ -183,7 +177,6 @@ def verify_pairs(
 
 
 __all__ = [
-    "ProfileError",
     "deep_merge",
     "deep_set",
     "effective_config",

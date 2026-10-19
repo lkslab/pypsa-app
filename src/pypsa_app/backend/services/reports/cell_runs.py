@@ -16,7 +16,12 @@ from sqlalchemy.exc import IntegrityError
 from pypsa_app.backend import jobs
 from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import (
+    ConflictError,
+    NotFoundError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.kernel.workdir import (
     delete_report_outputs,
     project_dir,
@@ -58,49 +63,7 @@ _TIMEOUT_REASON = "The run exceeded its time limit"
 _STALE_REASON = "The execution host stopped reporting this run"
 
 
-class ReportExecDisabledError(DomainError):
-    """Report cell execution is off instance-wide (`exec_active`)."""
-
-    status_code = 503
-
-    def __init__(self) -> None:
-        super().__init__("Report cell execution is disabled on this deployment")
-
-
-class ReportNoCellsError(DomainError):
-    """A report carries no `{python}` fenced cell to run."""
-
-    status_code = 422
-
-    def __init__(self) -> None:
-        super().__init__("This report has no python cells to run")
-
-
-class ReportRunRangeError(DomainError):
-    """`upto` names a cell index outside the document."""
-
-    status_code = 422
-
-    def __init__(self, upto: int, total: int) -> None:
-        super().__init__(f"upto={upto} is out of range for {total} cell(s)")
-
-
-class ReportGoneError(DomainError):
-    """`start_run` found the report gone, so it cannot resurrect its sidecar."""
-
-    status_code = 404
-
-    def __init__(self) -> None:
-        super().__init__("Report not found")
-
-
-class ReportRunConflictError(DomainError):
-    """The one-running-row index refused the insert: another start won."""
-
-    status_code = 409
-
-    def __init__(self) -> None:
-        super().__init__("Another run just started on this report")
+_EXEC_DISABLED_REASON = "Report cell execution is disabled on this deployment"
 
 
 # ── fence extraction ─────────────────────────────────────────────────────────
@@ -353,7 +316,7 @@ def begin_cell_run(run_id: uuid.UUID) -> BegunCellRun | None:
         elif job is not None and job.attempts > 1:
             reason = _STALE_REASON
         elif (payload_exec := exec_payload()) is None:
-            reason = ReportExecDisabledError().detail
+            reason = _EXEC_DISABLED_REASON
         else:
             report = db.get(Report, row.report_id)
             if report is not None and row.cells:
@@ -388,18 +351,21 @@ def start_run(db: Session, report: Report, upto: int | None) -> ReportRun:
     report row fences, so starts on one report serialise.
     """
     if exec_payload() is None:
-        raise ReportExecDisabledError
+        raise UnavailableError(_EXEC_DISABLED_REASON)
     report_id = report.id
     if not fence_report(db, report_id):
         db.rollback()
-        raise ReportGoneError
+        msg = "Report not found"
+        raise NotFoundError(msg)
     project = report.project
 
     cells = extract_cells(read_report_file(project, report_id))
     if not cells:
-        raise ReportNoCellsError
+        msg = "This report has no python cells to run"
+        raise UnprocessableError(msg)
     if upto is not None and not (0 <= upto < len(cells)):
-        raise ReportRunRangeError(upto, len(cells))
+        msg = f"upto={upto} is out of range for {len(cells)} cell(s)"
+        raise UnprocessableError(msg)
     total = (upto + 1) if upto is not None else len(cells)
 
     db.execute(
@@ -426,7 +392,8 @@ def start_run(db: Session, report: Report, upto: int | None) -> ReportRun:
         db.flush()
     except IntegrityError:
         db.rollback()
-        raise ReportRunConflictError from None
+        msg = "Another run just started on this report"
+        raise ConflictError(msg) from None
     db.refresh(row)
 
     entries = _carry_over(read_report_outputs(project, report_id), cells)
@@ -505,11 +472,6 @@ __all__ = [
     "REPORT_RUN_BACKSTOP_SLACK",
     "REPORT_RUN_STALE_AFTER",
     "BegunCellRun",
-    "ReportExecDisabledError",
-    "ReportGoneError",
-    "ReportNoCellsError",
-    "ReportRunConflictError",
-    "ReportRunRangeError",
     "begin_cell_run",
     "clear_outputs",
     "extract_cells",

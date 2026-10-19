@@ -12,7 +12,7 @@ import pytest
 
 from pypsa_app.backend import jobs
 from pypsa_app.backend import settings as settings_module
-from pypsa_app.backend.errors import ForbiddenError
+from pypsa_app.backend.errors import ForbiddenError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
@@ -28,14 +28,8 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.agent import turn_actions
-from pypsa_app.backend.services.agent.errors import (
-    InvalidTurnArgumentError,
-    NoSessionReportError,
-    ReportConflictError,
-)
-from pypsa_app.backend.services.agent.run_view import RunNotFoundError
+from pypsa_app.backend.services.agent.errors import ReportConflictError
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
-from pypsa_app.backend.services.runs.control import RunNotCancellableError
 from tests.helpers.agent_monitors import add_run, add_session
 from tests.helpers.users import add_project, add_user, editor_access
 
@@ -144,11 +138,11 @@ def test_run_view_of_another_project_is_not_found(
     other = add_project(engine_db, turn.user, name="other")
     run = add_run(engine_db, project=other)
 
-    with pytest.raises(RunNotFoundError):
+    with pytest.raises(NotFoundError):
         turn_actions.session_run_view(
             engine_db, turn.access, turn.session, run.id, log_lines=0
         )
-    with pytest.raises(RunNotFoundError):
+    with pytest.raises(NotFoundError):
         turn_actions.session_run_view(
             engine_db, turn.access, turn.session, uuid.uuid4(), log_lines=0
         )
@@ -229,7 +223,7 @@ def test_cancel_refuses_a_run_the_session_did_not_dispatch(
 ) -> None:
     run = add_run(engine_db, project=turn.project, status=RunStatus.RUNNING)
 
-    with pytest.raises(RunNotCancellableError):
+    with pytest.raises(ForbiddenError):
         turn_actions.cancel_session_run_action(
             engine_db, turn.access, turn.session, run.id
         )
@@ -495,7 +489,7 @@ async def test_submit_bundle_refuses_a_viewer(engine_db: Session, turn: _Turn) -
 def test_report_actions_save_read_and_edit_the_sessions_report(
     engine_db: Session, turn: _Turn, data_dir: None
 ) -> None:
-    with pytest.raises(NoSessionReportError):
+    with pytest.raises(NotFoundError):
         turn_actions.read_report_action(engine_db, turn.access, turn.session)
 
     saved = turn_actions.save_report_action(
@@ -544,7 +538,7 @@ def test_report_actions_refuse_a_viewer(engine_db: Session, turn: _Turn) -> None
 def test_arm_monitor_refuses_a_timeout_out_of_range(
     engine_db: Session, turn: _Turn, timeout: int
 ) -> None:
-    with pytest.raises(InvalidTurnArgumentError, match="timeout"):
+    with pytest.raises(UnprocessableError, match="timeout"):
         turn_actions.arm_session_monitor(
             engine_db,
             turn.access,
@@ -560,7 +554,7 @@ def test_arm_monitor_refuses_a_timeout_out_of_range(
 async def test_start_run_refuses_a_configfile_out_of_range(
     engine_db: Session, turn: _Turn, configfile: str
 ) -> None:
-    with pytest.raises(InvalidTurnArgumentError, match="configfile"):
+    with pytest.raises(UnprocessableError, match="configfile"):
         await turn_actions.start_session_run(
             engine_db,
             turn.access,
@@ -579,9 +573,9 @@ def test_report_actions_refuse_text_past_the_limit(
 ) -> None:
     long = "x" * (turn_actions.REPORT_TEXT_MAX + 1)
 
-    with pytest.raises(InvalidTurnArgumentError, match="markdown"):
+    with pytest.raises(UnprocessableError, match="markdown"):
         turn_actions.save_report_action(
             engine_db, turn.access, turn.session, expected=None, markdown=long
         )
-    with pytest.raises(InvalidTurnArgumentError, match="new_string"):
+    with pytest.raises(UnprocessableError, match="new_string"):
         turn_actions.edit_report_action(engine_db, turn.access, turn.session, "", long)

@@ -21,6 +21,7 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend import boot, jobs
 from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
     BackendType,
@@ -31,7 +32,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.runs import reconcile
 from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_NAME
-from pypsa_app.backend.services.runs.backends_file import BackendsFileError
 from pypsa_app.backend.services.runs.exec_host import ExecHostMismatchError
 from pypsa_app.backend.services.runs.status import REASON_NO_WORKER, REASON_TIMED_OUT
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
@@ -503,7 +503,7 @@ def test_lifespan_local_boot_with_a_malformed_backends_file_refuses_to_boot(
     app_factory(backends_file=str(backends_path))
 
     app = create_app()
-    with pytest.raises(BackendsFileError, match="backends"), TestClient(app):
+    with pytest.raises(UnavailableError, match="backends"), TestClient(app):
         pass
 
 
@@ -531,5 +531,5 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
     )
 
     app = create_app()
-    with pytest.raises(BackendsFileError, match=str(missing_path)), TestClient(app):
+    with pytest.raises(UnavailableError, match=str(missing_path)), TestClient(app):
         pass

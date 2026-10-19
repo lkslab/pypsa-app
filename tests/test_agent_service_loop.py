@@ -17,7 +17,7 @@ from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.effects import touched
 from pypsa_app.backend.agent.loop import GENERIC_FAILURE, RATE_LIMITED, turn_deps
 from pypsa_app.backend.agent.tools import agent
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import DomainError, ForbiddenError
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
@@ -62,7 +62,6 @@ from pypsa_app.backend.services.agent.results import (
 )
 from pypsa_app.backend.services.agent.turn_input import TurnInput
 from pypsa_app.backend.services.agent.turn_sink import History, NewPart
-from pypsa_app.backend.services.runs.access import RunRequestError
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import ExecResult, LocalExecutor
 from runner.percall.models import ExecConfig
@@ -925,7 +924,7 @@ async def test_run_config_backend_refusal_is_an_error_result_without_a_halt(
         monkeypatch,
         turn_actions,
         "start_session_run",
-        raises=RunRequestError(403, detail),
+        raises=ForbiddenError(detail),
     )
     tools_on_retry: list[list[str]] = []
 

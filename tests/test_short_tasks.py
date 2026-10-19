@@ -102,7 +102,7 @@ def test_an_os_error_is_sanitized_before_it_is_stored(
 
     execute_task(task.id)
 
-    assert _fresh(db, task).error == "A file system error occurred"
+    assert _fresh(db, task).error == "An unexpected error occurred"
 
 
 def test_a_result_that_cannot_be_serialised_settles_failed(

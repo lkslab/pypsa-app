@@ -14,12 +14,15 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.errors import (
+    ConflictError,
+    NotFoundError,
+    UnavailableError,
+)
 from pypsa_app.backend.kernel.workdir import snakemake_cache_dir
 from pypsa_app.backend.services.runs.compute import (
+    BackendBusyError,
     CollectResult,
-    ComputeBusyError,
-    ComputeError,
-    JobNotFoundError,
     contained_path,
     require_valid_job_id,
     require_valid_workdir,
@@ -70,7 +73,7 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
 
 @contextmanager
 def _map_errors() -> Iterator[None]:
-    """Translate runner's own exceptions to `ComputeError` subclasses.
+    """Translate runner's own exceptions to the error kinds.
 
     `job_id`/`workdir` are validated client-side before this is ever entered
     (`require_valid_job_id`, `require_valid_workdir`), so a `ValueError`
@@ -79,13 +82,13 @@ def _map_errors() -> Iterator[None]:
     or `pid`, or a truncated `git.json`. `WorkdirBusyError` -> 409 reports a
     live sibling run's client-facing reason instead of escaping as an
     unmapped `RuntimeError`. `RunnerBusyError` and `VmBusyError` raise
-    `ComputeBusyError` (503) since every VM slot of the exec host is held;
-    the run flow's `launch` polls `create` on that alone. Any other
-    `ExecutorError` (a workdir outside `EXEC_HOST_PROJECTS_ROOT`, say) is a
-    500. `LocalRunsDisabledError` (`EXEC_RUNTIME=disabled`) and
+    `BackendBusyError` (not a client refusal) since every VM slot of the
+    exec host is held; the run flow's `launch` polls `create` on that alone. Any other
+    `ExecutorError` (a workdir outside `EXEC_HOST_PROJECTS_ROOT`, say) is
+    unavailable (503). `LocalRunsDisabledError` (`EXEC_RUNTIME=disabled`) and
     `VmHostError` (the exec host fails the microvm preflight, no
     `/dev/kvm` say) are config refusals, not something a retry fixes, so they
-    map to 500 like `LaunchError`. `VmImageError` (the configured guest image
+    map to 503 like `LaunchError`. `VmImageError` (the configured guest image
     will not load or boot) maps to 503 instead: when `VM_IMAGE` names a
     registry reference the per-run boot probe pulls it, and a network flake
     there is transient, so the task's retry policy applies, not the busy poll.
@@ -97,23 +100,25 @@ def _map_errors() -> Iterator[None]:
     try:
         yield
     except RunnerJobNotFoundError as exc:
-        raise JobNotFoundError(404, str(exc)) from exc
+        raise NotFoundError(str(exc)) from exc
     except (LaunchError, LocalRunsDisabledError) as exc:
-        raise ComputeError(500, str(exc)) from exc
+        raise UnavailableError(str(exc)) from exc
     except VmHostError as exc:
         logger.warning("Run VM host preflight failed", exc_info=True)
-        raise ComputeError(500, "the worker host cannot run microVMs") from exc
+        msg = "the worker host cannot run microVMs"
+        raise UnavailableError(msg) from exc
     except VmImageError as exc:
         logger.warning("Run VM guest image failed to load", exc_info=True)
-        raise ComputeError(503, "the run VM guest image failed to load") from exc
+        msg = "the run VM guest image failed to load"
+        raise UnavailableError(msg) from exc
     except WorkdirBusyError as exc:
-        raise ComputeError(409, str(exc)) from exc
+        raise ConflictError(str(exc)) from exc
     except (RunnerBusyError, VmBusyError) as exc:
-        raise ComputeBusyError(str(exc)) from exc
+        raise BackendBusyError(str(exc)) from exc
     except TransportError as exc:
-        raise ComputeError(503, str(exc)) from exc
+        raise UnavailableError(str(exc)) from exc
     except (ValueError, ExecutorError) as exc:
-        raise ComputeError(500, str(exc)) from exc
+        raise UnavailableError(str(exc)) from exc
 
 
 class LocalComputeBackend:

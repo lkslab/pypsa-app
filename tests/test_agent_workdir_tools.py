@@ -859,7 +859,7 @@ async def test_project_scoped_calls_after_the_user_is_disabled_are_refused(
     not_ready = await workflow_not_ready(deps)
 
     assert not_ready == {
-        "error": "Could not read the workflow status: Project not found"
+        "error": "Could not read the workflow status: Your account is disabled"
     }
 
 

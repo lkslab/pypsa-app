@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.agent.monitors import Delivery
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import ConflictError
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -36,7 +37,6 @@ from pypsa_app.backend.services.agent.monitors import (
     unclaim_delivery,
 )
 from pypsa_app.backend.services.agent.turn_open import (
-    TurnInProgressError,
     open_spec,
     start_turn,
 )
@@ -122,7 +122,7 @@ def _prepare_delivery(delivery: Delivery, message_id: uuid.UUID) -> bool:
         )
         try:
             open_spec(db, session, event_row, message_id=message_id)
-        except TurnInProgressError:
+        except ConflictError:
             db.rollback()
             reset_delivered(db, delivery.monitor_ids)
             db.commit()

@@ -67,7 +67,7 @@ def statistics_table(
 ) -> StatisticsTable:
     """`query` over the `records`, aligned with `query.networks`, as a table.
 
-    Raises `require_within_row_limit` before any cell is converted when
+    Raises `UnprocessableError` before any cell is converted when
     the frame has more than `MAX_ROWS` rows.
     """
     result = compute_statistics(query, records)

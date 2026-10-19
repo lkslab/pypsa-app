@@ -184,7 +184,7 @@ async def test_a_disabled_user_cannot_render(
 
     result = await create_chart_impl(deps, "statistics", [NETWORK_ID])
 
-    assert result == {"error": "Project not found"}
+    assert result == {"error": "Your account is disabled"}
     assert not render.called
 
 

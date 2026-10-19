@@ -16,13 +16,13 @@ from pypsa_app.backend.errors import (
     ErrorCode,
     NotFoundError,
     TooManyRequestsError,
+    UnavailableError,
 )
 from pypsa_app.backend.kernel.workdir import RunInProgressError, WorkflowNotReadyError
 from pypsa_app.backend.models import RunStatus
 from pypsa_app.backend.services.agent.errors import ReportConflictError
 from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from pypsa_app.backend.services.reports.report import ReportSaveConflictError
-from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from recordstats.errors import StatisticsQueryError
 
@@ -95,16 +95,20 @@ def test_str_of_a_domain_error_is_its_detail() -> None:
     assert str(exc) == exc.detail == "nope"
 
 
-def test_sanitize_task_error_returns_the_compute_error_detail() -> None:
-    assert sanitize_task_error(ComputeError(503, "x")) == "x"
+def test_sanitize_task_error_returns_the_unavailable_detail() -> None:
+    assert sanitize_task_error(UnavailableError("x")) == "x"
 
 
 def test_sanitize_task_error_returns_the_invalid_path_detail() -> None:
     assert sanitize_task_error(NotFoundError("y")) == "y"
 
 
-def test_sanitize_task_error_still_hides_the_os_error_path() -> None:
-    assert sanitize_task_error(OSError("/secret")) == "A file system error occurred"
+def test_sanitize_task_error_hides_the_os_error_path() -> None:
+    assert sanitize_task_error(OSError("/secret")) == "An unexpected error occurred"
+
+
+def test_sanitize_task_error_hides_a_value_error() -> None:
+    assert sanitize_task_error(ValueError("x")) == "An unexpected error occurred"
 
 
 def test_sanitize_task_error_returns_the_statistics_query_error_detail() -> None:

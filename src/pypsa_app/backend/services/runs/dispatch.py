@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend import jobs
+from pypsa_app.backend.errors import ConflictError, UnprocessableError
 from pypsa_app.backend.kernel.workdir import (
     WorkflowNotReadyError,
     has_workflow,
@@ -23,7 +24,6 @@ from pypsa_app.backend.kernel.workdir import (
 from pypsa_app.backend.models import ComputeBackendRow, ProjectRole, Run, RunStatus
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.services.runs.access import (
-    RunRequestError,
     get_user_backends,
     select_backend,
 )
@@ -85,7 +85,8 @@ def resolve_run_target(
 
     if project.path is not None:
         if not has_workflow(project):
-            raise RunRequestError(409, f"project directory unavailable: {project.path}")
+            msg = f"project directory unavailable: {project.path}"
+            raise ConflictError(msg)
         return backend, project.path
 
     if project.workflow_url is None or not has_workflow(project):
@@ -139,7 +140,7 @@ async def dispatch_run(
     try:
         parse_client_args(params.snakemake_args)
     except SnakemakeArgsError as e:
-        raise RunRequestError(422, str(e)) from e
+        raise UnprocessableError(str(e)) from e
     check_callback_domain(params.callback_url)
     # Read before the row exists, so a malformed file refuses the create.
     layout = await run_in_threadpool(read_workflow_layout, project)

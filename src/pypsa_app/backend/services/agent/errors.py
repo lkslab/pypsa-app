@@ -2,27 +2,7 @@
 
 from typing import Any
 
-from pypsa_app.backend.errors import ConflictError, DomainError, ErrorCode
-
-
-class ReportNotInProjectError(DomainError):
-    """Refused: a session-creation ``report_id`` names a row outside the
-    target project, or no row at all -- the two look identical to the
-    caller, so a report id never leaks across projects."""
-
-    status_code = 404
-
-    def __init__(self) -> None:
-        super().__init__("Report not found")
-
-
-class NoSessionReportError(DomainError):
-    """Refused: the session has no report yet, so there is nothing to read."""
-
-    status_code = 404
-
-    def __init__(self) -> None:
-        super().__init__("No report yet")
+from pypsa_app.backend.errors import ConflictError, ErrorCode
 
 
 class ReportConflictError(ConflictError):
@@ -38,53 +18,3 @@ class ReportConflictError(ConflictError):
     def extras(self) -> dict[str, Any]:
         """The ``current`` report."""
         return {"current": self.current}
-
-
-class InvalidTurnArgumentError(DomainError):
-    """Refused: a tool argument the assistant sent is out of range."""
-
-    status_code = 422
-
-
-class NotLastReplyError(DomainError):
-    """Refused: the target is not the session's active last reply, so it is
-    superseded, mid-thread or frozen behind a newer prompt."""
-
-    status_code = 409
-
-    def __init__(self) -> None:
-        super().__init__("Only the last reply can be regenerated or switched")
-
-
-class UnknownVersionError(DomainError):
-    """Refused: the version index is outside the reply's completed versions."""
-
-    status_code = 422
-
-    def __init__(self) -> None:
-        super().__init__("No such version of this reply")
-
-
-class TurnInProgressError(DomainError):
-    """Refused: another message in this session is still streaming."""
-
-    status_code = 409
-
-    def __init__(self) -> None:
-        super().__init__("A turn is already running in this session")
-
-
-class AgentServiceError(DomainError):
-    """The assistant cannot be built: no model configured, or a missing session."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
-
-
-class TurnGoneError(DomainError):
-    """Refused: the turn's row no longer exists, so the agent stops pushing."""
-
-    status_code = 410
-
-    def __init__(self) -> None:
-        super().__init__("Turn not found")

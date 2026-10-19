@@ -15,9 +15,8 @@ import hashlib
 import shlex
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import DomainError, UnavailableError
+from pypsa_app.backend.errors import UnavailableError, UnprocessableError
 from pypsa_app.backend.process.command import run_command
-from pypsa_app.backend.services.runs.compute import ComputeError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -105,18 +104,15 @@ class SshSession:
     ) -> CommandResult:
         """Run `argv` in `control_dir`, mapping transport failures.
 
-        A timeout raises `ComputeError(504, ...)`. Any other failed
-        invocation raises `ComputeError(503, ...)` when `check`, else comes
-        back as a normal non-zero `CommandResult`.
+        A timeout, or a failed invocation when `check`, raises `UnavailableError`.
+        Otherwise a failed invocation comes back as a normal non-zero `CommandResult`.
         """
         try:
             return run_command(
                 argv, cwd=self._control_dir, timeout=timeout, check=check
             )
-        except UnavailableError as exc:
-            raise ComputeError(504, str(exc)) from exc
-        except DomainError as exc:
-            raise ComputeError(503, str(exc)) from exc
+        except (UnprocessableError, UnavailableError) as exc:
+            raise UnavailableError(exc.detail) from exc
 
     def run(
         self,
@@ -137,14 +133,14 @@ class SshSession:
 
         A missing path and a non-regular one (a directory) both read as `None`.
 
-        Raises `ComputeError(503, ...)` for an ssh transport failure (exit
+        Raises `UnavailableError(...)` for an ssh transport failure (exit
         255, e.g. a refused host key, an unreachable host, a dead
         ControlMaster socket) rather than reporting it as a missing file.
         """
         quoted = shlex.quote(path)
         result = self.run(f"[ -f {quoted} ] && stat -c %s {quoted}", check=False)
         if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
-            raise ComputeError(503, result.stderr.strip())
+            raise UnavailableError(result.stderr.strip())
         if not result.ok:
             return None
         return int(result.stdout.strip())
@@ -153,7 +149,7 @@ class SshSession:
         """`limit` bytes of the remote file starting at `offset`.
 
         Byte-exact regardless of multi-byte content. A missing file, or an
-        offset past its end, yields `b""`. Raises `ComputeError(503, ...)`
+        offset past its end, yields `b""`. Raises `UnavailableError(...)`
         for an ssh transport failure (exit 255), same as `file_size`.
         """
         command = (
@@ -162,7 +158,7 @@ class SshSession:
         )
         result = self.run(command, check=False)
         if result.returncode == SSH_TRANSPORT_FAILURE_EXIT:
-            raise ComputeError(503, result.stderr.strip())
+            raise UnavailableError(result.stderr.strip())
         encoded = result.stdout.strip()
         if not result.ok or not encoded:
             return b""

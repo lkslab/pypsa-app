@@ -223,8 +223,8 @@ async def test_a_user_disabled_between_two_calls_has_the_second_refused(
 
     with pytest.raises(CallRefusal) as refused:
         await calls.call(deps, lambda _db, _access: _Body(value=2), action="p")
-    assert refused.value.status == 404
-    assert refused.value.detail == "Project not found"
+    assert refused.value.status == 403
+    assert refused.value.detail == "Your account is disabled"
 
 
 async def test_an_admin_override_audits_a_write_once_and_not_a_read(

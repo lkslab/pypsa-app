@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import RunStatus
 from pypsa_app.backend.settings import settings
 
@@ -33,24 +33,18 @@ class PendingCallback(NamedTuple):
     payload: dict[str, Any]
 
 
-class CallbackDomainError(DomainError):
-    """Refused: a callback url on a server that does not allow its host."""
-
-    status_code = 422
-
-
 def check_callback_domain(url: str | None) -> None:
-    """Raise ``CallbackDomainError`` unless ``url`` is absent or on an allowed host."""
+    """Raise ``UnprocessableError`` unless ``url`` is absent or on an allowed host."""
     if url is None:
         return
     allowed = settings.resolved_callback_domains
     if not allowed:
         msg = "Callbacks are not enabled on this server"
-        raise CallbackDomainError(msg)
+        raise UnprocessableError(msg)
     host = urlparse(url).hostname or ""
     if not any(host == d or host.endswith(f".{d}") for d in allowed):
         msg = f"callback_url host '{host}' is not in the allowed domains"
-        raise CallbackDomainError(msg)
+        raise UnprocessableError(msg)
 
 
 def redacted_callback_url(url: str | None) -> str | None:

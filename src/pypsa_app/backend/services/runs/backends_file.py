@@ -18,7 +18,7 @@ from pydantic import (
     model_validator,
 )
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnavailableError
 from runner.snakemake_args import parse as parse_snakemake_args
 
 logger = logging.getLogger(__name__)
@@ -63,12 +63,6 @@ def _check_remote_path(field: str, value: str) -> str:
         return value
     msg = f"{field} must be an absolute path or start with ~/, got {value!r}"
     raise ValueError(msg)
-
-
-class BackendsFileError(DomainError):
-    """The backends file is malformed. The detail names the file and entry."""
-
-    status_code = 500
 
 
 class SlurmSshBackendSpec(BaseModel):
@@ -142,26 +136,26 @@ _ENTRY_MODELS: dict[str, type[SlurmSshBackendSpec]] = {
 def _parse_entry(path: Path, index: int, raw: object) -> SlurmSshBackendSpec:
     if not isinstance(raw, dict):
         msg = f"{path}: entry {index} must be a mapping"
-        raise BackendsFileError(msg)
+        raise UnavailableError(msg)
 
     entry_type = raw.get("type")
     model = _ENTRY_MODELS.get(entry_type) if isinstance(entry_type, str) else None
     if model is None:
         name = raw.get("name", "?")
         msg = f"{path}: entry {index} ({name!r}) has unknown type {entry_type!r}"
-        raise BackendsFileError(msg)
+        raise UnavailableError(msg)
 
     try:
         return model.model_validate(raw)
     except ValidationError as exc:
         msg = f"{path}: entry {index} ({raw.get('name', '?')!r}) is invalid: {exc}"
-        raise BackendsFileError(msg) from exc
+        raise UnavailableError(msg) from exc
 
 
 def load_backends_file(path: Path) -> list[SlurmSshBackendSpec]:
     """Parse `path` into backend specs. A missing file is not an error.
 
-    Raises `BackendsFileError` for a document that is not a mapping, a
+    Raises `UnavailableError` for a document that is not a mapping, a
     missing `backends` key, an unknown `type`, an unknown field, a duplicate
     `name`, or the reserved name `local`.
     """
@@ -173,19 +167,19 @@ def load_backends_file(path: Path) -> list[SlurmSshBackendSpec]:
         doc = yaml.safe_load(path.read_text())
     except yaml.YAMLError as exc:
         msg = f"{path}: invalid YAML ({exc})"
-        raise BackendsFileError(msg) from exc
+        raise UnavailableError(msg) from exc
 
     if not isinstance(doc, dict):
         msg = f"{path}: must be a mapping with a top-level 'backends' key"
-        raise BackendsFileError(msg)
+        raise UnavailableError(msg)
     if "backends" not in doc:
         msg = f"{path}: missing top-level 'backends' key"
-        raise BackendsFileError(msg)
+        raise UnavailableError(msg)
 
     raw_entries = doc["backends"]
     if not isinstance(raw_entries, list):
         msg = f"{path}: 'backends' must be a list"
-        raise BackendsFileError(msg)
+        raise UnavailableError(msg)
 
     specs: list[SlurmSshBackendSpec] = []
     seen_names: set[str] = set()
@@ -194,17 +188,17 @@ def load_backends_file(path: Path) -> list[SlurmSshBackendSpec]:
 
         if spec.name == RESERVED_LOCAL_NAME:
             msg = f"{path}: entry {index} uses the reserved name 'local'"
-            raise BackendsFileError(msg)
+            raise UnavailableError(msg)
         if spec.name in seen_names:
             msg = f"{path}: duplicate backend name {spec.name!r}"
-            raise BackendsFileError(msg)
+            raise UnavailableError(msg)
         seen_names.add(spec.name)
         specs.append(spec)
 
     defaults = [spec.name for spec in specs if spec.default]
     if len(defaults) > 1:
         msg = f"{path}: more than one entry marked default: {', '.join(defaults)}"
-        raise BackendsFileError(msg)
+        raise UnavailableError(msg)
 
     return specs
 
@@ -212,7 +206,6 @@ def load_backends_file(path: Path) -> list[SlurmSshBackendSpec]:
 __all__ = [
     "DEFAULT_REMOTE_ROOT",
     "BackendSpec",
-    "BackendsFileError",
     "LocalBackendSpec",
     "SlurmSshBackendSpec",
     "load_backends_file",

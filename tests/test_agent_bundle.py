@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.kernel.record import convert_to_record
 from pypsa_app.backend.kernel.workdir import (
     bundle_run_dir,
@@ -45,7 +46,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.bundle import (
-    BundleError,
     build_run_spec,
     bundle_run_index_from_configfile,
     bundle_verdict,
@@ -273,7 +273,6 @@ def test_gate_bundle_passes_for_a_session_with_no_report(
 def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    from pypsa_app.backend.services.agent.artifacts import ArtifactError
 
     user = db.scalar(select(User).where(User.username == "system"))
     repo = local_git_repo(tmp_path)
@@ -284,7 +283,7 @@ def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session)
 
-    with pytest.raises(ArtifactError):
+    with pytest.raises(UnprocessableError):
         gate_bundle(session)
 
 
@@ -313,7 +312,7 @@ def test_gate_bundle_code_change_fails_kind_not_executable(
         db, project, session, _bundle_text(extra_changes=extra_changes)
     )
 
-    with pytest.raises(BundleError, match="kind-not-executable"):
+    with pytest.raises(UnprocessableError, match="kind-not-executable"):
         gate_bundle(session)
 
 
@@ -337,7 +336,7 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
     ]
     _write_passing_session(db, project, session, _bundle_text(extraction=extraction))
 
-    with pytest.raises(BundleError, match="extraction-disabled"):
+    with pytest.raises(UnprocessableError, match="extraction-disabled"):
         gate_bundle(session)
 
 
@@ -364,7 +363,7 @@ def test_gate_bundle_missing_extraction_script_fails(
     ]
     _write_passing_session(db, project, session, _bundle_text(extraction=extraction))
 
-    with pytest.raises(BundleError, match="script-missing"):
+    with pytest.raises(UnprocessableError, match="script-missing"):
         gate_bundle(session)
 
 
@@ -387,7 +386,7 @@ def test_gate_bundle_failing_specs_gate_fails(
     )
     (sdir / "specs.yaml").write_text(specs_text)
 
-    with pytest.raises(BundleError, match="key-missing"):
+    with pytest.raises(UnprocessableError, match="key-missing"):
         gate_bundle(session)
 
 
@@ -412,7 +411,7 @@ def test_gate_bundle_refuses_a_specs_citation_of_an_unsettled_key(
     db.commit()
     _write_passing_session(db, project, session, _specs_citing_bundle("assumptions"))
 
-    with pytest.raises(BundleError, match="specs-key-unsettled"):
+    with pytest.raises(UnprocessableError, match="specs-key-unsettled"):
         gate_bundle(session)
 
 
@@ -558,7 +557,7 @@ def test_gate_bundle_model_differing_from_the_workflow_fails(
     create_session_dir(project, session.id)
     _write_passing_session(db, project, session, _bundle_text())
 
-    with pytest.raises(BundleError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         gate_bundle(session)
 
     assert "model-mismatch" in exc.value.detail
@@ -588,7 +587,7 @@ def test_gate_bundle_extraction_with_no_verify_network_fails(
     ]
     _write_passing_session(db, project, session, yaml.safe_dump(doc, sort_keys=False))
 
-    with pytest.raises(BundleError, match="verify-missing"):
+    with pytest.raises(UnprocessableError, match="verify-missing"):
         gate_bundle(session)
 
 
@@ -609,7 +608,7 @@ def test_gate_bundle_network_asserts_with_no_verify_network_fails(
         _bundle_text(invocation={"replace_verify_networks": []}),
     )
 
-    with pytest.raises(BundleError, match="verify-missing"):
+    with pytest.raises(UnprocessableError, match="verify-missing"):
         gate_bundle(session)
 
 
@@ -636,7 +635,7 @@ def test_gate_bundle_collected_only_verify_network_fails(
         ),
     )
 
-    with pytest.raises(BundleError, match="verify-missing"):
+    with pytest.raises(UnprocessableError, match="verify-missing"):
         gate_bundle(session)
 
 
@@ -791,7 +790,7 @@ async def test_submit_bundle_on_hpc_backend_raises(
     db.commit()
     backend = _add_backend(db, name="remote", local=False)
 
-    with pytest.raises(BundleError, match="local backend"):
+    with pytest.raises(UnprocessableError, match="local backend"):
         await submit_bundle(
             db, access=editor_access(project, user), session=session, backend=backend
         )
@@ -838,12 +837,11 @@ async def test_session_bundle_submit_returns_the_manifest_path_and_arms_a_monito
 async def test_session_bundle_submit_with_no_bundle_yet_is_refused(
     db: Session, tmp_path: Path
 ) -> None:
-    from pypsa_app.backend.services.agent.artifacts import ArtifactError
 
     user, project, session = _bundle_session(db, tmp_path)
     _add_backend(db)
 
-    with pytest.raises(ArtifactError):
+    with pytest.raises(UnprocessableError):
         await submit_session_bundle(
             db, editor_access(project, user), session, backend=None
         )
@@ -855,7 +853,7 @@ async def test_session_bundle_submit_on_an_hpc_backend_is_the_local_only_refusal
     user, project, session = _bundle_session(db, tmp_path, _bundle_text())
     _add_backend(db, name="remote", local=False)
 
-    with pytest.raises(BundleError, match="local backend"):
+    with pytest.raises(UnprocessableError, match="local backend"):
         await submit_session_bundle(
             db, editor_access(project, user), session, backend=None
         )
@@ -883,7 +881,7 @@ async def test_session_bundle_submit_naming_a_cluster_is_the_local_only_refusal(
     _add_backend(db)
     _add_backend(db, name="zecm", local=False)
 
-    with pytest.raises(BundleError, match="local backend"):
+    with pytest.raises(UnprocessableError, match="local backend"):
         await submit_session_bundle(
             db, editor_access(project, user), session, backend="zecm"
         )

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.kernel.workdir import (
     read_report_file,
     write_report_file,
@@ -18,11 +19,9 @@ from pypsa_app.backend.models import AgentSession, ProjectRole, Report
 from pypsa_app.backend.policy import require
 from pypsa_app.backend.services.agent.errors import (
     ReportConflictError,
-    ReportNotInProjectError,
 )
 from pypsa_app.backend.services.agent.results import AgentReportResponse
 from pypsa_app.backend.services.reports.report import (
-    ReportSnippetNotFoundError,
     edit_report,
     save_report,
 )
@@ -54,11 +53,12 @@ def bound_report_id(db: Session, project: Project, report_id: UUID) -> UUID:
     """Validate a session-creation ``report_id`` belongs to ``project``.
 
     An unknown id and one from another project both raise
-    ``ReportNotInProjectError``, so a report id never leaks across projects.
+    ``NotFoundError``, so a report id never leaks across projects.
     """
     report = db.get(Report, report_id)
     if report is None or report.project_id != project.id:
-        raise ReportNotInProjectError
+        msg = "Report not found"
+        raise NotFoundError(msg)
     return report.id
 
 
@@ -104,7 +104,8 @@ def edit_session_report(
     """
     require(access, ProjectRole.EDITOR)
     if session.report_id is None and old != "":
-        raise ReportSnippetNotFoundError
+        msg = "old_string not found in the report"
+        raise UnprocessableError(msg)
     report, _ = _ensure(db, session)
     return edit_report(db, report, old, new)
 

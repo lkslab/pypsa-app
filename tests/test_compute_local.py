@@ -14,11 +14,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pypsa_app.backend.services.runs.compute import (
-    TRANSIENT_STATUSES,
-    ComputeBusyError,
-    ComputeError,
-)
+from pypsa_app.backend.errors import UnavailableError
+from pypsa_app.backend.services.runs.compute import BackendBusyError
 from pypsa_app.backend.services.runs.compute import local as local_module
 from pypsa_app.backend.services.runs.compute.local import (
     LocalComputeBackend,
@@ -159,7 +156,7 @@ def test_from_settings_picks_the_client_when_the_exec_host_url_is_set(
 
 
 def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error() -> None:
-    """A full exec host answers 503 `RunnerBusyError`, giving `ComputeBusyError`."""
+    """A full exec host answers 503 `RunnerBusyError`, giving `BackendBusyError`."""
 
     def _busy(_request: httpx.Request) -> httpx.Response:
         body = ErrorBody(error="RunnerBusyError", detail="no free slot")
@@ -173,13 +170,13 @@ def test_client_raised_runner_busy_error_surfaces_as_a_503_compute_error() -> No
     backend = LocalComputeBackend(client)
     backend._started = True  # skip the /health probe
 
-    with pytest.raises(ComputeBusyError) as exc:
+    with pytest.raises(BackendBusyError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
-    assert exc.value.status_code == 503
+    assert exc.value.detail
 
 
-def test_path_outside_root_surfaces_as_a_500_compute_error() -> None:
+def test_path_outside_root_surfaces_as_unavailable() -> None:
     def _refused(_request: httpx.Request) -> httpx.Response:
         body = ErrorBody(error="PathOutsideRootError", detail="outside the root")
         return httpx.Response(403, content=body.model_dump_json())
@@ -190,10 +187,8 @@ def test_path_outside_root_surfaces_as_a_500_compute_error() -> None:
     backend = LocalComputeBackend(client)
     backend._started = True
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnavailableError):
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
-
-    assert exc.value.status_code == 500
 
 
 def test_unreachable_exec_host_surfaces_as_a_503_and_health_as_none() -> None:
@@ -206,60 +201,52 @@ def test_unreachable_exec_host_surfaces_as_a_503_and_health_as_none() -> None:
     )
     backend = LocalComputeBackend(client)
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnavailableError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
-    assert exc.value.status_code == 503
-    assert not isinstance(exc.value, ComputeBusyError)
+    assert not isinstance(exc.value, BackendBusyError)
     assert backend.health() is None
 
 
-def test_runner_busy_error_surfaces_as_a_503_compute_error() -> None:
+def test_runner_busy_error_surfaces_as_backend_busy() -> None:
     transport = _AlwaysBusyTransport()
     transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
     transport.responses["status --porcelain"] = CommandResult(0, "", "")
     backend = _backend(transport)
 
-    with pytest.raises(ComputeBusyError) as exc:
+    with pytest.raises(BackendBusyError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
-    assert exc.value.status_code == 503
+    assert exc.value.detail
 
 
-def test_local_runs_disabled_error_surfaces_as_a_non_transient_compute_error() -> None:
+def test_local_runs_disabled_error_surfaces_as_unavailable() -> None:
     backend = _backend(FakeTransport(), local_runtime="disabled")
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnavailableError):
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
-    assert exc.value.status_code not in TRANSIENT_STATUSES
 
-
-def test_vm_host_error_on_lazy_start_surfaces_as_a_fixed_500() -> None:
+def test_vm_host_error_on_lazy_start_surfaces_as_a_fixed_unavailable() -> None:
     """The host's own preflight failure (no `/dev/kvm`, say) is a config
     refusal, not something a retry fixes, and its message names the failing
     check rather than anything client-facing."""
     backend = _backend(_HostBrokenTransport())
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnavailableError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
-    assert exc.value.status_code not in TRANSIENT_STATUSES
-    assert exc.value.status_code == 500
     assert exc.value.detail == "the worker host cannot run microVMs"
 
 
-def test_vm_image_error_on_lazy_start_surfaces_as_a_transient_503() -> None:
+def test_vm_image_error_on_lazy_start_surfaces_as_unavailable() -> None:
     """Unlike `VmHostError`, a guest image reference can be a registry pull
-    that fails transiently, so this maps to 503 rather than a permanent 500."""
+    that fails transiently, so this keeps its own fixed detail."""
     backend = _backend(_ImageBrokenTransport())
 
-    with pytest.raises(ComputeError) as exc:
+    with pytest.raises(UnavailableError) as exc:
         backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR), [])
 
-    assert exc.value.status_code in TRANSIENT_STATUSES
-    assert exc.value.status_code == 503
-    assert not isinstance(exc.value, ComputeBusyError)
     assert exc.value.detail == "the run VM guest image failed to load"
 
 
