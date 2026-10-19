@@ -42,6 +42,7 @@ STRESSES: frozenset[str] = frozenset(
         "large",
         "horizon",
         "no_colours",
+        "single_bus",
     }
 )
 

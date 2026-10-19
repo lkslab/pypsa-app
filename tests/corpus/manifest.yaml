@@ -177,3 +177,16 @@ records:
   size_mb: 9.5
   stresses: [solved, non_european, multi_country, step_3h, storage]
   notes: Eighteen countries in one non-European electricity network with one bus carrier, a multi-country case larger than the tutorial.
+
+- slug: synthetic-single-bus
+  title: Synthetic single bus, three generators and one load, solved
+  origin:
+    kind: builder
+    callable: tests.corpus.builders:single_bus
+  licence: MIT
+  kind: synthetic
+  region: none
+  solved: true
+  size_mb: 0.1
+  stresses: [solved, single_bus]
+  notes: The floor of the corpus. One AC bus, gas, wind and solar generators, one load, 48 hourly snapshots, every carrier coloured and named. A plot that fails here fails on its own logic, not on the data.
