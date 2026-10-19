@@ -8,9 +8,10 @@ command or alembic can set the URL first and still get the real objects.
 import asyncio
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+from pypsa_app.backend import jobs_nudge
 from pypsa_app.backend.observability.health import Check, healthy, unhealthy
 from pypsa_app.backend.settings import (
     DB_MAX_OVERFLOW,
@@ -39,9 +40,24 @@ def get_engine() -> Engine:
     )
 
 
+def _publish_pending(session: Session) -> None:
+    """Nudge the workers about the job kinds this commit enqueued."""
+    for kind in sorted(session.info.pop(jobs_nudge.PENDING_KEY, ())):
+        jobs_nudge.current().publish(kind)
+
+
+def _drop_pending(session: Session, _previous_transaction: object) -> None:
+    """A rolled-back enqueue nudges nobody."""
+    session.info.pop(jobs_nudge.PENDING_KEY, None)
+
+
 @lru_cache(maxsize=1)
 def _session_factory() -> sessionmaker[Session]:
-    return sessionmaker(autocommit=False, autoflush=False, bind=get_engine())
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=get_engine())
+    event.listen(factory, "after_commit", _publish_pending)
+    # after_rollback does not fire for a transaction that never flushed.
+    event.listen(factory, "after_soft_rollback", _drop_pending)
+    return factory
 
 
 def new_session() -> Session:

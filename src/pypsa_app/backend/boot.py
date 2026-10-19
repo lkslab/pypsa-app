@@ -5,17 +5,18 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from pypsa_app.backend import liveness, spa
+from pypsa_app.backend import jobs_nudge, liveness, spa
 from pypsa_app.backend.__version__ import __version__
-from pypsa_app.backend.agent.runners import agent_runners
 from pypsa_app.backend.auth import session
 from pypsa_app.backend.auth.authenticate import ensure_system_user
 from pypsa_app.backend.cache import CacheProbe, get_cache_service
 from pypsa_app.backend.database import DatabaseProbe, get_engine, new_session
+from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.kernel.workdir import pixi_store_dir
 from pypsa_app.backend.migrations import run_migrations, verify_schema
 from pypsa_app.backend.observability.health import (
@@ -32,9 +33,11 @@ from pypsa_app.backend.services.runs.exec_host import (
 )
 from pypsa_app.backend.settings import JobKind, settings
 from pypsa_app.backend.tasks.tick import ReconcileProbe
-from pypsa_app.worker.loop import Worker
 from runner.percall.runtime import DisabledRuntime, ExecRuntime, ProcessRuntime
 from runner.pixi import PixiLayout
+
+if TYPE_CHECKING:
+    from pypsa_app.worker.loop import Worker
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +122,7 @@ async def _abort_boot(app: FastAPI, heartbeat_task: asyncio.Task[None]) -> None:
     await _stop_worker(app)
     await _stop_liveness(heartbeat_task)
     await app.state.turn_log.aclose()
+    await app.state.job_nudge.aclose()
 
 
 class WorkerProbe:
@@ -174,10 +178,16 @@ def _local_runtime() -> ExecRuntime:
     )
 
 
-def build_worker(app: FastAPI) -> Worker | None:
-    """The in-process worker local mode runs, None on a server."""
+def build_worker(app: FastAPI) -> "Worker | None":
+    """The in-process worker local mode runs, None on a server.
+
+    Imported here, so a server-mode api never loads the agent or the worker loop.
+    """
     if not settings.is_local:
         return None
+    from pypsa_app.backend.agent.runners import agent_runners  # noqa: PLC0415
+    from pypsa_app.worker.loop import Worker  # noqa: PLC0415
+
     return Worker(
         kinds=settings.worker_kind_set,
         caps=settings.worker_caps,
@@ -188,6 +198,7 @@ def build_worker(app: FastAPI) -> Worker | None:
             runtime=_local_runtime(),
             registry=app.state.backend_registry,
         ),
+        nudge=app.state.job_nudge,
     )
 
 
@@ -258,6 +269,10 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
 
         _prepare_database()
         _start_auth()
+        # Local mode hands this same nudge to its in-process worker.
+        nudge = build_job_nudge(settings)
+        jobs_nudge.install(nudge)
+        app.state.job_nudge = nudge
 
         # A limiter that cannot count does not limit, so refuse to serve.
         if app.state.rate_limiter is not None and not (
@@ -295,6 +310,7 @@ def make_lifespan() -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
         await _stop_worker(app)
         await _stop_liveness(heartbeat_task)
         await app.state.turn_log.aclose()
+        await app.state.job_nudge.aclose()
         get_engine().dispose()
         logger.info("Shutdown complete")
 

@@ -11,9 +11,10 @@ import logging
 import signal
 import sys
 
-from pypsa_app.backend import liveness
+from pypsa_app.backend import jobs_nudge, liveness
 from pypsa_app.backend.agent.runners import agent_runners
 from pypsa_app.backend.database import get_engine, new_session
+from pypsa_app.backend.jobs_nudge import build_job_nudge
 from pypsa_app.backend.migrations import verify_schema
 from pypsa_app.backend.observability.bootstrap import bootstrap
 from pypsa_app.backend.services.agent.turn_log import build_turn_log
@@ -49,6 +50,8 @@ def _load_registry() -> BackendRegistry:
 async def serve() -> None:
     """Register, run the worker loop to a stop, then deregister."""
     log = build_turn_log(settings)
+    nudge = build_job_nudge(settings)
+    jobs_nudge.install(nudge)
     runtime = _build_runtime()
     # A runtime that cannot start refuses the boot.
     await runtime.start()
@@ -61,6 +64,7 @@ async def serve() -> None:
         runners=agent_runners(
             log=log, runtime=runtime, registry=await asyncio.to_thread(_load_registry)
         ),
+        nudge=nudge,
     )
     liveness.register(sorted(worker.kinds))
     heartbeat = asyncio.create_task(liveness.run_heartbeat_loop())
@@ -87,6 +91,7 @@ async def serve() -> None:
                 extra={"instance_id": str(liveness.current_instance_id())},
             )
         await runtime.stop()
+        await nudge.aclose()
         await log.aclose()
         get_engine().dispose()
         logger.info("Worker stopped")

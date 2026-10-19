@@ -35,6 +35,7 @@ make dev            # full Docker stack at :8000, live: src/ bind-mounted with -
 make check          # ruff + mypy + pytest + oxlint + checked frontend build; run before committing
 make test-stack-up  # stack for the integration/e2e suites; test-integration, test-e2e, test-stack-down
 make check-compose  # render every compose stack shape, Docker-only
+uv run python scripts/preflight.py --data-dir <dir>  # read-only drift table before a usage test; --json for a harness
 ```
 
 `make dev` stays live: backend edits reload; for frontend edits hard-refresh the browser
@@ -91,6 +92,8 @@ Mode is resolved in `Settings` once. Code reads capability properties (`redis_en
   `services/runs/status.py`.
 - Work is a `jobs` row claimed by `claims.claim_job`; lease and heartbeat writes belong to
   `backend/jobs.py`.
+- A worker polls the jobs table every second; the enqueue nudge in `backend/jobs_nudge.py` only
+  shortens the wait, the poll stays the source of truth.
 - A claimed QUEUED run is alive; only the run job's own launch promotes it to RUNNING.
 - Registered project directories are guest dirs: never mutate their git state
   ([docs/workdirs.md](docs/workdirs.md)).

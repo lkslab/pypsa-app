@@ -24,6 +24,10 @@ another worker can adopt within one claim interval.
 A run child stopped this way writes nothing after ``WorkerStopping``, so the adopter
 resumes from the control directory and the run is never cancelled on the backend.
 In-loop tasks get ``stop`` and ``TURN_STOP_GRACE`` to finish, then are cancelled.
+
+Between passes the loop waits ``claim_interval`` on the job nudge, which a commit
+enqueueing a kind with free capacity ends early. The poll stays the source of truth,
+and a nudge that lands mid-pass ends the next wait at once.
 """
 
 from __future__ import annotations
@@ -38,7 +42,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
-from pypsa_app.backend import jobs
+from pypsa_app.backend import jobs, jobs_nudge
 from pypsa_app.backend.agent.deps import InLoopRunner, JobSignals
 from pypsa_app.backend.claims import claim_job
 from pypsa_app.backend.database import new_session
@@ -51,6 +55,7 @@ from pypsa_app.backend.tasks.tick import TickHealth, tick_once
 if TYPE_CHECKING:
     import uuid
 
+    from pypsa_app.backend.jobs_nudge import JobNudge
     from pypsa_app.backend.settings import JobKind
 
 logger = logging.getLogger(__name__)
@@ -136,7 +141,7 @@ class Worker:
     ``runners`` entry are dropped.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 keyword-only knobs, tests vary each
         self,
         *,
         kinds: frozenset[JobKind],
@@ -146,6 +151,7 @@ class Worker:
         runners: Mapping[JobKind, InLoopRunner] | None = None,
         spawner: Spawner | None = None,
         claim_interval: float = CLAIM_INTERVAL,
+        nudge: JobNudge | None = None,
     ) -> None:
         self._runners: Mapping[JobKind, InLoopRunner] = runners or {}
         capped = frozenset(k for k in kinds if caps.get(k, 0) > 0)
@@ -159,6 +165,7 @@ class Worker:
         self._reconcile = reconcile
         self._spawner = spawner or spawn_child
         self._claim_interval = claim_interval
+        self._nudge = nudge or jobs_nudge.current()
         self._held: dict[uuid.UUID, _Held | _TaskHeld] = {}
         self._stopping = asyncio.Event()
         self._background: set[asyncio.Task[object]] = set()
@@ -202,12 +209,24 @@ class Worker:
                 await self._enforce_deadlines()
                 await self._reap()
                 await self._claim()
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(
-                        self._stopping.wait(), timeout=self._claim_interval
-                    )
+                await self._sleep()
         finally:
             await self._shutdown()
+
+    async def _sleep(self) -> None:
+        """Wait the claim interval, ended early by a nudge for a free kind or a stop."""
+        nudged = asyncio.ensure_future(
+            self._nudge.wait(self._claim_interval, self._free_kinds())
+        )
+        stopped = asyncio.ensure_future(self._stopping.wait())
+        try:
+            await asyncio.wait({nudged, stopped}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for waiter in (nudged, stopped):
+                waiter.cancel()
+            await asyncio.gather(nudged, stopped, return_exceptions=True)
+        if not nudged.cancelled() and (exc := nudged.exception()) is not None:
+            raise exc
 
     async def _tick(self) -> None:
         try:

@@ -32,11 +32,12 @@ async def serving_worker(
     runtime: ExecRuntime,
     registry: BackendRegistry,
     caps: Mapping[JobKind, int] | None = None,
+    claim_interval: float = CLAIM_INTERVAL,
 ) -> AsyncIterator[Worker]:
     """Run a `Worker` of ``kinds`` with the agent's runners until the block ends.
 
-    Claims every 50 ms and renews in-loop leases every 100 ms, so a cancel flag
-    reaches a runner quickly.
+    Claims every ``claim_interval`` (50 ms by default) and renews in-loop leases
+    every 100 ms, so a cancel flag reaches a runner quickly.
     """
     worker = Worker(
         kinds=kinds,
@@ -44,7 +45,7 @@ async def serving_worker(
         tick_interval=1000.0,
         reconcile=False,
         runners=agent_runners(log=log, runtime=runtime, registry=registry),
-        claim_interval=CLAIM_INTERVAL,
+        claim_interval=claim_interval,
     )
     with mock.patch.object(loop, "INLOOP_HEARTBEAT_INTERVAL", INLOOP_HEARTBEAT):
         task = asyncio.create_task(worker.run())
