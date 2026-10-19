@@ -22,7 +22,7 @@ from uuid import UUID
 import httpx
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError, NotFoundError, UnsupportedSourceError
+from pypsa_app.backend.errors import DomainError, NotFoundError, UnprocessableError
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
@@ -476,7 +476,7 @@ def delete_network(project: Project, path: str) -> MessageResponse:
 
 
 def check_source_suffix(filename: str) -> str:
-    """The ingest suffix of `filename`, lowercased, or an `UnsupportedSourceError`.
+    """The ingest suffix of `filename`, lowercased, or an `UnprocessableError`.
 
     pypsa picks its reader off the file name, so the suffix has to survive the
     trip through a staged path, and it matches it case-sensitively, hence the
@@ -485,7 +485,7 @@ def check_source_suffix(filename: str) -> str:
     suffix = PurePosixPath(filename).suffix.lower()
     if suffix not in SUPPORTED_SOURCE_SUFFIXES:
         msg = f"Only {ACCEPTED_SOURCE_SUFFIXES} files are accepted"
-        raise UnsupportedSourceError(msg)
+        raise UnprocessableError(msg)
     return suffix
 
 

@@ -13,32 +13,45 @@ from recordstats.errors import (
 )
 
 __all__ = [
+    "KINDS",
     "RECORDSTATS_STATUS",
+    "ConflictError",
     "DomainError",
     "ErrorCode",
+    "ForbiddenError",
+    "GoneError",
     "NotFoundError",
     "PayloadTooLargeError",
-    "RegistrationError",
-    "SharingDisabledError",
-    "UnsupportedSourceError",
+    "TooManyRequestsError",
+    "UnauthenticatedError",
+    "UnavailableError",
+    "UnprocessableError",
+    "recordstats_status",
 ]
 
 
 class ErrorCode(StrEnum):
-    """A refusal the agent branches on, sent as `code` beside `detail`."""
+    """A refusal the client branches on, sent as `code` beside `detail`."""
 
-    WORKFLOW_NOT_READY = "workflow_not_ready"
+    ACCOUNT_PENDING = "account_pending"
+    ACCOUNT_DISABLED = "account_disabled"
     WORKFLOW_READY = "workflow_ready"
+    WORKFLOW_NOT_READY = "workflow_not_ready"
     REPORT_CONFLICT = "report_conflict"
-    RUN_IN_PROGRESS = "run_in_progress"
 
 
 class DomainError(Exception):
-    """A refusal the client should see. Subclasses set status_code, and
-    `code` where a client branches on the refusal."""
+    """A refusal the client should see, one of the nine kinds below.
 
+    A kind fixes `status_code`. A subclass sets `code` where a client branches
+    on the refusal and overrides `extras()` to add keys to the body.
+    """
+
+    # The 400 default and the keyword below are transitional, dropped with the
+    # last subclass that sets its own status.
     status_code: int = 400
     code: ClassVar[ErrorCode | None] = None
+    headers: dict[str, str] | None = None
 
     def __init__(self, detail: str, *, status_code: int | None = None) -> None:
         self.detail = detail
@@ -46,12 +59,29 @@ class DomainError(Exception):
             self.status_code = status_code
         super().__init__(detail)
 
+    def extras(self) -> dict[str, Any]:
+        """Keys the body carries beyond `detail` and `code`."""
+        return {}
+
     def body(self) -> dict[str, Any]:
         """The JSON body the handler answers with."""
-        body: dict[str, Any] = {"detail": self.detail}
-        if self.code is not None:
-            body["code"] = self.code
-        return body
+        return {
+            "detail": self.detail,
+            **({"code": self.code} if self.code else {}),
+            **self.extras(),
+        }
+
+
+class UnauthenticatedError(DomainError):
+    """The caller is not signed in, or their credentials are not accepted."""
+
+    status_code = 401
+
+
+class ForbiddenError(DomainError):
+    """The caller is known but not allowed to do this."""
+
+    status_code = 403
 
 
 class NotFoundError(DomainError):
@@ -60,21 +90,16 @@ class NotFoundError(DomainError):
     status_code = 404
 
 
-class RegistrationError(DomainError):
-    """A directory or network file was refused for registration.
+class ConflictError(DomainError):
+    """The request clashes with the current state of the resource."""
 
-    Not an HTTPException, since this also runs from the CLI and from a
-    background flow, where that would surface as an opaque unexpected error.
-    """
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
+    status_code = 409
 
 
-class UnsupportedSourceError(DomainError):
-    """A file's extension is not one of the accepted network source formats."""
+class GoneError(DomainError):
+    """The resource existed and is permanently gone."""
 
-    status_code = 422
+    status_code = 410
 
 
 class PayloadTooLargeError(DomainError):
@@ -83,14 +108,40 @@ class PayloadTooLargeError(DomainError):
     status_code = 413
 
 
-class SharingDisabledError(DomainError):
-    """A project tried to turn on instance-wide visibility while the instance
-    has sharing disabled."""
+class UnprocessableError(DomainError):
+    """The request is well formed but its content is refused."""
 
     status_code = 422
 
-    def __init__(self) -> None:
-        super().__init__("Instance-wide visibility is disabled on this instance")
+
+class TooManyRequestsError(DomainError):
+    """The caller hit a rate limit and may retry after a pause."""
+
+    status_code = 429
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__(f"Too many requests. Try again in {retry_after} seconds.")
+        self.retry_after = retry_after
+        self.headers = {"Retry-After": str(retry_after)}
+
+
+class UnavailableError(DomainError):
+    """A dependency or feature the request needs is not available."""
+
+    status_code = 503
+
+
+KINDS: tuple[type[DomainError], ...] = (
+    UnauthenticatedError,
+    ForbiddenError,
+    NotFoundError,
+    ConflictError,
+    GoneError,
+    PayloadTooLargeError,
+    UnprocessableError,
+    TooManyRequestsError,
+    UnavailableError,
+)
 
 
 # `recordstats` errors carry no HTTP status; the handler reads it from here.

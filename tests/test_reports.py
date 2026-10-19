@@ -378,7 +378,7 @@ def test_a_save_on_a_stale_token_is_refused_and_hands_back_the_current_report(
     )
 
     assert second.status_code == 409
-    current = second.json()["detail"]["report"]
+    current = second.json()["report"]
     assert current["name"] == "First"
     assert current["markdown"] == "v1"
     assert current["updated_at"] == first.json()["updated_at"]

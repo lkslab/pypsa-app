@@ -29,7 +29,7 @@ from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.errors import (
     DomainError,
     PayloadTooLargeError,
-    UnsupportedSourceError,
+    UnprocessableError,
 )
 from pypsa_app.backend.kernel import workdir as workdir_mod
 from pypsa_app.backend.kernel.record import read_stamp
@@ -401,7 +401,7 @@ def test_accepted_extensions_are_normalized(filename: str, expected: str) -> Non
 
 @pytest.mark.parametrize("filename", ["net.zip", "net", "net.csv"])
 def test_other_extensions_are_refused_naming_the_accepted_ones(filename: str) -> None:
-    with pytest.raises(UnsupportedSourceError, match=r"\.h5, \.nc, \.xlsx"):
+    with pytest.raises(UnprocessableError, match=r"\.h5, \.nc, \.xlsx"):
         store.check_source_suffix(filename)
 
 

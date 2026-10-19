@@ -2,10 +2,25 @@
 task-error sanitizer built on top of it.
 """
 
+import uuid
+from types import SimpleNamespace
+
 from fastapi import APIRouter, FastAPI, HTTPException
+import pytest
 from fastapi.testclient import TestClient
 
-from pypsa_app.backend.errors import DomainError, ErrorCode
+from pypsa_app.backend.errors import (
+    KINDS,
+    ConflictError,
+    DomainError,
+    ErrorCode,
+    TooManyRequestsError,
+)
+from pypsa_app.backend.kernel.workdir import RunInProgressError, WorkflowNotReadyError
+from pypsa_app.backend.models import RunStatus
+from pypsa_app.backend.services.agent.errors import ReportConflictError
+from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
+from pypsa_app.backend.services.reports.report import ReportSaveConflictError
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.validation import InvalidPathError
@@ -14,20 +29,31 @@ from recordstats.errors import StatisticsQueryError
 router = APIRouter()
 
 
-class _ConflictError(DomainError):
-    status_code = 409
+class _CodedError(ConflictError):
+    code = ErrorCode.WORKFLOW_NOT_READY
 
 
-@router.get("/boom")
-def _boom() -> None:
-    msg = "nope"
-    raise DomainError(msg, status_code=418)
+class _ExtraError(_CodedError):
+    def extras(self) -> dict:
+        return {"run_id": "r1", "current": {}}
 
 
-@router.get("/conflict")
-def _conflict() -> None:
-    msg = "already exists"
-    raise _ConflictError(msg)
+@router.get("/kind/{index}")
+def _kind(index: int) -> None:
+    kind = KINDS[index]
+    raise TooManyRequestsError(7) if kind is TooManyRequestsError else kind("nope")
+
+
+@router.get("/coded")
+def _coded() -> None:
+    msg = "not yet"
+    raise _CodedError(msg)
+
+
+@router.get("/extra")
+def _extra() -> None:
+    msg = "more"
+    raise _ExtraError(msg)
 
 
 @router.get("/oops")
@@ -43,20 +69,6 @@ def _http() -> None:
 
 def build_app(app_factory) -> FastAPI:
     return app_factory((router, ""))
-
-
-def test_a_domain_error_answers_with_its_own_status_and_detail(app_factory) -> None:
-    response = TestClient(build_app(app_factory)).get("/boom")
-
-    assert response.status_code == 418
-    assert response.json() == {"detail": "nope"}
-
-
-def test_a_subclass_uses_its_class_level_status_code(app_factory) -> None:
-    response = TestClient(build_app(app_factory)).get("/conflict")
-
-    assert response.status_code == 409
-    assert response.json() == {"detail": "already exists"}
 
 
 def test_an_unexpected_exception_still_answers_500(app_factory) -> None:
@@ -95,25 +107,81 @@ def test_sanitize_task_error_still_hides_the_os_error_path() -> None:
     assert sanitize_task_error(OSError("/secret")) == "A file system error occurred"
 
 
-class _CodedError(DomainError):
-    status_code = 409
-    code = ErrorCode.WORKFLOW_NOT_READY
+def test_sanitize_task_error_returns_the_statistics_query_error_detail() -> None:
+    assert sanitize_task_error(StatisticsQueryError("bad grouper")) == "bad grouper"
 
 
-@router.get("/coded")
-def _coded() -> None:
-    msg = "not yet"
-    raise _CodedError(msg)
+_STATUS = [401, 403, 404, 409, 410, 413, 422, 429, 503]
 
 
-def test_a_coded_domain_error_renders_its_code_beside_the_detail(
-    app_factory,
-) -> None:
+@pytest.mark.parametrize("index", range(len(KINDS)))
+def test_each_kind_answers_its_status_with_a_detail_body(app_factory, index) -> None:
+    response = TestClient(build_app(app_factory)).get(f"/kind/{index}")
+
+    assert response.status_code == _STATUS[index]
+    expected = (
+        "Too many requests. Try again in 7 seconds."
+        if KINDS[index] is TooManyRequestsError
+        else "nope"
+    )
+    assert response.json() == {"detail": expected}
+
+
+def test_too_many_requests_carries_retry_after() -> None:
+    assert TooManyRequestsError(7).headers == {"Retry-After": "7"}
+
+
+def test_the_retry_after_header_reaches_the_response(app_factory) -> None:
+    index = KINDS.index(TooManyRequestsError)
+    response = TestClient(build_app(app_factory)).get(f"/kind/{index}")
+
+    assert response.headers["Retry-After"] == "7"
+
+
+def test_a_coded_conflict_renders_its_code_beside_the_detail(app_factory) -> None:
     response = TestClient(build_app(app_factory)).get("/coded")
 
     assert response.status_code == 409
     assert response.json() == {"detail": "not yet", "code": "workflow_not_ready"}
 
 
-def test_sanitize_task_error_returns_the_statistics_query_error_detail() -> None:
-    assert sanitize_task_error(StatisticsQueryError("bad grouper")) == "bad grouper"
+def test_extras_render_after_detail_and_code(app_factory) -> None:
+    response = TestClient(build_app(app_factory)).get("/extra")
+
+    assert list(response.json()) == ["detail", "code", "run_id", "current"]
+
+
+def test_every_survivor_has_a_string_detail() -> None:
+    run = SimpleNamespace(
+        id=uuid.uuid4(),
+        status=RunStatus.RUNNING,
+        configfile=None,
+        workflow="wf",
+    )
+    saved = SimpleNamespace(model_dump=lambda mode: {"id": "r"})
+    survivors = [
+        WorkflowNotReadyError(),
+        WorkflowReadyError(),
+        RunInProgressError(run),
+        ReportConflictError({}),
+        ReportSaveConflictError(saved),
+    ]
+
+    for exc in survivors:
+        assert isinstance(exc.body()["detail"], str)
+        assert str(exc) == exc.detail
+    assert "code" not in survivors[2].body()
+    assert survivors[4].body() == {
+        "detail": "This report changed since you opened it.",
+        "report": {"id": "r"},
+    }
+
+
+def test_the_error_code_has_exactly_the_five_members() -> None:
+    assert {c.name for c in ErrorCode} == {
+        "ACCOUNT_PENDING",
+        "ACCOUNT_DISABLED",
+        "WORKFLOW_READY",
+        "WORKFLOW_NOT_READY",
+        "REPORT_CONFLICT",
+    }

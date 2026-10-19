@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import DomainError, ErrorCode
+from pypsa_app.backend.errors import ConflictError, DomainError, ErrorCode
 from pypsa_app.backend.kernel import workdir as project_workdir
 from pypsa_app.backend.models import Project, ProjectRole
 from pypsa_app.backend.policy import require
@@ -50,10 +50,9 @@ class WorkflowRequestError(DomainError):
         super().__init__(detail, status_code=status_code)
 
 
-class WorkflowReadyError(DomainError):
+class WorkflowReadyError(ConflictError):
     """A clone was requested for a project whose workflow is already ready."""
 
-    status_code = 409
     code = ErrorCode.WORKFLOW_READY
 
     def __init__(self) -> None:

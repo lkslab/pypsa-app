@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 import sqlalchemy as sa
 from pydantic import BaseModel, TypeAdapter
 
-from pypsa_app.backend.errors import DomainError, ErrorCode, NotFoundError
+from pypsa_app.backend.errors import ConflictError, DomainError, ErrorCode, NotFoundError
 from pypsa_app.backend.kernel.guest_stat import (
     guest_symlink_target,
     read_guest_stat,
@@ -76,10 +76,9 @@ class WorkdirEntry(NamedTuple):
     size: int | None
 
 
-class WorkflowNotReadyError(DomainError):
+class WorkflowNotReadyError(ConflictError):
     """A request needs the workflow checkout, which is not ready yet."""
 
-    status_code = 409
     code = ErrorCode.WORKFLOW_NOT_READY
 
     def __init__(
@@ -101,11 +100,8 @@ def run_label(run: Run) -> str:
     return run.workflow
 
 
-class RunInProgressError(DomainError):
+class RunInProgressError(ConflictError):
     """A workdir write was refused while a run is live on the project."""
-
-    status_code = 409
-    code = ErrorCode.RUN_IN_PROGRESS
 
     def __init__(self, run: Run) -> None:
         self.run_id = run.id
@@ -115,9 +111,9 @@ class RunInProgressError(DomainError):
             "or is cancelled"
         )
 
-    def body(self) -> dict[str, Any]:
-        """The base body plus the blocking run's id."""
-        return {**super().body(), "run_id": str(self.run_id)}
+    def extras(self) -> dict[str, Any]:
+        """The blocking run's id."""
+        return {"run_id": str(self.run_id)}
 
 
 def live_run(db: Session, project: Project) -> Run | None:

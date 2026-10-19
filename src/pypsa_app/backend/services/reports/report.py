@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import delete, select
 from sqlalchemy.orm import joinedload
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import ConflictError, DomainError
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
 from pypsa_app.backend.kernel.workdir import (
     delete_report_file,
@@ -74,22 +74,15 @@ class ReportSnippetNotUniqueError(DomainError):
         )
 
 
-class ReportSaveConflictError(DomainError):
+class ReportSaveConflictError(ConflictError):
     """The report changed since the caller opened it."""
-
-    status_code = 409
 
     def __init__(self, current: ReportResponse) -> None:
         super().__init__("This report changed since you opened it.")
         self.current = current
 
-    def body(self) -> dict[str, Any]:
-        return {
-            "detail": {
-                "message": self.detail,
-                "report": self.current.model_dump(mode="json"),
-            }
-        }
+    def extras(self) -> dict[str, Any]:
+        return {"report": self.current.model_dump(mode="json")}
 
 
 def list_visible_reports(
