@@ -1,25 +1,28 @@
 """Agent chat schemas. Message parts are a discriminated union like report blocks."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, get_args
 from uuid import UUID
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    computed_field,
     field_validator,
     model_validator,
 )
 
-from agent_contract.skills import SKILL_NAMES, SkillName
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, MessageStatus, RunStatus
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.common import ListMeta
-from pypsa_app.backend.schemas.run import RunJobFailure
-from pypsa_app.backend.utils.refs import report_ref, run_ref
+
+# The model-facing skill loader's tool name. A skill cannot be named this.
+LOAD_TOOL_NAME = "load_skill"
+# One literal per skill, so OpenAPI carries it as an enum.
+SkillName = Literal["study"]
+STUDY_SKILL: SkillName = "study"
+SKILL_NAMES: frozenset[str] = frozenset(get_args(SkillName))
 
 
 class TextPart(BaseModel):
@@ -288,127 +291,6 @@ class ActiveVersionRequest(BaseModel):
     index: int = Field(ge=1)
 
 
-class AgentReportResponse(BaseModel):
-    """The session's bound report, ``updated_at`` being the ``save_report`` token."""
-
-    report_id: UUID
-    name: str
-    markdown: str
-    updated_at: datetime
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def ref(self) -> str:
-        return report_ref(self.report_id)
-
-
-class AgentReportSaved(BaseModel):
-    """A save's receipt: the report and the token for the next save."""
-
-    report_id: UUID
-    name: str
-    updated_at: datetime
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def ref(self) -> str:
-        return report_ref(self.report_id)
-
-
-class AgentRunCreatedResponse(BaseModel):
-    run_id: UUID
-    # RunStatus serializes to its value since it is a StrEnum.
-    status: str
-    name: str
-    monitor_id: UUID
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def ref(self) -> str:
-        return run_ref(self.run_id)
-
-
-class AgentRunCancelResponse(BaseModel):
-    run_id: UUID
-    status: str
-    # False when the run had already settled.
-    cancelled: bool
-    # True when a worker holds the run, so only the cancel flag is set.
-    cancelling: bool
-
-
-class AgentRunJob(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    snakemake_job_id: int
-    rule: str
-    wildcards: dict[str, Any] | None = None
-    status: str
-    started_at: datetime | None = None
-    finished_at: datetime | None = None
-
-
-class AgentRunStatusResponse(BaseModel):
-    run_id: UUID
-    status: str
-    # A cancel is requested and the worker has not settled the run yet.
-    cancelling: bool
-    # The config the run was dispatched with, so a caller can re-validate it.
-    configfile: str | None = None
-    exit_code: int | None = None
-    jobs_finished: int | None = None
-    total_job_count: int | None = None
-    completed_at: datetime | None = None
-    # Set only when a forced terminal fires, null for a run that ended
-    # through its own natural report.
-    status_reason: str | None = None
-    # True for a job-reported terminal run that emitted no events at all.
-    telemetry_missing: bool | None = None
-    # The first failure's exception line, null unless the run's `error` event fired.
-    error: str | None = None
-    # The run's earliest failed job, null for a run with no FAILED job row.
-    failed_job: RunJobFailure | None = None
-    # Every failed job, earliest first, with its exception and traceback,
-    # capped in count and traceback size.
-    failed_jobs: list[RunJobFailure] = Field(default_factory=list)
-    # Jobs executing now, then the last few finished ones, newest first.
-    running_jobs: list[AgentRunJob] = Field(default_factory=list)
-    recent_jobs: list[AgentRunJob] = Field(default_factory=list)
-    # Last `log_lines` console lines, null when none were asked for.
-    log_tail: str | None = None
-    # False for a UI-started run or one another session dispatched.
-    dispatched_by_session: bool
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def ref(self) -> str:
-        return run_ref(self.run_id)
-
-
-class AgentWorkflowClonedResponse(BaseModel):
-    status: Literal["pending"] = "pending"
-    task_id: str
-    monitor_id: UUID
-
-
-class AgentLiveRunResponse(BaseModel):
-    """The run currently blocking workdir writes, all null when idle."""
-
-    run_id: UUID | None
-    status: str | None
-    name: str | None
-    cancellable: bool
-
-
-class AgentBackendCreatedResponse(BaseModel):
-    """The entry written, and whether the cluster's Snakemake profile was found."""
-
-    name: str
-    entry: str
-    profile_found: bool
-    profile_hint: str | None
-
-
 class AgentArtifactCheckResponse(BaseModel):
     """The specs check's verdict at one stage of the harness."""
 
@@ -416,21 +298,3 @@ class AgentArtifactCheckResponse(BaseModel):
     run_prefix: str | None
     specs: Verdict
     passed: bool
-
-
-class AgentBundleSubmitResponse(BaseModel):
-    """Where a submitted bundle run landed and what it will build."""
-
-    run_id: UUID
-    name: str
-    status: RunStatus
-    model: str
-    configfile: str
-    targets: list[str]
-    manifest_path: str
-    monitor_id: UUID
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def ref(self) -> str:
-        return run_ref(self.run_id)

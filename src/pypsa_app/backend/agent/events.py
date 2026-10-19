@@ -1,8 +1,8 @@
-"""The turn event vocabulary and the node streamer that produces it."""
+"""The turn event union and the node streamer that produces it."""
 
 import enum
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,25 +16,39 @@ from pydantic_ai.messages import (
     RetryPromptPart,
     TextPart,
     TextPartDelta,
-    ToolCallPart,
     ToolReturnPart,
+)
+from pydantic_ai.messages import (
+    ToolCallPart as ModelToolCallPart,
 )
 from pydantic_ai.usage import RunUsage
 
-from agent_contract.events import EventName
+from pypsa_app.backend.agent.effects import TOUCHES, touched
+from pypsa_app.backend.schemas.agent import ChartPart, ReportRefPart, ToolCallPart
+from pypsa_app.backend.schemas.turn_events import (
+    Resource,
+    TextDeltaEvent,
+    ToolResultEvent,
+    UsageEvent,
+    WireEvent,
+)
+from pypsa_app.backend.services.agent.turn_sink import NewPart, TurnSignal
 
-type TurnEvent = tuple[EventName, dict[str, Any]]
+type TurnEvent = WireEvent | TurnSignal
 
 TREE_REQUEST_BUDGET = 80
 MAX_CONCURRENT_DELEGATIONS = 4
 SUMMARY_CAP = 200
 
-# Tool name -> (SSE event name, result key that must be present to fire it).
-_REF_EVENTS: dict[str, tuple[EventName, str]] = {
-    "create_chart": ("chart", "directive"),
-    "edit_report": ("report-ref", "report_id"),
-    "save_report": ("report-ref", "report_id"),
-}
+_CHART_KEYS = ("project_id", "definition", "title", "directive")
+
+
+@dataclass(frozen=True)
+class Tag:
+    """A delegated run's identity: its agent name and the parent's call id."""
+
+    agent: str
+    parent_id: str
 
 
 class StreamEnd(enum.Enum):
@@ -68,42 +82,60 @@ def summarize(content: object) -> str:
     return text[:SUMMARY_CAP]
 
 
-def tool_call_data(part: ToolCallPart) -> dict[str, Any]:
-    return {
-        "id": part.tool_call_id,
-        "name": part.tool_name,
-        "args": part.args_as_dict(),
-    }
+def tool_call_part(part: ModelToolCallPart, tag: Tag | None = None) -> ToolCallPart:
+    return ToolCallPart(
+        type="tool-call",
+        id=part.tool_call_id,
+        name=part.tool_name,
+        args=part.args_as_dict(),
+        agent=tag.agent if tag else None,
+        parent_id=tag.parent_id if tag else None,
+    )
 
 
-def tool_result_data(part: ToolReturnPart | RetryPromptPart) -> dict[str, Any]:
-    return {
-        "id": part.tool_call_id,
-        "name": part.tool_name,
-        "summary": summarize(part.content),
-    }
+def _touched_of(part: ToolReturnPart | RetryPromptPart) -> list[Resource]:
+    # A retry for a tool the model invented has no declaration, so no effects.
+    if isinstance(part, RetryPromptPart):
+        name = part.tool_name
+        return touched(name) if name is not None and name in TOUCHES else []
+    return touched(part.tool_name)
 
 
-def ref_event(name: str | None, content: object) -> TurnEvent | None:
-    """The chip event a tool result fires, if any."""
-    ref = _REF_EVENTS.get(name) if name is not None else None
-    if ref is not None and isinstance(content, dict) and ref[1] in content:
-        if ref[0] == "report-ref":
-            return (ref[0], {k: content.get(k) for k in ("report_id", "name")})
-        return (ref[0], content)
+def tool_result(part: ToolReturnPart | RetryPromptPart) -> ToolResultEvent:
+    return ToolResultEvent(
+        id=part.tool_call_id,
+        summary=summarize(part.content),
+        touched=_touched_of(part),
+    )
+
+
+def ref_part(name: str | None, content: object) -> NewPart | None:
+    """The chip part a tool result adds to the message, if any."""
+    if not isinstance(content, dict):
+        return None
+    if name == "create_chart" and "directive" in content:
+        fields = {k: content[k] for k in _CHART_KEYS}
+        return NewPart(ChartPart.model_validate({"type": "chart", **fields}))
+    if name in ("edit_report", "save_report") and "report_id" in content:
+        return NewPart(
+            ReportRefPart.model_validate(
+                {
+                    "type": "report-ref",
+                    "report_id": content["report_id"],
+                    "name": content.get("name"),
+                }
+            )
+        )
     return None
 
 
-def usage_event(usage: RunUsage) -> TurnEvent:
+def usage_event(usage: RunUsage) -> UsageEvent:
     """The `usage` event yielded once a run ends."""
-    return (
-        "usage",
-        {
-            "input_tokens": usage.input_tokens,
-            "output_tokens": usage.output_tokens,
-            "cache_read_tokens": usage.cache_read_tokens,
-            "cache_write_tokens": usage.cache_write_tokens,
-        },
+    return UsageEvent(
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_read_tokens=usage.cache_read_tokens,
+        cache_write_tokens=usage.cache_write_tokens,
     )
 
 
@@ -111,12 +143,9 @@ async def stream_nodes(
     run: AgentRun[Any, Any],
     *,
     budget: TreeBudget,
-    tag: Mapping[str, str] | None = None,
+    tag: Tag | None = None,
 ) -> AsyncIterator[TurnEvent]:
-    """Iterate one bound agent run's nodes, yielding its text and tool events.
-
-    With `tag` set (a child run) text is dropped and the tag joins every tool event.
-    """
+    """Yield one agent run's text and tool events, tagging tool calls under `tag`."""
     async for node in run:
         if Agent.is_model_request_node(node):
             budget.spend()
@@ -129,21 +158,19 @@ async def stream_nodes(
                         and isinstance(event.part, TextPart)
                         and event.part.content
                     ):
-                        yield ("text-delta", {"delta": event.part.content})
+                        yield TextDeltaEvent(delta=event.part.content)
                     elif isinstance(event, PartDeltaEvent) and isinstance(
                         event.delta, TextPartDelta
                     ):
-                        yield ("text-delta", {"delta": event.delta.content_delta})
+                        yield TextDeltaEvent(delta=event.delta.content_delta)
         elif Agent.is_call_tools_node(node):
             async with node.stream(run.ctx) as stream:
                 async for event in stream:
                     if isinstance(event, FunctionToolCallEvent):
-                        data = tool_call_data(event.part)
-                        yield ("tool-call", {**data, **tag} if tag else data)
+                        yield NewPart(tool_call_part(event.part, tag))
                     elif isinstance(event, FunctionToolResultEvent):
                         result = event.part
-                        data = tool_result_data(result)
-                        yield ("tool-result", {**data, **tag} if tag else data)
-                        ref = ref_event(result.tool_name, result.content)
+                        yield tool_result(result)
+                        ref = ref_part(result.tool_name, result.content)
                         if ref is not None:
                             yield ref

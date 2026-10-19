@@ -10,12 +10,8 @@ npm test        # vitest only
 npm run lint    # oxlint
 ```
 
-Regenerate `src/lib/api/schema.d.ts` in two steps: `uv run python scripts/dump_openapi.py` from
-the repo root, then, from `frontend/app`:
-
-```
-npx --package typescript@5.9.3 --package openapi-typescript@7.13.0 openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
-```
+Regenerate `src/lib/api/schema.d.ts` from the repo root with
+`uv run python scripts/dump_openapi.py && scripts/generate_schema_types.sh`, both enforced by pre-commit.
 
 ## The shape of the app
 

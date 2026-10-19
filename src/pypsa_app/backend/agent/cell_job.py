@@ -8,11 +8,13 @@ that went away ends the run without a further write.
 import asyncio
 import contextlib
 import logging
+from typing import assert_never
 
 from pypsa_app.backend.agent.deps import JobRef, JobSignals, wait_for
 from pypsa_app.backend.services.reports.cell_runs import begin_cell_run
 from pypsa_app.backend.services.reports.run_sink import CellRunSink
 from pypsa_app.backend.settings import settings
+from runner.percall.cell_events import CellResult, CellRunEnd, CellStarted
 from runner.percall.cell_run import CellRunRequest, run_cells
 from runner.percall.executor import ExecutorError
 from runner.percall.runtime import ExecRuntime
@@ -41,16 +43,22 @@ async def _forward(
                 )
             ) as events:
                 async for event in events:
-                    name = event.pop("event")
-                    if not await sink.put(name, event):
+                    match event:
+                        case CellStarted() | CellResult():
+                            kept = await sink.put(event)
+                        case CellRunEnd():
+                            kept = await sink.put_end(event)
+                        case _:
+                            assert_never(event)
+                    if not kept:
                         gone.set()
                         return
     except TimeoutError:
-        await sink.put(
-            "end", {"outcome": "timeout", "detail": "The run exceeded its time limit"}
+        await sink.put_end(
+            CellRunEnd(outcome="timeout", detail="The run exceeded its time limit")
         )
     except ExecutorError as e:
-        await sink.put("end", {"outcome": "error", "detail": e.detail})
+        await sink.put_end(CellRunEnd(outcome="error", detail=e.detail))
 
 
 async def run_cell_run(

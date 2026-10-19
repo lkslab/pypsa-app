@@ -1,6 +1,6 @@
 import { useRef } from "react"
-import type { AgentTurnStatus, AgentUsage } from "@/lib/api/agent-stream"
-import type { AgentMessageResponse, MessagePart } from "@/lib/api/client"
+import type { AgentTurnStatus } from "@/lib/api/agent-stream"
+import type { AgentMessageResponse, MessagePart, TokenUsage, TurnOutcome } from "@/lib/api/client"
 
 /** One turn, from either a persisted message or the stream in flight. */
 export interface TurnView {
@@ -8,9 +8,9 @@ export interface TurnView {
   sessionId: string
   role: "user" | "assistant" | "event"
   parts: MessagePart[]
-  status: "complete" | "streaming" | "error" | "cancelled" | "interrupted"
+  status: "streaming" | TurnOutcome
   createdAt?: string
-  usage?: AgentUsage | null
+  usage?: TokenUsage | null
   error?: string | null
   /** The error is the provider refusing the model settings, so no Retry and a
    * pointer to the settings instead. */
@@ -23,12 +23,9 @@ export interface TurnView {
   versionCount?: number | null
 }
 
-/** Maps the stream's status values onto the ones a rendered turn uses. */
+/** Maps the stream's status onto a rendered turn's, an unsettled one streaming and an outcome passing through. */
 export function liveStatus(status: AgentTurnStatus): TurnView["status"] {
-  if (status === "error") return "error"
-  if (status === "cancelled") return "cancelled"
-  if (status === "done") return "complete"
-  return "streaming"
+  return status === "idle" || status === "streaming" ? "streaming" : status
 }
 
 /** The plain text of a turn, tool calls and report links left out. */

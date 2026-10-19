@@ -28,6 +28,7 @@ from pypsa_app.backend.models import (
     ProjectMember,
     ProjectRole,
 )
+from pypsa_app.backend.schemas.agent import ToolCallPart
 from pypsa_app.backend.schemas.turn import ModelConfig, MonitorContext, ProjectDirInfo
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
@@ -36,6 +37,7 @@ from pypsa_app.backend.services.agent.turn_open import (
     open_interactive_turn,
     open_regenerate_turn,
 )
+from pypsa_app.backend.services.agent.turn_sink import NewPart
 from pypsa_app.backend.services.agent.versions import prompt_text
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import Executor, LocalExecutor
@@ -46,6 +48,7 @@ if TYPE_CHECKING:
     import pytest
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.agent.events import TurnEvent
     from pypsa_app.backend.models import User
 
 
@@ -71,10 +74,12 @@ def make_turn(**fields: Any) -> TurnInput:
         "local_mode": False,
         "timeout": 300.0,
         "title": None,
+        "parts": (),
     }
     merged = defaults | fields
     merged["skills"] = tuple(merged["skills"])
     merged["invoked_skills"] = tuple(merged["invoked_skills"])
+    merged["parts"] = tuple(merged["parts"])
     return TurnInput(**merged)
 
 
@@ -83,14 +88,24 @@ async def collect_events(
     *,
     executor: Executor | None = None,
     registry: BackendRegistry | None = None,
-) -> list[tuple[str, dict[str, Any]]]:
-    """Every `(event, data)` pair the turn yields, run over a local executor."""
+) -> list[TurnEvent]:
+    """Every wire event and signal the turn yields, run over a local executor."""
     deps = turn_deps(
         turn,
         executor=executor or LocalExecutor(),
         registry=registry or BackendRegistry(),
     )
     return [event async for event in turn_events(turn, deps)]
+
+
+def of[T](events: Sequence[object], kind: type[T]) -> list[T]:
+    """The events of one class, in order."""
+    return [e for e in events if isinstance(e, kind)]
+
+
+def tool_calls(events: Sequence[object]) -> list[ToolCallPart]:
+    """The tool-call parts the events add, in order."""
+    return [e.part for e in of(events, NewPart) if isinstance(e.part, ToolCallPart)]
 
 
 def bare_deps(**fields: Any) -> TurnDeps:

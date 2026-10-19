@@ -15,7 +15,7 @@ from pydantic_ai import RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import projections
+from pypsa_app.backend.agent import effects, projections
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.knowledge_tools import _model_facing, knowledge_root
 from pypsa_app.backend.agent.registry import Table
@@ -54,7 +54,7 @@ async def query_policy_impl(
         )
 
 
-@policy_toolset.tool(prepare=_policy_enabled)
+@effects.tool(policy_toolset, touches=frozenset(), prepare=_policy_enabled)
 async def get_policy_coverage(
     ctx: RunContext[TurnDeps], country: str
 ) -> dict[str, Any]:
@@ -68,7 +68,7 @@ async def get_policy_coverage(
     return await get_policy_coverage_impl(ctx.deps, country)
 
 
-@policy_toolset.tool(prepare=_policy_enabled)
+@effects.tool(policy_toolset, touches=frozenset(), prepare=_policy_enabled)
 async def query_policy(
     ctx: RunContext[TurnDeps],
     country: str,

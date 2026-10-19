@@ -8,7 +8,7 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent import calls, effects
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.agent.project_dir import project_present as _project_present
@@ -68,7 +68,7 @@ async def create_chart_impl(
     return {**shown, "project_id": deps.project.project_id}
 
 
-@chart_toolset.tool(prepare=_project_present)
+@effects.tool(chart_toolset, touches=frozenset(), prepare=_project_present)
 async def list_chart_sources(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """List every chart source: its description, the forms it draws (each with
     how many networks it takes and whether it needs a time axis) and the JSON
@@ -80,7 +80,7 @@ async def list_chart_sources(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     return await list_chart_sources_impl(ctx.deps)
 
 
-@chart_toolset.tool(prepare=_project_present)
+@effects.tool(chart_toolset, touches=frozenset(), prepare=_project_present)
 async def create_chart(
     ctx: RunContext[TurnDeps],
     source: str,

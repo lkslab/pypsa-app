@@ -91,8 +91,9 @@ async def test_a_turn_started_on_one_replica_is_served_and_cancelled_from_the_ot
 
     names = [event for _seq, event, _data in frames]
     assert names[0] == "snapshot"
-    assert next(d for _s, e, d in frames if e == "error")["kind"] == "cancelled"
+    assert "failure" not in names
     assert names[-1] == "done"
+    assert frames[-1][2]["outcome"] == "cancelled"
     assert status_of(message_id) == MessageStatus.CANCELLED
 
 

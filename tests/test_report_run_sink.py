@@ -24,6 +24,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.reports import cell_runs
 from pypsa_app.backend.services.reports.cell_runs import begin_cell_run
 from pypsa_app.backend.services.reports.run_sink import CellRunSink
+from runner.percall.cell_events import CellResult, CellRunEnd, CellStarted
 from tests.helpers.users import add_project, add_user
 
 if TYPE_CHECKING:
@@ -107,8 +108,13 @@ def _exec_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cell_runs, "exec_payload", lambda: dict(EXEC))
 
 
-def _cell(index: int, hash_: str = "h", out: str = "x") -> dict[str, Any]:
-    return {"index": index, "hash": hash_, "outputs": [{"type": "stream", "text": out}]}
+def _cell(index: int, hash_: str = "h", out: str = "x") -> CellResult:
+    return CellResult(
+        index=index,
+        hash=hash_,
+        ok=True,
+        outputs=[{"type": "stream", "text": out}],
+    )
 
 
 # CellRunSink.put
@@ -117,8 +123,8 @@ def _cell(index: int, hash_: str = "h", out: str = "x") -> dict[str, Any]:
 async def test_started_and_cell_events_land_on_the_row_and_sidecar(run: _Run) -> None:
     sink = run.sink()
 
-    assert await sink.put("started", {"index": 0}) is True
-    assert await sink.put("cell", _cell(0, "h0", "a")) is True
+    assert await sink.put(CellStarted(index=0, hash="h0")) is True
+    assert await sink.put(_cell(0, "h0", "a")) is True
 
     row = run.row()
     assert (row.current, row.cell_index) == (0, 1)
@@ -133,51 +139,49 @@ async def test_started_and_cell_events_land_on_the_row_and_sidecar(run: _Run) ->
 async def test_an_out_of_range_index_is_ignored(run: _Run) -> None:
     sink = run.sink()
 
-    assert await sink.put("cell", _cell(TOTAL)) is True
-    assert await sink.put("started", {"index": -1}) is True
+    assert await sink.put(_cell(TOTAL)) is True
+    assert await sink.put(CellStarted(index=-1, hash="h")) is True
 
     row = run.row()
     assert (row.current, row.cell_index) == (None, 0)
     assert run.cells() == [{"hash": "old", "outputs": []}] * TOTAL
 
 
-async def test_unknown_events_are_ignored(run: _Run) -> None:
-    assert await run.sink().put("figure", {"index": 0}) is True
-
-    assert run.row().status == ReportRunStatus.RUNNING
-
-
 async def test_end_settles_the_row_and_a_later_put_reports_false(run: _Run) -> None:
     sink = run.sink()
 
-    assert await sink.put("end", {"outcome": "done"}) is True
+    await sink.put_end(CellRunEnd(outcome="done", detail=None))
 
     row = run.row()
     assert row.status == ReportRunStatus.DONE
     assert row.finished_at is not None
     assert row.reason is None
-    assert await sink.put("cell", _cell(0)) is False
+    assert await sink.put(_cell(0)) is False
     assert run.cells()[0] == {"hash": "old", "outputs": []}
 
 
 @pytest.mark.parametrize(
-    ("data", "status", "reason"),
+    ("end", "status", "reason"),
     [
         (
-            {"outcome": "timeout", "detail": "too slow"},
+            CellRunEnd(outcome="timeout", detail="too slow"),
             ReportRunStatus.TIMEOUT,
             "too slow",
         ),
-        ({"outcome": "error", "detail": "x" * 900}, ReportRunStatus.ERROR, "x" * 500),
-        ({"outcome": 7}, ReportRunStatus.ERROR, None),
-        ({"outcome": "done", "detail": 5}, ReportRunStatus.DONE, None),
+        (
+            CellRunEnd(outcome="error", detail="x" * 900),
+            ReportRunStatus.ERROR,
+            "x" * 500,
+        ),
+        (CellRunEnd(outcome="error", detail=None), ReportRunStatus.ERROR, None),
+        (CellRunEnd(outcome="done", detail=None), ReportRunStatus.DONE, None),
     ],
-    ids=["timeout", "long-detail", "non-string-outcome", "non-string-detail"],
+    ids=["timeout", "long-detail", "error-no-detail", "done"],
 )
 async def test_end_maps_outcome_and_detail(
-    run: _Run, data: dict[str, Any], status: ReportRunStatus, reason: str | None
+    run: _Run, end: CellRunEnd, status: ReportRunStatus, reason: str | None
 ) -> None:
-    await run.sink().put("end", data)
+    await run.sink().put_end(end)
 
     row = run.row()
     assert (row.status, row.reason) == (status, reason)
@@ -187,7 +191,7 @@ async def test_a_deleted_row_reports_false(engine_db: Session, run: _Run) -> Non
     engine_db.delete(engine_db.get(ReportCellRun, run.id))
     engine_db.commit()
 
-    assert await run.sink().put("started", {"index": 0}) is False
+    assert await run.sink().put(CellStarted(index=0, hash="h0")) is False
 
 
 async def test_a_gone_run_closes_its_job(engine_db: Session, run: _Run) -> None:
@@ -197,7 +201,7 @@ async def test_a_gone_run_closes_its_job(engine_db: Session, run: _Run) -> None:
     engine_db.commit()
     assert run.job().done_at is None
 
-    assert await run.sink().put("started", {"index": 0}) is False
+    assert await run.sink().put(CellStarted(index=0, hash="h0")) is False
 
     assert run.job().done_at is not None
 
@@ -208,7 +212,7 @@ async def test_a_missing_sidecar_is_not_recreated_and_warns(
     run = _Run(engine_db, sidecar=False)
 
     with caplog.at_level(logging.WARNING):
-        assert await run.sink().put("cell", _cell(0)) is True
+        assert await run.sink().put(_cell(0)) is True
 
     assert read_report_outputs(run.project, run.report_id) is None
     assert run.row().cell_index == 1
@@ -223,7 +227,7 @@ async def test_a_cell_beyond_the_sidecar_warns(
     )
 
     with caplog.at_level(logging.WARNING):
-        await run.sink().put("cell", _cell(2))
+        await run.sink().put(_cell(2))
 
     assert any("beyond the sidecar" in r.message for r in caplog.records)
     assert run.cells() == [{"hash": "o", "outputs": []}]
@@ -241,9 +245,8 @@ async def test_finish_cancelled_settles_stopped_and_closes_the_job(run: _Run) ->
     assert run.job().done_at is not None
 
 
-@pytest.mark.parametrize("outcome", ["complete", "error", "interrupted"])
-async def test_finish_without_an_end_settles_error(run: _Run, outcome: str) -> None:
-    await run.sink().finish(outcome)
+async def test_finish_without_an_end_settles_error(run: _Run) -> None:
+    await run.sink().finish("error")
 
     row = run.row()
     assert row.status == ReportRunStatus.ERROR
@@ -255,9 +258,9 @@ async def test_finish_leaves_an_end_settled_row_alone_and_closes_the_job(
     run: _Run,
 ) -> None:
     sink = run.sink()
-    await sink.put("end", {"outcome": "done"})
+    await sink.put_end(CellRunEnd(outcome="done", detail=None))
 
-    await sink.finish("complete")
+    await sink.finish("error")
 
     assert run.row().status == ReportRunStatus.DONE
     assert run.job().done_at is not None

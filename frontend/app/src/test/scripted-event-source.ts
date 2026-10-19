@@ -4,11 +4,11 @@
  * microtask once the hook under test has subscribed, the same shape
  * useAgentTurn's real transport delivers a replay in.
  */
-export type ScriptedEvent = [type: string, data?: unknown]
+import type { WireEvent } from "@/lib/api/client"
 
 export class ScriptedEventSource {
   static instances: ScriptedEventSource[] = []
-  static script: ScriptedEvent[] = []
+  static script: WireEvent[] = []
   url: string
   closed = false
   private listeners = new Map<string, ((e: MessageEvent) => void)[]>()
@@ -17,7 +17,7 @@ export class ScriptedEventSource {
     this.url = url
     ScriptedEventSource.instances.push(this)
     queueMicrotask(() => {
-      for (const [type, data] of ScriptedEventSource.script) this.emit(type, data)
+      for (const event of ScriptedEventSource.script) this.emit(event)
     })
   }
 
@@ -36,11 +36,14 @@ export class ScriptedEventSource {
     this.closed = true
   }
 
-  /** A no-op once closed, like a real source. */
-  emit(type: string, data?: unknown) {
+  /** The SSE name comes from the event itself, as on the wire, and a closed source ignores it. */
+  emit(event: WireEvent) {
+    this.emitRaw(event.event, JSON.stringify(event))
+  }
+
+  /** A raw frame, for the malformed-JSON cases. */
+  emitRaw(type: string, text: string) {
     if (this.closed) return
-    const payload = data === undefined ? undefined : JSON.stringify(data)
-    for (const fn of this.listeners.get(type) ?? [])
-      fn({ data: payload } as MessageEvent)
+    for (const fn of this.listeners.get(type) ?? []) fn({ data: text } as MessageEvent)
   }
 }

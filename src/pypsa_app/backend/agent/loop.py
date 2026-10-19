@@ -1,7 +1,4 @@
-"""Translate one PydanticAI run into the turn event protocol.
-
-`turn_events` yields `(event, data)` pairs for the worker's turn runner to persist.
-"""
+"""Translate one PydanticAI run into typed wire events and sink signals."""
 
 import asyncio
 import json
@@ -40,21 +37,34 @@ from pypsa_app.backend.schemas.turn import (
     TextEntry,
     role_config,
 )
+from pypsa_app.backend.schemas.turn_events import FailureEvent
 from pypsa_app.backend.services.agent.turn_input import TurnInput
+from pypsa_app.backend.services.agent.turn_sink import History
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from runner.percall.executor import Executor
 
 logger = logging.getLogger(__name__)
 
 
-def _provider_message(e: Exception) -> str:
-    """The provider's own message for an HTTP refusal, else the exception text."""
-    if isinstance(e, ModelHTTPError) and isinstance(e.body, dict):
+RATE_LIMITED = "The assistant is temporarily rate-limited. Please try again later."
+GENERIC_FAILURE = "The assistant ran into an error. Please try again."
+MESSAGE_CAP = 500
+HTTP_TOO_MANY_REQUESTS = 429
+
+
+def failure_message(e: Exception) -> str:
+    """The user-facing sentence for a failed turn, built where the cause is known."""
+    logger.error("Turn failed", exc_info=e)
+    if not isinstance(e, ModelHTTPError):
+        return GENERIC_FAILURE
+    if e.status_code == HTTP_TOO_MANY_REQUESTS:
+        return RATE_LIMITED
+    if isinstance(e.body, dict):
         err = e.body.get("error")
         found = err.get("message") if isinstance(err, dict) else e.body.get("message")
         if isinstance(found, str) and found.strip():
-            return found.strip()
-    return str(e)
+            return found.strip()[:MESSAGE_CAP]
+    return f"The model provider refused the request (HTTP {e.status_code})."
 
 
 def to_history(entries: list[HistoryEntry]) -> list[ModelMessage]:
@@ -129,10 +139,7 @@ async def _pump(run: AgentRun[Any, Any], deps: TurnDeps) -> None:
 
 
 async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEvent]:
-    """Run one turn and yield `(event, data)` pairs, ending with exactly one `done`.
-
-    A bad config (no API key, say) becomes an `error` event, not an exception.
-    """
+    """Run one turn, yielding wire events and sink signals."""
     telemetry.configure()
     with telemetry.turn_span(str(turn.session_id), str(turn.message_id)) as span:
         try:
@@ -181,26 +188,17 @@ async def turn_events(turn: TurnInput, deps: TurnDeps) -> AsyncGenerator[TurnEve
                     await asyncio.gather(pump, return_exceptions=True)
             usage = run.usage
             # build_history never replays an error row's blob.
-            yield ("history", {"messages": json.loads(run.new_messages_json())})
+            yield History(json.loads(run.new_messages_json()))
             yield usage_event(usage)
             if budget_message is not None:
-                yield (
-                    "error",
-                    {
-                        "kind": "budget",
-                        "message": budget_message,
-                    },
-                )
+                yield FailureEvent(kind="budget", message=budget_message)
         except _StreamClosed:
             return
-        except Exception as e:
-            logger.exception("Turn failed")
+        except Exception as e:  # noqa: BLE001 failure_message logs it, the turn reports it
             span.record_exception(e)
             span.set_status(StatusCode.ERROR)
-            status = e.status_code if isinstance(e, ModelHTTPError) else None
-            message = _provider_message(e)
-            yield (
-                "error",
-                {"kind": "provider", "message": message[:500], "status": status},
+            yield FailureEvent(
+                kind="provider",
+                message=failure_message(e),
+                status=e.status_code if isinstance(e, ModelHTTPError) else None,
             )
-        yield ("done", {})

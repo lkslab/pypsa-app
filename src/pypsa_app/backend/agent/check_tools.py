@@ -9,7 +9,7 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent import calls, effects
 from pypsa_app.backend.agent.calls import CallError
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.services.agent import artifacts
@@ -44,7 +44,7 @@ async def check_artifacts_impl(deps: TurnDeps) -> dict[str, Any]:
     return body
 
 
-@check_toolset.tool
+@effects.tool(check_toolset, touches=frozenset())
 async def check_artifacts(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Check specs.yaml against the referee's contract. Read-only.
 

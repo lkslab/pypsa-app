@@ -9,7 +9,7 @@ from typing import Any
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from pypsa_app.backend.agent import calls
+from pypsa_app.backend.agent import calls, effects
 from pypsa_app.backend.agent.deps import TurnDeps
 from pypsa_app.backend.schemas.artifacts import ArtifactContent, ArtifactVerdict
 from pypsa_app.backend.services.agent import artifacts
@@ -71,7 +71,7 @@ async def edit_artifact_impl(
     )
 
 
-@artifact_toolset.tool
+@effects.tool(artifact_toolset, touches=frozenset())
 async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> dict[str, Any]:
     """Read a tracked artifact: specs.yaml or bundle.yaml.
 
@@ -81,7 +81,7 @@ async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> dict[str, Any]:
     return await read_artifact_impl(ctx.deps, name)
 
 
-@artifact_toolset.tool
+@effects.tool(artifact_toolset, touches=frozenset())
 async def write_artifact(
     ctx: RunContext[TurnDeps], name: str, content: str
 ) -> dict[str, Any]:
@@ -94,7 +94,7 @@ async def write_artifact(
     return await write_artifact_impl(ctx.deps, name, content)
 
 
-@artifact_toolset.tool
+@effects.tool(artifact_toolset, touches=frozenset())
 async def edit_artifact(
     ctx: RunContext[TurnDeps], name: str, old_string: str, new_string: str
 ) -> dict[str, Any]:

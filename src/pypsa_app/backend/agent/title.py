@@ -9,7 +9,7 @@ default, `title_agent`, the context tree's `title` fragment) or `"project"`
 import asyncio
 import logging
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel
 from pydantic_ai import Agent
@@ -24,6 +24,7 @@ from pypsa_app.backend.agent.decide import (
 )
 from pypsa_app.backend.agent.llm import build_model
 from pypsa_app.backend.schemas.turn import ModelConfig, TitlePlan, role_config
+from pypsa_app.backend.services.agent.turn_sink import TitleProposed
 
 logger = logging.getLogger(__name__)
 
@@ -163,15 +164,8 @@ async def title_turn(
     assistant_text: str,
     *,
     session_id: str = "",
-) -> dict[str, Any] | None:
-    """The names a finished turn proposes, `{session_title, project_name}`.
-
-    A `first` plan names the session, and the project too when asked, both at
-    once; a `drift` plan names the session only when the decision model is
-    confident the conversation moved off its title. None when nothing is
-    proposed. Never raises: a failure is swallowed with a WARNING carrying the
-    session id.
-    """
+) -> TitleProposed | None:
+    """The names a finished turn proposes as a `TitleProposed`, if any."""
     try:
         if plan.kind == "drift":
             if not await _drifted(session_id, roles, plan, assistant_text):
@@ -196,4 +190,4 @@ async def title_turn(
         return None
     if session_title is None and project_name is None:
         return None
-    return {"session_title": session_title, "project_name": project_name}
+    return TitleProposed(session_title, project_name)

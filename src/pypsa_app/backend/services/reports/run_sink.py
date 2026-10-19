@@ -1,15 +1,10 @@
-"""The in-process half of a report cell run: fold the driver's events into its row.
-
-``CellRunSink`` takes the events ``run_cells`` yields (``started``, ``cell``,
-``end``), lands them on the run row and the outputs sidecar, and settles the
-row with its job on ``finish``.
-"""
+"""The in-process half of a report cell run, folding driver events into its row."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, assert_never, cast
 
 from sqlalchemy import select, update
 
@@ -18,6 +13,7 @@ from pypsa_app.backend.claims import db_now
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.kernel.workdir import read_report_outputs, write_report_outputs
 from pypsa_app.backend.models import Report, ReportCellRun, ReportRunStatus
+from runner.percall.cell_events import CellEvent, CellResult, CellRunEnd, CellStarted
 
 if TYPE_CHECKING:
     import uuid
@@ -67,39 +63,25 @@ def write_cells(
 
 
 def fold_event(
-    row: ReportCellRun,
-    event: str,
-    data: dict[str, Any],
-    cells: dict[int, dict[str, Any]],
+    row: ReportCellRun, event: CellEvent, cells: dict[int, dict[str, Any]]
 ) -> None:
-    """Apply one driver event to ``row``, collecting a ``cell``'s outputs in ``cells``.
-
-    Does nothing once the row has left RUNNING.
-    """
+    """Apply one cell-run event to ``row``, collecting outputs in ``cells``."""
     if row.status != ReportRunStatus.RUNNING:
         return
-    raw_index = data.get("index")
-    index = (
-        raw_index if isinstance(raw_index, int) and 0 <= raw_index < row.total else None
-    )
-    if event == "started" and index is not None:
-        row.current = index
-    elif event == "cell" and index is not None:
-        cells[index] = {
-            "hash": data.get("hash", ""),
-            "outputs": data.get("outputs", []),
-        }
-        row.cell_index = index + 1
-    elif event == "end":
-        outcome = data.get("outcome")
-        detail = data.get("detail")
-        row.status = (
-            OUTCOMES.get(outcome, ReportRunStatus.ERROR)
-            if isinstance(outcome, str)
-            else ReportRunStatus.ERROR
-        )
-        row.reason = detail[:REASON_MAX] if isinstance(detail, str) else None
-        row.finished_at = db_now()
+    match event:
+        case CellStarted(index=index):
+            if 0 <= index < row.total:
+                row.current = index
+        case CellResult(index=index, hash=hash_, outputs=outputs):
+            if 0 <= index < row.total:
+                cells[index] = {"hash": hash_, "outputs": outputs}
+                row.cell_index = index + 1
+        case CellRunEnd(outcome=outcome, detail=detail):
+            row.status = OUTCOMES[outcome]
+            row.reason = detail[:REASON_MAX] if detail is not None else None
+            row.finished_at = db_now()
+        case _:
+            assert_never(event)
 
 
 class CellRunSink:
@@ -109,11 +91,15 @@ class CellRunSink:
         self._run_id = run_id
         self._report_id = report_id
 
-    async def put(self, event: str, data: dict[str, Any]) -> bool:
+    async def put(self, event: CellStarted | CellResult) -> bool:
         """Fold one event into the row. False when the row is gone or not running."""
-        return await asyncio.to_thread(self._put, event, data)
+        return await asyncio.to_thread(self._put, event)
 
-    def _put(self, event: str, data: dict[str, Any]) -> bool:
+    async def put_end(self, end: CellRunEnd) -> bool:
+        """Fold the run's end onto the row, settling its status and reason."""
+        return await asyncio.to_thread(self._put, end)
+
+    def _put(self, event: CellEvent) -> bool:
         with new_session() as db:
             # The guarded write takes the row lock before any read.
             fenced = cast(
@@ -138,17 +124,17 @@ class CellRunSink:
                 select(ReportCellRun).where(ReportCellRun.id == self._run_id)
             ).one()
             cells: dict[int, dict[str, Any]] = {}
-            fold_event(row, event, data, cells)
+            fold_event(row, event, cells)
             if cells:
                 write_cells(db, row, cells)
             db.commit()
             return True
 
-    async def finish(self, outcome: str) -> None:
+    async def finish(self, outcome: Literal["cancelled", "error"]) -> None:
         """Settle a running row (STOPPED if ``cancelled``, else ERROR) and its job."""
         await asyncio.to_thread(self._finish, outcome)
 
-    def _finish(self, outcome: str) -> None:
+    def _finish(self, outcome: Literal["cancelled", "error"]) -> None:
         with new_session() as db:
             stopped = outcome == "cancelled"
             status = ReportRunStatus.STOPPED if stopped else ReportRunStatus.ERROR
