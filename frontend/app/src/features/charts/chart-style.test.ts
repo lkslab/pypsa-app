@@ -83,15 +83,6 @@ describe("chartStyle through bindFigure", () => {
     expect(style.nameFor("mystery", "carrier")).toBe("Mystery")
   })
 
-  it("prefers a curated display name over the token's, without touching the colour", () => {
-    const spec = chart({ option: { series: [bar("urban central heat", "bus_carrier"), bar("H2", "carrier")] } })
-    const style = chartStyle(spec, false)
-    expect(style.nameFor("urban central heat", "bus_carrier")).toBe("District heat")
-    expect(style.nameFor("H2", "carrier")).toBe("Hydrogen")
-    expect(style.nameFor("Urban Central Heat", "bus_carrier")).toBe("District heat")
-    expect(style.colorFor("H2", "carrier")).toBe(CARRIER_TOKENS.H2.color)
-  })
-
   it("retries with a trailing -Carrier stripped", () => {
     const spec = chart({ option: { series: [bar("solar-Carrier", "carrier")] } })
     const style = chartStyle(spec, false)

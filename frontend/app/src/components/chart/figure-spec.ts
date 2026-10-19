@@ -520,7 +520,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   const dims = collectDimensions(option, spec.encoding)
   // A sankey node renamed off its carrier (`urban central heat load`, `gas
   // supply`, `battery net charge`) shows its carrier's display name with the
-  // same suffix ("District heat load"), so a curated name reaches every node.
+  // same suffix ("Hydrogen load"), so the carrier's display name reaches every node.
   const renamedNodes = new Map<string, { raw: string; dimension: string; suffix: string }>()
   for (const entry of asList<SeriesEntry>(option.series)) {
     if (entry.type !== "sankey") continue
