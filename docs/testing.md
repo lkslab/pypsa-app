@@ -110,3 +110,19 @@ everywhere, no assertions on list length or emptiness.
 **Benchmarks.** The read-path benchmarks (`tests/benchmarks`, marker `benchmark`, outside
 `make check`) run serially through `make bench`; budgets, baseline and the record-handle-cache
 decision live in [benchmarks.md](benchmarks.md).
+
+## Chart sweep
+
+`make chart-sweep` draws every `SweepCase` of `tests/charts/gallery_cases.py` (single-network,
+record-agnostic queries: the sankey, cost treemap, capacity map, conversion graph and four
+statistics forms) over every record of the chart corpus into one contact sheet per case,
+`data/chart-sweep/index.html` (gitignored): one section per case, one row per corpus record with
+a caption of the record's profile (solved, buses, bus carriers, sectors, snapshots, periods) and
+the chart in light and dark. A source's refusal (`ChartRenderError`, any `DomainError`) is a row
+showing the error text, not a failure, so the sheet is the review unit for how a plot behaves
+across the corpus. `test_sweep_case_renders` in `tests/charts/test_gallery.py` is the writer
+(`<case>--<slug>.json` under `CHART_GALLERY_DIR`); `gallery.render.ts`, the same renderer as
+`make chart-gallery`, draws the sheet when any doc carries a `slug`. The corpus root is
+`CHART_CORPUS_DIR` (default `data/chart-corpus`); the target sets `CHART_CORPUS_REQUIRED=1` so a
+record that is not built fails instead of skipping. In a plain `pytest` run (CI included) the
+sweep rows skip when the corpus is absent; collection reads only `tests/corpus/manifest.yaml`.
