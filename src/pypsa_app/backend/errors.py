@@ -1,4 +1,4 @@
-"""The one exception type every client-facing refusal is expressed through."""
+"""The nine error kinds every client-facing refusal is expressed through."""
 
 from enum import StrEnum
 from typing import Any, ClassVar

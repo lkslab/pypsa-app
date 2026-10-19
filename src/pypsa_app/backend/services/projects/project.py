@@ -444,9 +444,8 @@ def update_project(
     visibility_changed = False
     if body.instance_visible is not None:
         if body.instance_visible and not settings.sharing_instance_visible_enabled:
-            raise UnprocessableError(
-                "Instance-wide visibility is disabled on this instance"
-            )
+            msg = "Instance-wide visibility is disabled on this instance"
+            raise UnprocessableError(msg)
         visibility_changed = body.instance_visible != project.instance_visible
         project.instance_visible = body.instance_visible
 

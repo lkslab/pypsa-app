@@ -5,8 +5,8 @@ task-error sanitizer built on top of it.
 import uuid
 from types import SimpleNamespace
 
-from fastapi import APIRouter, FastAPI, HTTPException
 import pytest
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.errors import (

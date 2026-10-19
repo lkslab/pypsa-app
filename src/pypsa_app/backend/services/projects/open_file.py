@@ -98,7 +98,8 @@ def _convert_into(project: Project, path: Path) -> None:
 def _validate_path(path: Path) -> None:
     """Refuse anything but an existing network file at an absolute path."""
     if not path.is_absolute():
-        raise UnprocessableError("path must be absolute")
+        msg = "path must be absolute"
+        raise UnprocessableError(msg)
     try:
         workdir.check_ingest_name(path.name)
     except DomainError as exc:
@@ -107,4 +108,5 @@ def _validate_path(path: Path) -> None:
         msg = f"only {ACCEPTED_SOURCE_SUFFIXES} files can be opened"
         raise UnprocessableError(msg)
     if not path.is_file():
-        raise NotFoundError(f"File not found: {path}")
+        msg = f"File not found: {path}"
+        raise NotFoundError(msg)

@@ -462,7 +462,7 @@ def test_exec_on_appends_the_workflow_guidance_and_chart_guide(
     assert TREE.render("chart-guide") in text
     assert TREE.render("exec-disabled") not in text
     assert "cancel_run" in text
-    assert "run_in_progress" in text
+    assert "blocking run_id" in text
     assert "a second read" in TREE.system
 
 

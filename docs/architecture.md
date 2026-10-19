@@ -128,7 +128,7 @@ PyPSA App
 - `cache.py`: Redis cache infrastructure
 - `claims.py`: Row claiming across api instances: the DB clock, SKIP LOCKED and advisory locks.
 - `database.py`: The engine and session factory, built on first use rather than on import.
-- `errors.py`: The one exception type every client-facing refusal is expressed through.
+- `errors.py`: The nine error kinds every client-facing refusal is expressed through.
 - `jobs.py`: Job primitives: enqueue, lease renewal, reclaim, release, done, cancel, pruning.
 - `jobs_nudge.py`: Wakeup hints for the worker loop, sent when a commit enqueues a job.
 - `liveness.py`: Which api instances are alive: registration, heartbeat and owner-gone checks.

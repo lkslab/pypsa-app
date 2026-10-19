@@ -77,13 +77,16 @@ def browse_directory(path: str | None) -> DirectoryListingResponse:
     """
     root = Path(path).expanduser() if path else Path.cwd()
     if not root.is_absolute():
-        raise UnprocessableError("path must be absolute")
+        msg = "path must be absolute"
+        raise UnprocessableError(msg)
     if not root.is_dir():
-        raise NotFoundError("Directory not found")
+        msg = "Directory not found"
+        raise NotFoundError(msg)
     try:
         children = sorted(root.iterdir(), key=lambda child: child.name.lower())
     except OSError as exc:
-        raise ForbiddenError("Directory not readable") from exc
+        msg = "Directory not readable"
+        raise ForbiddenError(msg) from exc
 
     entries = []
     for child in children:

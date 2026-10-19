@@ -31,7 +31,12 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 import sqlalchemy as sa
 from pydantic import BaseModel, TypeAdapter
 
-from pypsa_app.backend.errors import ConflictError, DomainError, ErrorCode, NotFoundError
+from pypsa_app.backend.errors import (
+    ConflictError,
+    DomainError,
+    ErrorCode,
+    NotFoundError,
+)
 from pypsa_app.backend.kernel.guest_stat import (
     guest_symlink_target,
     read_guest_stat,

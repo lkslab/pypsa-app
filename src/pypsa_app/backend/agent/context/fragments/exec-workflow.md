@@ -9,7 +9,7 @@ it (a finished run only, the diagnostician reports it not diagnosable for a queu
 then prepare and dry-run-validate a fix, and wait for the user's
 confirmation before redispatching. While any run on the project is queued
 or running, edits and uploads are refused with
-run_in_progress, and the refusal says whether you can cancel it. You may
+a conflict naming the blocking run_id, and the refusal says whether you can cancel it. You may
 `cancel_run` only a run this session dispatched; then fix the config and
 redispatch in the same turn only when the user already asked for that;
 after a failed run, still wait for confirmation. The app converts every
