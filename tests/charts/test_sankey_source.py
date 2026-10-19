@@ -155,13 +155,68 @@ def test_unknown_focus_is_refused(stats_fixtures: FixtureStore) -> None:
         render(stats_fixtures, "storage_hvdc", bus_carrier="nope")
 
 
-def test_threshold_drops_small_flows_and_notes_them(
+def test_threshold_pools_small_flows_as_other_and_notes_them(
     stats_fixtures: FixtureStore,
 ) -> None:
     spec = render(stats_fixtures, "storage_hvdc", threshold=0.1)
     links = spec["option"]["series"][0]["links"]
     assert all(link["source"] != "gas" and link["target"] != "gas" for link in links)
-    assert any("left out" in n for n in spec["notes"])
+    assert any(link["source"].endswith(" other supply") for link in links)
+    assert any("pooled as other" in n for n in spec["notes"])
+
+
+def test_pooled_small_flows_keep_every_bus_carrier_balanced(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # AC: 100 in from wind, 4 + 3 from two small generators; 90 out to a load,
+    # 17 to two small links. The threshold is measured against AC's own 107,
+    # not the network: the small flows pool per side and AC stays balanced.
+    frame = pd.DataFrame(
+        {
+            "carrier": ["wind", "ror", "oil", "demand", "heat pump", "electrolysis"],
+            "bus_carrier": ["AC"] * 6,
+            "value": [100.0, 4.0, 3.0, -90.0, -10.0, -7.0],
+        }
+    )
+    calls: list[int] = []
+
+    def fake(_q: object, _r: object) -> StatisticsFrame:
+        calls.append(1)
+        part = frame if len(calls) == 1 else frame.iloc[:0]
+        return StatisticsFrame(part, "MWh", ("carrier", "bus_carrier"))
+
+    monkeypatch.setattr(aggregate, "compute_statistics", fake)
+    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0.1)
+    links = spec["option"]["series"][0]["links"]
+    into = {link["source"]: link["value"] for link in links if link["target"] == "AC"}
+    out = {link["target"]: link["value"] for link in links if link["source"] == "AC"}
+    assert into == {"wind net discharge": 100.0, "AC other supply": 7.0}
+    assert out == {"demand net charge": 90.0, "AC other use": 17.0}
+    assert sum(into.values()) == pytest.approx(sum(out.values()))
+    nodes = {n["name"]: n for n in spec["option"]["series"][0]["data"]}
+    assert nodes["AC other supply"]["colorKey"] == {
+        "dimension": "carrier",
+        "value": "AC",
+    }
+    assert nodes["AC"]["value"] == pytest.approx(107.0)
+    assert any(
+        "4 flows under 10.0%" in n and "pooled as other (24 MWh)" in n
+        for n in spec["notes"]
+    ), spec["notes"]
+
+
+def test_flow_between_two_bus_carriers_is_never_pooled() -> None:
+    edges = [
+        Edge("wind", "AC", 100.0, "wind"),
+        Edge("AC", "gas for industry", 0.5, "gas for industry"),
+        Edge("gas for industry", "industry", 0.5, "industry"),
+    ]
+    raw: dict[str, str] = {}
+    kept, count, total = sankey_source._pool_small(
+        edges, {"AC", "gas for industry"}, 0.1, raw
+    )
+    assert kept == edges
+    assert (count, total, raw) == (0, 0.0, {})
 
 
 def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
@@ -195,6 +250,8 @@ def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
         ("storage", "battery", "battery", 2.0),
         ("storage", "hydrogen", "AC", -1.0),
         ("link", "oil", "oil", 4.0),  # the bus's own port
+        ("link", "biomass", "biomass", -6.0),  # a plant named like its fuel bus
+        ("link", "biomass", "AC", 3.0),
         ("link", "boiler", "gas", -5.0),
         ("link", "lossless", "AC", 1e-12),
         ("passive", "AC", "AC", -4.0),  # a line's loss, not an AC load
@@ -208,11 +265,14 @@ def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
         ("battery net discharge", "battery"): 2.0,
         ("AC", "hydrogen net charge"): 1.0,
         ("gas", "boiler"): 5.0,
+        ("biomass", "biomass conversion"): 6.0,
+        ("biomass conversion", "AC"): 3.0,
         ("AC", "AC losses"): 4.0,
         ("DC", "DC losses"): 1.0,
     }
     assert own_ports == 1
     assert raw["gas supply"] == "gas"
+    assert raw["biomass conversion"] == "biomass"
     assert raw["hydrogen net charge"] == "hydrogen"
     assert all(
         e.carrier == raw.get(n, n)

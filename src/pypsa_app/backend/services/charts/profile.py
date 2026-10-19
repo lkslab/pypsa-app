@@ -33,6 +33,8 @@ if TYPE_CHECKING:
 
 # A bus unit in tonnes (`t`, `t_co2`, `Mt`): mass, not energy.
 _TONNE_UNIT: Final = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
+# What `mass_bus_carriers` reports for a carbon bus whose buses declare no unit.
+MASS_BY_NAME: Final = "no unit, carbon by name"
 # Snapshots of the first period the step is inferred over.
 _STEP_SAMPLE: Final = 1000
 # Static frames whose `carrier` is a bus carrier or the carrier table itself.
@@ -78,10 +80,11 @@ class RecordProfile(BaseModel, frozen=True):
 
     @property
     def mass_bus_carriers(self) -> dict[str, str]:
-        """The bus carriers in tonnes, with their unit."""
-        return {
-            b.name: b.unit for b in self.bus_carriers if b.mass and b.unit is not None
-        }
+        """The bus carriers in tonnes, with their unit, or with how they were
+        recognised when their buses declare none (pypsa-earth leaves `Bus.unit`
+        empty, so a `co2` bus is mass by its name alone).
+        """
+        return {b.name: b.unit or MASS_BY_NAME for b in self.bus_carriers if b.mass}
 
     @property
     def energy_only(self) -> bool:
@@ -186,12 +189,19 @@ def _bus_carriers(sql: RecordSQL, buses: pd.DataFrame) -> tuple[BusCarrierProfil
     profiles: list[BusCarrierProfile] = []
     for name, group in buses.groupby(buses["carrier"].astype(str), sort=True):
         unit = _unit_of(group["unit"]) if "unit" in group else None
+        sector = sector_of(str(name))
+        # A declared unit decides; without one, a carbon bus is tonnes by name.
+        mass = (
+            _TONNE_UNIT.match(unit) is not None
+            if unit is not None
+            else sector == "Carbon"
+        )
         profiles.append(
             BusCarrierProfile(
                 name=str(name),
                 unit=unit,
-                mass=unit is not None and _TONNE_UNIT.match(unit) is not None,
-                sector=sector_of(str(name)),
+                mass=mass,
+                sector=sector,
                 bus_count=len(group),
                 carriers=tuple(sorted(users.get(str(name), set()))),
                 load=None,

@@ -58,7 +58,10 @@ class SankeyQuery(BaseModel):
         default=0.01,
         ge=0,
         lt=1,
-        description="Flows under this share of the total flow are left out.",
+        description=(
+            "Flows under this share of their bus carrier's flow are pooled into "
+            "one 'other' node per side, so every bus carrier stays balanced."
+        ),
     )
     window: SnapshotWindow | None = Field(
         default=None, description="Restrict the balance to a snapshot range."
@@ -117,7 +120,12 @@ def _edges(
     load carrier `electricity` on the AC buses never merges with an
     `electricity` bus carrier elsewhere. A link named like another bus carrier
     does merge, on purpose: that is the pass-through (`gas` -> `gas for
-    industry` link -> `gas for industry` bus) and draws as one chain.
+    industry` link -> `gas for industry` bus) and draws as one chain. A link
+    named like the bus it draws *from* and feeding another (pypsa-earth's
+    `biomass` plant on the `biomass` bus) is a conversion, not the bus: it
+    gets a `<X> conversion` node, so the bus keeps its balance and the plant
+    shows its loss. A link whose ports all sit on its namesake bus carrier is
+    the bus itself (DC links on DC buses) and is not drawn.
     """
     edges: list[Edge] = []
     raw: dict[str, str] = {}
@@ -125,6 +133,18 @@ def _edges(
     noise_count, noise_total = 0, 0.0
     floor = _NOISE * sum(abs(v) for *_, v in rows)
     buses = bus_carriers if bus_carriers is not None else {b for _, _, b, _ in rows}
+    link_buses: dict[str, set[str]] = {}
+    for kind, carrier, bus_carrier, _value in rows:
+        if kind == "link":
+            link_buses.setdefault(carrier, set()).add(bus_carrier)
+    converters = {
+        carrier
+        for kind, carrier, bus_carrier, value in rows
+        if kind == "link"
+        and carrier == bus_carrier
+        and value < 0
+        and len(link_buses[carrier]) > 1
+    }
     for kind, carrier, bus_carrier, value in rows:
         if abs(value) <= floor:
             noise_count += 1
@@ -135,6 +155,8 @@ def _edges(
             node = f"{carrier} net {'discharge' if value > 0 else 'charge'}"
         elif kind == "passive" and value < 0:
             node = f"{carrier} {'net ' if carrier != bus_carrier else ''}losses"
+        elif kind == "link" and carrier in converters:
+            node = f"{carrier} conversion"
         elif carrier == bus_carrier and kind == "link":
             own_ports += 1
             continue
@@ -147,6 +169,67 @@ def _edges(
     return edges, raw, own_ports, (noise_count, noise_total)
 
 
+def _pool_small(
+    edges: list[Edge], bus_carriers: set[str], threshold: float, raw: dict[str, str]
+) -> tuple[list[Edge], int, float]:
+    """`edges` with every flow under `threshold` of its bus carrier's throughput
+    pooled into one `<X> other supply` or `<X> other use` edge per side, and how
+    many flows and how much that pooled.
+
+    The share is measured against the bus carrier the flow touches (the larger
+    of its two sides), not the whole network: on a sector-coupled network one
+    per cent of everything is more than most of a bus carrier's suppliers, and
+    dropping them one by one left the bus visibly unbalanced. A pooled edge
+    stands in for the dropped ones, so the node's two sides still agree. A flow
+    between two bus carriers (a link named like the bus it feeds) is kept: it
+    belongs to both balances. `raw` learns the bus behind each pooled node.
+    """
+    if threshold <= 0:
+        return edges, 0, 0.0
+    flow_in: dict[str, float] = {}
+    flow_out: dict[str, float] = {}
+    for e in edges:
+        flow_out[e.source] = flow_out.get(e.source, 0.0) + e.value
+        flow_in[e.target] = flow_in.get(e.target, 0.0) + e.value
+    throughput = {
+        b: max(flow_in.get(b, 0.0), flow_out.get(b, 0.0)) for b in bus_carriers
+    }
+
+    def side(e: Edge) -> tuple[str, bool] | None:
+        """The bus carrier a small edge pools on and whether it supplies it."""
+        at_target, at_source = e.target in throughput, e.source in throughput
+        if at_target == at_source:
+            return None
+        bus = e.target if at_target else e.source
+        return (bus, at_target) if e.value < threshold * throughput[bus] else None
+
+    pooled: dict[tuple[str, bool], float] = {}
+    for e in edges:
+        if (key := side(e)) is not None:
+            pooled[key] = pooled.get(key, 0.0) + e.value
+    kept: list[Edge] = []
+    placed: set[tuple[str, bool]] = set()
+    count = 0
+    for e in edges:
+        key = side(e)
+        if key is None:
+            kept.append(e)
+            continue
+        count += 1
+        if key in placed:
+            continue
+        placed.add(key)
+        bus, supplies = key
+        node = f"{bus} other {'supply' if supplies else 'use'}"
+        raw[node] = bus
+        kept.append(
+            Edge(node, bus, pooled[key], bus)
+            if supplies
+            else Edge(bus, node, pooled[key], bus)
+        )
+    return kept, count, sum(pooled.values())
+
+
 class SankeySource:
     """Energy balance of one network as a sankey."""
 
@@ -154,7 +237,7 @@ class SankeySource:
     description = (
         "Energy flows of one network as a sankey: carriers supplying and "
         "drawing from each bus carrier, summed over the window. bus_carrier "
-        "focuses one carrier, threshold drops the smallest flows."
+        "focuses one carrier, threshold pools the smallest flows as 'other'."
     )
     query_model = SankeyQuery
 
@@ -234,21 +317,19 @@ class SankeySource:
         if params.bus_carrier is not None and not edges:
             msg = f"bus_carrier: no flow touches {params.bus_carrier!r}"
             raise ChartRenderError(msg)
-        total = sum(e.value for e in edges)
-        small = [e for e in edges if e.value < params.threshold * total]
-        if small or noise_count:
-            edges = [e for e in edges if e not in small]
-            left_out = sum(e.value for e in small) + noise_total
+        edges, pooled, pooled_total = _pool_small(
+            edges, bus_carriers, params.threshold, raw
+        )
+        if pooled:
             notes.append(
-                f"{len(small) + noise_count} flows under "
-                f"{f'{params.threshold:.1%}' if params.threshold else f'{_NOISE:g}'}"
-                " of the total "
-                f"flow left out ({left_out:g}"
-                f"{' ' + unit if unit else ''})"
+                f"{pooled} flows under {params.threshold:.1%} of their bus "
+                f"carrier's flow pooled as other ({pooled_total:g} {unit})"
             )
-        if not edges:
-            msg = "threshold: every flow is under it; lower the threshold"
-            raise ChartRenderError(msg)
+        if noise_count:
+            notes.append(
+                f"{noise_count} flows under {_NOISE:g} of the total flow left out "
+                f"({noise_total:g} {unit})"
+            )
         keys: dict[str, tuple[str, str]] = {}
         for e in edges:
             for node in (e.source, e.target):

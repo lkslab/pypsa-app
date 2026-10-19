@@ -11,6 +11,7 @@ from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts import profile as profile_module
 from pypsa_app.backend.services.charts.profile import (
     _TONNE_UNIT,
+    MASS_BY_NAME,
     BusCarrierProfile,
     RecordProfile,
     record_profile,
@@ -136,6 +137,19 @@ def test_unsolved_record_is_not_solved(tmp_path: Path) -> None:
     assert not profile.solved
     assert profile.bus_count == 9
     assert profile.snapshot_step == "h"
+
+
+def test_carbon_bus_without_a_unit_is_mass_by_name(tmp_path: Path) -> None:
+    n = example_network("ac_dc_meshed")
+    n.add("Carrier", "co2")
+    n.add("Bus", "atmosphere", carrier="co2")
+    n.buses["unit"] = ""
+    record = tmp_path / "earth-like"
+    write_network_record(n, record)
+    profile = record_profile(record)
+    assert profile.mass_bus_carriers == {"co2": MASS_BY_NAME}
+    assert bus_carrier(profile, "co2").unit is None
+    assert not bus_carrier(profile, "AC").mass
 
 
 def test_cached_per_record_version(
