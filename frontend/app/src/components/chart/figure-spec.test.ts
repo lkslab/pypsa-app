@@ -363,7 +363,9 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(html).toContain("Onshore Wind")
     expect(html).toContain("12.35")
     expect(html).toContain("GW")
-    expect(html).not.toContain("onwind")
+    // the raw id is shown only as the muted tail after its display name, never in its place
+    expect(html).toMatch(/Onshore Wind <span[^>]*>onwind<\/span>/)
+    expect(html.replace(/<span[^>]*>onwind<\/span>/g, "")).not.toContain("onwind")
   })
 
   it("takes the unit from the series' own value axis and shows only the y of a numeric-x point", () => {
@@ -441,7 +443,9 @@ describe("bindFigure display names, item colours and maps", () => {
       datasets: {},
     })
     const out = bindFigure(input, style).option as { tooltip: { formatter: (p: unknown) => string } }
-    expect(out.tooltip.formatter({ name: "onwind", value: 3, percent: 40 })).toBe("Onshore Wind: 3 TWh (40%)")
+    const html = out.tooltip.formatter({ name: "onwind", value: 3, percent: 40 })
+    // the display name, then the network's own id in muted type, then the template's tail
+    expect(html).toMatch(/^Onshore Wind <span[^>]*>onwind<\/span>: 3 TWh \(40%\)$/)
   })
 
   it("colours pie slices, sankey nodes and per-category bars by item name", () => {
@@ -500,7 +504,7 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(gas.itemStyle).toBeUndefined()
     expect(out.series[0].label.formatter({ name: "onwind" })).toBe("Onshore Wind")
     expect(out.series[0].upperLabel.formatter({ name: "Power" })).toBe("Power")
-    expect(out.tooltip.formatter({ name: "onwind", value: 3 })).toBe("Onshore Wind: 3 bn EUR/a")
+    expect(out.tooltip.formatter({ name: "onwind", value: 3 })).toMatch(/^Onshore Wind <span[^>]*>onwind<\/span>: 3 bn EUR\/a$/)
   })
 
   it("routes a compiler's bare {b} treemap labels and graph node labels through the display name", () => {

@@ -394,11 +394,18 @@ function tooltipFormatter(
   noteFor: (value: string) => string = () => "",
 ) {
   const muted = (text: string) => `<span style="opacity:.65;font-size:.9em">${escapeHtml(text)}</span>`
+  // The display name, with the network's own id after it in muted type when
+  // the two differ: the chart reads "District heat", the hover still says
+  // which carrier that is.
+  const shown = (raw: string) => {
+    const display = nameFor(raw)
+    return display === raw || !raw ? escapeHtml(display) : `${escapeHtml(display)} ${muted(raw)}`
+  }
   const fill = (p: TooltipParams, axisTriggered = false) => {
     const values = pointValues(p, axisTriggered)
     const number = values.map(formatNumber).join(" / ")
-    const series = escapeHtml(nameFor(p.seriesName ?? ""))
-    const name = escapeHtml(nameFor(itemName(p)))
+    const series = shown(p.seriesName ?? "")
+    const name = shown(itemName(p))
     if (template) {
       return template
         .replace(/\{a\}/g, series)
@@ -423,7 +430,7 @@ function tooltipFormatter(
     // ECharts reports the axis as "xAxis.category" / "yAxis.category".
     const category = first.axisType?.includes("category") ?? false
     const note = category ? noteFor(raw) : ""
-    const header = category ? escapeHtml(nameFor(raw)) : escapeHtml(raw)
+    const header = category ? shown(raw) : escapeHtml(raw)
     return [note ? `${header} ${muted(`for ${note}`)}` : header, ...params.map((p) => fill(p, true))]
       .filter(Boolean)
       .join("<br/>")
@@ -511,7 +518,23 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   const option = structuredClone(spec.option)
   const { colorFor } = style
   const dims = collectDimensions(option, spec.encoding)
-  const nameFor = (name: string) => style.nameFor(name, dims.get(name))
+  // A sankey node renamed off its carrier (`urban central heat load`, `gas
+  // supply`, `battery net charge`) shows its carrier's display name with the
+  // same suffix ("District heat load"), so a curated name reaches every node.
+  const renamedNodes = new Map<string, { raw: string; dimension: string; suffix: string }>()
+  for (const entry of asList<SeriesEntry>(option.series)) {
+    if (entry.type !== "sankey") continue
+    for (const node of asList<StyledItem>(entry.data)) {
+      const key = node?.colorKey
+      if (!node?.name || !key || node.name === key.value || !node.name.startsWith(key.value)) continue
+      renamedNodes.set(node.name, { raw: key.value, dimension: key.dimension, suffix: node.name.slice(key.value.length) })
+    }
+  }
+  const nameFor = (name: string) => {
+    const part = renamedNodes.get(name)
+    if (part) return `${style.nameFor(part.raw, part.dimension)}${part.suffix}`
+    return style.nameFor(name, dims.get(name))
+  }
 
   for (const dataset of asList<DatasetEntry>(option.dataset)) {
     if (!dataset.id || dataset.source !== undefined) continue

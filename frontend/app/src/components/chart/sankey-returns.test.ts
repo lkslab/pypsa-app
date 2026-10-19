@@ -156,4 +156,30 @@ describe("bindFigure", () => {
     expect(out.series[0].label.formatter({ name: "b", value: 1500 })).toBe("Fuel cell 1.5 GWh")
     expect(out.series[0].label.formatter({ name: "a" })).toBe("a")
   })
+
+  it("names a node renamed off its carrier with the carrier's display name and the same suffix", () => {
+    const style: FigureStyle = {
+      colorFor: () => undefined,
+      nameFor: (n) => (n === "urban central heat" ? "District heat" : n),
+    }
+    const out = bindFigure(
+      {
+        option: {
+          series: [
+            {
+              type: "sankey",
+              data: [
+                { name: "urban central heat", colorKey: { dimension: "bus_carrier", value: "urban central heat" } },
+                { name: "urban central heat load", colorKey: { dimension: "carrier", value: "urban central heat" } },
+              ],
+              links: [{ source: "urban central heat", target: "urban central heat load", value: 1 }],
+            },
+          ],
+        },
+      },
+      style,
+    ).option as { series: Array<{ label: { formatter: (p: { name: string }) => string } }> }
+    expect(out.series[0].label.formatter({ name: "urban central heat load" })).toBe("District heat load")
+    expect(out.series[0].label.formatter({ name: "urban central heat" })).toBe("District heat")
+  })
 })

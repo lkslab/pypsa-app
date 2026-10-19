@@ -36,6 +36,26 @@ const ALIASES: Record<string, string> = {
   "solar pv": "solar",
 }
 
+/**
+ * Curated display names, over the tokens' nice names: what a chart calls a
+ * bus carrier when the model's id is jargon. The id itself stays in the hover
+ * (`tooltipFormatter` prints it after the display name), so nothing is hidden.
+ * Keyed lowercase. Extend freely; a name here never changes a colour.
+ */
+export const DISPLAY_NAMES: Record<string, string> = {
+  ac: "Electricity grid",
+  dc: "HVDC",
+  "low voltage": "Distribution grid",
+  "urban central heat": "District heat",
+  "urban decentral heat": "Urban building heat",
+  "rural heat": "Rural building heat",
+  h2: "Hydrogen",
+  co2: "CO2",
+  "co2 stored": "CO2 stored",
+  "co2 sequestered": "CO2 sequestered",
+  "process emissions": "Process emissions",
+}
+
 const TOKENS_LOWER = new Map(Object.entries(CARRIER_TOKENS).map(([id, token]) => [id.toLowerCase(), token]))
 
 /** The token for an id: exact, then case-insensitive, then through the alias map. */
@@ -87,6 +107,8 @@ export function chartStyle(chart: Pick<ChartRenderResponse, "networks" | "spec">
   const carrierColor = (id: string) => (isDark ? liftForDark(resolveColor(id)) : resolveColor(id))
   const carrierName = (id: string) => {
     for (const candidate of candidates(id)) {
+      const curated = DISPLAY_NAMES[candidate.toLowerCase()]
+      if (curated) return curated
       const token = tokenFor(candidate)?.niceName
       if (token) return token
       const record = records[candidate]?.nice_name
