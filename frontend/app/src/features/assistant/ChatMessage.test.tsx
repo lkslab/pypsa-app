@@ -2,13 +2,13 @@
  * How a single turn renders each part kind. The chip's own status logic lives
  * in RunChip.test; here we only assert the parts reach the right renderer.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart, ReportResponse } from "@/lib/api/client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useTabStore } from "@/stores/tabs"
-import { LIST_META, RUN, stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
 

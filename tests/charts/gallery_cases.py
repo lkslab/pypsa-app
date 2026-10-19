@@ -1,7 +1,9 @@
 """Named gallery cases: one chart each, `(source, form, parity fixture, query)`.
 
 The gallery renders every case against the statistics parity fixtures so a
-human can look at what each source and each form actually draws.
+human can look at what each source and each form actually draws. The sweep
+cases (`SWEEP_CASES`) name no fixture: each is drawn over every record of the
+chart corpus (`tests/corpus/manifest.yaml`) into one contact sheet per case.
 """
 
 from __future__ import annotations
@@ -122,4 +124,31 @@ GALLERY_CASES: tuple[GalleryCase, ...] = (
     GalleryCase(
         "conversion-graph", "conversion_graph", "conversion_graph", "model_energy", {}
     ),
+)
+
+
+class SweepCase(NamedTuple):
+    """One chart to draw over every corpus record: source, form and a query
+    that names nothing record-specific."""
+
+    name: str
+    source: str
+    form: str
+    query: dict[str, Any]
+    facet: str | None = None
+
+
+# Single-network, record-agnostic: every query validates against the source's
+# `query_model` without naming a carrier or component the record may lack.
+SWEEP_CASES: tuple[SweepCase, ...] = (
+    SweepCase("sankey", "sankey", "sankey", {}),
+    SweepCase("cost-treemap", "cost_treemap", "cost_treemap", {}),
+    SweepCase("capacity-map", "capacity_map", "capacity_map", {}),
+    SweepCase("conversion-graph", "conversion_graph", "conversion_graph", {}),
+    SweepCase("statistics-bar", "statistics", "bar", dict(_CAPACITY)),
+    SweepCase("statistics-area", "statistics", "area", dict(_NO_TIME)),
+    SweepCase(
+        "statistics-duration-curve", "statistics", "duration_curve", dict(_NO_TIME)
+    ),
+    SweepCase("statistics-heatmap", "statistics", "heatmap", {**_BALANCE, "step": "D"}),
 )
