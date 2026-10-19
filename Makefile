@@ -46,7 +46,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev scenarios knowledge check check-compose migration render-gallery down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture chart-gallery chart-corpus bench
+.PHONY: dev scenarios knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-integration-slurm test-e2e guest-image slurm-fixture chart-gallery chart-corpus chart-sweep bench
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -99,14 +99,6 @@ check:
 scenarios:
 	uv run pypsa-app --scenario all
 
-# Every chart of the assistant's figure gallery as PNGs, light and dark, for
-# judging the charts by eye without a browser session: the backend dumps the
-# rows, node renders them with ECharts' SVG renderer, headless Chrome
-# rasterises. Output under frontend/screenshots/gallery/ (gitignored).
-render-gallery:
-	uv run --no-sync python scripts/dump_gallery.py frontend/screenshots/gallery.json
-	cd frontend/app && node scripts/render-gallery.mjs
-
 # Read-path benchmarks, serial on purpose (never `-n`), parallel workers would skew the timings.
 # One process per module: the scale export peaks at ~46 GB on top of what earlier modules hold.
 bench:
@@ -117,7 +109,7 @@ bench:
 # plus an index.html under data/chart-gallery/ (gitignored). Not part of `check`.
 chart-gallery:
 	rm -rf data/chart-gallery
-	CHART_GALLERY_DIR=$(CURDIR)/data/chart-gallery/specs uv run pytest tests/charts/test_gallery.py -q
+	CHART_GALLERY_DIR=$(CURDIR)/data/chart-gallery/specs uv run pytest tests/charts/test_gallery.py -q -k "not sweep"
 	cd frontend/app && GALLERY_IN=$(CURDIR)/data/chart-gallery/specs GALLERY_OUT=$(CURDIR)/data/chart-gallery npm run gallery
 	@echo "open data/chart-gallery/index.html"
 
@@ -129,6 +121,17 @@ chart-gallery:
 # one on purpose with `--only <slug>` under a memory scope, see docs/testing.md.
 chart-corpus:
 	uv run python scripts/build_chart_corpus.py --skip-large --out $(CURDIR)/data/chart-corpus
+
+# Draws every sweep case (SWEEP_CASES) over every record of the chart corpus
+# (tests/corpus/manifest.yaml, built by `make chart-corpus` under
+# CHART_CORPUS_DIR) into one contact sheet per case under data/chart-sweep/
+# (gitignored). A refusal is a row of the sheet; a missing record fails it.
+CHART_CORPUS_DIR ?= $(CURDIR)/data/chart-corpus
+chart-sweep:
+	rm -rf data/chart-sweep
+	CHART_CORPUS_DIR=$(CHART_CORPUS_DIR) CHART_CORPUS_REQUIRED=1 CHART_GALLERY_DIR=$(CURDIR)/data/chart-sweep/specs uv run pytest tests/charts/test_gallery.py -q -k sweep
+	cd frontend/app && GALLERY_IN=$(CURDIR)/data/chart-sweep/specs GALLERY_OUT=$(CURDIR)/data/chart-sweep npm run gallery
+	@echo "open data/chart-sweep/index.html"
 
 # Docker-only, so kept out of `check`, which stays Docker-free.
 check-compose:

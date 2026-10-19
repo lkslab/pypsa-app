@@ -1,11 +1,14 @@
 """The gallery cases all render: serialisable, coloured, and covering the registry.
 
 With `CHART_GALLERY_DIR` set every spec is also written as `<case>.json`, the
-input of the frontend gallery renderer (`make chart-gallery`).
+input of the frontend gallery renderer (`make chart-gallery`). The sweep draws
+every `SweepCase` over every corpus record into `<case>--<slug>.json`, where a
+refusal is the doc's `error` rather than a failure (`make chart-sweep`).
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 from pathlib import Path
@@ -13,15 +16,23 @@ from typing import TYPE_CHECKING, Any, get_args
 
 import pytest
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.charts.definition import (
     FORMS,
     AttributeForm,
     StatisticsForm,
 )
-from tests.charts.gallery_cases import GALLERY_CASES, GalleryCase
-from tests.charts.helpers import render_spec
+from tests.charts.gallery_cases import (
+    GALLERY_CASES,
+    SWEEP_CASES,
+    GalleryCase,
+    SweepCase,
+)
+from tests.charts.helpers import interim_profile, render_spec
+from tests.corpus.manifest import load_manifest
 
 if TYPE_CHECKING:
+    from tests.corpus.store import CorpusStore
     from tests.statistics.fixtures import FixtureStore
 
 
@@ -63,13 +74,8 @@ def _all_zero(series: list[dict[str, Any]]) -> bool:
     return bool(values) and all(v == 0.0 for v in values)
 
 
-@pytest.mark.parametrize("case", GALLERY_CASES, ids=lambda c: c.name)
-def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
-    f = stats_fixtures.get(case.fixture)
-    spec = render_spec(
-        case.source, case.query, f.records, f.networks, case.form, case.facet
-    ).model_dump()
-
+def _check_spec(spec: dict[str, Any], *, zero_ok: bool = False) -> str:
+    """The flat assertions on a rendered spec; returns its JSON payload."""
     payload = json.dumps(spec)  # raises on anything unserialisable
     series = spec["option"].get("series", [])
     heatmap = bool(series) and all(s.get("type") == "heatmap" for s in series)
@@ -84,13 +90,28 @@ def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
             if "colorKey" not in s
         ]
         assert not missing, f"no colorKey at {missing}"
-        # a constant attribute is float noise, snapped to a flat zero by the source
-        if case.name != "attribute-line":
+        if not zero_ok:
             assert not _all_zero(series), "every plotted value is zero"
+    return payload
+
+
+def _write_doc(out: str, stem: str, doc: dict[str, Any]) -> None:
+    """Write `doc` as `<stem>.json` under `out`, the renderer's input."""
+    Path(out).mkdir(parents=True, exist_ok=True)
+    (Path(out) / f"{stem}.json").write_text(json.dumps(doc))
+
+
+@pytest.mark.parametrize("case", GALLERY_CASES, ids=lambda c: c.name)
+def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
+    f = stats_fixtures.get(case.fixture)
+    spec = render_spec(
+        case.source, case.query, f.records, f.networks, case.form, case.facet
+    ).model_dump()
+    # a constant attribute is float noise, snapped to a flat zero by the source
+    payload = _check_spec(spec, zero_ok=case.name == "attribute-line")
 
     out = os.environ.get("CHART_GALLERY_DIR")
     if out:
-        Path(out).mkdir(parents=True, exist_ok=True)
         # named as the app resolves them from ChartResponse.networks, never by id
         doc = {
             "case": case.name,
@@ -102,7 +123,46 @@ def test_case_renders(case: GalleryCase, stats_fixtures: FixtureStore) -> None:
             ],
             "spec": json.loads(payload),
         }
-        (Path(out) / f"{case.name}.json").write_text(json.dumps(doc))
+        _write_doc(out, case.name, doc)
+
+
+# Collection reads only the manifest YAML: the corpus records are resolved per
+# test, so a missing record skips its rows and leaves the ids stable.
+_SWEEP = list(itertools.product(SWEEP_CASES, load_manifest().slugs))
+
+
+@pytest.mark.parametrize(
+    ("case", "slug"), _SWEEP, ids=[f"{c.name}--{s}" for c, s in _SWEEP]
+)
+def test_sweep_case_renders(
+    case: SweepCase, slug: str, corpus_store: CorpusStore
+) -> None:
+    rec = corpus_store.get(slug)
+    spec: dict[str, Any] | None = None
+    error: dict[str, str] | None = None
+    try:
+        spec = render_spec(
+            case.source, case.query, [rec.path], [slug], case.form, case.facet
+        ).model_dump()
+    except DomainError as exc:
+        # a refusal is a row of the sheet, not a failure of the sweep
+        error = {"type": exc.__class__.__name__, "message": str(exc.detail or exc)}
+    if spec is not None:
+        spec = json.loads(_check_spec(spec))
+
+    out = os.environ.get("CHART_GALLERY_DIR")
+    if out:
+        doc = {
+            "case": case.name,
+            "source": case.source,
+            "form": case.form,
+            "networks": [{"id": slug, "name": rec.entry.title}],
+            "slug": slug,
+            "profile": interim_profile(rec.path),
+            "error": error,
+            "spec": spec,
+        }
+        _write_doc(out, f"{case.name}--{slug}", doc)
 
 
 def test_every_source_and_form_has_a_case() -> None:
@@ -120,3 +180,10 @@ def test_form_literals_equal_the_table() -> None:
 def test_case_names_are_unique() -> None:
     names = [c.name for c in GALLERY_CASES]
     assert len(names) == len(set(names))
+
+
+def test_sweep_names_split_cleanly() -> None:
+    """`<case>--<slug>` is the sweep's file stem, so neither side carries `--`."""
+    names = [c.name for c in SWEEP_CASES]
+    assert len(names) == len(set(names))
+    assert not [n for n in names + load_manifest().slugs if "--" in n]
