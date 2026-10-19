@@ -1,6 +1,6 @@
 /**
  * The login page posts {identifier, password} to /auth/login. A pending account
- * comes back 403 "pending" and must be told inline, not bounced. The register
+ * comes back 403 with code `account_pending` and must be told inline, not bounced. The register
  * link only exists where the server allows self-service sign-up. The payload
  * shapes here mirror backend/api/routes/auth.py. SSO is a separate path, a
  * button that hands off to the backend's redirect dance, and a set of inline

@@ -75,27 +75,12 @@ def runner_config_from_settings(settings: Settings) -> RunnerConfig:
 def _map_errors() -> Iterator[None]:
     """Translate runner's own exceptions to the error kinds.
 
-    `job_id`/`workdir` are validated client-side before this is ever entered
-    (`require_valid_job_id`, `require_valid_workdir`), so a `ValueError`
-    reaching here was never one of those checks. It is a runner-side
-    failure, a corrupt control file such as a partially written `exitcode`
-    or `pid`, or a truncated `git.json`. `WorkdirBusyError` -> 409 reports a
-    live sibling run's client-facing reason instead of escaping as an
-    unmapped `RuntimeError`. `RunnerBusyError` and `VmBusyError` raise
-    `BackendBusyError` (not a client refusal) since every VM slot of the
-    exec host is held; the run flow's `launch` polls `create` on that alone. Any other
-    `ExecutorError` (a workdir outside `EXEC_HOST_PROJECTS_ROOT`, say) is
-    unavailable (503). `LocalRunsDisabledError` (`EXEC_RUNTIME=disabled`),
-    `VmHostError` (the exec host fails the microvm preflight, no `/dev/kvm`
-    say) and `VmImageError` (the configured guest image will not load or boot)
-    all map to `UnavailableError` (503), like `LaunchError`. `run_job.launch`
-    retries every `UnavailableError` `LAUNCH_ATTEMPTS` times, which suits
-    `VmImageError`: when `VM_IMAGE` names a registry reference the per-run boot
-    probe pulls it, and a network flake there is transient.
-    `VmHostError` and `VmImageError` carry runner's own diagnostic message,
-    which can name a filesystem path, so both are logged at WARNING with the
-    original exception before raising a fixed, client-facing detail in its
-    place.
+    A `ValueError` here is a runner-side failure such as a corrupt control file,
+    since `job_id` and `workdir` are validated before this is entered. Busy
+    errors become `BackendBusyError` so `run_job.launch` can poll, and the rest
+    of the unavailable cases are retried there as `UnavailableError`.
+    `VmHostError` and `VmImageError` can name a filesystem path, so they are
+    logged at WARNING and replaced by a fixed client-facing detail.
     """
     try:
         yield
