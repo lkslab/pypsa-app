@@ -491,7 +491,7 @@ def check_source_url(scheme: str, path: str | None) -> str:
     """
     if scheme not in {"http", "https"}:
         msg = "URL must use http or https"
-        raise DomainError(msg)
+        raise UnprocessableError(msg)
     name = PurePosixPath(path or "").name
     check_source_suffix(name)
     return workdir.check_ingest_name(name)
@@ -543,12 +543,12 @@ def download_upload(project: Project, upload_id: str, url: str) -> None:
     with httpx.stream("GET", url, follow_redirects=False, timeout=timeout) as resp:
         if resp.is_redirect:
             msg = "URL returned a redirect. Provide a direct download link."
-            raise DomainError(msg)
+            raise UnprocessableError(msg)
         resp.raise_for_status()
         content_length = resp.headers.get("content-length")
         if content_length and int(content_length) > max_bytes:
             msg = f"Remote file too large. Maximum: {settings.max_upload_size_mb} MB"
-            raise DomainError(msg)
+            raise UnprocessableError(msg)
         stream_to_file_with_limit(resp.iter_bytes(), path, max_bytes)
 
 

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from pypsa_app.backend.agent import calls
 from pypsa_app.backend.agent.calls import CallFailure, CallRefusal
 from pypsa_app.backend.audit import AUDIT_LOGGER
-from pypsa_app.backend.errors import DomainError, ErrorCode
+from pypsa_app.backend.errors import DomainError, ErrorCode, UnavailableError
 from pypsa_app.backend.models import ProjectRole, User, UserRole, UserStatus
 from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.schemas.turn import ArmedMonitor, MonitorContext
@@ -74,7 +74,7 @@ async def test_a_refusal_comes_back_as_an_error_result_never_raised(
 
 async def test_a_domain_error_of_500_is_a_failure(engine_db: Session) -> None:
     deps = deps_for(engine_db)
-    broken = DomainError("backend is down", status_code=503)
+    broken = UnavailableError("backend is down")
 
     with pytest.raises(CallFailure, match="probe failed: backend is down"):
         await calls.call(deps, _raising(broken), action="probe")

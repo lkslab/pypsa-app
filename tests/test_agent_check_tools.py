@@ -9,7 +9,7 @@ from pydantic_ai.models.test import TestModel
 
 from pypsa_app.backend.agent import check_tools, tools
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.kernel.workdir import create_session_dir
 from pypsa_app.backend.schemas.agent import AgentArtifactCheckResponse
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
@@ -153,7 +153,7 @@ async def test_check_artifacts_surfaces_a_service_failure(
         monkeypatch,
         artifacts,
         "check_artifacts",
-        raises=DomainError("internal error", status_code=500),
+        raises=UnavailableError("internal error"),
     )
 
     result = await check_tools.check_artifacts_impl(deps)

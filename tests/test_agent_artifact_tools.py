@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.agent import artifact_tools, tools
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnavailableError
 from pypsa_app.backend.kernel.workdir import create_session_dir, session_dir
 from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
@@ -106,7 +106,7 @@ async def test_read_artifact_surfaces_a_service_failure_as_error(
         monkeypatch,
         artifacts,
         "read_artifact",
-        raises=DomainError("internal error", status_code=500),
+        raises=UnavailableError("internal error"),
     )
 
     result = await artifact_tools.read_artifact_impl(deps, "specs.yaml")
@@ -175,7 +175,7 @@ async def test_write_artifact_surfaces_a_service_failure_as_error(
         monkeypatch,
         artifacts,
         "write_artifact",
-        raises=DomainError("internal error", status_code=500),
+        raises=UnavailableError("internal error"),
     )
 
     result = await artifact_tools.write_artifact_impl(deps, "specs.yaml", "# x")
@@ -227,7 +227,7 @@ async def test_edit_artifact_surfaces_a_service_failure_as_error(
         monkeypatch,
         artifacts,
         "edit_artifact",
-        raises=DomainError("internal error", status_code=500),
+        raises=UnavailableError("internal error"),
     )
 
     result = await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "a", "b")

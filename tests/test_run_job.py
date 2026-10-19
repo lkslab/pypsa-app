@@ -583,17 +583,17 @@ def test_create_failing_permanently_fails_the_row_and_still_tries_a_cancel(
     _make_clone_dir(project)
     backend_row = _backend(db)
     run = _queued_run(db, project, backend_row)
-    fake = FakeComputeBackend([UnavailableError("boom")])
+    fake = FakeComputeBackend([UnprocessableError("boom")])
     install_fake_backend(monkeypatch, fake)
 
-    with pytest.raises(UnavailableError):
+    with pytest.raises(UnprocessableError):
         _execute(run)
 
     assert set(fake.cancelled) == {str(run.id)}
     db.expire_all()
     row = db.get(Run, run.id)
     assert row.status is RunStatus.FAILED
-    assert row.status_reason == REASON_SUBMIT_FAILED
+    assert row.status_reason == "boom"
 
 
 def test_launch_db_write_failing_after_create_still_cancels_the_live_job(

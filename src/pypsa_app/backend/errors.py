@@ -47,16 +47,15 @@ class DomainError(Exception):
     on the refusal and overrides `extras()` to add keys to the body.
     """
 
-    # The 400 default and the keyword below are transitional, dropped with the
-    # last subclass that sets its own status.
-    status_code: int = 400
+    status_code: ClassVar[int]
     code: ClassVar[ErrorCode | None] = None
     headers: dict[str, str] | None = None
 
-    def __init__(self, detail: str, *, status_code: int | None = None) -> None:
+    def __init__(self, detail: str) -> None:
+        if type(self) is DomainError:
+            msg = "raise a kind, not DomainError"
+            raise TypeError(msg)
         self.detail = detail
-        if status_code is not None:
-            self.status_code = status_code
         super().__init__(detail)
 
     def extras(self) -> dict[str, Any]:

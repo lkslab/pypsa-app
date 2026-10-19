@@ -2,6 +2,9 @@
 task-error sanitizer built on top of it.
 """
 
+import importlib
+import inspect
+import pkgutil
 import uuid
 from types import SimpleNamespace
 
@@ -17,6 +20,7 @@ from pypsa_app.backend.errors import (
     NotFoundError,
     TooManyRequestsError,
     UnavailableError,
+    UnprocessableError,
 )
 from pypsa_app.backend.kernel.workdir import RunInProgressError, WorkflowNotReadyError
 from pypsa_app.backend.models import RunStatus
@@ -90,7 +94,7 @@ def test_an_http_exception_passes_through_untouched(app_factory) -> None:
 
 
 def test_str_of_a_domain_error_is_its_detail() -> None:
-    exc = DomainError("nope", status_code=418)
+    exc = UnprocessableError("nope")
 
     assert str(exc) == exc.detail == "nope"
 
@@ -188,4 +192,62 @@ def test_the_error_code_has_exactly_the_five_members() -> None:
         "WORKFLOW_READY",
         "WORKFLOW_NOT_READY",
         "REPORT_CONFLICT",
+    }
+
+
+def test_the_base_refuses_to_be_raised() -> None:
+    with pytest.raises(TypeError, match="raise a kind"):
+        DomainError("x")
+
+
+def test_a_kind_takes_no_status_code_keyword() -> None:
+    with pytest.raises(TypeError):
+        UnprocessableError("x", status_code=1)  # type: ignore[call-arg]
+
+
+def _all_subclasses(cls: type) -> set[type]:
+    found: set[type] = set()
+    for sub in cls.__subclasses__():
+        found.add(sub)
+        found |= _all_subclasses(sub)
+    return found
+
+
+def _import_everything() -> None:
+    for pkg_name in ("pypsa_app.backend", "pypsa_app.worker"):
+        pkg = importlib.import_module(pkg_name)
+        for info in pkgutil.walk_packages(pkg.__path__, f"{pkg_name}."):
+            if info.name.startswith("pypsa_app.backend.alembic"):
+                continue
+            importlib.import_module(info.name)
+
+
+def test_the_error_class_tree_is_the_nine_kinds_plus_the_survivors() -> None:
+    _import_everything()
+    classes = [
+        c for c in _all_subclasses(DomainError) if c.__module__.startswith("pypsa_app.")
+    ]
+
+    assert "status_code" not in DomainError.__dict__
+    survivors = set()
+    for cls in classes:
+        assert "status_code" not in inspect.signature(cls.__init__).parameters
+        if cls.__module__ == "pypsa_app.backend.errors":
+            assert cls in KINDS
+            assert "status_code" in cls.__dict__
+            assert cls.__bases__ == (DomainError,)
+            continue
+        survivors.add(cls.__name__)
+        assert "status_code" not in cls.__dict__, cls
+        assert len(cls.__bases__) == 1, cls
+        assert cls.__bases__[0] in KINDS, cls
+        assert "code" in cls.__dict__ or "extras" in cls.__dict__, cls
+    assert survivors == {
+        "WorkflowReadyError",
+        "WorkflowNotReadyError",
+        "RunInProgressError",
+        "ReportConflictError",
+        "ReportSaveConflictError",
+        "AccountPendingError",
+        "AccountDisabledError",
     }

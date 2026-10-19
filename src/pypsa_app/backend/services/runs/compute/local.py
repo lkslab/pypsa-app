@@ -85,13 +85,13 @@ def _map_errors() -> Iterator[None]:
     `BackendBusyError` (not a client refusal) since every VM slot of the
     exec host is held; the run flow's `launch` polls `create` on that alone. Any other
     `ExecutorError` (a workdir outside `EXEC_HOST_PROJECTS_ROOT`, say) is
-    unavailable (503). `LocalRunsDisabledError` (`EXEC_RUNTIME=disabled`) and
-    `VmHostError` (the exec host fails the microvm preflight, no
-    `/dev/kvm` say) are config refusals, not something a retry fixes, so they
-    map to 503 like `LaunchError`. `VmImageError` (the configured guest image
-    will not load or boot) maps to 503 instead: when `VM_IMAGE` names a
-    registry reference the per-run boot probe pulls it, and a network flake
-    there is transient, so the task's retry policy applies, not the busy poll.
+    unavailable (503). `LocalRunsDisabledError` (`EXEC_RUNTIME=disabled`),
+    `VmHostError` (the exec host fails the microvm preflight, no `/dev/kvm`
+    say) and `VmImageError` (the configured guest image will not load or boot)
+    all map to `UnavailableError` (503), like `LaunchError`. `run_job.launch`
+    retries every `UnavailableError` `LAUNCH_ATTEMPTS` times, which suits
+    `VmImageError`: when `VM_IMAGE` names a registry reference the per-run boot
+    probe pulls it, and a network flake there is transient.
     `VmHostError` and `VmImageError` carry runner's own diagnostic message,
     which can name a filesystem path, so both are logged at WARNING with the
     original exception before raising a fixed, client-facing detail in its

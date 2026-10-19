@@ -14,7 +14,11 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from pypsa_app.backend.agent import bundle_tools, tools
 from pypsa_app.backend.agent.deps import TurnDeps
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import (
+    ConflictError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.models import RunStatus
 from pypsa_app.backend.schemas.turn import ProjectDirInfo
 from pypsa_app.backend.services.agent import turn_actions
@@ -119,7 +123,7 @@ async def test_submit_bundle_refusal_returns_the_detail_as_an_error(
         monkeypatch,
         turn_actions,
         "submit_session_bundle",
-        raises=DomainError("bundle.yaml: [FAIL] kind-not-executable", status_code=422),
+        raises=UnprocessableError("bundle.yaml: [FAIL] kind-not-executable"),
     )
 
     result = await bundle_tools.submit_bundle_impl(deps)
@@ -135,7 +139,7 @@ async def test_submit_bundle_surfaces_a_service_failure_as_error(
         monkeypatch,
         turn_actions,
         "submit_session_bundle",
-        raises=DomainError("internal error", status_code=500),
+        raises=UnavailableError("internal error"),
     )
 
     result = await bundle_tools.submit_bundle_impl(deps)
@@ -196,7 +200,7 @@ async def test_close_study_refusal_is_an_error_result(
         monkeypatch,
         bundle_tools,
         "close_study_for_run",
-        raises=DomainError("specs.yaml must settle solved_network", status_code=409),
+        raises=ConflictError("specs.yaml must settle solved_network"),
     )
 
     result = await bundle_tools.close_study_impl(deps, str(RUN_ID))

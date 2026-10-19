@@ -10,7 +10,7 @@ from pypsa_app.backend.agent.chart_tools import (
 from pypsa_app.backend.agent.context import TREE
 from pypsa_app.backend.agent.events import ref_part
 from pypsa_app.backend.agent.tools import TurnDeps
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.agent import ChartPart
 from pypsa_app.backend.schemas.charts import (
     ChartDefinition,
@@ -154,7 +154,7 @@ async def test_create_chart_refusal_is_a_tool_error(
         monkeypatch,
         chart_tools,
         "render_chart_response",
-        raises=DomainError(detail, status_code=422),
+        raises=UnprocessableError(detail),
     )
 
     result = await create_chart_impl(deps, "statistics", [NETWORK_ID])
