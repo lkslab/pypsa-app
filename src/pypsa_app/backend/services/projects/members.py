@@ -14,7 +14,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.audit import audit_event
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import ConflictError, NotFoundError
 from pypsa_app.backend.models import (
     Project,
     ProjectMember,
@@ -38,13 +38,6 @@ if TYPE_CHECKING:
 
 # Below this length, lookup only matches a query exactly, no substring scan.
 _MIN_AUTOCOMPLETE_QUERY_LEN = 2
-
-
-class MembershipError(DomainError):
-    """A membership add/change/remove was refused. Status is per refusal."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
 
 
 def _escape_like(value: str) -> str:
@@ -103,9 +96,11 @@ def add_member(
     """
     user = db.get(User, user_id)
     if user is None:
-        raise MembershipError(404, "User not found")
+        msg = "User not found"
+        raise NotFoundError(msg)
     if _get_member(db, project, user_id) is not None:
-        raise MembershipError(409, "User is already a member")
+        msg = "User is already a member"
+        raise ConflictError(msg)
 
     member = ProjectMember(project_id=project.id, user_id=user_id, role=role)
     db.add(member)
@@ -132,7 +127,8 @@ def change_role(
     """
     member = _get_member(db, project, user_id)
     if member is None:
-        raise MembershipError(404, "Not a member")
+        msg = "Not a member"
+        raise NotFoundError(msg)
 
     old_role = member.role
     if (
@@ -140,7 +136,8 @@ def change_role(
         and role != ProjectRole.OWNER
         and _owner_count(db, project) == 1
     ):
-        raise MembershipError(409, "A project needs at least one owner")
+        msg = "A project needs at least one owner"
+        raise ConflictError(msg)
 
     member.role = role
     db.commit()
@@ -162,9 +159,11 @@ def remove_member(db: Session, project: Project, *, user_id: UUID, actor: User) 
     last-owner rule as everyone else."""
     member = _get_member(db, project, user_id)
     if member is None:
-        raise MembershipError(404, "Not a member")
+        msg = "Not a member"
+        raise NotFoundError(msg)
     if member.role == ProjectRole.OWNER and _owner_count(db, project) == 1:
-        raise MembershipError(409, "A project needs at least one owner")
+        msg = "A project needs at least one owner"
+        raise ConflictError(msg)
 
     role = member.role
     db.delete(member)
@@ -209,7 +208,6 @@ def lookup_users(db: Session, q: str) -> MemberLookupResponse:
 
 
 __all__ = [
-    "MembershipError",
     "add_member",
     "change_role",
     "list_members",

@@ -19,7 +19,8 @@ import json
 import sys
 from pathlib import Path
 
-from pypsa_app.backend.process.command import CommandTimeoutError, run_command
+from pypsa_app.backend.errors import UnavailableError
+from pypsa_app.backend.process.command import run_command
 from pypsa_app.backend.referee.bundle import Bundle, Extraction, Iteration
 from pypsa_app.backend.referee.verdict import Verdict
 
@@ -166,7 +167,7 @@ def run_extraction(
                 timeout=EXTRACTION_TIMEOUT_S,
                 check=False,
             )
-        except CommandTimeoutError:
+        except UnavailableError:
             verdict.fail("script-timeout", f"{label}: exceeded {EXTRACTION_TIMEOUT_S}s")
             continue
 

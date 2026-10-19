@@ -13,8 +13,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.models import User, UserRole, UserStatus
-from pypsa_app.backend.pagination import PaginationError, apply_pagination, list_meta
+from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.common import PaginationParams
 
 SORTABLE = {"created_at", "username"}
@@ -88,7 +89,7 @@ def test_explicit_desc_on_a_named_column(db: Session) -> None:
 
 
 def test_unsortable_column_is_refused(db: Session) -> None:
-    with pytest.raises(PaginationError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         usernames(db, PaginationParams(sort_by="email"))
 
     assert raised.value.status_code == 422

@@ -6,18 +6,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import Select, func, select
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.schemas.common import PaginationParams
-
-
-class PaginationError(DomainError):
-    """A pagination request named a `sort_by` outside the allowed set."""
-
-    status_code = 422
 
 
 def list_meta(total: int, params: PaginationParams, count: int) -> dict[str, int]:
@@ -50,7 +44,7 @@ def apply_pagination(
     sort_col_name = params.sort_by or default_sort
     if sort_col_name not in allowed_sort_fields:
         msg = f"Cannot sort by {sort_col_name!r}"
-        raise PaginationError(msg)
+        raise UnprocessableError(msg)
     sort_col = getattr(model, sort_col_name)
     # An explicit sort_dir always wins. Without one, sorting by a named column
     # ascends, and the endpoint's default column uses its default direction —

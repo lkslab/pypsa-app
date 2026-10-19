@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnprocessableError
 
 if TYPE_CHECKING:
     from recordstats.views import RecordSQL
@@ -20,7 +20,6 @@ __all__ = [
     "FLOW_OUTPUTS",
     "RESULT_OUTPUTS",
     "UNITS",
-    "UnsupportedRecordShapeError",
     "require_flat_record",
 ]
 
@@ -47,14 +46,8 @@ _REFUSAL = (
 )
 
 
-class UnsupportedRecordShapeError(DomainError):
-    """The record has a period or scenario axis the map and charts do not show."""
-
-    status_code = 422
-
-
 def require_flat_record(sql: RecordSQL) -> None:
-    """Raise `UnsupportedRecordShapeError` for a multi-period or stochastic record."""
+    """Raise `UnprocessableError` for a multi-period or stochastic record."""
     meta = sql.meta
     if meta.multi_period or meta.stochastic:
-        raise UnsupportedRecordShapeError(_REFUSAL)
+        raise UnprocessableError(_REFUSAL)

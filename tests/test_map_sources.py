@@ -24,6 +24,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.project_networks import router as networks_router
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.map.catalog import (
     _static_entry,
@@ -31,7 +32,6 @@ from pypsa_app.backend.services.map.catalog import (
     network_source_values,
 )
 from pypsa_app.backend.services.statistics.sources import (
-    UnknownSourceError,
     member_rows,
     resolve_source,
     time_varying_values,
@@ -891,14 +891,14 @@ def test_a_component_outside_map_components_is_a_component_not_found_error(
 
 
 def test_an_unknown_source_name_is_an_unknown_source_error(record_path: Path) -> None:
-    with pytest.raises(UnknownSourceError):
+    with pytest.raises(NotFoundError):
         network_source_values(
             record_path, "Bus", "nonesuch", step=None, start=None, end=None
         )
 
 
 def test_a_statistics_name_is_not_a_resolvable_source(record_path: Path) -> None:
-    with pytest.raises(UnknownSourceError):
+    with pytest.raises(NotFoundError):
         network_source_values(
             record_path, "Bus", "installed_capacity", step=None, start=None, end=None
         )
@@ -926,7 +926,7 @@ def test_an_injection_shaped_source_name_never_reaches_sql(
     monkeypatch.setattr(RecordSQL, "query", _spy)
     payload = "p; DROP TABLE x"
 
-    with pytest.raises(UnknownSourceError):
+    with pytest.raises(NotFoundError):
         network_source_values(
             record_path, "Bus", payload, step=None, start=None, end=None
         )
@@ -939,7 +939,7 @@ def test_an_injection_shaped_source_name_never_reaches_sql(
 
 
 def test_an_output_source_on_an_unsolved_record_is_unknown(record_path: Path) -> None:
-    with pytest.raises(UnknownSourceError):
+    with pytest.raises(NotFoundError):
         network_source_values(record_path, "Bus", "p", step=None, start=None, end=None)
 
 

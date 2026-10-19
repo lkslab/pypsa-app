@@ -15,11 +15,8 @@ import hashlib
 import shlex
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.process.command import (
-    CommandError,
-    CommandTimeoutError,
-    run_command,
-)
+from pypsa_app.backend.errors import DomainError, UnavailableError
+from pypsa_app.backend.process.command import run_command
 from pypsa_app.backend.services.runs.compute import ComputeError
 
 if TYPE_CHECKING:
@@ -116,9 +113,9 @@ class SshSession:
             return run_command(
                 argv, cwd=self._control_dir, timeout=timeout, check=check
             )
-        except CommandTimeoutError as exc:
+        except UnavailableError as exc:
             raise ComputeError(504, str(exc)) from exc
-        except CommandError as exc:
+        except DomainError as exc:
             raise ComputeError(503, str(exc)) from exc
 
     def run(

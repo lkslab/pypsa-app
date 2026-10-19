@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.charts.compilers.axes import Drawn, clamp_height
 from pypsa_app.backend.services.charts.compilers.frames import (
     color_key,
     label,
     number,
 )
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -86,7 +86,7 @@ def treemap(frame: pd.DataFrame, outer: str, inner: str, unit: str | None) -> Dr
     revenues = finite[finite["value"] < 0]
     if finite.empty:
         msg = "every value is zero; nothing to draw"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     suffix = f" {unit}" if unit else ""
     panels = [
         (title, part, _BASE_HEIGHT + _PER_LEAF * len(part) if title == COSTS else 200)

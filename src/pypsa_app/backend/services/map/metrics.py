@@ -11,10 +11,7 @@ from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
 import pandas as pd
 
 from pypsa_app.backend.schemas.network import MapMetricsResponse
-from pypsa_app.backend.services.map.geo import (
-    UnknownBusCarrierError,
-    resolve_bus_carrier,
-)
+from pypsa_app.backend.services.map.geo import resolve_bus_carrier
 from pypsa_app.backend.services.statistics.support import (
     RESULT_OUTPUTS,
     UNITS,
@@ -37,7 +34,6 @@ __all__ = [
     "EngineOptions",
     "MapBranchMetrics",
     "MapBusMetrics",
-    "UnknownBusCarrierError",
     "bus_energy_unit",
     "engine_frame",
     "network_map_metrics",
@@ -134,7 +130,7 @@ def resolve_carrier(sql: RecordSQL, requested: str | None) -> str | None:
     """`X`, the bus carrier asked for or the default one.
 
     `None` for a record with no buses or no bus carrier at all. Raises
-    `UnknownBusCarrierError` when `requested` names no bus carrier.
+    `NotFoundError` when `requested` names no bus carrier.
     """
     if "Bus" not in sql.components:
         return None
@@ -166,7 +162,7 @@ def network_map_metrics(
     """Capacity statistics for one bus carrier of the record at `record_path`.
 
     `bus_carrier=None` resolves to AC when the record has AC buses, else the
-    first carrier by name. Raises `UnknownBusCarrierError` when `bus_carrier`
+    first carrier by name. Raises `NotFoundError` when `bus_carrier`
     is given and no bus carries it. A record with no buses returns the empty
     payload.
 

@@ -18,11 +18,12 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.kernel.workdir import (
     has_workflow,
     project_dir,
 )
-from pypsa_app.backend.process.command import CLONE_TIMEOUT, GitError, run_git
+from pypsa_app.backend.process.command import CLONE_TIMEOUT, run_git
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -178,7 +179,7 @@ def _default_branch(dest: Path, url: str) -> str:
             # The line reads `ref: <symref> HEAD`, symref a refs/heads/ path.
             return line.split()[1].removeprefix("refs/heads/")
     msg = f"could not resolve the default branch of {url}"
-    raise GitError(msg)
+    raise UnprocessableError(msg)
 
 
 def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
@@ -218,7 +219,7 @@ def _git(
     env: dict[str, str] | None = None,
     check: bool = True,
 ) -> CommandResult:
-    """Run a git command in the project's clone, raising GitError on failure."""
+    """Run a git command in the project's clone, raising on failure."""
     return run_git(args, cwd=project_dir(project), env=env, check=check)
 
 

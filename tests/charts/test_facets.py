@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import Encoding
 from pypsa_app.backend.services.charts.compilers.bars import bar_layout, bars
 from pypsa_app.backend.services.charts.compilers.facets import (
@@ -12,7 +13,6 @@ from pypsa_app.backend.services.charts.compilers.facets import (
     facet_panels,
 )
 from pypsa_app.backend.services.charts.compilers.lines import lines
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 
 
 def _bar_frame(panels: list[str] | None = None) -> pd.DataFrame:
@@ -144,7 +144,7 @@ def test_no_series_dimension_means_no_legend() -> None:
 
 def test_more_than_max_panels_is_refused() -> None:
     panels = [f"n{i}" for i in range(MAX_PANELS + 1)]
-    with pytest.raises(ChartRenderError) as err:
+    with pytest.raises(UnprocessableError) as err:
         facet_panels(_bar_frame(panels), _enc(x="carrier"), "MW", "bar")
     assert str(err.value) == (
         "10 panels on 'panel' exceed the 9 a chart draws; filter panel to fewer values"

@@ -6,10 +6,9 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from pypsa_app.backend.services.charts.spec import ChartRenderError
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.statistics.service import (
-    MAX_ROWS,
-    StatisticsResultTooLargeError,
+    require_within_row_limit,
 )
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsQuery
@@ -67,20 +66,19 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
     )
     result = compute_statistics(query, [record])
     data = result.frame
-    if len(data) > MAX_ROWS:
-        raise StatisticsResultTooLargeError(len(data), MAX_ROWS)
+    require_within_row_limit(len(data))
     if data.empty and allow_empty:
         return data[[*keys, "value"]], result.unit
     if data.empty:
         msg = "the statistic is empty for this network; nothing to draw"
-        raise ChartRenderError(msg)
+        raise UnprocessableError(msg)
     for column in _STRUCTURAL:
         if column in data.columns and (data[column] != data[column].iloc[0]).any():
             msg = (
                 f"the network has several {column}s; this chart draws one "
                 f"total, so use a source that keeps {column} as a dimension"
             )
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
     data = data.assign(**{key: data[key].map(_named) for key in keys})
     pair = data.groupby(list(keys), sort=False)["value"].sum()
     return pair.reset_index(), result.unit

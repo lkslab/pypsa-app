@@ -12,6 +12,7 @@ from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.filters.ast import (
     AndNode,
     InNode,
@@ -21,7 +22,6 @@ from pypsa_app.backend.filters.ast import (
 )
 from pypsa_app.backend.filters.sqla import (
     FieldSpec,
-    FilterError,
     apply_filter_to_query,
     enum_coercer,
     name_to_id,
@@ -83,12 +83,12 @@ def test_in_node_mixing_none_with_values_ors_the_two() -> None:
 
 
 def test_unknown_field_is_refused() -> None:
-    with pytest.raises(FilterError, match="Unknown filter field: 'nope'"):
+    with pytest.raises(UnprocessableError, match="Unknown filter field: 'nope'"):
         to_sqla(InNode(field="nope", values=["x"]), FIELD_MAP)
 
 
 def test_uncoercible_value_is_refused_with_the_field_named() -> None:
-    with pytest.raises(FilterError, match="Invalid value for filter 'role'"):
+    with pytest.raises(UnprocessableError, match="Invalid value for filter 'role'"):
         to_sqla(InNode(field="role", values=["not-a-role"]), FIELD_MAP)
 
 
@@ -109,7 +109,7 @@ def test_text_node_escapes_like_wildcards() -> None:
 
 
 def test_text_node_without_text_fields_is_refused() -> None:
-    with pytest.raises(FilterError, match="text search not supported here"):
+    with pytest.raises(UnprocessableError, match="text search not supported here"):
         to_sqla(TextNode(value="x"), FIELD_MAP)
 
 
@@ -141,7 +141,7 @@ def test_and_or_and_not_compose() -> None:
 
 
 def test_a_non_ast_object_is_refused() -> None:
-    with pytest.raises(FilterError, match="Unknown AST node type"):
+    with pytest.raises(UnprocessableError, match="Unknown AST node type"):
         to_sqla(object(), FIELD_MAP)  # type: ignore[arg-type]
 
 
@@ -165,14 +165,14 @@ def test_resolve_valid_json() -> None:
     ids=["not-json", "unknown-type", "missing-fields"],
 )
 def test_resolve_malformed_json_is_a_422(filter_q: str) -> None:
-    with pytest.raises(FilterError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         resolve_filter_ast(filter_q)
 
     assert raised.value.status_code == 422
 
 
 def test_apply_filter_translates_filter_errors_to_422() -> None:
-    with pytest.raises(FilterError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         apply_filter_to_query(
             select(User),
             '{"type": "in", "field": "nope", "values": ["x"]}',
@@ -211,7 +211,7 @@ def test_name_to_id_unknown_name_is_a_422(db: Session) -> None:
         "owner": FieldSpec(User.id, name_to_id(db, User, "username", "user"))
     }
 
-    with pytest.raises(FilterError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         apply_filter_to_query(
             select(User),
             '{"type": "in", "field": "owner", "values": ["nobody"]}',

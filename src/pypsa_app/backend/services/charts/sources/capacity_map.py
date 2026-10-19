@@ -10,11 +10,11 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Final, cast
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import CapacityMapQuery, ChartData, ChartSpec
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.geo import BASEMAP, BusPie, geo_pies
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.errors import ComponentNotFoundError
 from recordstats.views import record_sql
 
@@ -110,13 +110,13 @@ class CapacityMapSource:
                     f"; its {stores} store(s) are left out too, since store "
                     "capacity is energy (MWh) and the pies are power (MW)"
                 )
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
         if frame.empty and params.metric == "optimal_capacity":
             msg = (
                 "no optimal capacity to draw: the network looks unsolved, so "
                 "use metric installed_capacity instead"
             )
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
         if params.carrier is not None:
             frame = frame[frame["carrier"].isin(params.carrier)]
         if frame.empty:
@@ -126,7 +126,7 @@ class CapacityMapSource:
                 else "check the carrier names, or use metric installed_capacity"
             )
             msg = f"no capacity to draw for this metric and carrier selection; {hint}"
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
         located = _coordinates(records[0])
         per_bus: dict[str, dict[str, float]] = {}
         for bus, carrier, value in zip(
@@ -144,7 +144,7 @@ class CapacityMapSource:
                 "no bus carrying capacity has coordinates (buses at exactly "
                 "(0, 0) count as unplaced), so there is no map to draw"
             )
-            raise ChartRenderError(msg)
+            raise UnprocessableError(msg)
         drawn, basemap = geo_pies(pies, unit)
         notes = (
             [

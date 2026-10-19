@@ -12,7 +12,6 @@ from pypsa_app.backend.filters.ast import (
 from pypsa_app.backend.filters.sqla import (
     FieldMap,
     FieldSpec,
-    FilterError,
     apply_filter_to_query,
     enum_coercer,
     name_to_id,
@@ -27,7 +26,6 @@ __all__ = [
     "FieldSpec",
     "FilterAst",
     "FilterAstAdapter",
-    "FilterError",
     "InNode",
     "NotNode",
     "OrNode",

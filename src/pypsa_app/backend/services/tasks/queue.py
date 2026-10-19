@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend import jobs
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.models import Task, TaskKind, TaskStatus, utcnow
 from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.schemas.common import ListMeta, MessageResponse
@@ -58,15 +58,6 @@ _STATE: dict[TaskStatus, TaskState] = {
 TERMINAL = frozenset({TaskStatus.SUCCEEDED, TaskStatus.FAILED, TaskStatus.CANCELLED})
 
 
-class TaskNotFoundError(DomainError):
-    """No task with that id, or one the caller may not read."""
-
-    status_code = 404
-
-    def __init__(self) -> None:
-        super().__init__("Task not found")
-
-
 def task_state(task: Task) -> TaskState:
     """The public state vocabulary of ``task``'s status."""
     return _STATE[task.status]
@@ -106,7 +97,8 @@ def get_task_status(db: Session, task_id: uuid.UUID) -> TaskStatusResponse:
     """The status envelope of ``task_id``."""
     task = db.get(Task, task_id)
     if task is None:
-        raise TaskNotFoundError
+        msg = "Task not found"
+        raise NotFoundError(msg)
     return task_status(task)
 
 
@@ -116,7 +108,8 @@ def require_task_access(db: Session, task_id: uuid.UUID, user: User) -> Task:
     """
     task = db.get(Task, task_id)
     if task is None or not (task.user_id == user.id or is_admin(user)):
-        raise TaskNotFoundError
+        msg = "Task not found"
+        raise NotFoundError(msg)
     return task
 
 

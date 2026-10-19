@@ -23,7 +23,6 @@ from pypsa_app.backend.schemas.network import MapFramesResponse
 from pypsa_app.backend.services.map.metrics import (
     BRANCH_TYPES,
     EngineOptions,
-    UnknownBusCarrierError,
     branch_members,
     bus_energy_unit,
     engine_frame,
@@ -57,7 +56,6 @@ __all__ = [
     "MapFrameSteps",
     "MapHorizon",
     "Step",
-    "UnknownBusCarrierError",
     "asked",
     "network_map_frames",
     "on_steps",
@@ -91,7 +89,7 @@ def network_map_frames(
     """Time-varying energy balance and flow for one bus carrier of the record.
 
     `bus_carrier=None` resolves to AC when the record has AC buses, else the
-    first carrier by name. Raises `UnknownBusCarrierError` when `bus_carrier`
+    first carrier by name. Raises `NotFoundError` when `bus_carrier`
     is given and no bus carries it.
 
     `step` defaults to `"all"` (the whole horizon, one bucket). A calendar or

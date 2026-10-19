@@ -14,6 +14,7 @@ from pypsa_app.backend.errors import (
     ConflictError,
     DomainError,
     ErrorCode,
+    NotFoundError,
     TooManyRequestsError,
 )
 from pypsa_app.backend.kernel.workdir import RunInProgressError, WorkflowNotReadyError
@@ -23,7 +24,6 @@ from pypsa_app.backend.services.projects.workflow import WorkflowReadyError
 from pypsa_app.backend.services.reports.report import ReportSaveConflictError
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.utils.errors import sanitize_task_error
-from pypsa_app.backend.utils.validation import InvalidPathError
 from recordstats.errors import StatisticsQueryError
 
 router = APIRouter()
@@ -100,7 +100,7 @@ def test_sanitize_task_error_returns_the_compute_error_detail() -> None:
 
 
 def test_sanitize_task_error_returns_the_invalid_path_detail() -> None:
-    assert sanitize_task_error(InvalidPathError(404, "y")) == "y"
+    assert sanitize_task_error(NotFoundError("y")) == "y"
 
 
 def test_sanitize_task_error_still_hides_the_os_error_path() -> None:

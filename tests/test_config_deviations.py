@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.services.projects.config_deviations import (
-    ConfigParseError,
     compute_deviations,
     deep_merge,
 )
@@ -125,10 +125,10 @@ def test_empty_yaml_is_treated_as_empty_mapping() -> None:
 
 
 def test_unparseable_yaml_raises_config_parse_error() -> None:
-    with pytest.raises(ConfigParseError):
+    with pytest.raises(UnprocessableError):
         compute_deviations("a: [1, 2", "a: 1\n")
 
 
 def test_non_mapping_top_level_raises_config_parse_error() -> None:
-    with pytest.raises(ConfigParseError, match="config must be a YAML mapping"):
+    with pytest.raises(UnprocessableError, match="config must be a YAML mapping"):
         compute_deviations("- just\n- a\n- list\n", "a: 1\n")

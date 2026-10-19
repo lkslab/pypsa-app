@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
-from pypsa_app.backend.errors import ForbiddenError
+from pypsa_app.backend.errors import ForbiddenError, UnprocessableError
 from pypsa_app.backend.models import (
     AgentMonitor,
     BackendType,
@@ -48,10 +48,7 @@ from pypsa_app.backend.services.agent.skills import (
     RunNotInProjectError,
     close_study_for_run,
 )
-from pypsa_app.backend.services.projects.workflow import (
-    WorkflowRequestError,
-    clone_project_workflow,
-)
+from pypsa_app.backend.services.projects.workflow import clone_project_workflow
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.access import RunRequestError
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -194,7 +191,7 @@ SYNC_EDITOR_REFUSALS: dict[str, type[Exception]] = {
 ASYNC_CASES = {
     "dispatch_run": (_dispatch, RunRequestError),
     "submit_bundle": (_bundle, BundleError),
-    "clone_project_workflow": (_clone, WorkflowRequestError),
+    "clone_project_workflow": (_clone, UnprocessableError),
 }
 
 

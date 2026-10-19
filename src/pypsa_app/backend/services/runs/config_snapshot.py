@@ -12,8 +12,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from pypsa_app.backend.errors import ForbiddenError, NotFoundError
 from pypsa_app.backend.kernel.workdir import resolve_workdir_file
-from pypsa_app.backend.utils.validation import InvalidPathError
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -73,6 +73,6 @@ def run_config_snapshot(
         try:
             local = resolve_workdir_file(project, configfile)
             return local.read_text()
-        except (InvalidPathError, OSError):
+        except (NotFoundError, ForbiddenError, OSError):
             pass
     return fetch_config_snapshot(workflow_url, configfile, ref)

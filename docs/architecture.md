@@ -359,7 +359,7 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache.
 - `source.py`: The protocol every chart source satisfies.
-- `spec.py`: The rendered chart's engine constants, error and frame conversion.
+- `spec.py`: The rendered chart's engine constants and frame conversion.
 - `titles.py`: A chart's default title, derived from its definition.
 
 ### src/pypsa_app/backend/services/charts/compilers

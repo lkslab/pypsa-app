@@ -33,9 +33,10 @@ from pydantic import BaseModel, TypeAdapter
 
 from pypsa_app.backend.errors import (
     ConflictError,
-    DomainError,
     ErrorCode,
+    ForbiddenError,
     NotFoundError,
+    UnprocessableError,
 )
 from pypsa_app.backend.kernel.guest_stat import (
     guest_symlink_target,
@@ -44,7 +45,6 @@ from pypsa_app.backend.kernel.guest_stat import (
 from pypsa_app.backend.kernel.layout import (
     LAYOUT_FILE,
     WorkflowLayout,
-    WorkflowLayoutError,
     parse_layout,
 )
 from pypsa_app.backend.kernel.record import (
@@ -58,7 +58,7 @@ from pypsa_app.backend.kernel.record import (
 from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.uploads import stream_to_file_with_limit
-from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
+from pypsa_app.backend.utils.validation import validate_path
 from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from runner.control import APP_DIR
 
@@ -181,25 +181,25 @@ def read_workflow_layout(project: Project) -> WorkflowLayout | None:
 
     The file resolves through the same guard as every other workdir read, so a
     symlink out of the checkout is refused, never followed. Raises
-    ``WorkflowLayoutError`` on a malformed or unreadable file.
+    ``UnprocessableError`` on a malformed or unreadable file.
     """
     if not os.path.lexists(project_dir(project) / LAYOUT_FILE):
         return None
     try:
         path = resolve_workdir_file(project, LAYOUT_FILE)
-    except InvalidPathError as e:
+    except (NotFoundError, ForbiddenError) as e:
         msg = f"{LAYOUT_FILE} must be a regular file inside the workflow"
-        raise WorkflowLayoutError(msg) from e
+        raise UnprocessableError(msg) from e
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
     except UnicodeDecodeError as e:
         msg = f"{LAYOUT_FILE} is not valid UTF-8"
-        raise WorkflowLayoutError(msg) from e
+        raise UnprocessableError(msg) from e
     except OSError as e:
         msg = f"{LAYOUT_FILE} cannot be read"
-        raise WorkflowLayoutError(msg) from e
+        raise UnprocessableError(msg) from e
     return parse_layout(text)
 
 
@@ -520,7 +520,8 @@ def _resolve_pseudo_symlink(
     cache_root = snakemake_cache_dir().resolve()
     if target.is_relative_to(cache_root):
         if must_exist and not _is_pseudo_symlink_terminus(target):
-            raise InvalidPathError(404, f"File not found: {leaf.name}")
+            msg = f"File not found: {leaf.name}"
+            raise NotFoundError(msg)
         return target
 
     root_resolved = root.resolve()
@@ -531,7 +532,8 @@ def _resolve_pseudo_symlink(
         ):
             return target
 
-    raise InvalidPathError(404, f"File not found: {leaf.name}")
+    msg = f"File not found: {leaf.name}"
+    raise NotFoundError(msg)
 
 
 def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
@@ -554,17 +556,20 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
 
     parts = Path(rel_path).parts
     if any(part == ".." for part in parts):
-        raise InvalidPathError(403, "Access denied: Path outside allowed directory")
+        msg = "Access denied: Path outside allowed directory"
+        raise ForbiddenError(msg)
     validate_path(candidate.parent, base_dir=root, must_exist=False)
     if any(part.startswith(".") for part in parts):
-        raise InvalidPathError(404, f"File not found: {candidate.name}")
+        msg = f"File not found: {candidate.name}"
+        raise NotFoundError(msg)
 
     leaf = candidate.parent.resolve() / candidate.name
     if leaf.is_symlink():
         target = leaf.resolve()
         if target.is_relative_to(snakemake_cache_dir().resolve()):
             if must_exist and not target.exists():
-                raise InvalidPathError(404, f"File not found: {leaf.name}")
+                msg = f"File not found: {leaf.name}"
+                raise NotFoundError(msg)
             return target
     else:
         raw_target = guest_symlink_target(leaf)
@@ -576,7 +581,8 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     path = validate_path(candidate, base_dir=root, must_exist=must_exist)
     hidden = path.relative_to(root.resolve()).parts
     if any(part.startswith(".") for part in hidden):
-        raise InvalidPathError(404, f"File not found: {path.name}")
+        msg = f"File not found: {path.name}"
+        raise NotFoundError(msg)
     return path
 
 
@@ -596,7 +602,7 @@ def _entry_size(root: Path, child: os.DirEntry[str]) -> int:
         return child.stat().st_size
     try:
         target = _resolve_pseudo_symlink(root, leaf, raw_target, must_exist=True)
-    except (InvalidPathError, OSError):
+    except (NotFoundError, ForbiddenError, OSError):
         return 0
     try:
         return target.stat().st_size
@@ -617,7 +623,8 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
         return []
     target = _resolve_visible(root, rel_path, must_exist=True)
     if not target.is_dir():
-        raise InvalidPathError(404, f"Not a directory: {target.name}")
+        msg = f"Not a directory: {target.name}"
+        raise NotFoundError(msg)
     rel = Path(rel_path)
     entries = []
     with os.scandir(target) as children:
@@ -678,13 +685,6 @@ def write_workdir_file(
         path.unlink(missing_ok=True)
         raise
     return WorkdirEntry(path.name, rel.as_posix(), "file", size)
-
-
-class NetworkNotFoundError(NotFoundError):
-    """No network record exists at the given project path."""
-
-    def __init__(self) -> None:
-        super().__init__("Network not found")
 
 
 @dataclass(frozen=True)
@@ -781,7 +781,7 @@ def scan_networks(project: Project) -> NetworkScan:
     for rel in candidates:
         try:
             stats[rel] = _resolve_visible(root, rel, must_exist=True).stat()
-        except (InvalidPathError, OSError):
+        except (NotFoundError, ForbiddenError, OSError):
             continue
     ranked = sorted(
         stats,
@@ -798,18 +798,20 @@ def scan_networks(project: Project) -> NetworkScan:
 
 
 def network_record_dir(project: Project, rel: str) -> Path:
-    """The record directory at project path `rel`, or `NetworkNotFoundError`."""
+    """The record directory at project path `rel`, or `NotFoundError`."""
     try:
         path = _resolve_visible(project_dir(project), rel, must_exist=True)
-    except (InvalidPathError, OSError) as exc:
-        raise NetworkNotFoundError from exc
+    except (NotFoundError, ForbiddenError, OSError) as exc:
+        msg = "Network not found"
+        raise NotFoundError(msg) from exc
     if not path.is_dir() or not is_record_dir(path):
-        raise NetworkNotFoundError
+        msg = "Network not found"
+        raise NotFoundError(msg)
     return path
 
 
 def delete_network_record(project: Project, rel: str) -> None:
-    """Remove the record directory at project path `rel`, or `NetworkNotFoundError`.
+    """Remove the record directory at project path `rel`, or `NotFoundError`.
 
     The directory is renamed aside first, so of two concurrent deletes exactly
     one wins the rename and the other reads 404 instead of failing mid-rmtree.
@@ -819,7 +821,8 @@ def delete_network_record(project: Project, rel: str) -> None:
     try:
         record.rename(aside)
     except FileNotFoundError as exc:
-        raise NetworkNotFoundError from exc
+        msg = "Network not found"
+        raise NotFoundError(msg) from exc
     shutil.rmtree(aside)
 
 
@@ -843,7 +846,7 @@ _MAX_INGEST_NAME_BYTES = 200
 
 
 def check_ingest_name(filename: str) -> str:
-    """The base name of `filename`, or a `DomainError` when it cannot be ingested.
+    """The base name of `filename`, or `UnprocessableError` when it cannot be ingested.
 
     Refused: a NUL, a dot-prefixed name (its record would be hidden from every
     listing), and one too long in bytes to leave room for `-N.record`.
@@ -851,13 +854,13 @@ def check_ingest_name(filename: str) -> str:
     name = PurePosixPath(filename).name
     if "\x00" in name:
         msg = "File name must not contain a NUL character"
-        raise DomainError(msg, status_code=422)
+        raise UnprocessableError(msg)
     if name.startswith("."):
         msg = "File name must not start with a dot"
-        raise DomainError(msg, status_code=422)
+        raise UnprocessableError(msg)
     if len(name.encode("utf-8", errors="surrogateescape")) > _MAX_INGEST_NAME_BYTES:
         msg = f"File name must be at most {_MAX_INGEST_NAME_BYTES} bytes"
-        raise DomainError(msg, status_code=422)
+        raise UnprocessableError(msg)
     return name
 
 
@@ -950,7 +953,7 @@ def publish_upload_source(
         os.link(placed, final)
     except BaseException:
         placed.unlink(missing_ok=True)
-        with contextlib.suppress(NetworkNotFoundError):
+        with contextlib.suppress(NotFoundError):
             delete_network_record(project, record_rel)
         raise
     placed.unlink(missing_ok=True)
@@ -968,7 +971,8 @@ def remove_source(project: Project, source_rel: str) -> None:
 
 def _staged_dir(project: Project, upload_id: str) -> Path:
     if not re.fullmatch(r"[0-9a-f]{32}", upload_id):
-        raise NetworkNotFoundError
+        msg = "Network not found"
+        raise NotFoundError(msg)
     return app_dir(project) / _STAGED_UPLOADS_DIR / upload_id
 
 
@@ -989,12 +993,13 @@ def stage_upload(project: Project, filename: str) -> tuple[str, Path]:
 
 
 def staged_upload_path(project: Project, upload_id: str) -> Path:
-    """The staged file of upload `upload_id`, or `NetworkNotFoundError`."""
+    """The staged file of upload `upload_id`, or `NotFoundError`."""
     directory = _staged_dir(project, upload_id)
     try:
         meta = json.loads((directory / _STAGED_UPLOAD_META).read_text())
     except (OSError, ValueError) as exc:
-        raise NetworkNotFoundError from exc
+        msg = "Network not found"
+        raise NotFoundError(msg) from exc
     return directory / PurePosixPath(meta["filename"]).name
 
 
@@ -1081,7 +1086,7 @@ def discard_orphan_record(project: Project, record_rel: str) -> None:
         ):
             return
         delete_network_record(project, record_rel)
-    except NetworkNotFoundError:
+    except NotFoundError:
         return
     except OSError:
         logger.warning(

@@ -14,13 +14,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import ConflictError, UnprocessableError
 from pypsa_app.backend.kernel.workdir import (
     has_workflow,
     project_dir,
 )
 from pypsa_app.backend.models import Project, Task, TaskStatus
 from pypsa_app.backend.services.projects.workflow import (
-    WorkflowRequestError,
     clone_workflow,
     default_workflow_url,
     resolve_workflow_selection,
@@ -85,7 +85,7 @@ def test_a_raw_url_with_no_ref_gets_no_ref_when_not_the_default() -> None:
 
 
 def test_an_unknown_string_is_a_422_naming_pypsa_eur() -> None:
-    with pytest.raises(WorkflowRequestError) as exc_info:
+    with pytest.raises(UnprocessableError) as exc_info:
         resolve_workflow_selection("nonsense-model", None)
     assert exc_info.value.status_code == 422
     assert "pypsa-eur" in exc_info.value.detail
@@ -196,7 +196,7 @@ def test_clone_workflow_refuses_a_dir_with_a_stray_file(
     dest.mkdir(parents=True)
     (dest / "leftover.txt").write_text("not a clone")
 
-    with pytest.raises(WorkflowRequestError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         clone_workflow(project_id, str(repo), "master")
     assert exc_info.value.status_code == 409
 

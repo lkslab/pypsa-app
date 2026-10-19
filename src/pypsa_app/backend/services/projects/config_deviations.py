@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from pypsa_app.backend.errors import DomainError, NotFoundError
+from pypsa_app.backend.errors import NotFoundError, UnprocessableError
 from pypsa_app.backend.kernel.workdir import has_workflow
 from pypsa_app.backend.schemas.run import ConfigDeviation, ConfigDeviationsResponse
 from pypsa_app.backend.services.projects.git import show_file
@@ -23,12 +23,6 @@ if TYPE_CHECKING:
 
 # Distinguishes a key absent from the default from one explicitly set to None.
 _ABSENT = object()
-
-
-class ConfigParseError(DomainError):
-    """A config's YAML could not be parsed, or is not a mapping at the top level."""
-
-    status_code = 422
 
 
 def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -53,7 +47,7 @@ def compute_deviations(default_yaml: str, user_yaml: str) -> list[ConfigDeviatio
     Both sides are parsed, deep-merged, then walked in parallel. Every leaf
     whose merged value differs from the default emits one dotted-path deviation,
     with default=None when the key is absent from the stock config. Raises
-    ConfigParseError on unparsable or non-mapping YAML.
+    UnprocessableError on unparsable or non-mapping YAML.
     """
     default = _parse_mapping(default_yaml)
     user = _parse_mapping(user_yaml)
@@ -69,12 +63,12 @@ def _parse_mapping(text: str) -> dict[str, Any]:
         parsed = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         msg = f"invalid YAML: {exc}"
-        raise ConfigParseError(msg) from exc
+        raise UnprocessableError(msg) from exc
     if parsed is None:
         return {}
     if not isinstance(parsed, dict):
         msg = "config must be a YAML mapping"
-        raise ConfigParseError(msg)
+        raise UnprocessableError(msg)
     return parsed
 
 

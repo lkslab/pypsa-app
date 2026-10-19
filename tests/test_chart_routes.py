@@ -245,9 +245,9 @@ def test_a_facet_on_a_non_faceting_form_is_422(
 
 
 def test_render_chart_response_422s_an_unknown_form() -> None:
+    from pypsa_app.backend.errors import UnprocessableError
     from pypsa_app.backend.schemas.charts import ChartRenderRequest
     from pypsa_app.backend.services.charts.render import render_chart_response
-    from pypsa_app.backend.services.charts.spec import ChartRenderError
 
     body = ChartRenderRequest(
         project_id=uuid.uuid4(),
@@ -256,6 +256,6 @@ def test_render_chart_response_422s_an_unknown_form() -> None:
         query={"metric": "capex"},
         networks=["a.nc"],
     )
-    with pytest.raises(ChartRenderError) as exc:
+    with pytest.raises(UnprocessableError) as exc:
         render_chart_response(None, body)  # type: ignore[arg-type]
     assert exc.value.status_code == 422

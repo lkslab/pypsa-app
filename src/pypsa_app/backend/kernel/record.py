@@ -13,9 +13,10 @@ and where its provenance lives. `convert_to_record` writes one atomically, into
 staging first and published by rename, so a scan never finds a half-written
 record.
 
-Write-side failures cross the door as `RecordError`, never as whatever pypsa, duckdb or
-narwhals happened to raise underneath. Callers refuse a bad file on one
-exception type instead of guessing at a library's exception tree. Their
+Write-side failures cross the door as `UnprocessableError` (`UnavailableError`
+when a retry may succeed), never as whatever pypsa, duckdb or narwhals happened
+to raise underneath. Callers refuse a bad file on these two instead of guessing
+at a library's exception tree. Their
 messages are written for the user and name no path the app chose, since a
 `ValueError` reaches the client verbatim (`utils.errors.sanitize_task_error`).
 The underlying error stays chained, for the logs.
@@ -45,7 +46,7 @@ from pypsa.network.io.datarecord import (
     DatarecordExportError,
 )
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import UnavailableError, UnprocessableError
 from recordstats.record import open_record
 
 if TYPE_CHECKING:
@@ -80,29 +81,7 @@ _STAMP_KEY = "pypsa_app"
 _publish_lock = threading.Lock()
 
 
-class RecordError(DomainError):
-    """A network and a record could not be turned into one another."""
-
-    status_code = 422
-
-
-class SourceLoadError(RecordError):
-    """An ingest source file could not be read as a network."""
-
-
-class RecordWriteError(RecordError):
-    """A network could not be converted into a record."""
-
-
-class TransientRecordError(RecordError):
-    """A record could not be written for a reason that may pass, so it is retried."""
-
-
 _TRANSIENT_DETAIL = "the record could not be written"
-
-
-class RecordBuildError(RecordError):
-    """A record could not be materialised back into a network."""
 
 
 def load_source_network(
@@ -121,7 +100,7 @@ def load_source_network(
             n = pypsa.Network(str(source))
     except Exception as exc:
         msg = f"{display_name or path.name} could not be read as a network"
-        raise SourceLoadError(msg) from exc
+        raise UnprocessableError(msg) from exc
     return n, getattr(n, "deduplicated_names", {})
 
 
@@ -162,19 +141,19 @@ def write_network_record(n: pypsa.Network, dest: Path) -> None:
 
     Networks PyPSA's exporter refuses (a dtype one attribute holds differently
     across types, a dangling carrier, a free-standing shape) fail here as a
-    `RecordWriteError` carrying the exporter's own message.
+    `UnprocessableError` carrying the exporter's own message.
     """
     try:
         with warnings.catch_warnings():
             _quiet_experimental()
             write_record(None, n.to_datarecord(), connect(), uri=str(dest))
     except DatarecordExportError as exc:
-        raise RecordWriteError(str(exc)) from exc
+        raise UnprocessableError(str(exc)) from exc
     except OSError as exc:
-        raise TransientRecordError(_TRANSIENT_DETAIL) from exc
+        raise UnavailableError(_TRANSIENT_DETAIL) from exc
     except Exception as exc:
         msg = "the network could not be converted into a record"
-        raise RecordWriteError(msg) from exc
+        raise UnprocessableError(msg) from exc
 
 
 # Bumped whenever the record a conversion writes changes shape, so every
@@ -295,8 +274,8 @@ def convert_to_record(  # noqa: PLR0913
     conversion that loses a publish race to another process leaves the winner's
     record in place and returns normally with `replace`, and is a
     `FileExistsError` without it.
-    An `OSError` from staging, writing or publishing is a `TransientRecordError`;
-    a source that cannot be loaded stays a permanent `SourceLoadError`.
+    An `OSError` from staging, writing or publishing is an `UnavailableError`;
+    a source that cannot be loaded stays a permanent `UnprocessableError`.
     `source` is only read. Its stat is taken before the read, so a file that
     changes mid-conversion leaves a record that reads as stale.
     """
@@ -343,7 +322,7 @@ def convert_to_record(  # noqa: PLR0913
     except FileExistsError:
         raise
     except OSError as exc:
-        raise TransientRecordError(_TRANSIENT_DETAIL) from exc
+        raise UnavailableError(_TRANSIENT_DETAIL) from exc
     finally:
         # datarecord's own sibling staging dir survives a failed write.
         for leftover in (staged, aside, staging_root / f"{token}.staging"):
@@ -403,7 +382,7 @@ def build_network(path: Path) -> pypsa.Network:
             return pypsa.Network.from_datarecord(record)
     except Exception as exc:
         msg = "the stored network could not be read"
-        raise RecordBuildError(msg) from exc
+        raise UnprocessableError(msg) from exc
 
 
 def record_size(path: Path) -> int:

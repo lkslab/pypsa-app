@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, Any
 import pypsa
 import pytest
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts.compilers import graph
 from pypsa_app.backend.services.charts.definition import FORMS
-from pypsa_app.backend.services.charts.spec import ChartRenderError
 from tests.charts.helpers import render_spec
 from tests.helpers.networks import sited_network
 
@@ -70,7 +70,7 @@ def test_network_without_components_is_refused(tmp_path: Path) -> None:
     n = pypsa.Network()
     n.add("Carrier", "AC")
     n.add("Bus", "b", carrier="AC")
-    with pytest.raises(ChartRenderError, match="nothing to draw"):
+    with pytest.raises(UnprocessableError, match="nothing to draw"):
         render(record_of(n, tmp_path))
 
 

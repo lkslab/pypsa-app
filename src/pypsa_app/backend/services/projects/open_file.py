@@ -12,12 +12,16 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.errors import DomainError, NotFoundError, UnprocessableError
+from pypsa_app.backend.errors import (
+    DomainError,
+    NotFoundError,
+    UnavailableError,
+    UnprocessableError,
+)
 from pypsa_app.backend.kernel import workdir
 from pypsa_app.backend.kernel.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,
-    RecordError,
     convert_to_record,
 )
 from pypsa_app.backend.services.projects.project import create_project
@@ -57,7 +61,7 @@ def open_network_file(db: Session, path: str | Path, user: User) -> Project:
             )
         if isinstance(exc, DomainError | OSError):
             msg = f"{path.name} is not a readable network file"
-            if isinstance(exc, RecordError):
+            if isinstance(exc, UnprocessableError | UnavailableError):
                 msg = f"{msg}: {exc.detail}"
             raise UnprocessableError(msg) from exc
         raise

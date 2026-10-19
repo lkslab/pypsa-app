@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import PayloadTooLargeError
+from pypsa_app.backend.errors import ForbiddenError, NotFoundError, PayloadTooLargeError
 from pypsa_app.backend.kernel.guest_stat import guest_symlink_target
 from pypsa_app.backend.kernel.workdir import (
     SESSION_RUNS_DIR,
@@ -48,7 +48,6 @@ from pypsa_app.backend.services.networks.store import convert_project_source
 from pypsa_app.backend.services.projects.project import delete_project_cascade
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
-from pypsa_app.backend.utils.validation import InvalidPathError
 from runner.caching import SNAKEMAKE_CACHE_DIRNAME
 from tests.helpers.git import mark_checkout
 from tests.helpers.workdir import (
@@ -194,7 +193,7 @@ def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
     put_file(project, "Snakefile")
 
     assert [e.path for e in list_workdir(project)] == ["Snakefile"]
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, ".pypsa-app/project.json")
 
 
@@ -246,7 +245,7 @@ def test_resolve_rejects_parent_traversal(store_env) -> None:
     outside = project_dir(project).parent / "outside.txt"
     outside.write_bytes(b"secret")
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(ForbiddenError):
         resolve_workdir_file(project, "../outside.txt")
 
 
@@ -257,14 +256,14 @@ def test_resolve_rejects_parent_traversal_out_of_a_registered_dir(
     outside = Path(project.path).parent / "outside.txt"
     outside.write_bytes(b"secret")
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(ForbiddenError):
         resolve_workdir_file(project, "../outside.txt")
 
 
 def test_resolve_rejects_absolute_paths(store_env) -> None:
     _db, _user, project = store_env
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(ForbiddenError):
         resolve_workdir_file(project, "/etc/passwd")
 
 
@@ -274,7 +273,7 @@ def test_resolve_rejects_symlink_escape(store_env, tmp_path: Path) -> None:
     secret.write_bytes(b"secret")
     (project_dir(project) / "link.txt").symlink_to(secret)
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(ForbiddenError):
         resolve_workdir_file(project, "link.txt")
 
 
@@ -282,7 +281,7 @@ def test_resolve_rejects_dot_prefixed_segments(store_env) -> None:
     _db, _user, project = store_env
     put_file(project, ".git/config")
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, ".git/config")
 
 
@@ -319,7 +318,7 @@ def test_resolve_rejects_a_dot_prefixed_key_even_into_the_cache(store_env) -> No
     cache_file = put_cache_file("output-cache/abc123")
     link_cached_output(project, ".pypsa-app/x", cache_file)
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, ".pypsa-app/x")
 
 
@@ -365,7 +364,7 @@ def test_resolve_rejects_a_symlink_aliasing_the_hidden_tree(store_env) -> None:
 
     (project_dir(project) / "alias").symlink_to(app_dir(project))
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, "alias/project.json")
 
 
@@ -375,7 +374,7 @@ def test_list_rejects_a_symlink_aliasing_the_hidden_tree(store_env) -> None:
 
     (project_dir(project) / "alias").symlink_to(app_dir(project))
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         list_workdir(project, "alias")
 
 
@@ -389,14 +388,14 @@ def test_resolve_rejects_a_symlink_reading_the_workdirs_git_config(store_env) ->
         project_dir(project) / ".git" / "config"
     )
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, "leaf.json")
 
 
 def test_resolve_missing_file_raises(store_env) -> None:
     _db, _user, project = store_env
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, "data/nope.csv")
 
 
@@ -437,7 +436,7 @@ def test_resolve_rejects_a_pseudo_symlink_pointing_outside_both_containments(
     _db, _user, project = store_env
     pseudo_link(project, "leaf.txt", "/etc/passwd")
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, "leaf.txt")
 
 
@@ -447,7 +446,7 @@ def test_resolve_rejects_a_pseudo_symlink_pointing_at_a_missing_target(
     _db, _user, project = store_env
     pseudo_link(project, "leaf.txt", "results/nope.txt")
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, "leaf.txt")
 
 
@@ -458,7 +457,7 @@ def test_resolve_rejects_a_pseudo_symlink_aliasing_the_hidden_tree(
     ensure_app_dir(project)
     pseudo_link(project, "sub/alias.json", "../.pypsa-app/project.json")
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, "sub/alias.json")
 
 
@@ -509,7 +508,7 @@ def test_resolve_rejects_a_pseudo_symlink_chain(store_env) -> None:
     pseudo_link(project, "results/inner.txt", "real.txt")
     pseudo_link(project, "results/outer.txt", "inner.txt")
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, "results/outer.txt")
 
 
@@ -521,7 +520,7 @@ def test_resolve_rejects_a_pseudo_symlink_pointing_at_a_directory(store_env) -> 
     (project_dir(project) / "results" / "adir").mkdir(parents=True)
     pseudo_link(project, "results/to_dir.txt", "adir")
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         resolve_workdir_file(project, "results/to_dir.txt")
 
 
@@ -738,9 +737,9 @@ def test_list_rejects_dot_segments_and_traversal(store_env) -> None:
     ensure_app_dir(project)
     put_file(project, "data/kept.csv")
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(ForbiddenError):
         list_workdir(project, "data/../.git")
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         list_workdir(project, ".pypsa-app")
 
 
@@ -748,14 +747,14 @@ def test_list_of_a_file_raises(store_env) -> None:
     _db, _user, project = store_env
     put_file(project, "config.yaml")
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         list_workdir(project, "config.yaml")
 
 
 def test_list_of_a_missing_subdirectory_raises(store_env) -> None:
     _db, _user, project = store_env
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(NotFoundError):
         list_workdir(project, "nope")
 
 
@@ -823,7 +822,7 @@ def test_write_before_the_clone_refuses(app_factory) -> None:
 def test_write_refuses_escapes(store_env) -> None:
     db, _user, project = store_env
 
-    with pytest.raises(InvalidPathError):
+    with pytest.raises(ForbiddenError):
         write_workdir_file(db, project, "../evil.txt", [b"x"], max_bytes=100)
 
 

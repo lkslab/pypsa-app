@@ -26,7 +26,7 @@ from pypsa_app.backend.api.routes.projects import local_router as projects_local
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.utils.streaming import file_download_response
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import ErrorCode, NotFoundError
+from pypsa_app.backend.errors import ErrorCode, NotFoundError, UnprocessableError
 from pypsa_app.backend.kernel.workdir import (
     project_dir,
     report_file_path,
@@ -42,7 +42,6 @@ from pypsa_app.backend.models import (
     UserStatus,
     utcnow,
 )
-from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.charts import ChartDefinition
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.charts.directive import chart_directive
@@ -1090,7 +1089,7 @@ def test_clone_workflow_failure_reports_failed_with_nothing_persisted(
 
     def boom(_url: str, _dest: Path, _ref: str | None = None) -> None:
         msg = "repository not found"
-        raise GitError(msg)
+        raise UnprocessableError(msg)
 
     monkeypatch.setattr(workdir_git, "clone_repo", boom)
     client = TestClient(app)
@@ -1127,7 +1126,7 @@ def test_clone_workflow_retry_after_a_failure_lands_ready(
         calls["n"] += 1
         if calls["n"] == 1:
             msg = "repository not found"
-            raise GitError(msg)
+            raise UnprocessableError(msg)
         _init_git_repo(dest)
 
     monkeypatch.setattr(workdir_git, "clone_repo", flaky_clone)

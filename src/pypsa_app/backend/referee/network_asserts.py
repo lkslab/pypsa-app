@@ -151,15 +151,13 @@ def _load_network(record_path: Path | None, verdict: Verdict) -> object | None:
         return None
     # Lazy: the kernel pulls in the whole record stack, and the referee
     # otherwise stays import-light.
-    from pypsa_app.backend.kernel.record import (  # noqa: PLC0415
-        RecordBuildError,
-        build_network,
-    )
+    from pypsa_app.backend.errors import UnprocessableError  # noqa: PLC0415
+    from pypsa_app.backend.kernel.record import build_network  # noqa: PLC0415
     from recordstats.errors import RecordReadError  # noqa: PLC0415
 
     try:
         return build_network(record_path)
-    except (RecordBuildError, RecordReadError) as e:
+    except (UnprocessableError, RecordReadError) as e:
         verdict.fail("network-unreadable", e.detail)
         return None
 

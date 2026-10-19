@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 import pypsa
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.services.statistics.time import (
     MapFrameSteps,
     bucketed_axis,
@@ -84,12 +84,6 @@ def weight_crumb_threshold(weight: float | pd.Series) -> float | pd.Series:
 
 # The registry's own name for whether a row is an input or an output attribute.
 _OUTPUT_STATUS = "Output"
-
-
-class UnknownSourceError(DomainError):
-    """No such source column exists for a component type."""
-
-    status_code = 404
 
 
 @dataclass(frozen=True)
@@ -173,7 +167,7 @@ def resolve_source(sql: RecordSQL, component: str, source: str) -> ResolvedSourc
     """Where `source` lives for `component`.
 
     Raises `ComponentNotFoundError` for a component the record does not hold,
-    `UnknownSourceError` for a component it holds but names no such source.
+    `NotFoundError` for a component it holds but names no such source.
     Never resolves a statistic - those are the statistics engine's
     values, not a column the record door can hand back by name. Carries no
     component-type restriction of its own; a caller exposing only some
@@ -230,7 +224,7 @@ def resolve_source(sql: RecordSQL, component: str, source: str) -> ResolvedSourc
             )
 
     msg = f"'{source}' is not a source of '{component}'"
-    raise UnknownSourceError(msg)
+    raise NotFoundError(msg)
 
 
 def members(sql: RecordSQL, component: str) -> list[str]:

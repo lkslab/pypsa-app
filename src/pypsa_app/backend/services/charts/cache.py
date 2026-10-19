@@ -14,8 +14,8 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.cache import get_cache_service
+from pypsa_app.backend.errors import NotFoundError
 from pypsa_app.backend.kernel.record import record_version
-from pypsa_app.backend.kernel.workdir import NetworkNotFoundError
 from pypsa_app.backend.schemas.charts import ChartSpec
 from pypsa_app.backend.services.charts.spec import ENGINE_SALT
 from pypsa_app.backend.settings import settings
@@ -88,7 +88,8 @@ def cached_spec(
     try:
         versions = [record_version(p) for p in record_paths]
     except OSError as exc:
-        raise NetworkNotFoundError from exc
+        msg = "Network not found"
+        raise NotFoundError(msg) from exc
     key = cache_key(definition_dump, record_paths, versions)
     lru = _get_lru()
 

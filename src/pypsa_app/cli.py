@@ -185,7 +185,6 @@ def _register(target: Path) -> None:
         registry as project_registry,
     )
     from pypsa_app.backend.settings import settings  # noqa: PLC0415
-    from pypsa_app.backend.utils.validation import InvalidPathError  # noqa: PLC0415
 
     bootstrap(settings)
     if not target.is_dir() and target.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
@@ -209,7 +208,7 @@ def _register(target: Path) -> None:
             else:
                 project = open_file.open_network_file(db, target, user)
                 click.echo(f"   Project: {project.name} ({target})")
-        except (DomainError, InvalidPathError) as exc:
+        except DomainError as exc:
             raise click.ClickException(str(exc)) from exc
 
 

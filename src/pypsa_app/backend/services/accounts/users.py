@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.audit import audit_backend_event
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.auth.password import hash_password
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
 from pypsa_app.backend.filters import (
     FieldMap,
     FieldSpec,
@@ -51,13 +51,6 @@ _USER_FIELD_MAP: FieldMap = {
     "role": FieldSpec(User.role, enum_coercer(UserRole)),
     "status": FieldSpec(User.status, enum_coercer(UserStatus)),
 }
-
-
-class UserAdminError(DomainError):
-    """A user admin action was refused. Status is per refusal."""
-
-    def __init__(self, status_code: int, detail: str) -> None:
-        super().__init__(detail, status_code=status_code)
 
 
 def _is_last_admin(db: Session, user: User) -> bool:
@@ -106,11 +99,13 @@ def list_users_page(db: Session, filters: FilteredListParams) -> UserListRespons
 def create_user(db: Session, body: UserCreate, *, actor: User) -> User:
     """Create an active user with a password."""
     if db.scalar(select(User.id).where(User.username == body.username)) is not None:
-        raise UserAdminError(409, "Username already taken")
+        msg = "Username already taken"
+        raise ConflictError(msg)
     if body.email is not None and (
         db.scalar(select(User.id).where(User.email == body.email)) is not None
     ):
-        raise UserAdminError(409, "Email already taken")
+        msg = "Email already taken"
+        raise ConflictError(msg)
 
     user = User(
         username=body.username,
@@ -125,7 +120,8 @@ def create_user(db: Session, body: UserCreate, *, actor: User) -> User:
         db.commit()
     except IntegrityError as e:
         db.rollback()
-        raise UserAdminError(409, "Username or email already taken") from e
+        msg = "Username or email already taken"
+        raise ConflictError(msg) from e
     db.refresh(user)
 
     logger.info(
@@ -140,9 +136,11 @@ def create_user(db: Session, body: UserCreate, *, actor: User) -> User:
 def update_role(db: Session, user: User, role: UserRole, *, actor: User) -> User:
     """Change a user's role, guarding against orphaning admin access."""
     if role != UserRole.ADMIN and _is_last_admin(db, user):
-        raise UserAdminError(409, "Cannot demote the last admin")
+        msg = "Cannot demote the last admin"
+        raise ConflictError(msg)
     if user.id == actor.id and role != UserRole.ADMIN:
-        raise UserAdminError(400, "Cannot remove your own admin role")
+        msg = "Cannot remove your own admin role"
+        raise UnprocessableError(msg)
 
     old_role = user.role
     user.role = role
@@ -164,7 +162,7 @@ def approve_user(db: Session, user: User, *, actor: User) -> User:
     """Approve a pending user, moving it to active. Role is untouched."""
     if user.status != UserStatus.PENDING:
         msg = f"User is not pending approval (current status: {user.status.value})"
-        raise UserAdminError(400, msg)
+        raise UnprocessableError(msg)
 
     user.status = UserStatus.ACTIVE
     db.commit()
@@ -198,9 +196,11 @@ def disable_user(db: Session, user: User, *, actor: User) -> User:
     longer.
     """
     if _is_last_admin(db, user):
-        raise UserAdminError(409, "Cannot disable the last admin")
+        msg = "Cannot disable the last admin"
+        raise ConflictError(msg)
     if user.id == actor.id:
-        raise UserAdminError(400, "Cannot disable your own account")
+        msg = "Cannot disable your own account"
+        raise UnprocessableError(msg)
 
     user.status = UserStatus.DISABLED
     db.commit()
@@ -223,7 +223,7 @@ def enable_user(db: Session, user: User, *, actor: User) -> User:
     """Return a disabled user to active. Role is untouched."""
     if user.status != UserStatus.DISABLED:
         msg = f"User is not disabled (current status: {user.status.value})"
-        raise UserAdminError(400, msg)
+        raise UnprocessableError(msg)
 
     user.status = UserStatus.ACTIVE
     db.commit()
@@ -264,12 +264,13 @@ def _sole_owned_project_count(db: Session, user: User) -> int:
 def delete_user(db: Session, user: User, *, actor: User) -> MessageResponse:
     """Delete a user, refusing while they still own a project outright."""
     if user.id == actor.id:
-        raise UserAdminError(400, "Cannot delete yourself")
+        msg = "Cannot delete yourself"
+        raise UnprocessableError(msg)
 
     still_owned = _sole_owned_project_count(db, user)
     if still_owned:
         msg = f"User still owns {still_owned} project(s)"
-        raise UserAdminError(409, msg)
+        raise ConflictError(msg)
 
     username = user.username
     db.delete(user)
@@ -284,7 +285,8 @@ def get_user_or_raise(db: Session, user_id: UUID) -> User:
     """Fetch a user by id, refusing with 404 if it does not exist."""
     user = db.get(User, user_id)
     if user is None:
-        raise UserAdminError(404, "User not found")
+        msg = "User not found"
+        raise NotFoundError(msg)
     return user
 
 

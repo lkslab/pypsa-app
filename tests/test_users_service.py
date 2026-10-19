@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import ConflictError, NotFoundError, UnprocessableError
 from pypsa_app.backend.models import (
     Project,
     ProjectMember,
@@ -124,7 +125,7 @@ def test_create_user_duplicate_username_is_409(db: Session) -> None:
     actor = _system_admin(db)
     _seed_user(db, "taken", email="taken@example.com")
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         users_service.create_user(
             db,
             UserCreate(
@@ -133,7 +134,6 @@ def test_create_user_duplicate_username_is_409(db: Session) -> None:
             actor=actor,
         )
 
-    assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "Username already taken"
 
 
@@ -141,7 +141,7 @@ def test_create_user_duplicate_email_is_409(db: Session) -> None:
     actor = _system_admin(db)
     _seed_user(db, "taken", email="dup@example.com")
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         users_service.create_user(
             db,
             UserCreate(
@@ -150,7 +150,6 @@ def test_create_user_duplicate_email_is_409(db: Session) -> None:
             actor=actor,
         )
 
-    assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "Email already taken"
 
 
@@ -195,10 +194,9 @@ def test_update_role_demoting_the_sole_admin_raises_409(db: Session) -> None:
     admin = _system_admin(db)
     other = _seed_user(db, "alice", email="alice@example.com")
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         users_service.update_role(db, admin, UserRole.MEMBER, actor=other)
 
-    assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "Cannot demote the last admin"
 
 
@@ -211,28 +209,25 @@ def test_update_role_demoting_an_admin_with_a_spare_succeeds(db: Session) -> Non
     assert updated.role == UserRole.MEMBER
 
 
-def test_update_role_actor_demoting_self_raises_400(db: Session) -> None:
+def test_update_role_actor_demoting_self_raises_422(db: Session) -> None:
     admin = _system_admin(db)
     _seed_user(db, "root2", role=UserRole.ADMIN, email="r2@example.com")
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(UnprocessableError) as exc_info:
         users_service.update_role(db, admin, UserRole.MEMBER, actor=admin)
 
-    assert exc_info.value.status_code == 400
     assert exc_info.value.detail == "Cannot remove your own admin role"
 
 
 # --- approve_user -------------------------------------------------------------
 
 
-def test_approve_user_on_non_pending_raises_400(db: Session) -> None:
+def test_approve_user_on_non_pending_raises_422(db: Session) -> None:
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(UnprocessableError):
         users_service.approve_user(db, user, actor=admin)
-
-    assert exc_info.value.status_code == 400
 
 
 def test_approve_user_on_pending_sets_active_and_keeps_role(db: Session) -> None:
@@ -287,21 +282,19 @@ def test_disable_user_sole_admin_raises_409(db: Session) -> None:
     admin = _system_admin(db)
     other = _seed_user(db, "alice", email="alice@example.com")
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         users_service.disable_user(db, admin, actor=other)
 
-    assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "Cannot disable the last admin"
 
 
-def test_disable_user_self_raises_400(db: Session) -> None:
+def test_disable_user_self_raises_422(db: Session) -> None:
     _system_admin(db)
     other_admin = _seed_user(db, "root2", role=UserRole.ADMIN, email="r2@example.com")
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(UnprocessableError) as exc_info:
         users_service.disable_user(db, other_admin, actor=other_admin)
 
-    assert exc_info.value.status_code == 400
     assert exc_info.value.detail == "Cannot disable your own account"
 
 
@@ -318,14 +311,12 @@ def test_disable_user_sets_disabled_and_revokes_sessions(
     assert fake_session_store.get_user_id(session_id) is None
 
 
-def test_enable_user_on_non_disabled_raises_400(db: Session) -> None:
+def test_enable_user_on_non_disabled_raises_422(db: Session) -> None:
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(UnprocessableError):
         users_service.enable_user(db, user, actor=admin)
-
-    assert exc_info.value.status_code == 400
 
 
 def test_enable_user_from_disabled_returns_to_active_with_role_unchanged(
@@ -345,13 +336,12 @@ def test_enable_user_from_disabled_returns_to_active_with_role_unchanged(
 # --- delete_user -------------------------------------------------------------
 
 
-def test_delete_user_self_raises_400(db: Session) -> None:
+def test_delete_user_self_raises_422(db: Session) -> None:
     admin = _system_admin(db)
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(UnprocessableError) as exc_info:
         users_service.delete_user(db, admin, actor=admin)
 
-    assert exc_info.value.status_code == 400
     assert exc_info.value.detail == "Cannot delete yourself"
 
 
@@ -374,10 +364,9 @@ def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
     one = add_project(db, user, name="one")
     two = add_project(db, user, name="two")
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         users_service.delete_user(db, user, actor=admin)
 
-    assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "User still owns 2 project(s)"
     # The refusal happens before the delete touches any project row.
     assert db.get(Project, one.id) is not None
@@ -454,10 +443,9 @@ def test_delete_user_sole_owner_of_a_project_someone_else_registered_is_409(
     db.refresh(project)
     add_member(db, project, user, ProjectRole.OWNER)
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(ConflictError) as exc_info:
         users_service.delete_user(db, user, actor=admin)
 
-    assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "User still owns 1 project(s)"
     assert db.get(Project, project.id) is not None
 
@@ -469,8 +457,7 @@ def test_get_user_or_raise_returns_row(db: Session) -> None:
 
 
 def test_get_user_or_raise_unknown_id_is_404(db: Session) -> None:
-    with pytest.raises(users_service.UserAdminError) as exc_info:
+    with pytest.raises(NotFoundError) as exc_info:
         users_service.get_user_or_raise(db, uuid.uuid4())
 
-    assert exc_info.value.status_code == 404
     assert exc_info.value.detail == "User not found"

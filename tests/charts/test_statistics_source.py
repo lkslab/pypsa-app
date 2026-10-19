@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, get_args
 import pandas as pd
 import pytest
 
+from pypsa_app.backend.errors import UnprocessableError
 from pypsa_app.backend.schemas.charts import Encoding
 from pypsa_app.backend.services.charts.compilers.heatmap import heatmap
 from pypsa_app.backend.services.charts.definition import FORMS, StatisticsForm
@@ -16,7 +17,7 @@ from pypsa_app.backend.services.charts.encoding import (
     assign_encoding,
 )
 from pypsa_app.backend.services.charts.registry import SOURCES, source_infos
-from pypsa_app.backend.services.charts.spec import ENGINE_SALT, ChartRenderError
+from pypsa_app.backend.services.charts.spec import ENGINE_SALT
 from recordstats.query import StatisticsFrame, StatisticsQuery
 from tests.charts.helpers import render_spec
 
@@ -135,7 +136,7 @@ def test_snapshot_time_on_x(stats_fixtures: FixtureStore) -> None:
 def test_three_multi_valued_dimensions_refused_naming_the_leftover(
     stats_fixtures: FixtureStore,
 ) -> None:
-    with pytest.raises(ChartRenderError, match="network") as raised:
+    with pytest.raises(UnprocessableError, match="network") as raised:
         render(
             stats_fixtures,
             "comparison",
@@ -146,7 +147,7 @@ def test_three_multi_valued_dimensions_refused_naming_the_leftover(
             },
         )
     assert "filter each down to one value" in raised.value.detail
-    with pytest.raises(ChartRenderError, match="bus_carrier"):
+    with pytest.raises(UnprocessableError, match="bus_carrier"):
         render(
             stats_fixtures,
             "ac_dc_meshed",
@@ -193,7 +194,7 @@ def test_capacity_factor_refuses_component_sum() -> None:
             "value": [0.5, 0.2],
         }
     )
-    with pytest.raises(ChartRenderError, match="set groupby=false") as raised:
+    with pytest.raises(UnprocessableError, match="set groupby=false") as raised:
         assign_encoding(
             *synthetic(frame, metric="capacity_factor", groupby=["carrier"])
         )
@@ -243,7 +244,7 @@ def test_all_single_valued_frame_keeps_an_x() -> None:
 
 def test_empty_frame_refused() -> None:
     frame = pd.DataFrame({"carrier": pd.Series([], dtype="string"), "value": []})
-    with pytest.raises(ChartRenderError, match="drop_zero=false"):
+    with pytest.raises(UnprocessableError, match="drop_zero=false"):
         assign_encoding(*synthetic(frame, groupby=["carrier"]))
 
 
@@ -256,7 +257,7 @@ def test_too_many_series_refused_naming_dimension() -> None:
             "value": 1.0,
         }
     )
-    with pytest.raises(ChartRenderError, match="filter bus"):
+    with pytest.raises(UnprocessableError, match="filter bus"):
         assign_encoding(*synthetic(frame, groupby=["carrier", "bus"]))
 
 
@@ -424,7 +425,7 @@ def test_heatmap_cell_count_is_steps_times_members(
 def test_static_metric_refused_up_front(
     stats_fixtures: FixtureStore, form: str, extra: dict[str, Any]
 ) -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         render_form(
             stats_fixtures,
             "ac_dc_meshed",
@@ -440,7 +441,7 @@ def test_static_metric_refused_up_front(
 def test_time_axis_refusal_precedes_dimension_refusal(
     stats_fixtures: FixtureStore, form: str
 ) -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         render_form(
             stats_fixtures,
             "comparison",
@@ -527,7 +528,7 @@ def test_carrier_facet_with_a_second_groupby_draws_it_as_x(
 def test_a_facet_outside_the_groupby_is_refused_naming_the_dimensions(
     stats_fixtures: FixtureStore,
 ) -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         render_facet(
             stats_fixtures, "storage_hvdc", "bar", FACET_CAPACITY, "bus_carrier"
         )
@@ -540,7 +541,7 @@ def test_a_facet_outside_the_groupby_is_refused_naming_the_dimensions(
 def test_a_structural_facet_advises_more_networks(
     stats_fixtures: FixtureStore,
 ) -> None:
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         render_facet(stats_fixtures, "storage_hvdc", "bar", FACET_CAPACITY, "network")
     detail = raised.value.detail
     assert "groupby" not in detail
@@ -557,7 +558,7 @@ def test_a_third_dimension_without_a_facet_suggests_one() -> None:
             "value": 1.0,
         }
     )
-    with pytest.raises(ChartRenderError, match=r"; or facet by one of them$"):
+    with pytest.raises(UnprocessableError, match=r"; or facet by one of them$"):
         assign_encoding(*synthetic(frame, groupby=["carrier", "bus", "bus_carrier"]))
 
 
@@ -588,7 +589,7 @@ def test_the_beyond_two_refusal_with_a_facet_does_not_repeat_the_suggestion() ->
             "value": 1.0,
         }
     )
-    with pytest.raises(ChartRenderError) as raised:
+    with pytest.raises(UnprocessableError) as raised:
         assign_encoding(
             *synthetic(frame, groupby=["carrier", "bus", "bus_carrier", "country"]),
             facet="carrier",
