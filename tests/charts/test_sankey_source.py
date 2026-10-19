@@ -65,12 +65,12 @@ def engine_supply(
 
 
 def drawn_supply(spec: dict[str, Any]) -> dict[tuple[str, str], float]:
-    """Links from the carrier's own node into a bus node (or its `back to` leaf)."""
+    """Links from the carrier's own node into a bus node, return arcs included."""
     series = spec["option"]["series"][0]
     node = {n["name"]: n["colorKey"] for n in series["data"]}
     drawn: dict[tuple[str, str], float] = {}
-    for link in series["links"]:
-        target = link["target"].removeprefix("back to ")
+    for link in [*series["links"], *series.get("returns", [])]:
+        target = link["target"]
         # a renamed source (`gas supply`, `X net discharge`) maps back to its carrier
         if (
             node[link["source"]]["value"] == link["colorKey"]["value"]
@@ -133,10 +133,21 @@ def test_focus_keeps_only_edges_touching_it(stats_fixtures: FixtureStore) -> Non
 def test_conversion_loop_is_broken_and_noted(stats_fixtures: FixtureStore) -> None:
     # electricity -> electrolysis -> hydrogen -> turbine -> electricity
     spec = render(stats_fixtures, "model_energy", threshold=0)
-    assert any(n.startswith("loop broken") for n in spec["notes"])
-    links = spec["option"]["series"][0]["links"]
-    edges = [Edge(x["source"], x["target"], x["value"], "c") for x in links]
+    assert any(n.startswith("loop at") and "return arc" in n for n in spec["notes"])
+    series = spec["option"]["series"][0]
+    edges = [Edge(x["source"], x["target"], x["value"], "c") for x in series["links"]]
     assert find_cycle(edges) is None
+    assert series["returns"]
+    for arc in series["returns"]:
+        assert arc["colorKey"]["dimension"] == "carrier"
+        assert {arc["source"], arc["target"]} <= {n["name"] for n in series["data"]}
+    # every node carries its full value, the return arcs included
+    values = {n["name"]: n["value"] for n in series["data"]}
+    flow_in: dict[str, float] = {}
+    for x in [*series["links"], *series["returns"]]:
+        flow_in[x["target"]] = flow_in.get(x["target"], 0.0) + x["value"]
+    for name, total in flow_in.items():
+        assert values[name] >= total - 1e-9
 
 
 def test_unknown_focus_is_refused(stats_fixtures: FixtureStore) -> None:
@@ -159,7 +170,7 @@ def test_multi_network_call_is_refused(stats_fixtures: FixtureStore) -> None:
         render_spec("sankey", {}, f.records, f.networks)
 
 
-def test_cycle_ends_in_a_back_to_leaf_and_keeps_every_flow() -> None:
+def test_cycle_is_cut_into_a_return_arc_and_keeps_every_flow() -> None:
     edges = [
         Edge("a", "b", 5.0, "x"),
         Edge("b", "c", 4.0, "x"),
@@ -167,14 +178,14 @@ def test_cycle_ends_in_a_back_to_leaf_and_keeps_every_flow() -> None:
         Edge("c", "d", 3.0, "y"),
     ]
     assert find_cycle(edges) is not None
-    kept, notes = break_cycles(edges)
+    kept, returns, notes = break_cycles(edges)
     assert find_cycle(kept) is None
-    assert Edge("c", "back to a", 1.0, "y") in kept
-    assert len(kept) == 4
-    assert sum(e.value for e in kept) == sum(e.value for e in edges)
+    assert returns == [Edge("c", "a", 1.0, "y")]
+    assert len(kept) == 3
+    assert sum(e.value for e in [*kept, *returns]) == sum(e.value for e in edges)
     assert len(notes) == 1
     assert "c -> a" in notes[0]
-    assert "back to a" in notes[0]
+    assert "return arc" in notes[0]
 
 
 def test_self_named_flows_stay_drawn_under_their_own_nodes() -> None:
@@ -394,3 +405,54 @@ def test_focused_note_excludes_out_of_focus_noise(
     notes = [n for n in spec["notes"] if "flows under" in n]
     assert len(notes) == 1
     assert notes[0].startswith("1 flows under"), notes
+
+
+def test_load_named_like_another_bus_carrier_keeps_its_own_node() -> None:
+    # GB: the loads on the AC buses carry the carrier `electricity`, which is
+    # also the market buses' bus carrier; the load must not merge into that bus
+    rows = [
+        ("rest", "wind", "AC", 5.0),
+        ("rest", "electricity", "AC", -5.0),
+        ("rest", "local_market", "electricity", 3.0),
+        ("link", "interconnector", "electricity", -3.0),
+        ("link", "interconnector", "AC", 2.9),
+    ]
+    edges, raw, _ports, _noise = sankey_source._edges(rows)
+    drawn = {(e.source, e.target): e.value for e in edges}
+    assert ("AC", "electricity load") in drawn
+    assert ("AC", "electricity") not in drawn
+    assert raw["electricity load"] == "electricity"
+    # a link named like another bus carrier still chains through that bus
+    assert ("electricity", "interconnector") in drawn
+    assert ("interconnector", "AC") in drawn
+
+
+def test_carrier_less_members_draw_as_the_bus_carriers_own(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # pypsa-earth and the pypsa examples leave Load.carrier empty: that demand is
+    # the AC bus's own load, not an "unassigned" node
+    frame = pd.DataFrame(
+        {
+            "carrier": ["wind", np.nan, "", "mystery"],
+            "bus_carrier": ["AC", "AC", "H2", "AC"],
+            "value": [10.0, -8.0, 1.0, -2.0],
+        }
+    )
+    calls: list[int] = []
+
+    def fake(_q: object, _r: object) -> StatisticsFrame:
+        calls.append(1)
+        part = frame if len(calls) == 1 else frame.iloc[:0]
+        return StatisticsFrame(part, "MWh", ("carrier", "bus_carrier"))
+
+    monkeypatch.setattr(aggregate, "compute_statistics", fake)
+    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0)
+    names = {n["name"] for n in spec["option"]["series"][0]["data"]}
+    # the first engine call is the storage kind, so the bus's own rows net
+    assert "AC net charge" in names
+    assert "H2 net discharge" in names
+    assert "unassigned" not in names
+    assert any(
+        n.startswith("2 flows of members without a carrier") for n in spec["notes"]
+    )

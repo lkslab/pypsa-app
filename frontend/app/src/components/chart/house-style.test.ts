@@ -83,6 +83,8 @@ describe("applyHouseStyle", () => {
     expect(sankey).toMatchObject({ nodeWidth: 12, nodeGap: 12 })
     expect(sankey.itemStyle).toEqual({ borderColor: theme.ink, borderWidth: MARK })
     expect(sankey.lineStyle).toEqual({ opacity: 0.55, curveness: 0.5 })
+    expect(sankey.labelLayout).toEqual({ hideOverlap: true })
+    expect(sankey.returnStyle).toEqual({ ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE })
     expect(sankey.label).toEqual({ overflow: "truncate", width: 120, fontFamily: CHART_FONT, fontSize: FONT_SIZE, color: theme.ink })
     expect((sankey.data as Obj[])[0].itemStyle).toEqual({ color: "#abcdef" })
     expect(option.tooltip).toMatchObject({ trigger: "item", formatter: "{b}", backgroundColor: theme.surface, borderColor: theme.steelLight })

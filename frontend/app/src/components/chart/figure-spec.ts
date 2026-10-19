@@ -5,6 +5,7 @@
  */
 import type { ECharts, EChartsOption } from "echarts"
 import { inkOn } from "@/lib/registry/colour"
+import { formatQuantity } from "./format"
 import { applyHouseStyle } from "./house-style"
 import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout"
 
@@ -19,6 +20,8 @@ export interface FigureSpec {
   maps?: Record<string, unknown>
   /** Which frame columns sit on x and the series split: names the dimension of category axis labels. */
   encoding?: { x?: string | null; series?: string | null; time?: boolean } | null
+  /** The unit of the values drawn, as the spec names it; a sankey letters its nodes and return arcs with it. */
+  unit?: string | null
 }
 
 /** The theme's chrome and ramps, one block of `chart-tokens.json`. */
@@ -108,6 +111,8 @@ interface SeriesEntry extends StyledItem {
   upperLabel?: { formatter?: unknown; [key: string]: unknown }
   data?: unknown
   links?: unknown
+  /** A sankey's cut loop edges, drawn as return arcs by the client (`sankey-returns.ts`). */
+  returns?: unknown
   map?: string
   datasetId?: unknown
   colorKey?: ColorKey
@@ -554,7 +559,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
       }
     }
     // Edges of a graph or sankey name the carrier they carry: a colorKey, or the older `carrier`.
-    for (const link of asList<GraphLink>(entry.links)) {
+    for (const link of [...asList<GraphLink>(entry.links), ...asList<GraphLink>(entry.returns)]) {
       if (link.lineStyle?.color !== undefined) continue
       const color = link.colorKey
         ? colorFor(link.colorKey.value, link.colorKey.dimension)
@@ -568,7 +573,22 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
     // A bare `{b}` template is the raw id: bind it to the display name like an unset formatter.
     const rawTemplate = (formatter: unknown) => formatter === undefined || formatter === "{b}"
     if (named && rawTemplate(entry.label?.formatter)) {
-      entry.label = { ...entry.label, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
+      // A sankey node is lettered with its amount too ("Electricity 1.4 TWh"), like its return arcs.
+      const amount =
+        entry.type === "sankey"
+          ? (value: unknown) => (typeof value === "number" ? ` ${formatQuantity(value, spec.unit)}` : "")
+          : () => ""
+      entry.label = {
+        ...entry.label,
+        formatter: (p: { name?: string; value?: unknown }) => `${nameFor(p.name ?? "")}${amount(p.value)}`,
+      }
+    }
+    if (entry.type === "sankey") {
+      for (const arc of asList<{ source?: unknown; value?: unknown; label?: unknown }>(entry.returns)) {
+        if (arc.label !== undefined || typeof arc.source !== "string") continue
+        const value = typeof arc.value === "number" ? ` ${formatQuantity(arc.value, spec.unit)}` : ""
+        arc.label = `${nameFor(arc.source)}${value}`
+      }
     }
     if (entry.type === "treemap" && rawTemplate(entry.upperLabel?.formatter)) {
       entry.upperLabel = { ...entry.upperLabel, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }

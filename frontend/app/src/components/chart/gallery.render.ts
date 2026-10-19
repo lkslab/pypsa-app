@@ -8,6 +8,7 @@ import { expect, test } from "vitest"
 import { chartStyle } from "@/features/charts"
 import type { ChartRenderResponse } from "@/lib/api/client"
 import { bindFigure, type FigureSpec } from "./figure-spec"
+import { overlaySankeyReturns } from "./sankey-returns"
 
 const WIDTH = 900
 const BACKGROUND = { light: "#ffffff", dark: "#18181b" }
@@ -36,6 +37,7 @@ function renderSvg(doc: GalleryDoc, mode: (typeof MODES)[number]): string {
   })
   try {
     instance.setOption({ ...bound.option, animation: false, backgroundColor: BACKGROUND[mode] })
+    overlaySankeyReturns(instance)
     return instance.renderToSVGString()
   } finally {
     instance.dispose()

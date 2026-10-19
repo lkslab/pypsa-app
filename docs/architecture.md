@@ -357,7 +357,7 @@ Compilers: tidy frames to theme-neutral ECharts options, no colours.
 - `graph.py`: The conversion graph: bus carriers as hubs, components drawn between them.
 - `heatmap.py`: Heatmaps: time on x, one row per series value, colour by value.
 - `lines.py`: Line and area charts over a time or category x.
-- `sankey.py`: Sankeys: weighted edges between named nodes, loops ended in a `back to` leaf.
+- `sankey.py`: Sankeys: weighted edges between named nodes, loops drawn as return arcs.
 - `treemap.py`: Treemaps: an outer group, its members inside, sized by value.
 
 ### src/pypsa_app/backend/services/charts/sources

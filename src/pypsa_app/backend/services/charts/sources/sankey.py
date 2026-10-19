@@ -1,10 +1,11 @@
 """The `sankey` source: a network's energy balance as flows between carriers.
 
-A member named like its bus carrier gets a node of its own (`<X> supply`, `<X>
+A member named like a bus carrier gets a node of its own (`<X> supply`, `<X>
 load`, `<X> net discharge`, `<X> net charge`, `<X> losses`) so no flow loops onto
-its own node. The record profile decides what is drawn at all: an unsolved or
-multi-period record is refused, mass bus carriers are left out, and the flows
-are laid out sector by sector.
+its own node or merges with another bus; a member with no carrier at all counts
+as its bus carrier's own. The record profile decides what is drawn at all: an
+unsolved or multi-period record is refused, mass bus carriers are left out, and
+the flows are laid out sector by sector.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import TYPE_CHECKING, Final, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.services.charts.aggregate import pair_frame
+from pypsa_app.backend.services.charts.aggregate import UNASSIGNED, pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
 from pypsa_app.backend.services.charts.profile import RecordProfile, record_profile
@@ -39,6 +40,7 @@ _PASSIVE = ("Line", "Transformer")
 _REST = tuple(c for c in COMPONENTS if c not in {*_STORAGE, *_LINK, *_PASSIVE})
 # Relative floor under which a value is float noise, not a flow.
 _NOISE = 1e-9
+_ENERGY_UNIT = "MWh"
 
 Row = tuple[str, str, float]
 
@@ -86,18 +88,43 @@ def _sector_order(row: tuple[str, str, str, float]) -> tuple[int, str, str]:
     return sector_rank(sector_of(bus_carrier)), bus_carrier, carrier
 
 
+def _own_flows(rows: list[tuple[str, str, str, float]]) -> int:
+    """Rewrites, in place, the rows of carrier-less members as the bus carrier's
+    own (`_edges` then draws them as `<X> supply` or `<X> load`), and returns
+    how many. pypsa leaves a Load's carrier empty by default, so on many
+    records the whole electricity demand would otherwise be one node named
+    "unassigned". A link with no carrier is left alone: it is a conversion
+    whose name is missing, not the bus's own flow.
+    """
+    count = 0
+    for i, (kind, carrier, bus_carrier, value) in enumerate(rows):
+        if carrier == UNASSIGNED and kind != "link" and bus_carrier != UNASSIGNED:
+            rows[i] = (kind, bus_carrier, bus_carrier, value)
+            count += 1
+    return count
+
+
 def _edges(
     rows: list[tuple[str, str, str, float]],
+    bus_carriers: set[str] | None = None,
 ) -> tuple[list[Edge], dict[str, str], int, tuple[int, float]]:
     """Edges from `(kind, carrier, bus_carrier, value)` rows, the raw carrier behind
     each renamed node, the count of bus-own link ports, and the count and total
     of the rows dropped under the noise floor.
+
+    `bus_carriers` is every bus carrier of the chart (defaults to those in
+    `rows`): a load or generator named like any of them gets its own node, so a
+    load carrier `electricity` on the AC buses never merges with an
+    `electricity` bus carrier elsewhere. A link named like another bus carrier
+    does merge, on purpose: that is the pass-through (`gas` -> `gas for
+    industry` link -> `gas for industry` bus) and draws as one chain.
     """
     edges: list[Edge] = []
     raw: dict[str, str] = {}
     own_ports = 0
     noise_count, noise_total = 0, 0.0
     floor = _NOISE * sum(abs(v) for *_, v in rows)
+    buses = bus_carriers if bus_carriers is not None else {b for _, _, b, _ in rows}
     for kind, carrier, bus_carrier, value in rows:
         if abs(value) <= floor:
             noise_count += 1
@@ -108,10 +135,10 @@ def _edges(
             node = f"{carrier} net {'discharge' if value > 0 else 'charge'}"
         elif kind == "passive" and value < 0:
             node = f"{carrier} {'net ' if carrier != bus_carrier else ''}losses"
-        elif carrier == bus_carrier:
-            if kind == "link":
-                own_ports += 1
-                continue
+        elif carrier == bus_carrier and kind == "link":
+            own_ports += 1
+            continue
+        elif carrier == bus_carrier or (kind == "rest" and carrier in buses):
             node = f"{carrier} {'supply' if value > 0 else 'load'}"
         if node != carrier:
             raw[node] = carrier
@@ -174,6 +201,11 @@ class SankeySource:
         if not rows:
             msg = "the network has no energy flow to draw"
             raise ChartRenderError(msg)
+        # The engine names a unit only when every bus agrees on one; buses left
+        # without a unit, or split between MWh_el and MWh_th, are still MWh in
+        # pypsa's energy balance (MW over hourly weightings).
+        unit = unit or _ENERGY_UNIT
+        own_flows = _own_flows(rows)
         bus_carriers = {b for _, _, b, _ in rows}
         if params.bus_carrier is not None:
             # focus before the noise floor, so the floor, the notes and the
@@ -184,11 +216,16 @@ class SankeySource:
                 msg = f"bus_carrier: no flow touches {focus!r}"
                 raise ChartRenderError(msg)
         rows.sort(key=_sector_order)
-        edges, raw, own_ports, (noise_count, noise_total) = _edges(rows)
+        edges, raw, own_ports, (noise_count, noise_total) = _edges(rows, bus_carriers)
         notes: list[str] = []
         if mass:
             listed = ", ".join(f"{c} ({u})" for c, u in sorted(mass.items()))
             notes.append(f"mass carriers left out, not energy: {listed}")
+        if own_flows:
+            notes.append(
+                f"{own_flows} flows of members without a carrier drawn as their "
+                "bus carrier's own supply or load"
+            )
         if own_ports:
             notes.append(
                 f"{own_ports} link flows on a bus carrier named like the link "

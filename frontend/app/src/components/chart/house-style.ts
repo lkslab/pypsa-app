@@ -114,6 +114,10 @@ function styleSankey(series: Obj, theme: ChartTheme): void {
   set(series, "itemStyle", { borderColor: theme.ink, borderWidth: MARK })
   set(series, "lineStyle", { opacity: SANKEY_LINK_OPACITY, curveness: 0.5 })
   set(series, "label", text(theme))
+  // a label that would sit on its neighbour's is dropped rather than drawn over it
+  set(series, "labelLayout", { hideOverlap: true })
+  // what the return-arc overlay (`sankey-returns.ts`) cases, grounds and letters its pipes with
+  series.returnStyle = { ink: theme.ink, surface: theme.surface, fontFamily: CHART_FONT, fontSize: FONT_SIZE }
 }
 
 /** Sets the house chrome on `option` for `theme`, in place. */

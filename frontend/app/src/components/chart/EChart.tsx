@@ -15,6 +15,7 @@ import { useIsDark } from "@/stores/theme"
 import { HOUSE_DEFAULTS } from "./house-style"
 import { layoutOption } from "./layout"
 import { loadEcharts, type EchartsModule } from "./load-echarts"
+import { overlaySankeyReturns } from "./sankey-returns"
 
 export type EChartsOption = FullEChartsOption
 
@@ -88,7 +89,10 @@ export function EChart({
     const chart = echarts.init(ref.current, isDark ? "dark" : undefined)
     chartRef.current = chart
     onInitRef.current?.(chart)
-    const observer = new ResizeObserver(() => chart.resize())
+    const observer = new ResizeObserver(() => {
+      chart.resize()
+      overlaySankeyReturns(chart)
+    })
     observer.observe(ref.current)
     return () => {
       observer.disconnect()
@@ -110,6 +114,7 @@ export function EChart({
       }
       // The screen-reader default sits before the spread so a spec's own `aria` wins.
       chart.setOption({ ...HOUSE_DEFAULTS, aria: { enabled: true }, ...(layout ? layoutOption(option) : option) }, true)
+      overlaySankeyReturns(chart)
     } catch (error) {
       onErrorRef.current?.(error instanceof Error ? error.message : String(error))
       return
