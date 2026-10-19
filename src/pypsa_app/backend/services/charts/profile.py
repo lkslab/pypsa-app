@@ -1,0 +1,277 @@
+"""The record profile: what a network is, read once per record for every chart.
+
+A source reads the profile before it decides what to draw (solved or not, one
+period or several, which bus carriers carry mass rather than energy, which
+sector each belongs to), so that knowledge lives here and not in the agent.
+The profile is built from one `record_sql` open and cached in-process by
+`(path, record_version)`.
+
+The profile does not join the chart cache key: it is a pure function of the
+record version and of the code in this module and `sectors.py`. The rule that
+follows: any change to `profile.py` or `sectors.py` that changes a drawn chart
+bumps `ENGINE_SALT` in `spec.py`, or cached renders from the old rules are
+served.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, Literal
+
+import pandas as pd
+from pydantic import BaseModel
+
+from pypsa_app.backend.kernel.record import record_version
+from pypsa_app.backend.services.charts.sectors import SECTORS, sector_of
+from recordstats.views import RESULT_OUTPUTS, record_sql
+
+if TYPE_CHECKING:
+    from recordstats.views import RecordSQL
+
+# A bus unit in tonnes (`t`, `t_co2`, `Mt`): mass, not energy.
+_TONNE_UNIT: Final = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
+# Snapshots of the first period the step is inferred over.
+_STEP_SAMPLE: Final = 1000
+# Static frames whose `carrier` is a bus carrier or the carrier table itself.
+_NOT_A_USER: Final = frozenset({"Bus", "Carrier"})
+_STORAGE: Final = ("Store", "StorageUnit")
+_PROFILES_KEPT: Final = 64
+
+
+class BusCarrierProfile(BaseModel, frozen=True):
+    """One bus carrier: its unit, whether it is mass, its sector and its users."""
+
+    name: str
+    unit: str | None
+    mass: bool
+    sector: str | None
+    bus_count: int
+    carriers: tuple[str, ...]
+    load: float | None
+
+
+class RecordProfile(BaseModel, frozen=True):
+    """The network-level facts a chart source reads before drawing a record."""
+
+    version: Literal[1] = 1
+    solved: bool
+    multi_period: bool
+    stochastic: bool
+    periods: tuple[int, ...]
+    scenarios: tuple[str, ...]
+    horizon: int | None
+    snapshot_count: int
+    snapshot_start: str | None
+    snapshot_end: str | None
+    snapshot_step: str | None
+    weighted_hours: float | None
+    bus_count: int
+    countries: tuple[str, ...]
+    components: dict[str, int]
+    carriers: tuple[str, ...]
+    storage_carriers: tuple[str, ...]
+    bus_carriers: tuple[BusCarrierProfile, ...]
+    sectors: tuple[str, ...]
+
+    @property
+    def mass_bus_carriers(self) -> dict[str, str]:
+        """The bus carriers in tonnes, with their unit."""
+        return {
+            b.name: b.unit for b in self.bus_carriers if b.mass and b.unit is not None
+        }
+
+    @property
+    def energy_only(self) -> bool:
+        """Whether every bus carrier is energy, none mass."""
+        return not any(b.mass for b in self.bus_carriers)
+
+
+def record_profile(path: Path) -> RecordProfile:
+    """The profile of the record at `path`, computed once per record version."""
+    return _cached_profile(str(path), record_version(path))
+
+
+@lru_cache(maxsize=_PROFILES_KEPT)
+def _cached_profile(path: str, _version: str) -> RecordProfile:
+    with record_sql(Path(path)) as sql:
+        return _profile(sql)
+
+
+def _names(values: pd.Series) -> list[str]:
+    """The distinct non-empty strings of `values`, sorted."""
+    return sorted({str(v) for v in values if isinstance(v, str) and v})
+
+
+def _profile(sql: RecordSQL) -> RecordProfile:
+    meta = sql.meta
+    buses = _buses(sql)
+    carriers = _carriers(sql)
+    start, end, step = _snapshots(sql)
+    bus_carriers = _bus_carriers(sql, buses)
+    seen = {b.sector for b in bus_carriers}
+    return RecordProfile(
+        solved=bool(sql.outputs & RESULT_OUTPUTS),
+        multi_period=meta.multi_period,
+        stochastic=meta.stochastic,
+        periods=tuple(p.period for p in meta.periods),
+        scenarios=tuple(s.scenario for s in meta.scenarios),
+        horizon=_horizon(sql),
+        snapshot_count=sql.snapshot_count,
+        snapshot_start=start,
+        snapshot_end=end,
+        snapshot_step=step,
+        weighted_hours=_weighted_hours(sql),
+        bus_count=len(buses),
+        countries=tuple(_names(buses["country"])) if "country" in buses else (),
+        components={c: _rows(sql, c) for c in sorted(sql.components)},
+        carriers=tuple(sorted(set().union(*carriers.values()))),
+        storage_carriers=tuple(
+            sorted(set().union(*(carriers.get(c, set()) for c in _STORAGE)))
+        ),
+        bus_carriers=bus_carriers,
+        sectors=tuple(s for s in SECTORS if s in seen),
+    )
+
+
+def _buses(sql: RecordSQL) -> pd.DataFrame:
+    """`name`, `carrier`, and `unit` and `country` when the record has them."""
+    if "Bus" not in sql.components:
+        return pd.DataFrame(columns=["name", "carrier"])
+    columns = sql.static_columns("Bus")
+    wanted = ["name", "carrier", *(c for c in ("unit", "country") if c in columns)]
+    # view and column names are internal, never caller input
+    return sql.query(f"SELECT {', '.join(wanted)} FROM {sql.static('Bus')}")  # noqa: S608
+
+
+def _rows(sql: RecordSQL, component: str) -> int:
+    frame = sql.query(f"SELECT count(*) AS n FROM {sql.static(component)}")  # noqa: S608 our own view name
+    return int(frame["n"].iloc[0])
+
+
+def _carriers(sql: RecordSQL) -> dict[str, set[str]]:
+    """Per component, the carriers its members use."""
+    carriers: dict[str, set[str]] = {}
+    for component in sorted(sql.components - _NOT_A_USER):
+        if "carrier" not in sql.static_columns(component):
+            continue
+        view = sql.static(component)
+        frame = sql.query(f"SELECT DISTINCT carrier FROM {view}")  # noqa: S608 our own view name
+        carriers[component] = set(_names(frame["carrier"]))
+    return carriers
+
+
+def _bus_carriers(sql: RecordSQL, buses: pd.DataFrame) -> tuple[BusCarrierProfile, ...]:
+    if buses.empty:
+        return ()
+    users: dict[str, set[str]] = {}
+    bus_view = sql.static("Bus")
+    for component in sorted(sql.connections):
+        if "carrier" not in sql.static_columns(component):
+            continue
+        # view names are internal, never caller input
+        frame = sql.query(
+            "SELECT DISTINCT b.carrier AS bus_carrier, s.carrier AS carrier "  # noqa: S608
+            f"FROM {sql.connections_of(component)} c "
+            f"JOIN {sql.static(component)} s ON s.name = c.name "
+            f"JOIN {bus_view} b ON b.name = c.bus"
+        )
+        for bus_carrier, carrier in zip(
+            frame["bus_carrier"], frame["carrier"], strict=True
+        ):
+            if isinstance(carrier, str) and carrier:
+                users.setdefault(str(bus_carrier), set()).add(carrier)
+    profiles: list[BusCarrierProfile] = []
+    for name, group in buses.groupby(buses["carrier"].astype(str), sort=True):
+        unit = _unit_of(group["unit"]) if "unit" in group else None
+        profiles.append(
+            BusCarrierProfile(
+                name=str(name),
+                unit=unit,
+                mass=unit is not None and _TONNE_UNIT.match(unit) is not None,
+                sector=sector_of(str(name)),
+                bus_count=len(group),
+                carriers=tuple(sorted(users.get(str(name), set()))),
+                load=None,
+            )
+        )
+    return tuple(profiles)
+
+
+def _unit_of(units: pd.Series) -> str | None:
+    """The unit most of a bus carrier's buses declare, None when none does."""
+    named = pd.Series([u.strip() for u in units if isinstance(u, str) and u.strip()])
+    if named.empty:
+        return None
+    return str(named.mode().iloc[0])
+
+
+def _snapshots(sql: RecordSQL) -> tuple[str | None, str | None, str | None]:
+    """ISO start and end of a timestamp axis, and its step; Nones when positional."""
+    if not sql.snapshot_is_timestamp:
+        return None, None, None
+    span = sql.query(
+        f"SELECT MIN(snapshot) AS first, MAX(snapshot) AS last FROM {sql.snapshot_axis}"  # noqa: S608 our own view name
+    )
+    first, last = span["first"].iloc[0], span["last"].iloc[0]
+    if pd.isna(first) or pd.isna(last):
+        return None, None, None
+    weightings = sql.snapshot_weightings
+    # the first period only: the jump between periods is not a step
+    sample = sql.query(
+        f"SELECT snapshot FROM {weightings} "  # noqa: S608 our own view name
+        f"WHERE period IS NOT DISTINCT FROM (SELECT MIN(period) FROM {weightings}) "
+        f"ORDER BY snapshot LIMIT {_STEP_SAMPLE}"
+    )
+    return (
+        pd.Timestamp(first).isoformat(),
+        pd.Timestamp(last).isoformat(),
+        _step(pd.DatetimeIndex(sample["snapshot"])),
+    )
+
+
+def _step(index: pd.DatetimeIndex) -> str | None:
+    try:
+        freq = pd.infer_freq(index)
+    except (TypeError, ValueError):
+        # fewer than three snapshots, or an axis pandas cannot read a step off
+        return None
+    return None if freq is None else str(freq)
+
+
+def _weighted_hours(sql: RecordSQL) -> float | None:
+    frame = sql.query(
+        f"SELECT SUM(objective) AS hours FROM {sql.snapshot_weightings}"  # noqa: S608 our own view name
+    )
+    hours = frame["hours"].iloc[0]
+    return None if pd.isna(hours) else float(hours)
+
+
+def _horizon(sql: RecordSQL) -> int | None:
+    """The planning horizon pypsa-eur's `n.meta` names, when it names exactly one.
+
+    `wildcards.planning_horizons` is the run's own year; `scenario.planning_horizons`
+    is the configured list, taken when it holds one year.
+    """
+    frame = sql.query(
+        "SELECT key, json_extract(value, '$.planning_horizons') AS horizon "  # noqa: S608 our own view name
+        f"FROM {sql.network_metadata} WHERE key IN ('wildcards', 'scenario')"
+    )
+    found = {
+        str(key): json.loads(raw)
+        for key, raw in zip(frame["key"], frame["horizon"], strict=True)
+        if isinstance(raw, str)
+    }
+    for key in ("wildcards", "scenario"):
+        value = found.get(key)
+        if isinstance(value, list) and len(value) == 1:
+            value = value[0]
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str) and value.strip().isdigit():
+            return int(value.strip())
+    return None

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from pypsa_app.backend.kernel.record import write_network_record
 from pypsa_app.backend.services.charts import aggregate
 from pypsa_app.backend.services.charts.compilers.sankey import (
     Edge,
@@ -15,14 +16,18 @@ from pypsa_app.backend.services.charts.compilers.sankey import (
     find_cycle,
 )
 from pypsa_app.backend.services.charts.definition import FORMS
+from pypsa_app.backend.services.charts.profile import record_profile
 from pypsa_app.backend.services.charts.registry import SOURCES
 from pypsa_app.backend.services.charts.sources import sankey as sankey_source
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 from recordstats.engine import compute_statistics
 from recordstats.query import StatisticsFrame, StatisticsQuery
 from tests.charts.helpers import render_spec
+from tests.helpers.networks import example_network
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.statistics.fixtures import FixtureStore
 
 FIXTURES = ["ac_dc_meshed", "storage_hvdc", "model_energy"]
@@ -220,7 +225,7 @@ def test_large_network_excludes_mass_and_keeps_self_named_flows(
 ) -> None:
     fixture = "carbon_management"
     f = stats_fixtures.get(fixture)
-    mass = sankey_source._mass_bus_carriers(f.records[0])
+    mass = record_profile(f.records[0]).mass_bus_carriers
     assert mass
     spec = render(stats_fixtures, fixture, threshold=0)
     series = spec["option"]["series"][0]
@@ -247,11 +252,11 @@ def test_energy_networks_have_no_mass_bus_carriers(
     stats_fixtures: FixtureStore,
 ) -> None:
     f = stats_fixtures.get("model_energy")
-    assert sankey_source._mass_bus_carriers(f.records[0]) == {}
-    assert sankey_source._TONNE_UNIT.match("t_co2")
-    assert sankey_source._TONNE_UNIT.match("Mt")
-    assert not sankey_source._TONNE_UNIT.match("MWh")
-    assert not sankey_source._TONNE_UNIT.match("MW")
+    profile = record_profile(f.records[0])
+    assert profile.mass_bus_carriers == {}
+    assert profile.energy_only
+    spec = render(stats_fixtures, "model_energy", threshold=0)
+    assert not any("not energy" in n for n in spec["notes"])
 
 
 def test_empty_and_missing_names_are_one_label(
@@ -283,10 +288,51 @@ def test_empty_and_missing_names_are_one_label(
 
 
 def test_several_periods_or_scenarios_are_refused(stats_fixtures: FixtureStore) -> None:
-    with pytest.raises(ChartRenderError, match="several periods"):
+    with pytest.raises(ChartRenderError, match="cannot pick one yet") as caught:
         render(stats_fixtures, "multi_period")
+    assert "2030, 2035, 2040" in caught.value.detail
     with pytest.raises(ChartRenderError, match="several scenarios"):
         render(stats_fixtures, "stochastic_network")
+
+
+def test_unsolved_network_is_refused(tmp_path: Path) -> None:
+    record = tmp_path / "unsolved"
+    write_network_record(example_network("ac_dc_meshed"), record)
+    with pytest.raises(ChartRenderError, match="not solved") as caught:
+        render_spec("sankey", {}, [record], ["unsolved"])
+    assert "optimised energy balance" in caught.value.detail
+
+
+def test_nodes_are_laid_out_sector_by_sector(
+    stats_fixtures: FixtureStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the engine answers heat first and the carriers out of order; the drawing
+    # still puts the Power bus carrier's flows before Heat's, carriers sorted
+    frame = pd.DataFrame(
+        {
+            "carrier": ["boiler", "wind", "CCGT", "resistive heater"],
+            "bus_carrier": ["rural heat", "AC", "AC", "rural heat"],
+            "value": [5.0, 3.0, 2.0, 1.0],
+        }
+    )
+    calls: list[int] = []
+
+    def fake(_q: object, _r: object) -> StatisticsFrame:
+        calls.append(1)
+        part = frame if len(calls) == 1 else frame.iloc[:0]
+        return StatisticsFrame(part, "MWh", ("carrier", "bus_carrier"))
+
+    monkeypatch.setattr(aggregate, "compute_statistics", fake)
+    spec = render(stats_fixtures, "ac_dc_meshed", threshold=0)
+    names = [n["name"] for n in spec["option"]["series"][0]["data"]]
+    assert names == [
+        "CCGT net discharge",
+        "AC",
+        "wind net discharge",
+        "boiler net discharge",
+        "rural heat",
+        "resistive heater net discharge",
+    ]
 
 
 def test_cross_carrier_line_loss_reads_net_losses() -> None:

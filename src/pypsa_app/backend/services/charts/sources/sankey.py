@@ -2,12 +2,13 @@
 
 A member named like its bus carrier gets a node of its own (`<X> supply`, `<X>
 load`, `<X> net discharge`, `<X> net charge`, `<X> losses`) so no flow loops onto
-its own node.
+its own node. The record profile decides what is drawn at all: an unsolved or
+multi-period record is refused, mass bus carriers are left out, and the flows
+are laid out sector by sector.
 """
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Final, cast
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -15,13 +16,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from pypsa_app.backend.services.charts.aggregate import pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
 from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
+from pypsa_app.backend.services.charts.profile import RecordProfile, record_profile
+from pypsa_app.backend.services.charts.sectors import sector_of, sector_rank
 from pypsa_app.backend.services.charts.spec import (
     ChartData,
     ChartRenderError,
     ChartSpec,
 )
 from recordstats.query import COMPONENTS
-from recordstats.views import record_sql
 from recordstats.vocabulary import (
     SnapshotWindow,  # noqa: TC001 pydantic resolves the annotation
 )
@@ -30,8 +32,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-# A bus unit in tonnes (`t`, `t_co2`, `Mt`): mass, not energy.
-_TONNE_UNIT = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
 _STORAGE = ("Store", "StorageUnit")
 _LINK = ("Link", "Process")
 _PASSIVE = ("Line", "Transformer")
@@ -63,17 +63,27 @@ class SankeyQuery(BaseModel):
     )
 
 
-def _mass_bus_carriers(record: Path) -> dict[str, str]:
-    """The bus carriers whose buses are in tonnes, with their unit."""
-    with record_sql(record) as sql:
-        if "unit" not in sql.static_columns("Bus"):
-            return {}
-        rows = sql.query(f"SELECT DISTINCT carrier, unit FROM {sql.static('Bus')}")  # noqa: S608 our own view name
-    return {
-        str(carrier): str(unit).strip()
-        for carrier, unit in rows.itertuples(index=False)
-        if isinstance(unit, str) and _TONNE_UNIT.match(unit.strip())
-    }
+def _refuse_undrawable(profile: RecordProfile) -> None:
+    """Refuse a record whose balance is not one optimised period."""
+    if not profile.solved:
+        msg = "the network is not solved; the sankey draws the optimised energy balance"
+        raise ChartRenderError(msg)
+    if profile.multi_period:
+        periods = ", ".join(str(p) for p in profile.periods)
+        msg = (
+            f"the network has several periods ({periods}); the sankey draws one "
+            "period and cannot pick one yet"
+        )
+        raise ChartRenderError(msg)
+
+
+def _sector_order(row: tuple[str, str, str, float]) -> tuple[int, str, str]:
+    """Sort key grouping rows by the bus carrier's sector, then bus carrier, then
+    carrier: the compiler lays nodes out in first-appearance order, so this
+    alone groups the drawing by sector.
+    """
+    _kind, carrier, bus_carrier, _value = row
+    return sector_rank(sector_of(bus_carrier)), bus_carrier, carrier
 
 
 def _edges(
@@ -132,7 +142,9 @@ class SankeySource:
     ) -> ChartSpec:
         """Compute the balance, build the edges and compile them."""
         params = cast("SankeyQuery", query)  # parse_definition validated it
-        mass = _mass_bus_carriers(records[0])
+        profile = record_profile(records[0])
+        _refuse_undrawable(profile)
+        mass = profile.mass_bus_carriers
         rows: list[tuple[str, str, str, float]] = []
         unit: str | None = None
         for kind, components in (
@@ -171,6 +183,7 @@ class SankeySource:
             if not rows:
                 msg = f"bus_carrier: no flow touches {focus!r}"
                 raise ChartRenderError(msg)
+        rows.sort(key=_sector_order)
         edges, raw, own_ports, (noise_count, noise_total) = _edges(rows)
         notes: list[str] = []
         if mass:

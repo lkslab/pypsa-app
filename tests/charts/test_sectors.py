@@ -1,0 +1,62 @@
+"""The sector rules every chart reads a bus carrier's sector off."""
+
+from __future__ import annotations
+
+import pytest
+
+from pypsa_app.backend.services.charts.sectors import (
+    _SECTOR_EXACT,
+    _SECTOR_RULES,
+    SECTORS,
+    sector_of,
+    sector_rank,
+)
+
+
+@pytest.mark.parametrize(
+    ("bus_carrier", "sector"),
+    [
+        ("AC", "Power"),
+        ("low voltage", "Power"),
+        ("home battery", "Power"),
+        ("H2", "Hydrogen"),
+        ("rural heat", "Heat"),
+        ("urban central water tanks", "Heat"),
+        ("heat for industry", "Industry"),
+        ("heat200-500 industry", "Industry"),
+        ("cement heat", "Industry"),
+        ("Li ion", "Transport"),
+        ("shipping methanol", "Transport"),
+        ("gas for industry", "Industry"),
+        ("steel", "Industry"),
+        ("gas", "Fuels"),
+        ("solid biomass", "Fuels"),
+        ("co2 stored", "Carbon"),
+        ("process emissions", "Carbon"),
+        ("widgets", None),
+        ("", None),
+    ],
+)
+def test_sector_of_reads_the_name(bus_carrier: str, sector: str | None) -> None:
+    assert sector_of(bus_carrier) == sector
+    assert sector_of(bus_carrier.upper()) == sector
+
+
+def test_industry_heat_goes_before_the_heat_rule() -> None:
+    # a heat bus whose name says industry is industry demand, not buildings heat
+    assert sector_of("low-temperature heat for industry") == "Industry"
+    assert sector_of("residential rural heat") == "Heat"
+
+
+def test_every_rule_names_a_sector_in_the_order() -> None:
+    assert set(_SECTOR_EXACT.values()) <= set(SECTORS)
+    assert {sector for _, sector in _SECTOR_RULES} <= set(SECTORS)
+    assert len(set(SECTORS)) == len(SECTORS)
+
+
+def test_rank_follows_the_order_and_puts_unknown_last() -> None:
+    ranks = [sector_rank(s) for s in SECTORS]
+    assert ranks == sorted(ranks)
+    assert sector_rank("Power") < sector_rank("Carbon")
+    assert sector_rank(None) == len(SECTORS)
+    assert sector_rank("not a sector") == len(SECTORS)

@@ -336,8 +336,10 @@ Charts as definitions (source, form, query, networks), drawn as ECharts options.
 - `definition.py`: A chart definition: which source draws which form of what query on which networks.
 - `directive.py`: The inline `::chart{...}` report directive: write and parse.
 - `encoding.py`: Which frame column goes where: the one rule behind every generic chart.
+- `profile.py`: The record profile: what a network is, read once per record for every chart.
 - `registry.py`: The source registry: listing and the one render entry point for a definition.
 - `render.py`: Rendering a chart definition: records from its networks, through the cache.
+- `sectors.py`: The sector a bus carrier belongs to, read off its name, and the sector order.
 - `source.py`: The protocol every chart source satisfies.
 - `spec.py`: The rendered chart: a theme-neutral option plus what styles it.
 - `titles.py`: A chart's default title, derived from its definition.
