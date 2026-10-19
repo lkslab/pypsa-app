@@ -5,6 +5,7 @@
  */
 import type { ECharts, EChartsOption } from "echarts"
 import { inkOn } from "@/lib/registry/colour"
+import { applyHouseStyle } from "./house-style"
 import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout"
 
 export interface FigureSpec {
@@ -34,6 +35,12 @@ export interface ChartTheme {
   landBorder: string
   /** The card ground a treemap's level bands and gaps take, so they sit on the page instead of glaring white. */
   surface: string
+  /** The icon style's support greys: ticks and map outlines, the ground strip, grid lines and period bands. */
+  steel: string
+  steelLight: string
+  pale: string
+  /** The six fixed accents for series that are not carriers, in order, never cycled past six. */
+  accents: string[]
 }
 
 export interface FigureStyle {
@@ -644,7 +651,10 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureL
   }
 
   formatVisualMaps(option)
-  if (style.theme) applyTheme(option, style.theme)
+  if (style.theme) {
+    applyTheme(option, style.theme)
+    applyHouseStyle(option, style.theme)
+  }
 
   // Light house defaults for a model-authored option that set none.
   if (option.grid === undefined && (option.xAxis !== undefined || option.yAxis !== undefined)) {

@@ -32,6 +32,10 @@ describe("bindFigure", () => {
     land: "#eeeeee",
     landBorder: "#bbbbbb",
     surface: "#fafafa",
+    steel: "#9a9a9a",
+    steelLight: "#c9c9c9",
+    pale: "#e8e8e8",
+    accents: ["#111111"],
   }
 
   it("inks a treemap group header with the theme ink, not the fill's", () => {
@@ -621,6 +625,7 @@ describe("bindFigure facet titles", () => {
   const theme = {
     categorical: ["#111111"], sequential: ["#000000"], diverging: ["#000000"], ink: "#123456", muted: "#888888",
     grid: "#dddddd", axis: "#cccccc", land: "#eeeeee", landBorder: "#bbbbbb", surface: "#fafafa",
+    steel: "#9a9a9a", steelLight: "#c9c9c9", pale: "#e8e8e8", accents: ["#111111"],
   }
   const faceted = (): FigureSpec => ({
     option: {

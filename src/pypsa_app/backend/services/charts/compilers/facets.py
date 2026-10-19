@@ -118,7 +118,6 @@ def facet_panels(
                 "labelKey": {"dimension": facet, "value": value},
                 "left": left,
                 "top": top,
-                "textStyle": {"fontSize": 12, "fontWeight": 500},
             }
         )
         for axis in (option["xAxis"], option["yAxis"]):

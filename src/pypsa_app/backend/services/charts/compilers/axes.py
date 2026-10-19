@@ -27,15 +27,8 @@ _GRID: dict[str, Any] = {
     "bottom": 8,
     "containLabel": True,
 }
-LEGEND: dict[str, Any] = {
-    "icon": "roundRect",
-    "itemWidth": 12,
-    "itemHeight": 12,
-    "itemGap": 14,
-    "bottom": 0,
-    "left": 0,
-    "type": "plain",
-}
+# Where the legend sits; its swatches are the client's house style.
+LEGEND: dict[str, Any] = {"bottom": 0, "left": 0, "type": "plain"}
 BAR_TOOLTIP: dict[str, Any] = {"trigger": "axis", "axisPointer": {"type": "shadow"}}
 LINE_TOOLTIP: dict[str, Any] = {
     "trigger": "axis",
@@ -85,11 +78,7 @@ def value_axis(unit: str | None, *, horizontal: bool = False) -> dict[str, Any]:
     Above, left-aligned at the axis line, it can never paint over the widest
     tick label the way a rotated title along the axis did.
     """
-    axis: dict[str, Any] = {
-        "type": "value",
-        "name": unit or "",
-        "splitLine": {"lineStyle": {"opacity": 0.4}},
-    }
+    axis: dict[str, Any] = {"type": "value", "name": unit or ""}
     if horizontal:
         axis.update({"nameLocation": "middle", "nameGap": 26})
     else:

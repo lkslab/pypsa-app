@@ -9,8 +9,6 @@ from pypsa_app.backend.services.charts.compilers.axes import Drawn, clamp_height
 from pypsa_app.backend.services.charts.compilers.frames import color_key
 from pypsa_app.backend.services.charts.spec import ChartRenderError
 
-NODE_GAP = 10
-NODE_WIDTH = 14
 MARGIN = 28
 _BASE_HEIGHT = 300
 _PER_NODE = 12
@@ -144,14 +142,11 @@ def sankey(
                 "top": MARGIN,
                 "bottom": MARGIN,
                 "nodeAlign": "justify",
-                "nodeWidth": NODE_WIDTH,
-                "nodeGap": NODE_GAP,
                 "draggable": False,
                 "data": data,
                 "links": links,
                 "emphasis": {"focus": "adjacency"},
-                "lineStyle": {"curveness": 0.5, "opacity": 0.5},
-                "label": {"fontSize": 11, "overflow": "truncate", "width": 120},
+                "label": {"overflow": "truncate", "width": 120},
             }
         ],
     }

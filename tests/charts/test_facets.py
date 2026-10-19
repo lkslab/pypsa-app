@@ -202,7 +202,6 @@ def test_titles_carry_label_keys() -> None:
         "labelKey": {"dimension": "panel", "value": "a"},
         "left": "0%",
         "top": first["top"],
-        "textStyle": {"fontSize": 12, "fontWeight": 500},
     }
     assert first["top"] == 0
 

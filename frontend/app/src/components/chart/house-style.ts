@@ -1,10 +1,130 @@
 /**
- * What every chart gets before its own option: a transparent background so
- * the card's theme shows through, and the app's font rather than ECharts'
- * own sans-serif stack. Plain module (no React) so the headless gallery
- * renderer applies the same defaults.
+ * The house look of every chart: the icon style the reports are drawn in
+ * (`plotstyle/icon.mplstyle`), expressed as ECharts option keys. IBM Plex Sans,
+ * ink outlines on every bar, node and swatch, a bottom spine and a pale grid
+ * only, muted tick labels, square legend swatches, titles in medium weight.
+ *
+ * `applyHouseStyle` runs inside `bindFigure` after the theme colours and,
+ * unlike `applyTheme`, it *sets* the chrome: a compiler emits structure and
+ * data, the look is decided here, once, for the chat, reports, fullscreen and
+ * the headless gallery alike. Values the style does not own (formatters,
+ * widths, positions) are kept. Plain module, no React or DOM.
  */
+import type { ChartTheme } from "./figure-spec"
+
+// Single quotes on purpose: the SSR renderer writes the family into a double-quoted SVG attribute.
+export const CHART_FONT = "'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif"
+export const FONT_SIZE = 11
+/** The weight titles, group numbers and direct labels carry (Plex Medium). */
+export const EMPHASIS = 500
+
+// Stroke weights in px, the icon reference's at its 560 px width.
+/** The axis baseline and frames. */
+export const OUTLINE = 1.4
+/** Outlines of bars, nodes and legend squares. */
+export const MARK = 1.15
+/** Seams between stacked segments, and grid lines. */
+export const SEAM = 0.86
+const TICK_LENGTH = 3.6
+const SWATCH = 10
+
+const SANKEY_NODE_WIDTH = 12
+const SANKEY_NODE_GAP = 12
+const SANKEY_LINK_OPACITY = 0.55
+
+/** What every chart gets before its own option; the option's own keys win. */
 export const HOUSE_DEFAULTS = {
   backgroundColor: "transparent",
-  textStyle: { fontFamily: "inherit" },
+  textStyle: { fontFamily: CHART_FONT, fontSize: FONT_SIZE },
 } as const
+
+type Obj = Record<string, unknown>
+
+function asList<T>(value: unknown): T[] {
+  if (Array.isArray(value)) return value as T[]
+  return value ? [value as T] : []
+}
+
+/** `box[key]` with `patch` laid over whatever it held. */
+function set(box: Obj, key: string, patch: Obj): void {
+  const current = box[key]
+  box[key] = { ...(current && typeof current === "object" ? (current as Obj) : {}), ...patch }
+}
+
+const text = (theme: ChartTheme, patch: Obj = {}): Obj => ({
+  fontFamily: CHART_FONT,
+  fontSize: FONT_SIZE,
+  color: theme.ink,
+  ...patch,
+})
+
+/**
+ * A value (or log) axis carries the grid: pale lines, no spine, no ticks. A
+ * category or time axis carries the spine: an ink baseline with short steel
+ * ticks and no grid. Tick labels are muted on both; the value axis' unit, set
+ * as its name, is muted too.
+ */
+function styleAxis(axis: Obj, theme: ChartTheme): void {
+  const carriesGrid = axis.type === "value" || axis.type === "log"
+  set(axis, "axisLabel", { color: theme.muted, fontFamily: CHART_FONT, fontSize: FONT_SIZE })
+  set(axis, "nameTextStyle", { color: theme.muted, fontFamily: CHART_FONT, fontSize: FONT_SIZE })
+  if (carriesGrid) {
+    axis.axisLine = { show: false }
+    axis.axisTick = { show: false }
+    set(axis, "splitLine", { show: true, lineStyle: { color: theme.pale, width: SEAM, type: "solid" } })
+    return
+  }
+  const tick = (axis.axisTick ?? {}) as Obj
+  axis.axisLine = { show: true, lineStyle: { color: theme.ink, width: OUTLINE } }
+  axis.axisTick = { ...tick, show: true, length: TICK_LENGTH, lineStyle: { color: theme.steel, width: 1 } }
+  set(axis, "splitLine", { show: false })
+}
+
+function styleLegend(legend: Obj, theme: ChartTheme): void {
+  legend.icon = "rect"
+  legend.itemWidth = SWATCH
+  legend.itemHeight = SWATCH
+  legend.itemGap = 12
+  set(legend, "itemStyle", { borderColor: theme.ink, borderWidth: 1 })
+  set(legend, "textStyle", text(theme))
+}
+
+function styleTitle(title: Obj, theme: ChartTheme): void {
+  set(title, "textStyle", text(theme, { fontWeight: EMPHASIS }))
+}
+
+function styleTooltip(tooltip: Obj, theme: ChartTheme): void {
+  tooltip.backgroundColor = theme.surface
+  tooltip.borderColor = theme.steelLight
+  tooltip.borderWidth = 1
+  tooltip.padding = [6, 9]
+  set(tooltip, "textStyle", text(theme))
+}
+
+/** Square bars with an ink outline; segments of a stack take the thinner seam. */
+function styleBar(series: Obj, theme: ChartTheme): void {
+  const stacked = series.stack !== undefined && series.stack !== null
+  set(series, "itemStyle", { borderColor: theme.ink, borderWidth: stacked ? SEAM : MARK, borderRadius: 0 })
+}
+
+/** Nodes outlined in ink, links translucent in their carrier's colour, labels in ink. */
+function styleSankey(series: Obj, theme: ChartTheme): void {
+  series.nodeWidth = SANKEY_NODE_WIDTH
+  series.nodeGap = SANKEY_NODE_GAP
+  set(series, "itemStyle", { borderColor: theme.ink, borderWidth: MARK })
+  set(series, "lineStyle", { opacity: SANKEY_LINK_OPACITY, curveness: 0.5 })
+  set(series, "label", text(theme))
+}
+
+/** Sets the house chrome on `option` for `theme`, in place. */
+export function applyHouseStyle(option: Obj, theme: ChartTheme): void {
+  set(option, "textStyle", text(theme))
+  for (const axis of [...asList<Obj>(option.xAxis), ...asList<Obj>(option.yAxis)]) styleAxis(axis, theme)
+  for (const legend of asList<Obj>(option.legend)) styleLegend(legend, theme)
+  for (const title of asList<Obj>(option.title)) styleTitle(title, theme)
+  if (option.tooltip && typeof option.tooltip === "object") styleTooltip(option.tooltip as Obj, theme)
+  for (const series of asList<Obj>(option.series)) {
+    if (series.type === "bar") styleBar(series, theme)
+    else if (series.type === "sankey") styleSankey(series, theme)
+  }
+}
