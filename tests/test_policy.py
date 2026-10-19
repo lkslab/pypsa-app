@@ -234,7 +234,7 @@ def test_admin_without_a_row_resolves_owner_via_admin() -> None:
         (UserStatus.DISABLED, AccountDisabledError),
     ],
 )
-def test_require_active_refuses_a_non_active_user_the_ladder_does_not(
+def test_active_gate_refuses_a_non_active_user_the_ladder_does_not(
     status: UserStatus, error: type[ForbiddenError]
 ) -> None:
     u = user(UserRole.ADMIN, status)
@@ -244,7 +244,7 @@ def test_require_active_refuses_a_non_active_user_the_ladder_does_not(
     assert effective_role(u, project(), instance_visible_enabled=True).via_admin
 
 
-def test_require_active_refuses_no_identity_and_returns_an_active_user() -> None:
+def test_active_gate_refuses_no_identity_and_returns_an_active_user() -> None:
     with pytest.raises(UnauthenticatedError) as exc:
         require_active(None)
     assert exc.value.detail == "Authentication required"

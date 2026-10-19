@@ -238,7 +238,7 @@ describe("useReportDoc", () => {
     // The first save 409s, a co-author saved first.
     const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
     await act(async () => {
-      resolveFirstPut(json({ detail: { message: "changed", report: theirs } }, 409))
+      resolveFirstPut(json({ detail: "This report changed since you opened it.", report: theirs }, 409))
     })
     await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
 
@@ -295,7 +295,7 @@ describe("useReportDoc", () => {
     // The in-flight save 409s, a co-author saved first.
     const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
     await act(async () => {
-      resolveFirstPut(json({ detail: { message: "changed", report: theirs } }, 409))
+      resolveFirstPut(json({ detail: "This report changed since you opened it.", report: theirs }, 409))
     })
     await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
 
@@ -339,7 +339,7 @@ describe("useReportDoc", () => {
     // The pending save then flushes, based on the pre-refetch token, and 409s —
     // a co-author (not the assistant) actually saved first.
     const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
-    http.reply({ detail: { message: "changed", report: theirs } }, 409)
+    http.reply({ detail: "This report changed since you opened it.", report: theirs }, 409)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(900)
     })
@@ -392,7 +392,7 @@ describe("useReportDoc", () => {
 
     type(result, " Mine.")
     const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
-    http.reply({ detail: { message: "changed", report: theirs } }, 409)
+    http.reply({ detail: "This report changed since you opened it.", report: theirs }, 409)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(900)
     })
@@ -412,7 +412,7 @@ describe("useReportDoc", () => {
 
     type(first.result, " Mine.")
     const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
-    http.reply({ detail: { message: "changed", report: theirs } }, 409)
+    http.reply({ detail: "This report changed since you opened it.", report: theirs }, 409)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(900)
     })
@@ -575,7 +575,7 @@ describe("useReportDoc", () => {
     // what the server actually holds — the existing conflict path, not a
     // silent overwrite, is what must resolve this.
     http.reply(
-      { detail: { message: "changed", report: report({ markdown: "From elsewhere, twice.", updated_at: "2026-08-04T12:00:00" }) } },
+      { detail: "This report changed since you opened it.", report: report({ markdown: "From elsewhere, twice.", updated_at: "2026-08-04T12:00:00" }) },
       409,
     )
     await act(async () => {
@@ -600,7 +600,7 @@ describe("useReportDoc", () => {
 
     type(result, " Mine.")
     const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
-    http.reply({ detail: { message: "changed", report: theirs } }, 409)
+    http.reply({ detail: "This report changed since you opened it.", report: theirs }, 409)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(900)
     })

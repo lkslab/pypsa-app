@@ -87,8 +87,7 @@ export function useSaveReport() {
         body,
       })
       if (result.response.status === 409) {
-        const detail = (result.error as { detail?: { report?: ReportResponse } } | undefined)?.detail
-        throw new ReportConflictError(detail?.report)
+        throw new ReportConflictError((result.error as { report?: ReportResponse } | undefined)?.report)
       }
       return unwrap(result)
     },

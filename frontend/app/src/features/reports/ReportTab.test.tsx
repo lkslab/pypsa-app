@@ -167,7 +167,7 @@ describe("ReportTab", () => {
     liveEditor().chain().focus("end").insertContent(" Mine.").run()
 
     const server = report({ markdown: "## Section\n\nTheir text.", updated_at: "2026-08-04T11:00:00" })
-    http.reply({ detail: { message: "conflict", report: server } }, 409)
+    http.reply({ detail: "This report changed since you opened it.", report: server }, 409)
     await vi.advanceTimersByTimeAsync(900)
 
     await vi.waitFor(() => expect(screen.getByText("Their text.")).toBeInTheDocument())

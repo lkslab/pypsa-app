@@ -74,7 +74,7 @@ describe("LoginPage", () => {
   })
 
   it("tells an unapproved account it is awaiting approval, without leaving the form", async () => {
-    http.route("/api/v1/auth/login", { detail: "pending" }, 403)
+    http.route("/api/v1/auth/login", { detail: "Your account is pending approval", code: "account_pending" }, 403)
     setup()
     await userEvent.type(screen.getByLabelText("Username or email"), "ada")
     await userEvent.type(screen.getByLabelText("Password"), "hunter2")

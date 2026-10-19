@@ -58,8 +58,8 @@ export default function LoginPage() {
       await login.mutateAsync({ identifier, password })
       window.location.assign(next)
     } catch (err) {
-      // A correct password on an unapproved account comes back 403 "pending".
-      if (err instanceof ApiError && err.status === 403 && err.detail === "pending") {
+      // A correct password on an unapproved account comes back 403 with code "account_pending".
+      if (err instanceof ApiError && err.code === "account_pending") {
         setError("Your account is awaiting approval by an administrator.")
       } else if (err instanceof ApiError && err.status === 401) {
         setError("Incorrect username or password.")
