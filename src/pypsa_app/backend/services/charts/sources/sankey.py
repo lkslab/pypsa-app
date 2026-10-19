@@ -4,8 +4,9 @@ A member named like a bus carrier gets a node of its own (`<X> supply`, `<X>
 load`, `<X> net discharge`, `<X> net charge`, `<X> losses`) so no flow loops onto
 its own node or merges with another bus; a member with no carrier at all counts
 as its bus carrier's own. The record profile decides what is drawn at all: an
-unsolved or multi-period record is refused, mass bus carriers are left out, and
-the flows are laid out sector by sector.
+unsolved record is refused, mass bus carriers are left out, the flows are laid
+out sector by sector, and a multi-period record draws one panel per period
+(or the one `period` asked for).
 """
 
 from __future__ import annotations
@@ -16,7 +17,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.services.charts.aggregate import UNASSIGNED, pair_frame
 from pypsa_app.backend.services.charts.carriers import carrier_styles
-from pypsa_app.backend.services.charts.compilers.sankey import Edge, sankey
+from pypsa_app.backend.services.charts.compilers.sankey import (
+    Edge,
+    Panel,
+    sankey,
+    sankey_panels,
+)
 from pypsa_app.backend.services.charts.profile import RecordProfile, record_profile
 from pypsa_app.backend.services.charts.sectors import sector_of, sector_rank
 from pypsa_app.backend.services.charts.spec import (
@@ -66,19 +72,28 @@ class SankeyQuery(BaseModel):
     window: SnapshotWindow | None = Field(
         default=None, description="Restrict the balance to a snapshot range."
     )
+    period: int | None = Field(
+        default=None,
+        description=(
+            "Multi-period networks: draw this investment period alone; by "
+            "default every period is drawn, one panel each."
+        ),
+    )
 
 
-def _refuse_undrawable(profile: RecordProfile) -> None:
-    """Refuse a record whose balance is not one optimised period."""
+def _refuse_undrawable(profile: RecordProfile, period: int | None) -> None:
+    """Refuse an unsolved record, and a `period` the record does not have."""
     if not profile.solved:
         msg = "the network is not solved; the sankey draws the optimised energy balance"
         raise ChartRenderError(msg)
-    if profile.multi_period:
+    if period is None:
+        return
+    if not profile.multi_period:
+        msg = "period: the network has one period; leave period unset"
+        raise ChartRenderError(msg)
+    if period not in profile.periods:
         periods = ", ".join(str(p) for p in profile.periods)
-        msg = (
-            f"the network has several periods ({periods}); the sankey draws one "
-            "period and cannot pick one yet"
-        )
+        msg = f"period: the network has no period {period}; it has {periods}"
         raise ChartRenderError(msg)
 
 
@@ -253,9 +268,23 @@ class SankeySource:
         """Compute the balance, build the edges and compile them."""
         params = cast("SankeyQuery", query)  # parse_definition validated it
         profile = record_profile(records[0])
-        _refuse_undrawable(profile)
+        _refuse_undrawable(profile, params.period)
         mass = profile.mass_bus_carriers
-        rows: list[tuple[str, str, str, float]] = []
+        # One bucket of rows per period drawn: the periods asked for, in the
+        # profile's order, or the one bucket of a single-period record.
+        periods = (
+            [str(p) for p in profile.periods if params.period in (None, p)]
+            if profile.multi_period
+            else [None]
+        )
+        buckets: dict[str | None, list[tuple[str, str, str, float]]] = {
+            p: [] for p in periods
+        }
+        keys = (
+            ("period", "carrier", "bus_carrier")
+            if profile.multi_period
+            else ("carrier", "bus_carrier")
+        )
         unit: str | None = None
         for kind, components in (
             ("storage", _STORAGE),
@@ -265,7 +294,7 @@ class SankeySource:
         ):
             frame, part_unit = pair_frame(
                 "energy_balance",
-                ("carrier", "bus_carrier"),
+                keys,
                 records,
                 network_ids,
                 window=params.window,
@@ -274,71 +303,58 @@ class SankeySource:
                 allow_empty=True,
             )
             unit = unit or part_unit
-            rows.extend(
-                (kind, str(c), str(b), float(v))
-                for c, b, v in zip(
-                    frame["carrier"], frame["bus_carrier"], frame["value"], strict=True
-                )
-                if str(b) not in mass
-            )
-        if not rows:
+            period_of = frame["period"] if "period" in frame else [None] * len(frame)
+            for p, c, b, v in zip(
+                period_of,
+                frame["carrier"],
+                frame["bus_carrier"],
+                frame["value"],
+                strict=True,
+            ):
+                bucket = buckets.get(None if p is None else str(p))
+                if bucket is not None and str(b) not in mass:
+                    bucket.append((kind, str(c), str(b), float(v)))
+        if not any(buckets.values()):
             msg = "the network has no energy flow to draw"
             raise ChartRenderError(msg)
         # The engine names a unit only when every bus agrees on one; buses left
         # without a unit, or split between MWh_el and MWh_th, are still MWh in
         # pypsa's energy balance (MW over hourly weightings).
         unit = unit or _ENERGY_UNIT
-        own_flows = _own_flows(rows)
-        bus_carriers = {b for _, _, b, _ in rows}
-        if params.bus_carrier is not None:
-            # focus before the noise floor, so the floor, the notes and the
-            # left-out total all describe the focused chart
-            focus = params.bus_carrier
-            rows = [r for r in rows if r[2] == focus]
-            if not rows:
-                msg = f"bus_carrier: no flow touches {focus!r}"
-                raise ChartRenderError(msg)
-        rows.sort(key=_sector_order)
-        edges, raw, own_ports, (noise_count, noise_total) = _edges(rows, bus_carriers)
         notes: list[str] = []
         if mass:
             listed = ", ".join(f"{c} ({u})" for c, u in sorted(mass.items()))
             notes.append(f"mass carriers left out, not energy: {listed}")
-        if own_flows:
-            notes.append(
-                f"{own_flows} flows of members without a carrier drawn as their "
-                "bus carrier's own supply or load"
-            )
-        if own_ports:
-            notes.append(
-                f"{own_ports} link flows on a bus carrier named like the link "
-                "are the bus itself, not drawn"
-            )
-        if params.bus_carrier is not None and not edges:
-            msg = f"bus_carrier: no flow touches {params.bus_carrier!r}"
-            raise ChartRenderError(msg)
-        edges, pooled, pooled_total = _pool_small(
-            edges, bus_carriers, params.threshold, raw
-        )
-        if pooled:
-            notes.append(
-                f"{pooled} flows under {params.threshold:.1%} of their bus "
-                f"carrier's flow pooled as other ({pooled_total:g} {unit})"
-            )
-        if noise_count:
-            notes.append(
-                f"{noise_count} flows under {_NOISE:g} of the total flow left out "
-                f"({noise_total:g} {unit})"
-            )
-        keys: dict[str, tuple[str, str]] = {}
-        for e in edges:
-            for node in (e.source, e.target):
-                keys[node] = (
-                    ("bus_carrier", node)
-                    if node in bus_carriers
-                    else ("carrier", raw.get(node, node))
-                )
-        drawn, loop_notes = sankey(edges, keys, unit)
+        panels: list[Panel] = []
+        for period, rows in buckets.items():
+            if not rows:
+                notes.append(f"{period}: no energy flow in this period")
+                continue
+            edges, node_keys, panel_notes = _panel_edges(rows, params, unit)
+            prefix = f"{period}: " if period is not None else ""
+            notes.extend(prefix + n for n in panel_notes)
+            panels.append((period or "", edges, node_keys))
+        if params.period is not None:
+            all_periods = ", ".join(str(p) for p in profile.periods)
+            notes.append(f"period {params.period} drawn alone of {all_periods}")
+        if len(panels) == 1:
+            [(_title, edges, node_keys)] = panels
+            drawn, loop_notes = sankey(edges, node_keys, unit)
+            columns = ["source", "target", "value"]
+            data_rows: list[list[object]] = [
+                [e.source, e.target, e.value] for e in edges
+            ]
+        else:
+            drawn, loop_notes = sankey_panels(panels, unit)
+            columns = ["period", "source", "target", "value"]
+            data_rows = [
+                [title, e.source, e.target, e.value]
+                for title, edges, _keys in panels
+                for e in edges
+            ]
+        carriers = {
+            value for _t, _e, node_keys in panels for _d, value in node_keys.values()
+        }
         return ChartSpec(
             source=self.name,
             form=form,
@@ -346,12 +362,66 @@ class SankeySource:
             height=drawn.height,
             unit=unit,
             notes=[*notes, *loop_notes],
-            carriers=carrier_styles(records, {value for _, value in keys.values()}),
-            data=ChartData(
-                columns=["source", "target", "value"],
-                rows=[[e.source, e.target, e.value] for e in edges],
-            ),
+            carriers=carrier_styles(records, carriers),
+            data=ChartData(columns=columns, rows=data_rows),
         )
+
+
+def _panel_edges(
+    rows: list[tuple[str, str, str, float]], params: SankeyQuery, unit: str
+) -> tuple[list[Edge], dict[str, tuple[str, str]], list[str]]:
+    """The edges of one period's `rows`, each node's colorKey, and the notes:
+    own flows renamed, own ports dropped, the focus applied, the smallest
+    flows pooled.
+    """
+    own_flows = _own_flows(rows)
+    bus_carriers = {b for _, _, b, _ in rows}
+    if params.bus_carrier is not None:
+        # focus before the noise floor, so the floor, the notes and the
+        # left-out total all describe the focused chart
+        focus = params.bus_carrier
+        rows = [r for r in rows if r[2] == focus]
+        if not rows:
+            msg = f"bus_carrier: no flow touches {focus!r}"
+            raise ChartRenderError(msg)
+    rows.sort(key=_sector_order)
+    edges, raw, own_ports, (noise_count, noise_total) = _edges(rows, bus_carriers)
+    notes: list[str] = []
+    if own_flows:
+        notes.append(
+            f"{own_flows} flows of members without a carrier drawn as their "
+            "bus carrier's own supply or load"
+        )
+    if own_ports:
+        notes.append(
+            f"{own_ports} link flows on a bus carrier named like the link "
+            "are the bus itself, not drawn"
+        )
+    if params.bus_carrier is not None and not edges:
+        msg = f"bus_carrier: no flow touches {params.bus_carrier!r}"
+        raise ChartRenderError(msg)
+    edges, pooled, pooled_total = _pool_small(
+        edges, bus_carriers, params.threshold, raw
+    )
+    if pooled:
+        notes.append(
+            f"{pooled} flows under {params.threshold:.1%} of their bus "
+            f"carrier's flow pooled as other ({pooled_total:g} {unit})"
+        )
+    if noise_count:
+        notes.append(
+            f"{noise_count} flows under {_NOISE:g} of the total flow left out "
+            f"({noise_total:g} {unit})"
+        )
+    keys: dict[str, tuple[str, str]] = {}
+    for e in edges:
+        for node in (e.source, e.target):
+            keys[node] = (
+                ("bus_carrier", node)
+                if node in bus_carriers
+                else ("carrier", raw.get(node, node))
+            )
+    return edges, keys, notes
 
 
 SOURCE = SankeySource()

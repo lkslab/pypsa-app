@@ -146,6 +146,40 @@ describe("overlaySankeyReturns", () => {
     expect(calls[0]).toEqual({ series: [{ seriesIndex: 0, right: 50.86, left: 50.86 }] })
   })
 
+  it("keeps a stacked panel's arcs above the next panel, not just above the canvas bottom", () => {
+    const calls: unknown[] = []
+    const data = {
+      count: () => nodes.size,
+      getName: (i: number) => [...nodes.keys()][i],
+      getItemLayout: (i: number) => [...nodes.values()][i],
+    }
+    const returns = [{ source: "c", target: "a", value: 2 }]
+    // the upper panel's floor is at 240: 10 + 200 leaves 30 px, the lane needs 36
+    const upper = {
+      seriesIndex: 0,
+      subType: "sankey",
+      layoutInfo: { ...box, x: 60 },
+      option: { returns, returnStyle: style, left: 60, bottom: 28, panelBottom: 240 },
+      getData: () => data,
+    }
+    const lower = {
+      seriesIndex: 1,
+      subType: "sankey",
+      layoutInfo: { ...box, x: 60, y: 300 },
+      option: { returns, returnStyle: style, left: 60, bottom: 28, panelBottom: 540 },
+      getData: () => data,
+    }
+    const chart = {
+      setOption: (option: unknown) => calls.push(option),
+      getHeight: () => 540,
+      getWidth: () => 600,
+      getModel: () => ({ getSeriesCount: () => 2, getSeriesByIndex: (i: number) => [upper, lower][i] }),
+    } as unknown as ECharts
+    overlaySankeyReturns(chart)
+    // only the upper panel is short of room; the lower one has 40 px to its floor
+    expect(calls[0]).toEqual({ series: [{ seriesIndex: 0, bottom: 34 }] })
+  })
+
   it("leaves the margins alone when the arcs fit", () => {
     const calls: unknown[] = []
     // a 10 px pipe reaches 26.86 past a's face; the box sits 60 px in

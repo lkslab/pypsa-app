@@ -14,6 +14,7 @@ from pypsa_app.backend.services.charts.compilers.sankey import (
     Edge,
     break_cycles,
     find_cycle,
+    sankey_panels,
 )
 from pypsa_app.backend.services.charts.definition import FORMS
 from pypsa_app.backend.services.charts.profile import record_profile
@@ -358,12 +359,83 @@ def test_empty_and_missing_names_are_one_label(
     assert "nan" not in {c for c, _ in got} | {b for _, b in got}
 
 
-def test_several_periods_or_scenarios_are_refused(stats_fixtures: FixtureStore) -> None:
-    with pytest.raises(ChartRenderError, match="cannot pick one yet") as caught:
-        render(stats_fixtures, "multi_period")
-    assert "2030, 2035, 2040" in caught.value.detail
+def test_several_scenarios_are_refused(stats_fixtures: FixtureStore) -> None:
     with pytest.raises(ChartRenderError, match="several scenarios"):
         render(stats_fixtures, "stochastic_network")
+
+
+def test_multi_period_network_draws_one_panel_per_period(
+    stats_fixtures: FixtureStore,
+) -> None:
+    spec = render(stats_fixtures, "multi_period", threshold=0)
+    option = spec["option"]
+    titles = [t["text"] for t in option["title"]]
+    assert titles == ["2030", "2035", "2040"]
+    assert all(
+        t["labelKey"] == {"dimension": "period", "value": t["text"]}
+        for t in option["title"]
+    )
+    series = option["series"]
+    assert [s["type"] for s in series] == ["sankey"] * 3
+    tops = [s["top"] for s in series]
+    assert tops == sorted(tops)
+    assert len(set(tops)) == 3
+    floors = [s["panelBottom"] for s in series]
+    assert floors == sorted(floors)
+    assert floors[-1] == spec["height"]
+    # each panel is placed by top and bottom; the bottom margin reaches the chart's end
+    assert series[-1]["bottom"] == 28
+    assert spec["height"] > 900  # three panels, past the single-chart clamp
+    for s in series:
+        assert s["links"], "every period has flow"
+    assert spec["data"]["columns"] == ["period", "source", "target", "value"]
+    assert {row[0] for row in spec["data"]["rows"]} == {"2030", "2035", "2040"}
+    assert all(
+        n["colorKey"]["dimension"] in {"carrier", "bus_carrier"}
+        for s in series
+        for n in s["data"]
+    )
+
+
+def test_one_period_of_a_multi_period_network_draws_alone(
+    stats_fixtures: FixtureStore,
+) -> None:
+    spec = render(stats_fixtures, "multi_period", threshold=0, period=2035)
+    assert "title" not in spec["option"]
+    assert len(spec["option"]["series"]) == 1
+    assert spec["data"]["columns"] == ["source", "target", "value"]
+    assert any(
+        "period 2035 drawn alone of 2030, 2035, 2040" in n for n in spec["notes"]
+    )
+    whole = render(stats_fixtures, "multi_period", threshold=0)
+    middle = whole["option"]["series"][1]
+    assert spec["option"]["series"][0]["links"] == middle["links"]
+
+
+def test_period_must_exist_and_the_record_be_multi_period(
+    stats_fixtures: FixtureStore,
+) -> None:
+    with pytest.raises(ChartRenderError, match="no period 2031") as caught:
+        render(stats_fixtures, "multi_period", period=2031)
+    assert "2030, 2035, 2040" in caught.value.detail
+    with pytest.raises(ChartRenderError, match="one period"):
+        render(stats_fixtures, "ac_dc_meshed", period=2030)
+
+
+def test_sankey_panels_stack_with_titles_and_floors() -> None:
+    edges = [Edge("a", "b", 1.0, "x")]
+    keys = {"a": ("carrier", "a"), "b": ("bus_carrier", "b")}
+    drawn, notes = sankey_panels([("2030", edges, keys), ("2040", edges, keys)], "MWh")
+    assert notes == []
+    first, second = drawn.option["series"]
+    # a title row, then the margin, above each panel; floors chain
+    assert first["top"] == 24 + 28
+    assert first["panelBottom"] == 24 + 300
+    assert second["top"] == first["panelBottom"] + 24 + 28
+    assert second["panelBottom"] == drawn.height == 2 * (24 + 300)
+    assert first["bottom"] == drawn.height - first["panelBottom"] + 28
+    assert second["bottom"] == 28
+    assert [t["top"] for t in drawn.option["title"]] == [0, 324]
 
 
 def test_unsolved_network_is_refused(tmp_path: Path) -> None:

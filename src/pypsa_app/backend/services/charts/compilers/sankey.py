@@ -5,7 +5,8 @@ The cut edge is not lost: it is emitted beside the links as a `returns` entry,
 and the client draws it as an arc from the source's right face back to the
 target's left face below the diagram (`components/chart/sankey-returns.ts`).
 Each node carries its full value, returns included, so the faces keep room
-for the arcs and the totals stay exact.
+for the arcs and the totals stay exact. A multi-period balance stacks one
+titled panel per period (`sankey_panels`), each a sankey series of its own.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ _PER_NODE = 12
 _FREE_NODES = 10
 # Height added per return arc: the lane one arc takes above or below the diagram.
 RETURN_LANE = 22
+# The row a stacked panel's title takes above it, as the facet panels' titles do.
+TITLE_PX = 24
 
 
 @dataclass(frozen=True)
@@ -103,18 +106,11 @@ def break_cycles(edges: list[Edge]) -> tuple[list[Edge], list[Edge], list[str]]:
     return kept, returns, notes
 
 
-def sankey(
-    edges: list[Edge], node_keys: dict[str, tuple[str, str]], unit: str | None
-) -> tuple[Drawn, list[str]]:
-    """A sankey over `edges`, with the notes for the loops it broke.
-
-    `node_keys` gives each node's colorKey as `(dimension, value)`; a node
-    named apart from its carrier (`gas supply`) keeps the raw id as value.
-    Every node and link carries `colorKey` and its name as `name`; a link's
-    colorKey is its carrier. Nodes sit in the order they first appear in the
-    edges and carry their full value, returns included. The series' `returns`
-    list the cut loop edges for the client to draw as arcs, with a lane of
-    `RETURN_LANE` px reserved under the diagram for each.
+def _panel(
+    edges: list[Edge], node_keys: dict[str, tuple[str, str]]
+) -> tuple[dict[str, Any], int, list[str]]:
+    """One sankey series over `edges`, its height, and the notes for the loops
+    it broke; the series is placed `MARGIN` inside a box of that height.
     """
     kept, returns, notes = break_cycles(edges)
     if not kept:
@@ -154,7 +150,6 @@ def sankey(
     def by_size(e: Edge) -> tuple[float, str, str]:
         return (-e.value, e.source, e.target)
 
-    suffix = f" {unit}" if unit else ""
     # Room for the return arcs' lanes: in the height here, and taken off the
     # top or bottom margin by the client, which knows which side each arc runs.
     lanes = RETURN_LANE * len(returns)
@@ -176,8 +171,70 @@ def sankey(
     }
     if returns:
         series["returns"] = [link(e) for e in sorted(returns, key=by_size)]
+    return series, height, notes
+
+
+def _tooltip(unit: str | None) -> dict[str, Any]:
+    suffix = f" {unit}" if unit else ""
+    return {"trigger": "item", "formatter": "{b}: {c}" + suffix}
+
+
+def sankey(
+    edges: list[Edge], node_keys: dict[str, tuple[str, str]], unit: str | None
+) -> tuple[Drawn, list[str]]:
+    """A sankey over `edges`, with the notes for the loops it broke.
+
+    `node_keys` gives each node's colorKey as `(dimension, value)`; a node
+    named apart from its carrier (`gas supply`) keeps the raw id as value.
+    Every node and link carries `colorKey` and its name as `name`; a link's
+    colorKey is its carrier. Nodes sit in the order they first appear in the
+    edges and carry their full value, returns included. The series' `returns`
+    list the cut loop edges for the client to draw as arcs, with a lane of
+    `RETURN_LANE` px reserved under the diagram for each.
+    """
+    series, height, notes = _panel(edges, node_keys)
+    return Drawn({"tooltip": _tooltip(unit), "series": [series]}, height), notes
+
+
+Panel = tuple[str, list[Edge], dict[str, tuple[str, str]]]
+
+
+def sankey_panels(panels: list[Panel], unit: str | None) -> tuple[Drawn, list[str]]:
+    """One sankey per `(title, edges, node_keys)` panel, stacked top to bottom
+    under a title row each, with the loop notes prefixed by the panel's title.
+
+    Each panel is as tall as `sankey` would draw it alone; the chart is as
+    tall as all of them, past the usual clamp, since a period cannot be
+    squeezed. A series is placed by `top` and `bottom`, and carries
+    `panelBottom`, the canvas y of its panel's floor, so the client's return
+    arcs stay inside their own panel. Titles carry a `labelKey` on the
+    `period` dimension, like facet panel titles.
+    """
+    series_list: list[tuple[dict[str, Any], int]] = []
+    titles: list[dict[str, Any]] = []
+    notes: list[str] = []
+    offset = 0
+    for title, edges, node_keys in panels:
+        series, height, loop_notes = _panel(edges, node_keys)
+        notes.extend(f"{title}: {n}" for n in loop_notes)
+        titles.append(
+            {
+                "text": title,
+                "labelKey": {"dimension": "period", "value": title},
+                "left": MARGIN,
+                "top": offset,
+            }
+        )
+        floor = offset + TITLE_PX + height
+        series["top"] = offset + TITLE_PX + MARGIN
+        series["panelBottom"] = floor
+        series_list.append((series, floor))
+        offset = floor
+    for series, floor in series_list:
+        series["bottom"] = offset - floor + MARGIN
     option: dict[str, Any] = {
-        "tooltip": {"trigger": "item", "formatter": "{b}: {c}" + suffix},
-        "series": [series],
+        "title": titles,
+        "tooltip": _tooltip(unit),
+        "series": [series for series, _ in series_list],
     }
-    return Drawn(option, height), notes
+    return Drawn(option, offset), notes

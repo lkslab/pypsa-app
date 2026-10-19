@@ -167,7 +167,15 @@ interface SankeySeriesModel {
   seriesIndex: number
   subType?: string
   layoutInfo?: SeriesBox
-  option: { returns?: unknown; returnStyle?: unknown; bottom?: unknown; left?: unknown; right?: unknown }
+  option: {
+    returns?: unknown
+    returnStyle?: unknown
+    bottom?: unknown
+    left?: unknown
+    right?: unknown
+    /** Canvas y of the panel's floor when several sankeys stack in one chart; the canvas bottom otherwise. */
+    panelBottom?: unknown
+  }
   getData(): { count(): number; getName(i: number): string; getItemLayout(i: number): NodeLayout | undefined }
 }
 
@@ -275,7 +283,8 @@ export function overlaySankeyReturns(chart: ECharts): void {
     const box = series.layoutInfo
     if (!placed || !box) return []
     const push: Record<string, number> = {}
-    const below = height - (box.y + box.height)
+    const floor = typeof series.option.panelBottom === "number" ? series.option.panelBottom : height
+    const below = floor - (box.y + box.height)
     if (placed.depth > below) push.bottom = px(margin(series.option.bottom) + placed.depth - below)
     const beside = width - (box.x + box.width)
     if (placed.reach.right > beside) push.right = px(margin(series.option.right) + placed.reach.right - beside)

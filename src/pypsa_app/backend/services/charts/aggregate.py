@@ -39,7 +39,7 @@ def _named(value: object) -> str:
 
 def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the keys
     metric: Metric,
-    keys: tuple[str, str],
+    keys: tuple[str, ...],
     records: Sequence[Path],
     network_ids: Sequence[str],
     *,
@@ -48,17 +48,20 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
     components: Sequence[str] | None = None,
     allow_empty: bool = False,
 ) -> tuple[pd.DataFrame, str | None]:
-    """`[keys[0], keys[1], value]` and the unit of `metric`, summed over time and
-    components.
+    """`[*keys, value]` and the unit of `metric`, summed over time and components.
 
-    Several periods or scenarios are refused, and an empty result unless `allow_empty`.
+    Several periods or scenarios are refused unless the column is one of
+    `keys` (a source that draws one panel per period asks for it), and an
+    empty result unless `allow_empty`.
     """
     (network_id,) = network_ids  # the registry already refuses several
     (record,) = records
+    # The engine adds `period` and `scenario` to every row of a record that
+    # has them; they are not groupers to ask for.
     query = StatisticsQuery(
         metric=metric,
         networks=[network_id],
-        groupby=list(keys),
+        groupby=[k for k in keys if k not in _STRUCTURAL],
         groupby_time="sum" if time_sum else None,
         window=window,
         filters=StatisticsFilters(
@@ -75,6 +78,8 @@ def pair_frame(  # noqa: PLR0913 one query's knobs, all keyword-only past the ke
         msg = "the statistic is empty for this network; nothing to draw"
         raise ChartRenderError(msg)
     for column in _STRUCTURAL:
+        if column in keys:
+            continue
         if column in data.columns and (data[column] != data[column].iloc[0]).any():
             msg = (
                 f"the network has several {column}s; this chart draws one "
