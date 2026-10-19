@@ -62,7 +62,7 @@ fixtures). Extend those instead of redefining per-file `_git`-style helpers.
 
 A set of diverse network records the chart sweep draws every plot over: pypsa-eur stages solved
 and unsolved, a full hourly year, a half-hourly GB market day, PyPSA-Earth runs outside Europe, a
-multi-period synthetic. `tests/corpus/manifest.yaml` is the only list of them; each entry names a
+multi-period synthetic, a single-bus floor. `tests/corpus/manifest.yaml` is the only list of them; each entry names a
 slug, an origin (a repo-relative or `~` local file, a download with its sha256, or a builder
 callable), the licence, and the `stresses` it is in the corpus to exercise, a closed vocabulary
 in `tests/corpus/manifest.py` that `tests/corpus/test_manifest.py` enforces.
